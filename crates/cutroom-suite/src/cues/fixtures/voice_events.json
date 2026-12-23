@@ -1,0 +1,52 @@
+{
+  "items": [
+    {
+      "uuid": "0f3c2a6e-6a43-4f07-9a43-1c1f0e0b0a01",
+      "label": "laughter",
+      "model_label": null,
+      "start_s": 12.4,
+      "end_s": 14.1,
+      "speaker_uuid": "5b1d1b9a-2d3e-4f5a-8b6c-7d8e9f0a1b2c",
+      "origin": "model",
+      "state": "shown",
+      "score": 0.82,
+      "is_overlap": false,
+      "loudness_lufs": -21.5,
+      "over_background_lu": 9.0,
+      "updated_at": "2026-12-20T10:00:00Z"
+    },
+    {
+      "uuid": "0f3c2a6e-6a43-4f07-9a43-1c1f0e0b0a02",
+      "label": "applause",
+      "model_label": "music",
+      "start_s": 40.0,
+      "end_s": 46.5,
+      "speaker_uuid": null,
+      "origin": "model",
+      "state": "confirmed",
+      "score": 0.64,
+      "is_overlap": false,
+      "loudness_lufs": null,
+      "over_background_lu": null,
+      "updated_at": "2026-12-20T10:00:00Z"
+    },
+    {
+      "uuid": "0f3c2a6e-6a43-4f07-9a43-1c1f0e0b0a03",
+      "label": "kazoo_solo",
+      "start_s": 70.0,
+      "end_s": 71.0,
+      "origin": "person",
+      "state": "confirmed",
+      "score": null,
+      "updated_at": "2026-12-20T10:00:00Z"
+    }
+  ],
+  "next_cursor": null,
+  "slots": [
+    { "slot": "events", "state": "done", "reason": null, "model": "a-tagger", "model_revision": "1" },
+    { "slot": "affect", "state": "skipped", "reason": "switched_off", "model": null, "model_revision": null },
+    { "slot": "quality", "state": "failed", "reason": "load_failed", "model": null, "model_revision": null }
+  ],
+  "redaction_pending": false,
+  "redaction_status": null
+}
