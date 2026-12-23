@@ -61,12 +61,16 @@ export const effectOps = (
 ): TimelineOp[] =>
   clipOps(timeline, clipId, (clip) => ({ effects: withEffect(clip.effects, type, change) }));
 
-/** The whole mix's loudness target in LUFS; null leaves the mix as it is. */
-export function mixLoudnessOps(timeline: Timeline, lufs: number | null): TimelineOp[] {
+/** The whole mix's loudness target in LUFS, with what else `loudnorm` takes; null leaves the mix as it is. */
+export function mixLoudnessOps(
+  timeline: Timeline,
+  lufs: number | null,
+  more: Record<string, number> = {}
+): TimelineOp[] {
   const audioEffects: Effect[] = withEffect(
     timeline.audioEffects ?? [],
     'loudnorm',
-    lufs === null ? null : { i: clamp(lufs, RANGES.loudness) }
+    lufs === null ? null : { i: clamp(lufs, RANGES.loudness), ...more }
   );
   return [{ op: 'setTimeline', patch: { audioEffects } }];
 }

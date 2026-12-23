@@ -285,6 +285,38 @@ describe('ClipInspector', () => {
     });
   });
 
+  it('adds an equaliser band to a clip’s sound', async () => {
+    const el = open(['song']);
+    tab(el, 'Sound');
+    change(field(el, 'Equaliser'), true);
+    await vi.waitFor(() => expect(fake.engine.proposeChangeSummary).toHaveBeenCalledTimes(1));
+    const eq = { type: 'eq', params: { highpass: 80, lowpass: 12000 }, enabled: true };
+    expect(saved().ops[0].patch.effects).toEqual([eq]);
+    const banded = open(['b'], withEffects([eq]));
+    tab(banded, 'Sound');
+    press(banded, 'Add a band');
+    await vi.waitFor(() => expect(fake.engine.proposeChangeSummary).toHaveBeenCalledTimes(2));
+    expect(saved(1).ops[0].patch.effects[0].params).toEqual({
+      highpass: 80,
+      lowpass: 12000,
+      bands: [{ frequency: 1000, gain: 0, width: 1 }],
+    });
+  });
+
+  it('sets the true peak of the whole video’s loudness', async () => {
+    const cut = TimelineSchema.parse({
+      ...tl,
+      audioEffects: [{ type: 'loudnorm', params: { i: -16 }, enabled: true }],
+    });
+    const el = open([], cut);
+    tab(el, 'Sound');
+    change(field(el, 'True peak (dBTP)'), '-2');
+    await vi.waitFor(() => expect(fake.engine.proposeChangeSummary).toHaveBeenCalled());
+    expect(saved().ops[0].patch.audioEffects).toEqual([
+      { type: 'loudnorm', params: { i: -16, tp: -2 }, enabled: true },
+    ]);
+  });
+
   it('says so when the library cannot be read', async () => {
     fake.engine.luts.mockRejectedValue(new Error('Engine down.'));
     const el = open(['b']);

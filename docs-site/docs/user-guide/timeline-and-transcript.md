@@ -59,6 +59,12 @@ The **Transcript** tab shows the words of the cut or of one media file. Click a 
 
 Select a clip and open the **Clip** tab. It covers sound (volume, level keys, fades, mute, loudness, ducking under speech), picture (position, size, opacity, speed, reverse, freeze frame, effects and looks), transitions and caption style.
 
+### Effects
+
+Under **Clean-up and sound effects**, switch on what a clip needs: voice clean-up, noise, click and sibilance removal, an equaliser with any number of bands, high-pass and low-pass filters, a compressor, an expander, a limiter, reverb and pan. Loudness targets, for one clip or the whole video, also take a true peak and a loudness range.
+
+Under **Colour and picture effects** are colour correction, blur, sharpen, vignette, grain, noise reduction, area blur and pixelate, **Key out a colour** (green screen) and **Steady the picture**.
+
 ### Opacity over time
 
 In the **Picture** section, under **Opacity, blend and fades**, move the playhead over the clip and choose **Add an opacity key here**. A key holds a share of the clip's opacity: 100% leaves it as set, 0% hides the clip. Between two keys the opacity follows the first key's curve.
