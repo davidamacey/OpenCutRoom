@@ -1,7 +1,17 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-  <rect width="32" height="32" rx="7" fill="#14141a"/>
-  <g stroke="#0a84ff" stroke-width="2.5" stroke-linecap="round">
-    <path d="M6 14v4M11 10v12M21 9v14M26 13v6"/>
-    <path d="M16 6v20" stroke="#64d2ff"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="128 128 768 768">
+  <!-- OpenCutRoom: a strip of film cut in two (the desktop icon, cropped to fill a browser tab). -->
+  <rect x="128" y="128" width="768" height="768" rx="168" fill="#17191f"/>
+  <path d="M192 352 H536 L440 672 H192 Z" fill="#e8eaf0"/>
+  <path d="M616 352 H832 V672 H520 Z" fill="#4f8cff"/>
+  <path d="M584 232 L440 792" stroke="#ffb03a" stroke-width="40" stroke-linecap="round"/>
+  <g fill="#17191f">
+    <rect x="240" y="392" width="64" height="56" rx="12"/>
+    <rect x="344" y="392" width="64" height="56" rx="12"/>
+    <rect x="240" y="576" width="64" height="56" rx="12"/>
+    <rect x="344" y="576" width="64" height="56" rx="12"/>
+    <rect x="624" y="392" width="64" height="56" rx="12"/>
+    <rect x="728" y="392" width="64" height="56" rx="12"/>
+    <rect x="624" y="576" width="64" height="56" rx="12"/>
+    <rect x="728" y="576" width="64" height="56" rx="12"/>
   </g>
 </svg>
