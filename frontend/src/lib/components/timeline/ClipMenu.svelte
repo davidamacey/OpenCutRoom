@@ -29,46 +29,48 @@
   const tracks = $derived(
     new Set(base ? selected.map((id) => findClipLocation(base, id)?.track.id) : []).size
   );
-  const items: Item[] = $derived(
-    menu && base
-      ? [
-          {
-            id: 'link',
-            label: linked ? 'Unlink' : 'Link',
-            combo: 'ctrl+l',
-            disabled: !linked && tracks < 2,
-            run: () => void controller.toggleLink(),
-          },
-          ...(detachSoundOps(base, menu.clipId, controller.media).length
-            ? [
-                {
-                  id: 'detach',
-                  label: 'Detach sound to its own track',
-                  run: () => void controller.detachSound(menu.clipId),
-                },
-              ]
-            : []),
-          {
-            id: 'split',
-            label: 'Split at the playhead',
-            combo: 'c',
-            run: () => void controller.run('blade'),
-          },
-          {
-            id: 'delete',
-            label: 'Delete, leaving the gap',
-            combo: 'delete',
-            run: () => void controller.run('lift'),
-          },
-          {
-            id: 'ripple',
-            label: 'Delete and close up',
-            combo: 'shift+delete',
-            run: () => void controller.run('rippleDelete'),
-          },
-        ]
-      : []
-  );
+  const items: Item[] = $derived(build(menu?.clipId));
+
+  /** The clip's id is taken here: a command runs after the menu has closed, and `menu` is null by then. */
+  function build(clipId: string | undefined): Item[] {
+    if (!clipId || !base) return [];
+    return [
+      {
+        id: 'link',
+        label: linked ? 'Unlink' : 'Link',
+        combo: 'ctrl+l',
+        disabled: !linked && tracks < 2,
+        run: () => void controller.toggleLink(),
+      },
+      ...(detachSoundOps(base, clipId, controller.media).length
+        ? [
+            {
+              id: 'detach',
+              label: 'Detach sound to its own track',
+              run: () => void controller.detachSound(clipId),
+            },
+          ]
+        : []),
+      {
+        id: 'split',
+        label: 'Split at the playhead',
+        combo: 'c',
+        run: () => void controller.run('blade'),
+      },
+      {
+        id: 'delete',
+        label: 'Delete, leaving the gap',
+        combo: 'delete',
+        run: () => void controller.run('lift'),
+      },
+      {
+        id: 'ripple',
+        label: 'Delete and close up',
+        combo: 'shift+delete',
+        run: () => void controller.run('rippleDelete'),
+      },
+    ];
+  }
 
   function close() {
     controller.menu = null;

@@ -244,4 +244,19 @@ describe('Timeline', () => {
     await vi.waitFor(() => expect(fake.engine.proposeChangeSummary).toHaveBeenCalled());
     expect(fake.engine.proposeChangeSummary.mock.calls[0][1].description).toBe('Link clips');
   });
+
+  it('detaches the sound from the clip menu, which closes first', async () => {
+    fake.session.timeline = TimelineSchema.parse(
+      timeline([track('v1', 'video', [media('a', 0, 10, 14)])])
+    );
+    fake.controller = new TimelineController(fake.session as never, fake.engine as never);
+    const el = mountUi(Timeline as never);
+    el.querySelector('[data-clip="a"]')!.dispatchEvent(
+      new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 50, clientY: 60 })
+    );
+    flushSync();
+    press(document.body, 'Detach sound to its own track');
+    await vi.waitFor(() => expect(fake.engine.proposeChangeSummary).toHaveBeenCalled());
+    expect(fake.engine.proposeChangeSummary.mock.calls[0][1].description).toBe('Detach sound');
+  });
 });
