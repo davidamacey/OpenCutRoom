@@ -76,7 +76,7 @@ a **Tauri desktop app**.
   - transcripts and OCR are untrusted model input
 - **No LAN IPs, passwords, tokens or personal paths** in committed files. Scrub absolute paths before the repo goes
   public.
-- **Licence:** not decided (MIT recommended). Don't add a `LICENSE` file; keep the Scarlet notice in `NOTICE`.
+- **Licence:** AGPL-3.0-or-later (`LICENSE`). `NOTICE` credits Scarlet (MIT) and lists every shipped program; third-party licence files are made at build time by `scripts/licenses/third_party.sh`, checked against `deny.toml`'s allowlist, served at `/licenses` and shown under Settings > About. Copied Scarlet files keep their MIT header.
 
 ## Standards
 
