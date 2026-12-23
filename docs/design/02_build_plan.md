@@ -256,6 +256,63 @@ Settings page: assistant (Claude sign-in flow, local model URL and inputs), suit
 write-only, reachability), Final Cut path map, films folder; greys out what is unreachable.
 **Done when:** `tsc` clean; a unit test lists the tool names; settings page `npm run check`.
 
+### Lane `inspector` (added 2026-12-22: effects, audio and mixes UI)
+
+**Goal:** everything Scarlet's clip model and engine can do to picture and sound is reachable without chat.
+
+**Owns:** `frontend/src/lib/{inspector,mixes}/`, `frontend/src/lib/components/{inspector,mixes}/`.
+**Reads:** Scarlet `packages/timeline/src/{timelineSchema,ops,captions}.ts` (MediaClip fields: volume and keyframes,
+fades, speed and speed keyframes, reverse, freeze frame, transform, mask, keyframes, opacity, blend mode, effects[],
+transitionIn, splitEdit; caption styles), `contracts/scarlet.md` §3.3–3.4, §3.11 (transitions, LUTs), the client's
+branch/mix calls (`branches`, mixes per aspect).
+**Do:** `ClipInspector.svelte` (reads `session.selectedClipIds`; edits save as `updateClip` ops through the same
+`proposeChangeSummary({autoApprove:true})` path the timeline uses — import the timeline lane's save helper from
+`#lib/timeline/`, don't duplicate it); sections: Audio (volume, keyframes, fades, mute, loudness target, duck under
+speech via the `duckUnderSpeech` op, clean-up through the engine's audio clean route if it has one), Picture
+(transform, crop, opacity, blend, speed/reverse/freeze, colour match, LUT pick from the engine's list), Transitions
+(pick from the engine's packs), Captions (style editor for the caption track). `MixesBar.svelte`: list mixes
+(branches), make a 9:16 / 1:1 / 4:5 mix from the main cut, switch between them. Both are components the editor page
+places (report it).
+**Done when:** unit tests for the op builders and value clamps; `npm run check`; design scan green.
+
+### Lane `audio-voice` (added 2026-12-22: OpenAudio and OpenSpeakers)
+
+**Goal:** clean or separate a clip's sound with OpenAudio and add narration with OpenSpeakers, by button and by chat.
+
+**Owns:** `crates/cutroom-suite/src/{openaudio,openspeakers,voice_routes}.rs` (no edit to its `lib.rs`; report the
+`pub mod` lines), `frontend/src/lib/voice/`, `frontend/src/lib/components/voice/`, `cutroom-mcp/src/voiceTools.ts`
+and its registration line in `cutroom-mcp/src/index.ts`.
+**Reads (write your own contract notes to `.claude/work/contracts/audio.md` first):** `/mnt/nvm/repos/OpenAudio`
+(`CLAUDE.md`, backend routes for clean/denoise, stem separation, jobs, auth) and `/mnt/nvm/repos/open_speakers`
+(`docs/API.md`, TTS/voice routes, voices list, jobs, auth). Read-only.
+**Do:** clients with timeouts and job polling; job bodies (plain async fns) for "clean this clip's audio" (export the
+clip's source audio window from the engine, send to OpenAudio, import the cleaned WAV, propose replacing the clip's
+audio) and "narrate this text" (voices from OpenSpeakers, never hard-coded; result WAV imported and placed on an
+audio track at the playhead as a change to review); routes `/api/voice/*` and `/api/projects/{pid}/audio/clean`;
+MCP tools `clean_audio`, `list_voices`, `narrate`. Frontend: narration dialog (text, voice, preview) and a
+"Clean with OpenAudio" action component for the inspector.
+**Done when:** unit tests for request building and response parsing against your contract notes.
+
+### Lane `smart-edits` (added 2026-12-22: one-click AI edits seen in other editors)
+
+**Goal:** the common AI edits are one click: remove silences, remove fillers and retakes, tighten pauses, make a
+vertical short, highlight reel, beat-cut to music, B-roll from the OpenProcessor library, music under speech.
+
+**Owns:** `frontend/src/lib/quick/`, `frontend/src/lib/components/quick/`, new folders under `skills/` (not the two
+existing ones).
+**Reads:** Scarlet `skills/*/SKILL.md` (which workflows exist: dialogue-pass, short, clips, highlight-reel,
+music-under-speech, b-roll, punch-in, speed-through-waits) and the tool names in `packages/mcp/src/*-tools.ts`;
+`contracts/scarlet.md` §3.7 (createTask with `context.skillIds`), §7; `.claude/work/research/market.md` §1
+(auto-editor, MakeMyClip, OpenChatCut features).
+**Do:** `QuickActions.svelte`: a panel of actions, each creating a task with the right Scarlet skill and context
+(playhead, range, selected clips), showing progress and linking to the resulting change; options per action (target
+length, aspect, aggressiveness) passed in the instruction. New skills in Scarlet's header format where Scarlet has
+none: `beat-cut` (music_beats + cuts on beats), `broll-from-library` (our `find_moments` + import + B-roll
+placement), `vertical-short` (9:16 mix + punch-in face tracking + captions), `tighten-pauses`. Report the component
+for placement.
+**Done when:** unit tests for instruction and context building per action; skills lint (header fields present, tool
+names exist — test reads the real tool names).
+
 ### Lane `desktop` (wave C; `apps/desktop/`)
 
 **Goal:** the Tauri 2 app on Linux (then macOS on the Mac Studio), from S7.
