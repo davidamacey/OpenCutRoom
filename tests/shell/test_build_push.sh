@@ -1,14 +1,17 @@
 #!/bin/bash
 # scripts/build-push.sh and scripts/release/check_image_contents.sh with a fake docker and a fake trivy: what is built,
 # checked and pushed, and what the contents check refuses. The fake `docker run` runs the check's real listing against
-# a folder that stands for the image's filesystem.
+# a folder that stands for the image's filesystem. Then the release gates' own rules: what trivy_gate.sh hands trivy, and what the round's preflight accepts.
 set -euo pipefail
 # shellcheck source=tests/shell/lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
+# A git hook's variables would point the git calls below at this repository.
+while read -r var; do unset "$var"; done < <(git rev-parse --local-env-vars)
+
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
-export CALLS="$tmp/calls.log" FAKE_ROOT="$tmp/image"
+export CALLS="$tmp/calls.log" FAKE_ROOT="$tmp/image" TRIVY_ARGS="$tmp/trivy.args" IGNORED="$tmp/trivy.ignore"
 project="$tmp/project"
 project_copy "$project"
 mkdir -p "$project/scripts/release"
@@ -38,6 +41,11 @@ FAKE
 cat > "$tmp/bin/trivy" << 'FAKE'
 #!/bin/bash
 echo "trivy $1 ${!#}" >> "$CALLS"
+printf '%s\n' "$@" > "$TRIVY_ARGS"
+while (($#)); do
+    [[ $1 != --ignorefile ]] || cp "$2" "$IGNORED"
+    shift
+done
 exit "${TRIVY_RC:-0}"
 FAKE
 chmod +x "$tmp/bin/docker" "$tmp/bin/trivy"
@@ -148,4 +156,101 @@ contents RUN_FAIL=1 -- "$image:test"
 check "an image that cannot be inspected is not clean" 2 "$status"
 contents --
 check "no image is a usage error" 2 "$status"
+
+# The config scan reads every file under its target. What git ignores there (build output, caches, lane worktrees) is
+# skipped; every file of ours is still scanned.
+tree="$tmp/tree"
+mkdir -p "$tree"/{engine/.home/go,.claude/worktrees/x,new,kept/build} "$tmp/plain/build"
+git -C "$tree" init -q
+printf 'engine/.home/\nbuild/\n' > "$tree/.gitignore"
+echo '.claude/' >> "$tree/.git/info/exclude"
+touch "$tree"/{Dockerfile,engine/prepare.sh,engine/.home/go/Dockerfile,.claude/worktrees/x/Dockerfile} \
+    "$tree"/{new/Dockerfile,kept/build/Dockerfile} "$tmp/plain/build/Dockerfile"
+git -C "$tree" add -f engine/prepare.sh kept/build/Dockerfile
+: > "$tmp/allow"
+
+gate() { run_in scripts/release/trivy_gate.sh "$@"; }
+skipped() { awk 'last == "--skip-dirs" { print } { last = $0 }' "$TRIVY_ARGS" | LC_ALL=C sort | paste -sd' ' -; }
+
+gate -- --allowlist "$tmp/allow" config "$tree"
+check "a config scan passes" 0 "$status"
+check "and skips only the ignored folders: not new ones, nor a tracked file's" ".claude engine/.home" "$(skipped)"
+gate GIT_DIR="$tmp/nowhere" -- --allowlist "$tmp/allow" config "$tree"
+check "a caller's git variables change nothing" ".claude engine/.home" "$(skipped)"
+gate -- --allowlist "$tmp/allow" config "$tree/engine"
+check "a folder below the top is scanned whole" "" "$(skipped)"
+check_contains "and is the one scanned" "trivy config $tree/engine" "$calls"
+gate -- --allowlist "$tmp/allow" config "$tmp/plain"
+check "a folder outside git is scanned whole" "0 " "$status $(skipped)"
+gate -- --allowlist "$tmp/allow" fs "$tree"
+check "a lockfile scan skips nothing" "" "$(skipped)"
+
+# The allowlist: every entry has an expiry and a reason, and trivy gets the expiry in its own .trivyignore form.
+allow() {
+    printf '%s\n' "$@" > "$tmp/allow"
+    : > "$IGNORED"
+    gate -- --allowlist "$tmp/allow" image x:1
+}
+allow '# a comment' '' 'CVE-2025-0001 exp:2999-01-01 # no fix yet' 'CVE-2025-0002 exp:2996-02-29 # leap day'
+check "entries with an expiry and a reason are accepted" 0 "$status"
+check "and handed to trivy with their expiry" \
+    $'CVE-2025-0001 exp:2999-01-01\nCVE-2025-0002 exp:2996-02-29' "$(cat "$IGNORED")"
+for bad in 'CVE-2025-0001 # no date' 'CVE-2025-0001 exp:2999-01-01' 'CVE-2025-0001 exp:2000-01-01 # past' \
+    "CVE-2025-0001 exp:$(date -u +%F) # today" 'CVE-2025-0001 exp:2999-02-29 # no such day' \
+    'CVE-2025-0001 exp:2999-13-01 # no such month'; do
+    allow "$bad"
+    check "[$bad] is refused before any scan" "2 " "$status $calls"
+done
+
+# The round's preflight: engine/.scarlet must be what engine/prepare.sh would make of this tree's pin and patches. The
+# real prepare.sh writes the stamp, from a stand-in Scarlet; the other tools and the free disk are stand-ins too.
+quiet_git() { git -c user.name=test -c user.email=test@example.invalid "$@" > /dev/null; }
+commit_all() {
+    quiet_git -C "$1" add -A
+    quiet_git -C "$1" update-ref HEAD "$(git -c user.name=test -c user.email=test@example.invalid -C "$1" \
+        commit-tree "$(git -C "$1" write-tree)" -m init)"
+}
+upstream="$tmp/scarlet" round="$tmp/round"
+mkdir -p "$upstream" "$round"/{scripts/test,engine/patches,.venv/bin} "$tmp/tools"
+quiet_git -C "$upstream" init -q
+echo one > "$upstream/a.txt"
+commit_all "$upstream"
+quiet_git -C "$upstream" tag -a v1 -m v1
+printf 'tag=v1\ncommit=%s\n' "$(git -C "$upstream" rev-parse 'v1^{commit}')" > "$round/engine/scarlet.pin"
+printf -- '--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-one\n+two\n' > "$round/engine/patches/0001-two.patch"
+cp "$ROOT/scripts/test/round.sh" "$round/scripts/test/"
+cp "$ROOT/engine/prepare.sh" "$round/engine/"
+cp "$ROOT/VERSION" "$round/"
+for tool in .venv/bin/pre-commit ../tools/{npm,curl,cargo,gh}; do printf '#!/bin/bash\n' > "$round/$tool"; done
+printf '#!/bin/bash\nprintf "Avail\\n500G\\n"\n' > "$tmp/tools/df"
+chmod +x "$round/.venv/bin/pre-commit" "$tmp/tools"/*
+quiet_git -C "$round" init -q
+commit_all "$round"
+
+prepare() { SCARLET_REPO="$upstream" bash "$round/engine/prepare.sh" --fetch > /dev/null; }
+preflight() {
+    status=0
+    output="$(PATH="$tmp/tools:$PATH" bash "$round/scripts/test/round.sh" --preflight 2>&1)" || status=$?
+}
+stale() {
+    preflight
+    check "$1 fails the preflight" 2 "$status"
+    check_contains "which says to prepare the engine" "run engine/prepare.sh" "$output"
+}
+
+stale "a tree with no engine source"
+prepare
+preflight
+check "the engine source of this tree passes the preflight" 0 "$status"
+check_contains "and it says so" "preflight ok" "$output"
+printf -- '--- /dev/null\n+++ b/b.txt\n@@ -0,0 +1 @@\n+new\n' > "$round/engine/patches/0002-b.patch"
+stale "a patch added since"
+prepare
+preflight
+check "preparing again passes it" 0 "$status"
+sed -i.bak 's/^+new$/+newer/' "$round/engine/patches/0002-b.patch"
+stale "a patch changed since"
+prepare
+sed -i.bak 's/^commit=.*/commit=0000000000000000000000000000000000000000/' "$round/engine/scarlet.pin"
+stale "a pin moved since"
 finish

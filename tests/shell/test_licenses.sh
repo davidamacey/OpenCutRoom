@@ -1,6 +1,7 @@
 #!/bin/bash
 # scripts/licenses/third_party.sh: the allowlist read from deny.toml, the npm check's verdicts (with a fake npx that
 # answers as license-checker-rseidelsohn does) and the index the About section reads. No network.
+# The desktop package is also built on macOS, so every check runs with `paste` and `find` that refuse what BSD's refuse.
 set -euo pipefail
 # shellcheck source=tests/shell/lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -8,6 +9,34 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 script="$ROOT/scripts/licenses/third_party.sh"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
+
+# BSD paste needs a file operand (`-` for stdin), and BSD find has no -printf. The rest goes to the real tools.
+mkdir -p "$tmp/bsd"
+REAL_PASTE="$(command -v paste)" REAL_FIND="$(command -v find)"
+export REAL_PASTE REAL_FIND
+cat > "$tmp/bsd/paste" << 'FAKE'
+#!/bin/bash
+args=("$@") operands=0
+while (($#)); do
+    case "$1" in
+        -d | -sd) shift ;;
+        -?*) ;;
+        *) operands=1 ;;
+    esac
+    shift
+done
+((operands)) || { echo "usage: paste [-s] [-d delimiters] file ..." >&2; exit 1; }
+exec "$REAL_PASTE" "${args[@]}"
+FAKE
+cat > "$tmp/bsd/find" << 'FAKE'
+#!/bin/bash
+for arg; do
+    [[ $arg != -printf ]] || { echo "find: -printf: unknown primary or operator" >&2; exit 1; }
+done
+exec "$REAL_FIND" "$@"
+FAKE
+chmod +x "$tmp/bsd/paste" "$tmp/bsd/find"
+export PATH="$tmp/bsd:$PATH"
 
 allowed="$("$script" allowed)"
 check_contains "deny.toml's list: MIT" $'\nMIT\n' $'\n'"$allowed"$'\n'

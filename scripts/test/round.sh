@@ -111,7 +111,7 @@ built_here() {
 }
 
 check_preflight() {
-    local tool free
+    local tool free stamp
     for tool in "${REQUIRED_TOOLS[@]}"; do
         command -v "$tool" > /dev/null || {
             echo "preflight: missing tool $tool" >&2
@@ -122,8 +122,11 @@ check_preflight() {
         echo "preflight: no .venv/bin/pre-commit (see CONTRIBUTING.md)" >&2
         fail=1
     }
-    [[ -f engine/.scarlet/.pinned ]] || {
-        echo "preflight: no engine source in engine/.scarlet (run engine/prepare.sh)" >&2
+    # The stamp as engine/prepare.sh writes it: the pinned tag and commit, and every patch's content.
+    stamp="$(sed -n 's/^tag=//p' engine/scarlet.pin) $(sed -n 's/^commit=//p' engine/scarlet.pin)"
+    stamp+=" $(cat engine/patches/*.patch 2> /dev/null | sha256sum | cut -c1-16)"
+    [[ -f engine/.scarlet/.pinned && "$(< engine/.scarlet/.pinned)" == "$stamp" ]] || {
+        echo "preflight: engine/.scarlet is missing or older than this tree's pin and patches (run engine/prepare.sh)" >&2
         fail=1
     }
     free="$(df -BG --output=avail . | tail -1 | tr -dc '0-9')"
