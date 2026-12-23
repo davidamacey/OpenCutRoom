@@ -1,6 +1,6 @@
 // A test of what is typed on a settings card, before it is saved. The answer is shown only while the card still holds
 // what was tested.
-import { errorText } from './api.js';
+import { errorMessage } from '#lib/api/http.js';
 
 export class TypedTest<R> {
   busy = $state(false);
@@ -14,7 +14,7 @@ export class TypedTest<R> {
     try {
       this.#last = { of, result: await test() };
     } catch (err) {
-      this.#last = { of, error: errorText(err) };
+      this.#last = { of, error: errorMessage(err) };
     } finally {
       this.busy = false;
     }

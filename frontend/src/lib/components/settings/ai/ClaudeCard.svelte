@@ -5,7 +5,7 @@
 <script lang="ts">
   import Segmented from '#lib/components/ui/Segmented.svelte';
   import { toast } from '#lib/stores/toast.svelte.js';
-  import { errorText } from '../api.js';
+  import { errorMessage } from '#lib/api/http.js';
   import { TypedTest } from '../typedTest.svelte.js';
   import ClaudeSignIn from './ClaudeSignIn.svelte';
   import CheckLine from './CheckLine.svelte';
@@ -71,7 +71,7 @@
       secret = '';
       toast.success(done);
     } catch (err) {
-      error = errorText(err);
+      error = errorMessage(err);
     } finally {
       busy = false;
     }

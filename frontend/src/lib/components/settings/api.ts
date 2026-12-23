@@ -66,5 +66,3 @@ export const settingsApi = {
   /** Test a suite connection with the typed values, else what is saved. */
   check: (body: SuiteCheckRequest) => request<ServiceCheck>('POST', '/settings/check', body),
 };
-
-export const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
