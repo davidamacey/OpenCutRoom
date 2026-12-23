@@ -13,7 +13,7 @@
     description={page.error?.message}
   >
     {#snippet action()}
-      <a href="/library" class="btn btn-primary">Go to the library</a>
+      <a href="/" class="btn btn-primary">Go to the projects</a>
     {/snippet}
   </EmptyState>
 </PageShell>
