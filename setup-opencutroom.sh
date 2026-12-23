@@ -1,6 +1,6 @@
 #!/bin/bash
 # OpenCutRoom setup: writes .env (with a new password), makes the data and media folders, checks Docker, the GPU, the
-# disk and the suite network, then builds or pulls the image. Run it from a clone. The flow follows the sibling apps'
+# disk and the suite network, then pulls or builds the image. Run it from a clone. The flow follows the sibling apps'
 # setup-openaudio.sh. Options: ./setup-opencutroom.sh --help
 set -euo pipefail
 
@@ -22,15 +22,15 @@ PLACEHOLDER=/path/to/
 export ASSUME_YES=false
 ENV_ONLY=false
 NEW_PASSWORD=false
-MODE="" # empty (keep .env's; a new .env builds from the checkout), build, prod or dev
+MODE="" # empty (keep .env's; a new .env uses the published image), build, prod or dev
 
 usage() {
     cat << 'EOF'
 Usage: ./setup-opencutroom.sh [options]
 
-Without a mode a new .env builds the image from this checkout, and an existing .env keeps its mode.
+Without a mode a new .env uses the published image of VERSION, and an existing .env keeps its mode.
   --build          build the image from this checkout
-  --prod           use the published image of this checkout's VERSION
+  --prod           use the published image of VERSION
   --dev            development: debug logs, the page and skills served from this checkout
 
   --yes            answer yes to every question (no prompts)
@@ -39,6 +39,8 @@ Without a mode a new .env builds the image from this checkout, and an existing .
 
 Any setting of .env.example that is set in the environment is written to .env, for example:
   CUTROOM_DATA_DIR=/srv/opencutroom CUTROOM_MEDIA_DIR=/srv/footage ./setup-opencutroom.sh --yes
+
+MIN_FREE_GB (default 20) is the free space below which setup warns.
 
 .env is created once. Running setup again keeps it and only fills what is still missing. The password is never
 printed: it is CUTROOM_PASSWORD in .env.
@@ -167,6 +169,8 @@ setup_env() {
             cp .env.example .env
         )
         log_success "Created .env"
+        # A new .env uses the published image, unless a mode or COMPOSE_FILE is given.
+        [[ -n "$MODE" || -n "${COMPOSE_FILE:-}" ]] || MODE=prod
     else
         log_info "Keeping the existing .env"
     fi
@@ -246,16 +250,31 @@ check_suite() {
     fi
 }
 
+# Pull only when the image is not here: one built or loaded on this computer under the same tag is kept.
+pull_missing_image() {
+    local image
+    image="$(docker compose config --images)"
+    if docker image inspect "$image" > /dev/null 2>&1; then
+        log_success "The image $image is already here"
+    elif ! confirm "Pull the image of release $VERSION now?"; then
+        log_info "./opencutroom.sh start pulls it."
+    elif ! docker compose pull; then
+        log_error "Could not pull $image. Release $VERSION may not be published yet."
+        log_info "Build the image from this checkout instead: ./setup-opencutroom.sh --build"
+        exit 1
+    fi
+}
+
 setup_image() {
+    local VERSION
     log_header "Image"
+    # The image's tag in docker-compose.yml.
+    VERSION="$(cat VERSION)"
+    export VERSION
     if uses_published_images; then
-        if confirm "Pull the image of release $(cat VERSION) now?"; then
-            VERSION="$(cat VERSION)" docker compose pull
-        else
-            log_info "./opencutroom.sh start pulls it."
-        fi
+        pull_missing_image
     elif confirm "Build the image now? It fetches and builds the editing engine and takes a while."; then
-        VERSION="$(cat VERSION)" docker compose build
+        docker compose build
     else
         log_info "Later: ./opencutroom.sh start --build"
     fi

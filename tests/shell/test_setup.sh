@@ -8,15 +8,31 @@ source "$ROOT/scripts/common.sh"
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
+# Nothing is run from the checkout, so a script that loses its own folder cannot write into it.
+cd "$tmp"
 export DOCKER_LOG="$tmp/docker.log"
 fake_docker "$tmp/bin"
+# Images: `compose config --images` names the app's, `image inspect` finds those in $DOCKER_IMAGES, and `compose pull`
+# fails when DOCKER_PULL_FAIL is set. Everything else is the shared fake's.
+mv "$tmp/bin/docker" "$tmp/bin/docker.shared"
+cat > "$tmp/bin/docker" << 'FAKE'
+#!/bin/bash
+case "$*" in
+    "compose config --images") echo "davidamacey/opencutroom:${VERSION:-dev}" ;;
+    "image inspect "*) [[ " ${DOCKER_IMAGES:-} " == *" $3 "* ]] ;;
+    "compose pull") echo "$*" >> "$DOCKER_LOG" && [[ -z "${DOCKER_PULL_FAIL:-}" ]] ;;
+    *) exec "${0%/*}/docker.shared" "$@" ;;
+esac
+FAKE
+chmod +x "$tmp/bin/docker"
 project="$tmp/project"
 project_copy "$project"
 env_file="$project/.env"
+version="$(cat "$ROOT/VERSION")"
 
 # Nothing of the developer's own settings reaches the runs.
 unset COMPOSE_FILE COMPOSE_PROJECT_NAME CUTROOM_PASSWORD CUTROOM_PASSWORD_FILE CUTROOM_DATA_DIR CUTROOM_MEDIA_DIR \
-    CUTROOM_SUITE_NETWORK CUTROOM_GPU NO_GPU DOCKER_NETWORKS MIN_FREE_GB
+    CUTROOM_SUITE_NETWORK CUTROOM_GPU NO_GPU DOCKER_NETWORKS MIN_FREE_GB DOCKER_IMAGES DOCKER_PULL_FAIL VERSION
 
 # setup [VAR=VALUE...] -- [OPTIONS...]: a run with --yes; sets $status and $output (stdout and stderr).
 setup() {
@@ -47,7 +63,7 @@ check "the data folder defaults to ./data" "$project/data" "$(get_env_value CUTR
 check "the media folder defaults to ./media" "$project/media" "$(get_env_value CUTROOM_MEDIA_DIR "$env_file")"
 check "the data folder is made private" 700 "$(stat -c %a "$project/data")"
 check "the media folder is made" yes "$([[ -d "$project/media" ]] && echo yes)"
-check "a new .env builds from the checkout" docker-compose.yml "$(files)"
+check "a new .env uses the published image" docker-compose.yml:docker-compose.prod.yml "$(files)"
 check "--env-only needs no Docker" "" "$(cat "$DOCKER_LOG")"
 if [[ "$(id -u)" != 1000 && "$(id -u)" != 0 ]]; then
     check_contains "a folder not owned by user 1000 gets the fix" "install -d -o 1000" "$output"
@@ -110,6 +126,24 @@ check "and not built" "" "$(grep 'compose build' "$DOCKER_LOG" || true)"
 set_env_value CUTROOM_SUITE_NETWORK my-suite "$env_file"
 setup NO_GPU=1 DOCKER_NETWORKS=my-suite -- --build
 check "the suite network's name comes from .env" docker-compose.yml:docker-compose.suite.yml "$(files)"
+
+# A new .env takes COMPOSE_FILE from the environment, and --build, over the published default.
+rm -f "$env_file"
+setup NO_GPU=1 COMPOSE_FILE=docker-compose.yml:docker-compose.gpu.yml -- --env-only
+check "COMPOSE_FILE from the environment is not replaced" docker-compose.yml:docker-compose.gpu.yml "$(files)"
+rm -f "$env_file"
+setup NO_GPU=1 -- --env-only --build
+check "a new .env with --build builds from the checkout" docker-compose.yml "$(files)"
+
+# The published image: one that is here is kept, one that cannot be pulled stops setup with the way out.
+rm -f "$env_file"
+setup NO_GPU=1 DOCKER_IMAGES="davidamacey/opencutroom:$version" DOCKER_PULL_FAIL=1 --
+check "an image of this version that is here is enough" 0 "$status"
+check "and is not pulled again" "" "$(grep 'compose pull' "$DOCKER_LOG" || true)"
+setup NO_GPU=1 DOCKER_PULL_FAIL=1 --
+check "a failed pull fails setup" 1 "$status"
+check_contains "and names the image" "davidamacey/opencutroom:$version" "$output"
+check_contains "and offers the build" "--build" "$output"
 
 # The disk check.
 setup NO_GPU=1 MIN_FREE_GB=100000000 -- --env-only

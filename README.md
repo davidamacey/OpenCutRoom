@@ -32,19 +32,19 @@ The desktop app is for Linux, Windows and macOS; see [its guide](docs-site/docs/
 ## Install
 
 From a clone, the setup script writes `.env` with a new password, makes the data and footage folders, checks Docker,
-the GPU, the disk and the suite network, and builds the image:
+the GPU, the disk and the suite network, and builds or pulls the image:
 
 ```bash
 git clone https://github.com/davidamacey/OpenCutRoom.git
 cd OpenCutRoom
-./setup-opencutroom.sh
+./setup-opencutroom.sh --build
 ./opencutroom.sh start
 ```
 
 `./setup-opencutroom.sh --help` lists the options, for example `--yes` to install without questions, or settings given
 in the environment (`CUTROOM_DATA_DIR=/srv/opencutroom ./setup-opencutroom.sh`). The build fetches and builds the
 editing engine at its pinned tag, so it takes a while. No image is published yet; from the first release,
-`--prod` uses it. The full guide is in [installation](docs-site/docs/installation/install.md).
+leave `--build` out to use the published image. The full guide is in [installation](docs-site/docs/installation/install.md).
 
 ## First start
 

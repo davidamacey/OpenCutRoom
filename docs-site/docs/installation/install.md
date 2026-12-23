@@ -5,9 +5,11 @@
 ```bash
 git clone https://github.com/davidamacey/OpenCutRoom.git
 cd OpenCutRoom
-./setup-opencutroom.sh
+./setup-opencutroom.sh --build
 ./opencutroom.sh start
 ```
+
+Leave `--build` out to use the published image of the checkout's `VERSION` (from the first release).
 
 `./setup-opencutroom.sh`:
 
@@ -18,12 +20,12 @@ cd OpenCutRoom
 5. checks free disk space where the data folder is, and warns under 20 GB;
 6. checks Docker and the compose plugin;
 7. offers `docker-compose.gpu.yml` when Docker can use an NVIDIA GPU, and `docker-compose.suite.yml` when the suite network (`CUTROOM_SUITE_NETWORK`, default `open-suite`) exists;
-8. builds the image, which fetches and builds the editing engine at its pinned tag, so it takes a while.
+8. pulls the published image of `VERSION`, unless an image with that tag is already on this computer. With `--build` or `--dev` it builds the image instead, which fetches and builds the editing engine at its pinned tag, so it takes a while.
 
 | Option | Does |
 | --- | --- |
-| `--build` | build the image from this checkout (the default for a new `.env`) |
-| `--prod` | use the published image of this checkout's `VERSION` (from the first release) |
+| `--build` | build the image from this checkout |
+| `--prod` | use the published image of `VERSION` (the default for a new `.env`) |
 | `--dev` | development: debug logs, the page and skills from this checkout |
 | `--yes` | answer yes to every question |
 | `--env-only` | write `.env` and the folders, then stop; Docker is not needed |
