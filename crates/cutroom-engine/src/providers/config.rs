@@ -582,7 +582,7 @@ mod tests {
     fn local_addresses() {
         assert!(is_local_address("http://127.0.0.1:8000"));
         assert!(is_local_address("http://gpu:8000"));
-        assert!(is_local_address("http://192.0.2.10:8000"));
+        assert!(is_local_address("http://10.0.0.20:8000"));
         assert!(is_local_address("http://box.lan:8000"));
         assert!(!is_local_address("https://openrouter.ai/api"));
         assert!(!is_local_address("https://gw.example.com"));
