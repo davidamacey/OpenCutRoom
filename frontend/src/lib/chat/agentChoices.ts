@@ -12,6 +12,8 @@ import {
   type ModelOptions,
 } from '@scarlet/shared';
 import type { ChatModel } from '@scarlet/timeline';
+import type { ModelChoice } from '#lib/api/generated/index.js';
+import { defaultModel } from './defaultModel.svelte.js';
 
 export interface AgentChoice {
   key: string;
@@ -70,26 +72,52 @@ export const LOCAL_AGENTS: readonly AgentId[] = ['ollama', 'lmstudio', 'custom']
 export const isLocalAgent = (agent: AgentId): boolean => LOCAL_AGENTS.includes(agent);
 
 /**
+ * The model named `model` among one agent's choices: the listed id, else, for Claude, the alias in it
+ * (`claude-haiku-5-5` is the host's `haiku`). The host's own list says which aliases there are.
+ */
+function modelChoice(own: readonly AgentChoice[], model: string): AgentChoice | undefined {
+  const words = model.split(/[-[\]]/);
+  return (
+    own.find((c) => c.model === model) ??
+    own.find((c) => c.agent === 'claude' && c.model !== undefined && words.includes(c.model))
+  );
+}
+
+/**
  * The choice for the next request. A project's saved model is used or nothing is: a project pinned to a local model
- * must never silently send its next request to a cloud provider. With nothing pinned, a local model wins whenever one
- * is set up (plan §1 privacy rule: a cloud model is never the default when a local one is set); the owner picks a
- * cloud one by pinning it.
+ * must never silently send its next request to a cloud provider. With nothing pinned, the owner's default (`preferred`)
+ * decides, and a cloud default the hosts don't offer is never swapped for another model, which could cost more.
+ * With no default either, a local model wins whenever one is set up (plan §1 privacy rule: a cloud model is never the
+ * default when a local one is set).
  */
 export function selectChoice(
   choices: readonly AgentChoice[],
-  pinned: ChatModel | undefined
+  pinned: ChatModel | undefined,
+  preferred?: ModelChoice
 ): { choice: AgentChoice | undefined; unavailable: boolean } {
+  const missing = { choice: undefined, unavailable: choices.length > 0 };
   if (pinned) {
     const choice = choices.find(
       (c) => c.agent === pinned.agent && (pinned.model === undefined || c.model === pinned.model)
     );
-    return { choice, unavailable: !choice && choices.length > 0 };
+    return choice ? { choice, unavailable: false } : missing;
   }
-  const local = choices.filter((c) => isLocalAgent(c.agent));
+  let pool = choices;
+  if (preferred) {
+    pool = choices.filter((c) => c.agent === preferred.agent);
+    if (preferred.model) {
+      const choice = modelChoice(pool, preferred.model);
+      if (choice) return { choice, unavailable: false };
+      // Another model on the same local server costs nothing and stays at home; a cloud one is not interchangeable.
+      if (!isLocalAgent(preferred.agent)) return missing;
+    }
+    if (pool.length === 0) return missing;
+  }
+  const local = pool.filter((c) => isLocalAgent(c.agent));
   if (local.length > 0) {
     return { choice: local.find((c) => c.hostDefault) ?? local[0], unavailable: false };
   }
-  const listed = choices.filter((c) => !OPT_IN_PROVIDERS.includes(c.agent));
+  const listed = pool.filter((c) => !OPT_IN_PROVIDERS.includes(c.agent));
   const recommended = listed.filter(
     (c) => c.model !== undefined && RECOMMENDED_MODELS[c.agent]?.includes(c.model)
   );
@@ -98,8 +126,16 @@ export function selectChoice(
     recommended[0] ??
     listed.find((c) => c.hostDefault) ??
     listed[0] ??
-    choices[0];
+    pool[0];
   return { choice, unavailable: false };
+}
+
+/** `selectChoice` with the owner's default. Until that is read, nothing is chosen for an unpinned project. */
+export function nextChoice(choices: readonly AgentChoice[], pinned: ChatModel | undefined) {
+  if (!pinned && (defaultModel.state === 'loading' || defaultModel.state === 'failed')) {
+    return { choice: undefined, unavailable: false };
+  }
+  return selectChoice(choices, pinned, defaultModel.choice ?? undefined);
 }
 
 /** What `createTask` and `updateProject` take for a choice; an effort the model doesn't offer is dropped. */
@@ -117,10 +153,17 @@ export function runChoiceOf(choice: AgentChoice, effort?: string): ChatModel {
  * project, or an error that says why there is none. A pinned model that is gone is never swapped for another.
  */
 export function requestRun(hosts: readonly AgentHost[], pinned: ChatModel | undefined): ChatModel {
-  const { choice, unavailable } = selectChoice(agentChoices(hosts), pinned);
+  const { choice, unavailable } = nextChoice(agentChoices(hosts), pinned);
   if (unavailable) {
     throw new Error(
-      "This project's model is not available. Start it again or pick another in the chat."
+      pinned
+        ? "This project's model is not available. Start it again or pick another in the chat."
+        : 'Your default model is not offered by the assistant. Choose a model in the chat.'
+    );
+  }
+  if (!choice && !pinned && defaultModel.state !== 'idle' && defaultModel.state !== 'ready') {
+    throw new Error(
+      'Your default model could not be read. Try again, or choose a model in the chat.'
     );
   }
   if (!choice) throw new Error('No assistant is available. Set one up in Settings.');

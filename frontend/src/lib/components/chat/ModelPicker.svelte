@@ -5,11 +5,14 @@
   let {
     choices,
     selected,
+    defaultKey,
     effort,
     onchange,
   }: {
     choices: AgentChoice[];
     selected: AgentChoice | undefined;
+    /** The choice the owner's default resolves to, marked in the list. */
+    defaultKey?: string;
     effort: string | undefined;
     onchange: (choice: AgentChoice, effort: string | undefined) => void;
   } = $props();
@@ -31,7 +34,9 @@
     {#each groups as [agent, models] (agent)}
       <optgroup label={agentLabel(models![0].agent)}>
         {#each models! as choice (choice.key)}
-          <option value={choice.key}>{choice.label}</option>
+          <option value={choice.key}>
+            {choice.label}{choice.key === defaultKey ? ' (default)' : ''}
+          </option>
         {/each}
       </optgroup>
     {/each}

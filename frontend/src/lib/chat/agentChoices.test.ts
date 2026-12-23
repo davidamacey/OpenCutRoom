@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentHost } from '@scarlet/shared';
-import { agentChoices, runChoiceOf, selectChoice } from './agentChoices.js';
+import { agentChoices, requestRun, runChoiceOf, selectChoice } from './agentChoices.js';
+import { defaultModel } from './defaultModel.svelte.js';
 
 const effort = (id: string) => ({ id });
 
@@ -80,6 +81,62 @@ describe('selectChoice', () => {
       choice: undefined,
       unavailable: true,
     });
+  });
+
+  const claude = agentChoices([
+    host([
+      {
+        id: 'claude',
+        installed: true,
+        loggedIn: true,
+        models: ['opus', 'fable', 'sonnet', 'haiku', 'claude-fable-5-2'],
+      },
+    ]),
+  ]);
+  const owner = (model: string) => ({ agent: 'claude' as const, model });
+
+  it("starts on the owner's default, by the alias in its full id", () => {
+    const picked = selectChoice(claude, undefined, owner('claude-haiku-5-5'));
+    expect(picked.choice?.key).toBe('claude:haiku');
+    expect(selectChoice(claude, undefined, owner('claude-sonnet-5-5-20261001')).choice?.key).toBe(
+      'claude:sonnet'
+    );
+  });
+
+  it('takes the listed id itself before an alias, and a project pin before the default', () => {
+    expect(selectChoice(claude, undefined, owner('claude-fable-5-2')).choice?.key).toBe(
+      'claude:claude-fable-5-2'
+    );
+    expect(selectChoice(claude, owner('opus'), owner('claude-haiku-5-5')).choice?.key).toBe(
+      'claude:opus'
+    );
+  });
+
+  it('never swaps a default it cannot offer for another model', () => {
+    for (const missing of [owner('claude-mythos-5'), { agent: 'ollama' as const, model: 'x' }]) {
+      expect(selectChoice(claude, undefined, missing)).toEqual({
+        choice: undefined,
+        unavailable: true,
+      });
+    }
+  });
+
+  it("keeps to the default's agent when it names no model", () => {
+    expect(selectChoice(choices, undefined, { agent: 'claude' }).choice?.key).toBe('claude:opus');
+  });
+
+  it('sends a request made outside the chat to the same default, and to none while it is unread', () => {
+    const only = [
+      host([{ id: 'claude', installed: true, loggedIn: true, models: ['opus', 'haiku'] }]),
+    ];
+    defaultModel.choice = owner('claude-haiku-5-5');
+    defaultModel.state = 'ready';
+    expect(requestRun(only, undefined)).toEqual({ agent: 'claude', model: 'haiku' });
+    defaultModel.choice = null;
+    defaultModel.state = 'failed';
+    expect(() => requestRun(only, undefined)).toThrow('could not be read');
+    expect(requestRun(only, owner('opus'))).toEqual({ agent: 'claude', model: 'opus' });
+    defaultModel.state = 'idle';
   });
 
   it('has nothing to select with no agent', () => {

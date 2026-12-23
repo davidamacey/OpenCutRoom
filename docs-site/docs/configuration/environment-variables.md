@@ -1,6 +1,6 @@
 # Environment variables
 
-The web app reads these from `.env`. Start from `.env.example`. Where the **Settings** page offers a value too (addresses, keys, the local model, the films folder), the variable is only the first value: what you save there wins.
+The web app reads these from `.env`. Start from `.env.example`. Where the **Settings** page offers a value too (addresses, keys, the local model, the films folder), the variable is only the first value: what you save there wins. `ANTHROPIC_API_KEY` is used whenever no Anthropic key is saved.
 
 ## Secrets from files
 
@@ -87,4 +87,4 @@ The image, the compose files or the desktop app set these. Writing them in `.env
 
 ## Tests
 
-`docker-compose.test.yml` passes `ANTHROPIC_API_KEY`, or `ANTHROPIC_API_KEY_FILE`, to the app for the AI tests. Normal use signs in to Claude in **Settings** and leaves that file out.
+`docker-compose.test.yml` passes `ANTHROPIC_API_KEY`, or `ANTHROPIC_API_KEY_FILE`, to the app for the AI tests. Normal use signs in to Claude in **Settings** and leaves that file out. The app uses this key whenever no Anthropic key is saved in **Settings**.

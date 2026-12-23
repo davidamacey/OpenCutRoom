@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { flushSync } from 'svelte';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ChatStore } from '#lib/chat/chatStore.svelte.js';
 import { mountUi } from '#lib/test/mountUi.js';
 import QuickActions from './QuickActions.svelte';
@@ -85,8 +85,15 @@ async function open() {
 }
 
 describe('QuickActions', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
   beforeEach(() => {
     vi.clearAllMocks();
+    // `GET /api/assistant`: no default named.
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(JSON.stringify({ default_model: { choice: null } })))
+    );
     mocks.data.tasks = [];
     mocks.data.changes = [];
     mocks.session.project.media = [];

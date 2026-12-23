@@ -4,7 +4,7 @@
 -->
 <script lang="ts">
   import type { Change } from '@scarlet/timeline';
-  import { agentChoices, runChoiceOf, selectChoice } from '#lib/chat/agentChoices.js';
+  import { agentChoices, nextChoice, runChoiceOf } from '#lib/chat/agentChoices.js';
   import { chatThreads } from '#lib/chat/chatState.js';
   import { editorSession } from '#lib/editor/session.svelte.js';
   import { chatStore } from '#lib/editor/shared.js';
@@ -38,7 +38,7 @@
   let error = $state<string | null>(null);
 
   const choices = $derived(agentChoices(store.hosts));
-  const picked = $derived(selectChoice(choices, session.project?.chatModel));
+  const picked = $derived(nextChoice(choices, session.project?.chatModel));
   const model = $derived(
     picked.choice && runChoiceOf(picked.choice, session.project?.chatModel?.effort)
   );

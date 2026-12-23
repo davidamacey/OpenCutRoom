@@ -5,11 +5,13 @@
   import type { Change } from '@scarlet/timeline';
   import {
     agentChoices,
+    nextChoice,
     runChoiceOf,
     selectChoice,
     type AgentChoice,
   } from '#lib/chat/agentChoices.js';
   import { chatThreads } from '#lib/chat/chatState.js';
+  import { defaultModel } from '#lib/chat/defaultModel.svelte.js';
   import { threadEntries } from '#lib/chat/messages.js';
   import { editorSession } from '#lib/editor/session.svelte.js';
   import { chatStore } from '#lib/editor/shared.js';
@@ -42,7 +44,13 @@
   const elsewhere = $derived(threads.find((t) => t.question && t.id !== selected));
 
   const choices = $derived(agentChoices(store.hosts));
-  const picked = $derived(selectChoice(choices, session.project?.chatModel));
+  const pinned = $derived(session.project?.chatModel);
+  const picked = $derived(nextChoice(choices, pinned));
+  const defaultKey = $derived(
+    defaultModel.choice
+      ? selectChoice(choices, undefined, defaultModel.choice).choice?.key
+      : undefined
+  );
   const effort = $derived(session.project?.chatModel?.effort);
   const run = $derived(picked.choice && runChoiceOf(picked.choice, effort));
 
@@ -209,10 +217,16 @@
     {:else}
       {#if picked.unavailable}
         <p class="text-meta text-warn-text">
-          This project’s model is unavailable. Choose another model.
+          {pinned
+            ? 'This project’s model is unavailable. Choose another model.'
+            : 'Your default model is not offered by the assistant. Choose a model.'}
+        </p>
+      {:else if !pinned && defaultModel.state === 'failed'}
+        <p class="text-meta text-warn-text">
+          Your default model could not be read. Choose a model.
         </p>
       {/if}
-      <ModelPicker {choices} selected={picked.choice} {effort} onchange={choose} />
+      <ModelPicker {choices} selected={picked.choice} {defaultKey} {effort} onchange={choose} />
     {/if}
   {/if}
 

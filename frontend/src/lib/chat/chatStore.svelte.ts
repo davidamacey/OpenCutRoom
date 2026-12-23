@@ -8,9 +8,12 @@ import {
   type WsEvent,
 } from '@scarlet/shared';
 import type { ChatModel } from '@scarlet/timeline';
+import type { AssistantView } from '#lib/api/generated/index.js';
+import { apiGet } from '#lib/api/http.js';
 import { engine, engineError } from '#lib/engine/client.js';
 import { engineEvents } from '#lib/engine/events.svelte.js';
 import { applyChatEvent, emptyChat, type ChatData } from './chatState.js';
+import { defaultModel } from './defaultModel.svelte.js';
 import { taskRequest, type RequestPlace } from './request.js';
 import { skillIdsFor } from './skillMenu.js';
 
@@ -44,6 +47,7 @@ export class ChatStore {
   async load(): Promise<void> {
     void this.#loadHosts();
     void this.#loadSkills();
+    void defaultModel.load(() => apiGet<AssistantView>('/assistant'));
     const read = ++this.#read;
     this.#pending ??= [];
     try {
