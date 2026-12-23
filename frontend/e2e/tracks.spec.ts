@@ -74,9 +74,12 @@ test('detaches the sound to its own track, unlinks it and links it again', async
   await expect.poll(links).toEqual([false, false]);
   await saved(page);
 
-  // Unlinked but still in sync: with Linked on, a click on the picture takes its sound with it.
+  // Unlinked, though still in sync: a click takes the picture alone, as in Final Cut.
   await page.keyboard.press('Escape');
   await clipBlock(page, await cut.clip('V1')).click();
+  await expect(clipBlock(page, await cut.clip('V1'))).toHaveAttribute('aria-pressed', 'true');
+  await expect(clipBlock(page, await cut.clip('A1'))).toHaveAttribute('aria-pressed', 'false');
+  await clipBlock(page, await cut.clip('A1')).click({ modifiers: ['Shift'] });
   await expect(clipBlock(page, await cut.clip('A1'))).toHaveAttribute('aria-pressed', 'true');
   await page.keyboard.press('Control+l');
   await expect.poll(links).toEqual([true, true]);

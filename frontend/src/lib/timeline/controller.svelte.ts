@@ -37,7 +37,7 @@ import {
   type Placement,
   type PlaceMode,
 } from './placement';
-import { detachSoundOps, expandWithLinkedClips, toggleLinkOps } from './linked';
+import { detachSoundOps, linkGroup, toggleLinkOps } from './linked';
 import { addMarkerOps, markerAt, markerBeside, type MarkerKind } from './markers';
 import { formatDb, formatPan } from './mix';
 import { historyStep, saveOps, type SaveResult, type TimelineEngine } from './save';
@@ -155,10 +155,7 @@ export class TimelineController {
 
   select(clipId: string, how: { additive?: boolean; alone?: boolean } = {}): void {
     if (!this.base) return;
-    const group =
-      this.linking && !how.alone
-        ? [...expandWithLinkedClips([clipId], this.base, this.fps)]
-        : [clipId];
+    const group = this.linking && !how.alone ? linkGroup(clipId, this.base) : [clipId];
     const current = this.session.selectedClipIds;
     this.selectedGap = null;
     if (!how.additive) this.session.selectedClipIds = group;

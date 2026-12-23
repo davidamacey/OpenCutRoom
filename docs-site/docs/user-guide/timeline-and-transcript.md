@@ -39,7 +39,8 @@ Lock, solo, mute and hide are the track's settings, not edits: undo and redo lea
 
 Picture and sound can be linked, so they move, split and trim together:
 
-- **Ctrl+L**, or the clip's right-click menu, links or unlinks them.
+- **Ctrl+L**, or the clip's right-click menu, links or unlinks them. With **Linked** on in the toolbar, a click selects
+  a clip with the clips linked to it; once unlinked, a click selects only the clip you click.
 - Hold **Alt** while dragging to move only one side.
 - **Sound apart** in the toolbar places new footage as a picture clip plus its linked sound on an audio track.
 - **Detach sound** in the clip menu splits a clip you have already placed.
