@@ -2,12 +2,13 @@
 # Add this file to COMPOSE_FILE and set CUTROOM_PUBLIC_URL (https://cutroom.home.<domain>) and
 # CUTROOM_GATE_SECRET_HOST_FILE. The port answers this computer only: there the password is the way back in.
 # Keep it the last file in COMPOSE_FILE: a later one could publish the port again or change what this one sets.
+# The gate makes one network per app, gate_<id>, which only its proxy and that app join: this app's is gate_opencutroom.
 services:
   app:
     ports: !override ["127.0.0.1:${CUTROOM_PORT:-5673}:5673"]
     networks:
       default:
-      homelab_gate:
+      gate:
     environment:
       CUTROOM_PUBLIC_URL: ${CUTROOM_PUBLIC_URL:?set it in .env to https://cutroom.home.<domain>}
       CUTROOM_GATE_SECRET_FILE: /run/secrets/cutroom_gate_secret
@@ -19,6 +20,6 @@ services:
         read_only: true
         bind: { create_host_path: false }
 networks:
-  homelab_gate:
+  gate:
     external: true
-    name: homelab_gate
+    name: gate_opencutroom

@@ -301,4 +301,8 @@ check_contains "a bind address is named" "port 5673 on 192.0.2.10" "$output"
 run COMPOSE_FILE=docker-compose.yml:docker-compose.gate.yml -- start
 check_contains "behind the gate it is this computer only" "http://127.0.0.1:5673" "$output"
 sed -i '/^CUTROOM_BIND_ADDR=/d' "$project/.env"
+
+# The gate overlay joins this app's own gate network and no other: one shared with other apps would answer their names.
+check "the gate overlay's only external network is gate_opencutroom" "gate_opencutroom" \
+    "$(sed -n '/^networks:/,$s/^    name: //p' "$ROOT/docker-compose.gate.yml")"
 finish

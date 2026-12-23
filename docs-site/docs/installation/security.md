@@ -38,11 +38,14 @@ To set it up:
 
 1. Put the gate's secret for this app in a file of 32 or more printable ASCII characters without spaces, mode 600, owned by user 1000. `secrets/` in the checkout is git-ignored.
 2. In `.env`, add `docker-compose.gate.yml` at the end of `COMPOSE_FILE` and set `CUTROOM_GATE_SECRET_HOST_FILE` to that file and `CUTROOM_PUBLIC_URL` to `https://cutroom.home.<domain>`.
-3. Point the gate at `opencutroom-app:5673` on the network `homelab_gate`, then run `./opencutroom.sh start`.
+3. In the gate, add the app with the id `opencutroom` and the upstream `opencutroom-app:5673` (the container name; it follows `COMPOSE_PROJECT_NAME`). The gate makes the network `gate_opencutroom` for it, which only the gate's proxy and this app join.
+4. Run `./opencutroom.sh start`.
+
+`docker-compose.gate.yml` joins that network and no other shared one: Docker answers a container's name on every network it joins, so on one gate network for all apps, one app could answer another's lookups.
 
 The app does not start if the secret file is missing, unreadable, too short or holds other characters, or if `CUTROOM_PASSWORD` is not set. It warns at start if other users can read the file.
 
-Anyone the gate lets through gets everything a password holder gets, so limit this app in the gate to the people you would give the password to. **Sign out** here does not end the gate's sign-in: sign out at the gate.
+Anyone the gate lets through gets everything a password holder gets, so limit this app in the gate to the people you would give the password to.
 
 ### The way back in
 

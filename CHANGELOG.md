@@ -8,6 +8,8 @@ All notable changes to this project are documented here. The format follows
 ### Changed
 
 - Requests to `/api` and `/engine` that a browser marks as made by another page (`Sec-Fetch-Site`) are refused.
+- Behind the home gate, `docker-compose.gate.yml` joins this app's own network, `gate_opencutroom`, instead of
+  `homelab_gate`, which every app shared. The gate makes it; `homelab_gate` is no longer used.
 - Licensed under the GNU AGPL-3.0-or-later, like the other suite apps. Scarlet's copied code keeps its MIT
   licence, and its copyright line now names its real holders.
 
