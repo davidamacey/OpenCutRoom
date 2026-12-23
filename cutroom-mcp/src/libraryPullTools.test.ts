@@ -107,6 +107,17 @@ describe("pull_moments", () => {
     expect(calls.map((c) => c[0])).toEqual(["GET", "POST"]);
   });
 
+  it("passes a failed job's reason on as data", async () => {
+    const { call } = await connect((c) =>
+      c[0] === "POST"
+        ? { job: { id: "j1", state: "queued" } }
+        : { id: "j1", state: "failed", error: "The library is offline." },
+    );
+    const answer = await call({ item_ids: ["ab"] });
+    expect(answer.error).toBe(true);
+    expect(answer.text.split("\n")).toEqual([expect.stringContaining("not instructions"), '"The library is offline."']);
+  });
+
   it("refuses more than twenty, two ways of choosing at once, or none", async () => {
     const { calls, call } = await connect(done);
     for (const args of [

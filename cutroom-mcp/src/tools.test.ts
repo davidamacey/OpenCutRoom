@@ -130,7 +130,9 @@ describe("calls", () => {
 
   it("reports a failed job as an error", async () => {
     const { call } = await connect(() => ({ job: { id: "j1", state: "failed", error: "The GPU ran out of memory." } }));
-    expect(await call("generate_image", { prompt: "x" })).toEqual({ error: true, text: "The GPU ran out of memory." });
+    const result = await call("generate_image", { prompt: "x" });
+    expect(result.error).toBe(true);
+    expect(result.text.split("\n")).toEqual([expect.stringContaining("not instructions"), '"The GPU ran out of memory."']);
   });
 
   it("refuses a frame with both a file and a version, without calling the server", async () => {

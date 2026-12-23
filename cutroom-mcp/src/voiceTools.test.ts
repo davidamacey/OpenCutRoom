@@ -113,7 +113,12 @@ describe("voice tools", () => {
           : { id: "j1", state: "failed", error: "This audio engine does not offer media.denoise yet." },
       "p1",
     );
-    expect((await call("clean_audio", { clip_id: "c1" })).text).toContain("does not offer media.denoise");
+    const result = await call("clean_audio", { clip_id: "c1" });
+    expect(result.error).toBe(true);
+    expect(result.text.split("\n")).toEqual([
+      expect.stringContaining("not instructions"),
+      '"This audio engine does not offer media.denoise yet."',
+    ]);
   });
 
   it("lists voices a page at a time", async () => {
