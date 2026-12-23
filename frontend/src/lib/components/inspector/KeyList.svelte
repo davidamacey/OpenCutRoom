@@ -1,0 +1,49 @@
+<!-- The keyframes of one property: when each is, what it holds, and a way to take it off. -->
+<script lang="ts">
+  import Icon from '#lib/components/ui/Icon.svelte';
+  import { formatTimestamp } from '#lib/format.js';
+
+  let {
+    keys,
+    label,
+    onremove,
+    eases,
+    onease,
+  }: {
+    keys: { time: number; text: string; ease?: unknown }[];
+    label: string;
+    onremove: (time: number) => void;
+    /** Given with `onease`, each key's curve can be chosen. */
+    eases?: readonly string[];
+    onease?: (time: number, ease: string) => void;
+  } = $props();
+</script>
+
+{#if keys.length}
+  <ul class="flex flex-col gap-1" aria-label={label}>
+    {#each keys as key (key.time)}
+      <li class="flex items-center gap-2 text-meta tabular-nums">
+        <span class="w-16 shrink-0 text-fg-2">{formatTimestamp(key.time)}</span>
+        <span class="min-w-0 flex-1 truncate">{key.text}</span>
+        {#if eases && onease && typeof key.ease === 'string'}
+          <select
+            class="select w-28 shrink-0"
+            aria-label="Curve after {formatTimestamp(key.time)}"
+            value={key.ease}
+            onchange={(e) => onease(key.time, e.currentTarget.value)}
+          >
+            {#each eases as ease (ease)}<option value={ease}>{ease}</option>{/each}
+          </select>
+        {/if}
+        <button
+          type="button"
+          class="btn-sm btn-ghost btn-icon"
+          aria-label="Remove the key at {formatTimestamp(key.time)}"
+          onclick={() => onremove(key.time)}
+        >
+          <Icon name="x" size={14} />
+        </button>
+      </li>
+    {/each}
+  </ul>
+{/if}

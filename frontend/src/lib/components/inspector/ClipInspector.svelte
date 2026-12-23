@@ -1,0 +1,82 @@
+<!--
+  Everything the selected clip can be given, without the chat: sound, picture, the transition into it, and captions.
+  Each change is saved to the engine as timeline ops and undone from the timeline's history.
+-->
+<script lang="ts">
+  import { onMount } from 'svelte';
+  import Tabs from '#lib/components/ui/Tabs.svelte';
+  import { editorSession } from '#lib/editor/session.svelte.js';
+  import { engine } from '#lib/engine/client.js';
+  import { formatTimestamp } from '#lib/format.js';
+  import { Inspector } from '#lib/inspector/inspector.svelte.js';
+  import CaptionSection from './CaptionSection.svelte';
+  import PictureSection from './PictureSection.svelte';
+  import SoundSection from './SoundSection.svelte';
+  import TransitionSection from './TransitionSection.svelte';
+
+  const inspector = new Inspector(editorSession(), engine);
+  const id = $props.id();
+
+  const TABS = [
+    { id: 'sound', label: 'Sound' },
+    { id: 'picture', label: 'Picture' },
+    { id: 'transition', label: 'Transition' },
+    { id: 'captions', label: 'Captions' },
+  ] as const;
+  let tab = $state<(typeof TABS)[number]['id']>('picture');
+
+  const placed = $derived(tab === 'captions' ? null : inspector.target(tab));
+
+  onMount(() => void inspector.loadLibrary());
+</script>
+
+<section aria-label="Inspector" class="flex h-full min-h-0 flex-col">
+  <Tabs
+    items={[...TABS]}
+    value={tab}
+    label="Inspector"
+    idPrefix={id}
+    onselect={(next) => (tab = next as typeof tab)}
+  />
+  <div
+    id="{id}-panel"
+    role="tabpanel"
+    aria-labelledby="{id}-tab-{tab}"
+    class="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3"
+  >
+    {#if inspector.session.error && !inspector.timeline.base}
+      <p class="text-meta text-danger-text" role="alert">{inspector.session.error}</p>
+    {/if}
+    {#if inspector.libraryError}
+      <p class="text-meta text-danger-text" role="alert">{inspector.libraryError}</p>
+    {/if}
+    {#if tab !== 'captions' && inspector.selected.length > 1}
+      <label>
+        <span class="label">{inspector.selected.length} clips selected. Editing</span>
+        <select
+          class="select"
+          value={placed?.clip.id ?? ''}
+          onchange={(e) => (inspector.picked = e.currentTarget.value)}
+        >
+          {#each inspector.selected as item (item.clip.id)}
+            <option value={item.clip.id}>
+              {item.track.name}: {inspector.timeline.media.get(item.clip.mediaId)?.name ??
+                item.clip.id}, {formatTimestamp(item.clip.timelineIn)}
+            </option>
+          {/each}
+        </select>
+      </label>
+    {/if}
+    {#key placed?.clip.id}
+      {#if tab === 'sound'}
+        <SoundSection {inspector} {placed} />
+      {:else if tab === 'picture'}
+        <PictureSection {inspector} {placed} />
+      {:else if tab === 'transition'}
+        <TransitionSection {inspector} {placed} />
+      {:else}
+        <CaptionSection {inspector} />
+      {/if}
+    {/key}
+  </div>
+</section>
