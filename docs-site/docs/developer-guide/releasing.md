@@ -37,23 +37,16 @@ and about 60 GB of free disk. Run it as user 1000, the container's user.
 
 ## 2. Version and changelog
 
-In one `chore(release): X.Y.Z` commit, put `X.Y.Z` in:
-
-- `VERSION`
-- `Cargo.toml` (`[workspace.package]`) and `apps/desktop/src-tauri/Cargo.toml`
-- `package.json` in `frontend/`, `cutroom-mcp/` and `docs-site/`
-- `OPENCUTROOM_VERSION` in `setup-opencutroom.sh`
-
-Then bring the lock files along:
-
 ```bash
-for d in frontend cutroom-mcp docs-site; do (cd "$d" && npm install --package-lock-only); done
-cargo update -w
-cargo update -w --manifest-path apps/desktop/src-tauri/Cargo.toml
+scripts/release/bump_version.sh X.Y.Z
+tests/shell/test_version.sh
+git commit -am "chore(release): X.Y.Z"
 ```
 
-Move the `[Unreleased]` entries of `CHANGELOG.md` under `[X.Y.Z] - date` (Keep a Changelog) and update the compare
-links at its end. `tests/shell/test_version.sh` keeps the version files equal. Run the round on this commit.
+`bump_version.sh` writes `X.Y.Z` into `VERSION` and into every file that repeats it
+([the release number](development.md#the-release-number)), moves the `[Unreleased]` entries of `CHANGELOG.md` under
+`[X.Y.Z] - date` (Keep a Changelog) and writes the compare links. It resolves no lock file again and commits nothing.
+Run the round on the commit you make.
 
 ## 3. Tag, image and desktop packages
 
