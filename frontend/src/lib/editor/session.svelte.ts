@@ -19,8 +19,11 @@ export interface TimeRange {
 
 export class EditorSession {
   readonly projectId: string;
-  project = $state<Project | null>(null);
-  timeline = $state<Timeline | null>(null);
+  // Raw: each read replaces them whole and nothing changes them in place. A deep proxy would make every property of
+  // every clip its own signal on first read, for each panel that walks the timeline.
+  // https://svelte.dev/docs/svelte/$state#$state.raw
+  project = $state.raw<Project | null>(null);
+  timeline = $state.raw<Timeline | null>(null);
   /** The engine confirmed frame-aligned playback windows. */
   playbackWindows = $state(false);
   error = $state<string | null>(null);

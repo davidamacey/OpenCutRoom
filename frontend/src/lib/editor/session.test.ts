@@ -33,6 +33,16 @@ beforeEach(() => {
 });
 
 describe('EditorSession', () => {
+  it('keeps the timeline and project as read, not wrapped in a deep state proxy', async () => {
+    const timeline = { version: 'v1', tracks: [{ id: 't', clips: [{ id: 'c' }] }] };
+    const project = { id: 'p', media: [] };
+    workspace.mockResolvedValue({ project, timeline } as never);
+    const session = new EditorSession('p');
+    await session.refresh();
+    expect(session.timeline).toBe(timeline);
+    expect(session.project).toBe(project);
+  });
+
   it.each(['project.updated', 'media.removed', 'project.subscribed'])(
     'reads the workspace again on %s of its own project only',
     async (type) => {
