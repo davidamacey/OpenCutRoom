@@ -2,7 +2,29 @@
 
 ## Timeline
 
-The timeline has video, caption and audio tracks. Drag clips to move them, or change the drag tool to ripple, roll, slip or slide. Split, delete, snap and zoom from the toolbar. Undo and redo step through the project's version history.
+The timeline has video, caption and audio tracks. Pick a tool, then drag:
+
+- **Select:** move clips and trim their edges.
+- **Ripple:** trim an edge and move everything after it.
+- **Roll:** move a cut between two clips.
+- **Slip:** show other footage in the same place.
+- **Slide:** move a clip between its neighbours.
+
+The preview shows the result as you drag. Split, delete, snap and zoom from the toolbar. Undo and redo step through
+the project's version history.
+
+Each track header has these controls:
+
+- **Lock:** a locked track's clips can't be edited, and edits that would change them are refused.
+- **Solo, mute and hide.**
+- **Mix:** a level from silent to +24 dB, and pan.
+
+Picture and sound can be linked, so they move, split and trim together:
+
+- **Ctrl+L**, or the clip's right-click menu, links or unlinks them.
+- Hold **Alt** while dragging to move only one side.
+- **Sound apart** in the toolbar places new footage as a picture clip plus its linked sound on an audio track.
+- **Detach sound** in the clip menu splits a clip you have already placed.
 
 | Key | Action |
 | --- | --- |
@@ -10,14 +32,22 @@ The timeline has video, caption and audio tracks. Drag clips to move them, or ch
 | J, K, L | shuttle back, stop, forward |
 | Left, Right | step |
 | Home, End | go to the start or end |
-| B | split at the playhead |
+| V, B, N, Y, U | tools: select, ripple, roll, slip, slide |
+| C, Ctrl+K | split at the playhead |
+| [, ] | trim the start or end to the playhead |
+| Q, W | ripple trim the start or end to the playhead |
 | I, O | mark in and out |
-| X | clear the marked range |
+| X | clear the marks |
+| , | insert the source at the playhead, pushing the rest later |
+| . | overwrite at the playhead |
+| E | append the source to the end of its track |
 | Delete | delete, leaving a gap |
 | Shift+Delete | delete and close the gap |
-| N | snapping on or off |
+| Ctrl+L | link or unlink the selected clips |
+| S | snapping on or off |
 | +, - | zoom |
 | Ctrl+Z, Ctrl+Shift+Z | undo, redo |
+| ? | all keys |
 
 On macOS, use Command in place of Ctrl.
 

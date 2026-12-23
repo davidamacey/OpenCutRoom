@@ -1,6 +1,14 @@
 import { applyOps, clipEnd, type Timeline, type TimelineOp } from '@scarlet/timeline';
 import { describe, expect, it } from 'vitest';
-import { STILL_SECONDS, destination, dropStart, placeOps, sourceSpan, trackEnd } from './placement';
+import {
+  STILL_SECONDS,
+  destination,
+  dropStart,
+  placeOps,
+  soundDestination,
+  sourceSpan,
+  trackEnd,
+} from './placement';
 import { asset, media, timeline, track } from './testFixtures';
 
 /** Every clip after the ops as [mediaId, timelineIn, end, sourceIn], track by track. */
@@ -50,6 +58,18 @@ describe('destination', () => {
     expect(destination(tl, talk, 'a1')).toBeNull();
   });
 
+  it('passes over a locked track', () => {
+    const locked = timeline([{ ...track('v1', 'video'), locked: true }, track('v2', 'video')]);
+    expect(destination(locked, talk, undefined)).toEqual({ trackId: 'v2' });
+  });
+
+  it('puts detached sound on the first audio track free there, else a new one', () => {
+    expect(soundDestination(tl, { start: 30, end: 32 })).toEqual({ trackId: 'a1' });
+    expect(soundDestination(tl, { start: 2, end: 4 })).toMatchObject({
+      create: { kind: 'audio', name: 'Audio 2' },
+    });
+  });
+
   it('makes a track when the timeline has none of that kind', () => {
     const target = destination(timeline([track('a1', 'audio')]), talk, undefined);
     expect(target).toMatchObject({ create: { kind: 'video', clips: [] } });
@@ -60,13 +80,16 @@ describe('placeOps', () => {
   const span = { sourceIn: 30, sourceOut: 32 };
 
   it('overwrites: the new clip replaces what was there, nothing moves', () => {
-    const { ops } = placeOps(tl, {
+    const { ops, clipId } = placeOps(tl, {
       asset: talk,
       span,
       at: 3,
       mode: 'overwrite',
       target: { trackId: 'v1' },
     });
+    expect(ops).toEqual([
+      { op: 'overwriteClip', trackId: 'v1', clip: expect.objectContaining({ id: clipId }) },
+    ]);
     expect(after(tl, ops)).toEqual({
       v1: [
         ['m1', 0, 3, 0],
@@ -85,6 +108,9 @@ describe('placeOps', () => {
       mode: 'insert',
       target: { trackId: 'v1' },
     });
+    expect(ops).toEqual([
+      { op: 'insertClip', trackId: 'v1', clip: expect.anything(), trackIds: ['v1'] },
+    ]);
     expect(after(tl, ops)).toEqual({
       v1: [
         ['m1', 0, 2, 0],
@@ -108,6 +134,62 @@ describe('placeOps', () => {
     expect(ops[0]).toMatchObject({ op: 'addTrack' });
     const made = applyOps(timeline([]), ops).tracks[0]!;
     expect(made.clips.map((c) => [c.id, c.timelineIn, clipEnd(c)])).toEqual([[clipId, 0, 5]]);
+  });
+
+  it('leaves a locked track out of an insert', () => {
+    const held = timeline([tl.tracks[0], { ...track('a2', 'audio'), locked: true }]);
+    const { ops } = placeOps(held, {
+      asset: talk,
+      span,
+      at: 2,
+      mode: 'insert',
+      target: { trackId: 'v1' },
+    });
+    expect(ops[0]).toMatchObject({ op: 'insertClip', trackIds: ['v1'] });
+  });
+
+  it('puts the sound of footage on its own track, linked to the silent picture', () => {
+    const { ops, clipId } = placeOps(tl, {
+      asset: talk,
+      span,
+      at: 30,
+      mode: 'overwrite',
+      target: { trackId: 'v1' },
+      sound: { trackId: 'a1' },
+    });
+    const out = applyOps(tl, ops);
+    const picture = out.tracks[0].clips.find((c) => c.id === clipId)!;
+    const sound = out.tracks[1].clips.find((c) => c.kind === 'media' && c.mediaId === 'talk')!;
+    expect(picture).toMatchObject({ volume: 0, timelineIn: 30 });
+    expect(sound).toMatchObject({ volume: 1, timelineIn: 30, sourceIn: 30, sourceOut: 32 });
+    expect(picture.link).toBeTruthy();
+    expect(sound.link).toBe(picture.link);
+  });
+
+  it('inserts picture and sound together, opening the gap on both tracks', () => {
+    const { ops } = placeOps(tl, {
+      asset: talk,
+      span,
+      at: 2,
+      mode: 'insert',
+      target: { trackId: 'v1' },
+      sound: { create: track('a9', 'audio') },
+    });
+    expect(ops.map((o) => o.op)).toEqual(['addTrack', 'insertClip', 'overwriteClip']);
+    const out = applyOps(tl, ops);
+    expect(out.tracks.find((t) => t.id === 'a9')?.clips.map((c) => c.timelineIn)).toEqual([2]);
+  });
+
+  it('places a sound file or a still as one clip, with or without a sound track asked for', () => {
+    const one = placeOps(tl, {
+      asset: still,
+      span,
+      at: 30,
+      mode: 'overwrite',
+      target: { trackId: 'v1' },
+      sound: { trackId: 'a1' },
+    });
+    expect(one.ops).toHaveLength(1);
   });
 
   it('appends after the last clip of the track', () => {

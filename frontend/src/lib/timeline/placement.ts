@@ -1,16 +1,19 @@
 // Putting a source on the timeline by hand: Insert, Overwrite, Append and a drop from the media bin. Every placement's
-// ops are built in `placeOps`, from ops the engine accepts today (addTrack, rippleInsertGap, the overlap trims, addClip).
-// Scarlet is to gain native insert and overwrite ops; when it does, only `placeOps` changes.
+// ops are built in `placeOps`, as the engine's three-point edits (insertClip, overwriteClip: Scarlet trimOps.ts).
 import {
   clipEnd,
+  detachedAudioClip,
   makeMediaClip,
+  newId,
   type MediaAsset,
+  type MediaClip,
+  type TimeRange,
   type Timeline,
   type TimelineOp,
   type Track,
 } from '@scarlet/timeline';
 import { newTrack, type TrackTarget } from './edits';
-import { EPSILON, resolveOverlaps, rippleTrackIds } from './overlap';
+import { EPSILON, rippleTrackIds } from './overlap';
 import { snapClipMove } from './snap';
 
 export type PlaceMode = 'insert' | 'overwrite';
@@ -36,6 +39,8 @@ export interface Placement {
   at: number;
   mode: PlaceMode;
   target: TrackTarget;
+  /** Where footage's sound goes on its own, linked to its silent picture; absent, the picture clip plays it. */
+  sound?: TrackTarget;
 }
 
 /** The marked stretch of a source, the whole file without marks, or a still's set time; null when it is empty. */
@@ -53,8 +58,8 @@ export const trackKindFor = (asset: MediaAsset): Track['kind'] =>
   asset.kind === 'audio' ? 'audio' : 'video';
 
 /**
- * Where a source goes: the track asked for when it is of the right kind (null when it is not), else the first track
- * of that kind, else a new one.
+ * Where a source goes: the track asked for when it is of the right kind (null when it is not), else the first unlocked
+ * track of that kind, else a new one.
  */
 export function destination(
   timeline: Timeline,
@@ -66,10 +71,23 @@ export function destination(
     const asked = timeline.tracks.find((t) => t.id === trackId);
     return asked && asked.kind === kind ? { trackId } : null;
   }
-  const first = timeline.tracks.find((t) => t.kind === kind);
+  const first = timeline.tracks.find((t) => t.kind === kind && !t.locked);
   return first
     ? { trackId: first.id }
     : { create: newTrack(kind, kind === 'audio' ? 'Audio 1' : 'Video 1') };
+}
+
+/** Where detached sound goes: the first unlocked audio track with nothing playing over `range`, else a new one. */
+export function soundDestination(timeline: Timeline, range: TimeRange): TrackTarget {
+  const free = timeline.tracks.find(
+    (t) =>
+      t.kind === 'audio' &&
+      !t.locked &&
+      !t.clips.some((c) => c.timelineIn < range.end - EPSILON && clipEnd(c) > range.start + EPSILON)
+  );
+  if (free) return { trackId: free.id };
+  const count = timeline.tracks.filter((t) => t.kind === 'audio').length;
+  return { create: newTrack('audio', `Audio ${count + 1}`) };
 }
 
 const targetTrack = (timeline: Timeline, target: TrackTarget): Track | undefined =>
@@ -81,37 +99,46 @@ export function trackEnd(timeline: Timeline, target: TrackTarget): number {
   return clips.reduce((end, c) => Math.max(end, clipEnd(c)), 0);
 }
 
+const trackIdOf = (target: TrackTarget): string =>
+  'create' in target ? target.create.id : target.trackId;
+
 /**
- * The ops that put `span` of a source on the timeline at `at`. Overwrite trims or removes what the new clip lands
- * on and moves nothing. Insert opens a gap first, splitting the clip there: on the target track, and on every track
- * with nothing playing across that point (a music bed across it stays whole, as ripple edits leave it).
+ * The ops that put `span` of a source on the timeline at `at`. Overwrite lays the clip over what is there, which is
+ * trimmed or split around it, and moves nothing. Insert opens a gap the clip's length on the target track and on every
+ * unlocked track with nothing playing across that point (a music bed across it stays whole, as ripple edits leave it),
+ * and lays the clip in it. With `sound`, footage with sound goes as a silent picture and its sound on that track,
+ * linked as one shot.
  */
 export function placeOps(
   timeline: Timeline,
   placement: Placement
 ): { ops: TimelineOp[]; clipId: string } {
-  const { asset, span, at, mode, target } = placement;
-  const duration = span.sourceOut - span.sourceIn;
-  const clip = makeMediaClip(asset.id, span.sourceIn, span.sourceOut, at);
+  const { asset, span, at, mode, target, sound } = placement;
+  const picture = makeMediaClip(asset.id, span.sourceIn, span.sourceOut, at);
   const ops: TimelineOp[] = [];
   if ('create' in target) ops.push({ op: 'addTrack', track: target.create });
-  const trackId = 'create' in target ? target.create.id : target.trackId;
-  if (mode === 'insert') {
-    const others = rippleTrackIds(timeline.tracks, { start: at, end: at }, new Set());
-    ops.push({
-      op: 'rippleInsertGap',
-      at,
-      duration,
-      trackIds: [...new Set([trackId, ...others])],
+  const lay: { trackId: string; clip: MediaClip }[] = [
+    { trackId: trackIdOf(target), clip: picture },
+  ];
+  if (sound && asset.kind === 'video' && asset.hasAudio) {
+    if ('create' in sound) ops.push({ op: 'addTrack', track: sound.create });
+    const link = newId('link');
+    lay[0].clip = { ...picture, volume: 0, link };
+    lay.push({
+      trackId: trackIdOf(sound),
+      clip: { ...detachedAudioClip(picture, newId('clip')), link },
     });
-  } else {
-    const track = targetTrack(timeline, target);
-    if (track && !('create' in target)) {
-      ops.push(...resolveOverlaps(track, { start: at, end: at + duration }, new Set()));
-    }
   }
-  ops.push({ op: 'addClip', trackId, clip });
-  return { ops, clipId: clip.id };
+  if (mode === 'insert') {
+    const [first, ...rest] = lay;
+    const others = rippleTrackIds(timeline.tracks, { start: at, end: at }, new Set());
+    const trackIds = [...new Set([...lay.map((l) => l.trackId), ...others])];
+    ops.push({ op: 'insertClip', trackId: first.trackId, clip: first.clip, trackIds });
+    for (const l of rest) ops.push({ op: 'overwriteClip', trackId: l.trackId, clip: l.clip });
+  } else {
+    for (const l of lay) ops.push({ op: 'overwriteClip', trackId: l.trackId, clip: l.clip });
+  }
+  return { ops, clipId: picture.id };
 }
 
 /**

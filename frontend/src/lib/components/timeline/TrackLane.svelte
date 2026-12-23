@@ -89,6 +89,14 @@
     ></button>
   {/each}
   {#each clips as clip (clip.id)}
-    <ClipBlock {clip} kind={lane.kind} laneId={lane.id} {controller} {waveforms} {frameUrl} />
+    <ClipBlock
+      {clip}
+      kind={lane.kind}
+      laneId={lane.id}
+      locked={!!lane.track?.locked}
+      {controller}
+      {waveforms}
+      {frameUrl}
+    />
   {/each}
 </div>

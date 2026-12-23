@@ -20,7 +20,7 @@ export type TrackTarget = { trackId: string } | { create: Track };
 
 const allClips = (timeline: Timeline): Clip[] => timeline.tracks.flatMap((t) => t.clips);
 
-/** Cut at `time`: the selected clips playing there or, when none is, every clip playing there. */
+/** Cut at `time`: the selected clips playing there or, when none is, every clip playing there on an unlocked track. */
 export function splitOps(
   timeline: Timeline,
   selected: readonly string[],
@@ -28,10 +28,11 @@ export function splitOps(
   fps: number
 ): TimelineOp[] {
   const margin = 0.5 / fps;
-  const under = allClips(timeline).filter(
-    (c) => c.timelineIn + margin < time && clipEnd(c) - margin > time
+  const open = timeline.tracks.filter((t) => !t.locked).flatMap((t) => t.clips);
+  const under = open.filter((c) => c.timelineIn + margin < time && clipEnd(c) - margin > time);
+  const picked = allClips(timeline).filter(
+    (c) => selected.includes(c.id) && c.timelineIn + margin < time && clipEnd(c) - margin > time
   );
-  const picked = under.filter((c) => selected.includes(c.id));
   return (picked.length ? picked : under).map((c) => ({
     op: 'splitClip',
     clipId: c.id,
@@ -50,7 +51,7 @@ export function removeOps(timeline: Timeline, ids: readonly string[]): TimelineO
 /**
  * Remove time and close it up. With clips selected: the stretches they play, on their own tracks and on tracks with
  * nothing across the stretch, so a music bed, a title above or the A-roll under B-roll is not cut. With none selected:
- * the marked range, from every track.
+ * the marked range, from every track that is not locked.
  */
 export function rippleDeleteOps(
   timeline: Timeline,
@@ -59,9 +60,11 @@ export function rippleDeleteOps(
 ): TimelineOp[] {
   const picked = allClips(timeline).filter((c) => ids.includes(c.id));
   if (!picked.length) {
-    return range && range.end - range.start > EPSILON
-      ? [{ op: 'rippleDelete', start: range.start, end: range.end }]
-      : [];
+    if (!range || range.end - range.start <= EPSILON) return [];
+    // A locked track keeps its time; the others close up.
+    const open = timeline.tracks.filter((t) => !t.locked).map((t) => t.id);
+    const trackIds = open.length < timeline.tracks.length ? { trackIds: open } : {};
+    return [{ op: 'rippleDelete', start: range.start, end: range.end, ...trackIds }];
   }
   const own = new Set(picked.map((c) => c.id));
   // Last first, so the earlier stretches are still where they were.

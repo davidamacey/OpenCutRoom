@@ -9,7 +9,7 @@
 
   const GROUPS: { title: string; items: readonly Pick<Shortcut, 'keys' | 'label'>[] }[] = [
     { title: 'Playing', items: PLAYER_SHORTCUTS },
-    ...(['Edit', 'Marks and placing', 'View'] as const).map((group) => ({
+    ...(['Tools', 'Edit', 'Marks and placing', 'View'] as const).map((group) => ({
       title: group,
       items: TIMELINE_SHORTCUTS.filter((s) => s.group === group),
     })),
@@ -36,6 +36,8 @@
   </div>
   <p class="mt-4 text-caption text-fg-3">
     The timeline's keys work with focus in the timeline or the player, or on the page. Drag a file
-    from the media bin onto a track to overwrite there; hold Ctrl or Cmd to insert.
+    from the media bin onto a track to overwrite there; hold Ctrl or Cmd to insert. Hold Alt as you
+    press a linked clip to select, move or trim that side alone; right-click a clip to link, unlink
+    or detach its sound.
   </p>
 </Modal>

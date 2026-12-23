@@ -1,0 +1,141 @@
+<!--
+  The clip menu, opened by a right click or the menu key on a clip: link and unlink, detach sound, split and delete.
+  The ARIA menu pattern, as ui/Menu.svelte has it, opened at a point instead of under a button.
+  https://www.w3.org/WAI/ARIA/apg/patterns/menu/
+-->
+<script lang="ts">
+  import { findClipLocation } from '@scarlet/timeline';
+  import Kbd from '#lib/components/ui/Kbd.svelte';
+  import type { TimelineController } from '#lib/timeline/controller.svelte.js';
+  import { detachSoundOps } from '#lib/timeline/linked.js';
+
+  let { controller }: { controller: TimelineController } = $props();
+
+  interface Item {
+    id: string;
+    label: string;
+    combo?: string;
+    disabled?: boolean;
+    run: () => void;
+  }
+
+  let root = $state<HTMLDivElement>();
+  const menu = $derived(controller.menu);
+  const selected = $derived(controller.session.selectedClipIds);
+  const base = $derived(controller.base);
+  const linked = $derived(
+    !!base && selected.some((id) => findClipLocation(base, id)?.clip.link !== undefined)
+  );
+  const tracks = $derived(
+    new Set(base ? selected.map((id) => findClipLocation(base, id)?.track.id) : []).size
+  );
+  const items: Item[] = $derived(
+    menu && base
+      ? [
+          {
+            id: 'link',
+            label: linked ? 'Unlink' : 'Link',
+            combo: 'ctrl+l',
+            disabled: !linked && tracks < 2,
+            run: () => void controller.toggleLink(),
+          },
+          ...(detachSoundOps(base, menu.clipId, controller.media).length
+            ? [
+                {
+                  id: 'detach',
+                  label: 'Detach sound to its own track',
+                  run: () => void controller.detachSound(menu.clipId),
+                },
+              ]
+            : []),
+          {
+            id: 'split',
+            label: 'Split at the playhead',
+            combo: 'c',
+            run: () => void controller.run('blade'),
+          },
+          {
+            id: 'delete',
+            label: 'Delete, leaving the gap',
+            combo: 'delete',
+            run: () => void controller.run('lift'),
+          },
+          {
+            id: 'ripple',
+            label: 'Delete and close up',
+            combo: 'shift+delete',
+            run: () => void controller.run('rippleDelete'),
+          },
+        ]
+      : []
+  );
+
+  function close() {
+    controller.menu = null;
+  }
+
+  function focusFirst(node: HTMLElement) {
+    queueMicrotask(() =>
+      node.querySelector<HTMLElement>('[role="menuitem"]:not([disabled])')?.focus()
+    );
+  }
+
+  function onkeydown(e: KeyboardEvent) {
+    // The menu's keys are its own, not the timeline's.
+    e.stopPropagation();
+    if (e.key === 'Escape' || e.key === 'Tab') {
+      e.preventDefault();
+      close();
+      return;
+    }
+    const els = Array.from(
+      root?.querySelectorAll<HTMLElement>('[role="menuitem"]:not([disabled])') ?? []
+    );
+    const at = els.indexOf(document.activeElement as HTMLElement);
+    const next = {
+      ArrowDown: (at + 1) % els.length,
+      ArrowUp: (at - 1 + els.length) % els.length,
+      Home: 0,
+      End: els.length - 1,
+    }[e.key];
+    if (next === undefined || !els.length) return;
+    e.preventDefault();
+    els[next].focus();
+  }
+
+  function outside(e: Event) {
+    if (menu && root && !root.contains(e.target as Node)) close();
+  }
+</script>
+
+<svelte:window onpointerdown={outside} onblur={close} />
+
+{#if menu && items.length}
+  <div
+    bind:this={root}
+    role="menu"
+    tabindex="-1"
+    aria-label="Clip"
+    class="fixed z-40 w-64 rounded-card border border-line bg-surface-3 py-1 shadow-e3"
+    style:left="{Math.min(menu.x, window.innerWidth - 264)}px"
+    style:top="{Math.min(menu.y, window.innerHeight - 40 * items.length - 16)}px"
+    {onkeydown}
+    {@attach focusFirst}
+  >
+    {#each items as item (item.id)}
+      <button
+        type="button"
+        role="menuitem"
+        class="flex min-h-9 w-full items-center justify-between gap-2 px-3 py-1.5 text-left text-body hover:bg-surface-2 focus-visible:bg-surface-2 disabled:opacity-50"
+        disabled={item.disabled}
+        onclick={() => {
+          close();
+          item.run();
+        }}
+      >
+        <span>{item.label}</span>
+        {#if item.combo}<Kbd combo={item.combo} />{/if}
+      </button>
+    {/each}
+  </div>
+{/if}

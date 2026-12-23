@@ -26,17 +26,19 @@ import {
   destination,
   dropStart,
   placeOps,
+  soundDestination,
   sourceSpan,
   trackEnd,
   trackKindFor,
   type Placement,
   type PlaceMode,
 } from './placement';
-import { expandWithLinkedClips } from './linked';
+import { detachSoundOps, expandWithLinkedClips, toggleLinkOps } from './linked';
+import { formatDb, formatPan } from './mix';
 import { historyStep, saveOps, type SaveResult, type TimelineEngine } from './save';
 import { snapPoints } from './snap';
 import { MAX_SRT_BYTES, parseSrt } from './srt';
-import { mediaById, type EditContext } from './trim';
+import { mediaById, toPlayheadOps, type Edge, type EditContext } from './trim';
 import { lanes, zoomAround, type Lane } from './view';
 
 export type ControllerEngine = TimelineEngine;
@@ -45,6 +47,31 @@ export type ControllerEngine = TimelineEngine;
 const DRAG_SLOP_PX = 3;
 /** Drawn past both sides of the view, so a short scroll shows no blank clips. */
 const OVERSCAN_PX = 300;
+
+const TOOL_KEYS: Partial<Record<Command, Tool>> = {
+  toolSelect: 'select',
+  toolRipple: 'ripple',
+  toolRoll: 'roll',
+  toolSlip: 'slip',
+  toolSlide: 'slide',
+};
+
+/** The keyboard trims to the playhead: which edge, and whether the rest moves up. */
+const PLAYHEAD_TRIMS: Partial<Record<Command, { edge: Edge; ripple: boolean; label: string }>> = {
+  trimHead: { edge: 'head', ripple: false, label: 'Trim the start to the playhead' },
+  trimTail: { edge: 'tail', ripple: false, label: 'Trim the end to the playhead' },
+  rippleTrimHead: { edge: 'head', ripple: true, label: 'Ripple trim the start to the playhead' },
+  rippleTrimTail: { edge: 'tail', ripple: true, label: 'Ripple trim the end to the playhead' },
+};
+
+type TrackSwitch = 'muted' | 'hidden' | 'locked' | 'solo';
+/** What a switch's history entry says, turned off and on. */
+const SWITCH_WORDS: Record<TrackSwitch, [string, string]> = {
+  muted: ['Unmute', 'Mute'],
+  hidden: ['Show', 'Hide'],
+  locked: ['Unlock', 'Lock'],
+  solo: ['Unsolo', 'Solo'],
+};
 
 interface Drag {
   gesture: Gesture;
@@ -61,6 +88,8 @@ export class TimelineController {
   tool = $state<Tool>('select');
   snapping = $state(true);
   linking = $state(true);
+  /** Footage with sound is placed as a silent picture and its sound on an audio track, linked. */
+  soundApart = $state(false);
   busy = $state(false);
   dragging = $state(false);
   snapLine = $state<number | null>(null);
@@ -73,6 +102,8 @@ export class TimelineController {
   mediaDrag = $state<string | null>(null);
   dropGhost = $state.raw<{ laneId: string; start: number; end: number } | null>(null);
   shortcutsOpen = $state(false);
+  /** The clip menu open at a point of the page. */
+  menu = $state.raw<{ clipId: string; x: number; y: number } | null>(null);
   #drag: Drag | null = null;
 
   readonly session: EditorSession;
@@ -128,6 +159,25 @@ export class TimelineController {
 
   async run(command: Command): Promise<void> {
     const { session, base } = this;
+    const tool = TOOL_KEYS[command];
+    if (tool) {
+      this.tool = tool;
+      return;
+    }
+    const trim = PLAYHEAD_TRIMS[command];
+    if (trim) {
+      if (!base) return;
+      const ops = toPlayheadOps(
+        this.#context(base),
+        session.selectedClipIds,
+        session.playhead,
+        trim.edge,
+        trim.ripple
+      );
+      if (!ops.length) toast.info('No clip under the playhead to trim.');
+      else await this.commit(ops, trim.label);
+      return;
+    }
     switch (command) {
       case 'blade':
         if (base) {
@@ -164,6 +214,8 @@ export class TimelineController {
         if (session.sourceMediaId) session.source.clearMarks(session.sourceMediaId);
         else session.range = null;
         return;
+      case 'toggleLink':
+        return this.toggleLink();
       case 'insert':
       case 'overwrite':
       case 'append':
@@ -265,6 +317,11 @@ export class TimelineController {
       this.select(clipId, how);
     }
     if (this.busy || !this.session.selectedClipIds.includes(clipId)) return;
+    const track = this.base && findClipLocation(this.base, clipId)?.track;
+    if (track?.locked) {
+      toast.info(`${track.name} is locked: unlock it to edit its clips.`);
+      return;
+    }
     this.#drag = {
       gesture: { tool: this.tool, zone, clipId, ids: [...this.session.selectedClipIds] },
       x,
@@ -316,7 +373,17 @@ export class TimelineController {
       snapping
     );
     this.snapLine = drag.result.snapLine;
-    this.preview = drag.result.ops.length ? replayOnCopy(base, drag.result.ops) : null;
+    this.preview = this.#previewOf(base, drag.result.ops);
+  }
+
+  /** The edit's result to show while dragging; none while the engine would refuse it, which the save then says. */
+  #previewOf(base: Timeline, ops: TimelineOp[]): Timeline | null {
+    if (!ops.length) return null;
+    try {
+      return replayOnCopy(base, ops);
+    } catch {
+      return null;
+    }
   }
 
   async endDrag(): Promise<void> {
@@ -378,8 +445,16 @@ export class TimelineController {
       at,
       target,
       mode: mode === 'append' ? 'overwrite' : mode,
+      ...this.#sound(base, at, span.sourceOut - span.sourceIn),
     };
     return this.#place(placement, mode === 'append' ? 'Append' : undefined);
+  }
+
+  /** With sound placed apart, the audio track it goes on. */
+  #sound(base: Timeline, at: number, duration: number): Pick<Placement, 'sound'> {
+    return this.soundApart
+      ? { sound: soundDestination(base, { start: at, end: at + duration }) }
+      : {};
   }
 
   /** Save a placement, select the new clip and move the playhead to its end, as editors expect after an edit. */
@@ -389,8 +464,7 @@ export class TimelineController {
     const { ops, clipId } = placeOps(base, placement);
     const said = verb ?? (placement.mode === 'insert' ? 'Insert' : 'Overwrite with');
     if (!(await this.commit(ops, `${said} ${placement.asset.name}`))) return false;
-    this.session.selectedClipIds = [clipId];
-    this.selectedGap = null;
+    this.select(clipId);
     const { span, at } = placement;
     this.session.seek(at + span.sourceOut - span.sourceIn);
     return true;
@@ -422,7 +496,8 @@ export class TimelineController {
     const target: TrackTarget = lane.track
       ? { trackId: lane.track.id }
       : { create: newTrack(lane.kind, lane.name) };
-    return { placement: { asset, span, at, target }, snapLine };
+    const duration = span.sourceOut - span.sourceIn;
+    return { placement: { asset, span, at, target, ...this.#sound(base, at, duration) }, snapLine };
   }
 
   /** Show where the dragged file would land; false where it cannot be dropped. */
@@ -460,13 +535,49 @@ export class TimelineController {
     if (this.base) await this.commit(captionImportOps(this.base, cues), 'Import captions');
   }
 
-  async toggleTrack(track: Track, field: 'muted' | 'hidden'): Promise<void> {
-    const op: TimelineOp = {
-      op: 'updateTrack',
-      trackId: track.id,
-      patch: { [field]: !track[field] },
-    };
-    const change = field === 'muted' ? ['Unmute', 'Mute'] : ['Show', 'Hide'];
-    await this.commit([op], `${change[track[field] ? 0 : 1]} ${track.name}`);
+  async toggleTrack(track: Track, field: TrackSwitch): Promise<void> {
+    const on = !!track[field];
+    const op: TimelineOp = { op: 'updateTrack', trackId: track.id, patch: { [field]: !on } };
+    await this.commit([op], `${SWITCH_WORDS[field][on ? 0 : 1]} ${track.name}`);
+  }
+
+  /** Set a track's level (a linear gain) or pan. The engine allows both on a locked track. */
+  async mixTrack(track: Track, patch: { volume: number } | { pan: number }): Promise<void> {
+    const said =
+      'volume' in patch
+        ? `Set the level of ${track.name} to ${formatDb(patch.volume)}`
+        : `Pan ${track.name} ${formatPan(patch.pan)}`;
+    await this.commit([{ op: 'updateTrack', trackId: track.id, patch }], said);
+  }
+
+  /** Ctrl+L: link the selected clips as one shot, or unlink them. */
+  async toggleLink(): Promise<void> {
+    const base = this.base;
+    if (!base) return;
+    const ops = toggleLinkOps(base, this.session.selectedClipIds);
+    if (!ops.length) {
+      toast.info('Select clips on two tracks or more to link them.');
+      return;
+    }
+    const linking = ops[0].op === 'updateClip' && ops[0].patch.link !== null;
+    await this.commit(ops, linking ? 'Link clips' : 'Unlink clips');
+  }
+
+  /** Put a picture's sound on an audio track of its own, linked to it. */
+  async detachSound(clipId: string): Promise<void> {
+    const base = this.base;
+    if (!base) return;
+    const ops = detachSoundOps(base, clipId, this.media);
+    if (!ops.length) {
+      toast.info('This clip has no sound of its own to detach.');
+      return;
+    }
+    if (await this.commit(ops, 'Detach sound')) this.select(clipId);
+  }
+
+  /** Open the clip menu at a point; the clip pressed joins the selection unless it is in it already. */
+  openMenu(clipId: string, x: number, y: number): void {
+    if (!this.session.selectedClipIds.includes(clipId)) this.select(clipId);
+    this.menu = { clipId, x, y };
   }
 }

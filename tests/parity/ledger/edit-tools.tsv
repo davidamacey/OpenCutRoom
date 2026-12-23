@@ -1,0 +1,2 @@
+# Parity ledger rows of the edit-tools lane. <test id><TAB><replacement id or reason>
+frontend/src/lib/components/timeline/Timeline.test.ts::splits at the playhead on B	frontend/src/lib/components/timeline/Timeline.test.ts::splits at the playhead on C (B is the ripple tool now, as in Premiere Pro; C and Ctrl+K split)

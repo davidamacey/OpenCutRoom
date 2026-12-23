@@ -7,6 +7,7 @@ import {
   type TimelineOp,
 } from '@scarlet/timeline';
 import { moveOps, type TrackTarget } from './edits';
+import { apartFrom } from './linked';
 import { snapClipMove, snapToEdge } from './snap';
 import { rippleTrimOps, rollOps, slideOps, slipOps, trimOps, type EditContext } from './trim';
 
@@ -41,7 +42,21 @@ export interface DragResult {
   label: string;
 }
 
+/**
+ * The ops of a drag, as the engine's own edits: rippleTrim, rollEdit, slipClip and slideClip, a trim as an updateClip
+ * and a move as moveClip. A linked clip left out of the selection stays where it is (`apartFrom`).
+ */
 export function dragOps(
+  ctx: EditContext,
+  gesture: Gesture,
+  drop: Drop,
+  snapping: Snapping | null
+): DragResult {
+  const result = toolOps(ctx, gesture, drop, snapping);
+  return { ...result, ops: apartFrom(ctx.timeline, gesture.ids, result.ops) };
+}
+
+function toolOps(
   ctx: EditContext,
   gesture: Gesture,
   drop: Drop,
