@@ -1,17 +1,32 @@
 #!/bin/bash
 # OpenCutRoom setup: writes .env (with a new password), makes the data and media folders, checks Docker, the GPU, the
-# disk and the suite network, then pulls or builds the image. Run it from a clone. The flow follows the sibling apps'
-# setup-openaudio.sh. Options: ./setup-opencutroom.sh --help
+# disk and the suite network, then pulls or builds the image. Run it from a clone, or as the one-line installer in
+# README.md, which fetches the compose files and scripts and uses the published image. The one-liner works only once
+# the release's tag and image are published. The flow follows the sibling apps' setup-openaudio.sh.
+# Options and environment variables: ./setup-opencutroom.sh --help
 set -euo pipefail
 
-cd "$(dirname "${BASH_SOURCE[0]}")"
-[[ -f docker-compose.yml && -f .env.example && -f scripts/common.sh ]] \
-    || {
-        echo "run this from a clone of https://github.com/davidamacey/OpenCutRoom" >&2
-        exit 1
-    }
-# shellcheck source=scripts/common.sh
-source scripts/common.sh
+# The release these files belong to; tests/shell/test_setup.sh keeps it equal to VERSION. The one-line installer
+# fetches the files of this tag.
+OPENCUTROOM_VERSION="0.0.1"
+# Empty when bash reads this script from stdin, as the one-line installer does.
+SCRIPT_PATH="${BASH_SOURCE[0]:-}"
+RAW_BASE="${OPENCUTROOM_RAW_BASE:-https://raw.githubusercontent.com/davidamacey/OpenCutRoom/v$OPENCUTROOM_VERSION}"
+# What an install without a clone needs: the compose files it may use, what they read from this folder, the scripts.
+STANDALONE_FILES=(
+    scripts/common.sh
+    docker-compose.yml
+    docker-compose.prod.yml
+    docker-compose.gpu.yml
+    docker-compose.suite.yml
+    docker-compose.audio.yml
+    docker-compose.openwebui.yml
+    docker/seccomp.json
+    .env.example
+    VERSION
+    opencutroom.sh
+    setup-opencutroom.sh
+)
 
 # The containers run as this user.
 APP_UID=1000
@@ -27,11 +42,12 @@ MODE="" # empty (keep .env's; a new .env uses the published image), build, prod 
 usage() {
     cat << 'EOF'
 Usage: ./setup-opencutroom.sh [options]
+The one-line installer (README.md) takes the same options after `bash -s --`.
 
 Without a mode a new .env uses the published image of VERSION, and an existing .env keeps its mode.
-  --build          build the image from this checkout
+  --build          build the image from this checkout (needs a clone)
   --prod           use the published image of VERSION
-  --dev            development: debug logs, the page and skills served from this checkout
+  --dev            development: debug logs, the page and skills served from this checkout (needs a clone)
 
   --yes            answer yes to every question (no prompts)
   --env-only       write .env and the folders, then stop (no Docker needed)
@@ -40,6 +56,8 @@ Without a mode a new .env uses the published image of VERSION, and an existing .
 Any setting of .env.example that is set in the environment is written to .env, for example:
   CUTROOM_DATA_DIR=/srv/opencutroom CUTROOM_MEDIA_DIR=/srv/footage ./setup-opencutroom.sh --yes
 
+The one-line installer also reads OPENCUTROOM_DIR (the install folder, default ./opencutroom) and
+OPENCUTROOM_RAW_BASE (where the files are fetched from; default the release tag of this installer).
 MIN_FREE_GB (default 20) is the free space below which setup warns.
 
 .env is created once. Running setup again keeps it and only fills what is still missing. The password is never
@@ -75,6 +93,64 @@ parse_args() {
                 ;;
         esac
     done
+}
+
+# The sources the image is built from: a clone has them, a one-line install does not.
+has_source() {
+    [[ -f Dockerfile ]]
+}
+
+need_source() {
+    echo "--$MODE needs the source: git clone https://github.com/davidamacey/OpenCutRoom" \
+        "and run ./setup-opencutroom.sh --$MODE there." >&2
+    exit 1
+}
+
+# fetch RELATIVE_PATH: download through a .part file, so a broken transfer leaves nothing behind.
+fetch() {
+    local path="$1"
+    [[ "$path" != */* ]] || mkdir -p "${path%/*}"
+    if ! curl -fsSL --retry 3 --connect-timeout 10 --max-time 120 -o "$path.part" "$RAW_BASE/$path"; then
+        rm -f "$path.part"
+        echo "could not download $RAW_BASE/$path" >&2
+        exit 1
+    fi
+    mv "$path.part" "$path"
+}
+
+download_files() {
+    local target="${OPENCUTROOM_DIR:-./opencutroom}" path
+    command -v curl > /dev/null 2>&1 || {
+        echo "curl is required" >&2
+        exit 1
+    }
+    mkdir -p "$target"
+    cd "$target"
+    echo "Downloading OpenCutRoom into $PWD" >&2
+    for path in "${STANDALONE_FILES[@]}"; do
+        fetch "$path"
+    done
+    chmod +x opencutroom.sh setup-opencutroom.sh
+}
+
+# Go to the project folder, fetching the files first when there is no clone, and load the shared functions.
+locate_project() {
+    local here="" folder=.
+    if [[ -n "$SCRIPT_PATH" ]]; then
+        [[ "$SCRIPT_PATH" != */* ]] || folder="${SCRIPT_PATH%/*}"
+        here="$(cd "${folder:-/}" && pwd)"
+    fi
+    if [[ -n "$here" && -f "$here/docker-compose.yml" && -f "$here/scripts/common.sh" ]]; then
+        cd "$here"
+        if [[ "$MODE" == build || "$MODE" == dev ]] && ! has_source; then
+            need_source
+        fi
+    else
+        [[ "$MODE" != build && "$MODE" != dev ]] || need_source
+        download_files
+    fi
+    # shellcheck source=scripts/common.sh
+    source scripts/common.sh
 }
 
 # Every setting .env.example names, also the commented-out optional ones.
@@ -260,7 +336,12 @@ pull_missing_image() {
         log_info "./opencutroom.sh start pulls it."
     elif ! docker compose pull; then
         log_error "Could not pull $image. Release $VERSION may not be published yet."
-        log_info "Build the image from this checkout instead: ./setup-opencutroom.sh --build"
+        if has_source; then
+            log_info "Build the image from this checkout instead: ./setup-opencutroom.sh --build"
+        else
+            log_info "Build the image from source instead: git clone https://github.com/davidamacey/OpenCutRoom"
+            log_info "then, in that folder: ./setup-opencutroom.sh --build"
+        fi
         exit 1
     fi
 }
@@ -282,6 +363,7 @@ setup_image() {
 
 main() {
     parse_args "$@"
+    locate_project
     setup_env
     setup_folders
     check_disk

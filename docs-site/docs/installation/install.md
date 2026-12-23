@@ -1,6 +1,21 @@
 # Install with Docker
 
-## With the setup script
+## With the one-line installer
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/davidamacey/OpenCutRoom/v0.0.1/setup-opencutroom.sh | bash
+cd opencutroom
+./opencutroom.sh start
+```
+
+The line downloads `setup-opencutroom.sh` of one release and runs it. It needs `curl`, and it downloads the release's compose files and scripts into `./opencutroom`, then runs the steps below and pulls the published image. It works from the first release on; none is published yet, so for now [install from a clone](#from-a-clone).
+
+- Options go after `bash -s --`, for example `| bash -s -- --yes`.
+- `OPENCUTROOM_DIR` names another install folder. Put it before `bash`: `curl -fsSL … | OPENCUTROOM_DIR=/srv/opencutroom-app bash`.
+- `OPENCUTROOM_RAW_BASE` names where the files are downloaded from, for a mirror or a test. The default is the release tag of the installer.
+- `--build` and `--dev` are refused: an install without a clone has no source to build from.
+
+## From a clone
 
 ```bash
 git clone https://github.com/davidamacey/OpenCutRoom.git
@@ -10,6 +25,8 @@ cd OpenCutRoom
 ```
 
 Leave `--build` out to use the published image of the checkout's `VERSION` (from the first release).
+
+## What setup does
 
 `./setup-opencutroom.sh`:
 
@@ -24,9 +41,9 @@ Leave `--build` out to use the published image of the checkout's `VERSION` (from
 
 | Option | Does |
 | --- | --- |
-| `--build` | build the image from this checkout |
+| `--build` | build the image from this checkout (needs a clone) |
 | `--prod` | use the published image of `VERSION` (the default for a new `.env`) |
-| `--dev` | development: debug logs, the page and skills from this checkout |
+| `--dev` | development: debug logs, the page and skills from this checkout (needs a clone) |
 | `--yes` | answer yes to every question |
 | `--env-only` | write `.env` and the folders, then stop; Docker is not needed |
 | `--new-password` | replace `CUTROOM_PASSWORD` |

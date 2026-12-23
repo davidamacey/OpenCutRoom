@@ -1,6 +1,16 @@
 # Quick start
 
-You need Linux x86_64 with Docker Engine and the Compose plugin, and `git`. See [requirements](../installation/requirements.md).
+You need Linux x86_64 with Docker Engine and the Compose plugin. See [requirements](../installation/requirements.md).
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/davidamacey/OpenCutRoom/v0.0.1/setup-opencutroom.sh | bash
+cd opencutroom
+./opencutroom.sh start
+```
+
+Setup writes `.env` with a generated password, makes the data and footage folders, and pulls the published image. Press Enter to take each default; `| bash -s -- --yes` answers every question for you.
+
+The one-liner works from the first release on. No release is published yet, so for now clone and build the image (this needs `git`):
 
 ```bash
 git clone https://github.com/davidamacey/OpenCutRoom.git
@@ -8,8 +18,6 @@ cd OpenCutRoom
 ./setup-opencutroom.sh --build
 ./opencutroom.sh start
 ```
-
-Setup writes `.env` with a generated password, makes the data and footage folders, and builds the image (no release is published yet; without `--build` it pulls the published image). Press Enter to take each default. `--yes` answers every question for you.
 
 When `start` returns, open `http://127.0.0.1:5673` and sign in with `CUTROOM_PASSWORD` from `.env`.
 

@@ -1,5 +1,6 @@
 #!/bin/bash
-# setup-opencutroom.sh on a copy of the project: a fake docker, no network, no prompts.
+# setup-opencutroom.sh on a copy of the project, and as the one-liner from a file:// base: a fake docker, no
+# network, no prompts.
 set -euo pipefail
 # shellcheck source=tests/shell/lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -27,12 +28,15 @@ FAKE
 chmod +x "$tmp/bin/docker"
 project="$tmp/project"
 project_copy "$project"
+# A clone has the sources; the one-liner's install does not.
+: > "$project/Dockerfile"
 env_file="$project/.env"
 version="$(cat "$ROOT/VERSION")"
 
 # Nothing of the developer's own settings reaches the runs.
 unset COMPOSE_FILE COMPOSE_PROJECT_NAME CUTROOM_PASSWORD CUTROOM_PASSWORD_FILE CUTROOM_DATA_DIR CUTROOM_MEDIA_DIR \
-    CUTROOM_SUITE_NETWORK CUTROOM_GPU NO_GPU DOCKER_NETWORKS MIN_FREE_GB DOCKER_IMAGES DOCKER_PULL_FAIL VERSION
+    CUTROOM_SUITE_NETWORK CUTROOM_GPU NO_GPU DOCKER_NETWORKS MIN_FREE_GB DOCKER_IMAGES DOCKER_PULL_FAIL VERSION \
+    OPENCUTROOM_DIR OPENCUTROOM_RAW_BASE
 
 # setup [VAR=VALUE...] -- [OPTIONS...]: a run with --yes; sets $status and $output (stdout and stderr).
 setup() {
@@ -144,6 +148,114 @@ setup NO_GPU=1 DOCKER_PULL_FAIL=1 --
 check "a failed pull fails setup" 1 "$status"
 check_contains "and names the image" "davidamacey/opencutroom:$version" "$output"
 check_contains "and offers the build" "--build" "$output"
+
+# The one-liner: the script arrives on stdin and fetches the files from OPENCUTROOM_RAW_BASE.
+standalone=()
+while read -r path; do
+    standalone+=("$path")
+done < <(awk '/^STANDALONE_FILES=\(/ { f = 1; next } f && /^\)/ { exit } f { print $1 }' "$ROOT/setup-opencutroom.sh")
+for path in "${standalone[@]}"; do
+    mkdir -p "$(dirname "$project/$path")"
+    cp "$ROOT/$path" "$project/$path"
+done
+check "the installer's version is VERSION" "$version" \
+    "$(sed -n 's/^OPENCUTROOM_VERSION="\(.*\)"$/\1/p' "$ROOT/setup-opencutroom.sh")"
+rm -f "$env_file"
+mkdir -p "$tmp/cwd"
+
+# piped FOLDER [VAR=VALUE...] -- [OPTIONS...]: bash reads the installer from stdin in FOLDER; sets $status and $output.
+piped() {
+    local folder="$1" vars=()
+    shift
+    while [[ "$1" != -- ]]; do
+        vars+=("$1")
+        shift
+    done
+    shift
+    : > "$DOCKER_LOG"
+    status=0
+    output="$(cd "$folder" && env NO_GPU=1 OPENCUTROOM_RAW_BASE="file://$project" "${vars[@]}" bash -s -- "$@" \
+        2>&1 < "$ROOT/setup-opencutroom.sh")" || status=$?
+}
+
+for mode in --build --dev; do
+    piped "$tmp/cwd" -- --yes --env-only "$mode"
+    check "the one-liner refuses $mode: it has no source" 1 "$status"
+    check_contains "and says to clone ($mode)" "git clone" "$output"
+    check "before anything is downloaded ($mode)" no "$([[ -e "$tmp/cwd/opencutroom" ]] && echo yes || echo no)"
+done
+
+# From inside a clone, which it must leave alone.
+piped "$project" OPENCUTROOM_DIR="$tmp/install" -- --yes --env-only
+check "the one-liner succeeds from a file:// base" 0 "$status"
+check "it leaves the folder it was run from alone" no "$([[ -e "$env_file" ]] && echo yes || echo no)"
+missing=""
+for path in "${standalone[@]}"; do
+    cmp -s "$ROOT/$path" "$tmp/install/$path" || missing+="$path "
+done
+check "every standalone file is there" "" "$missing"
+check "the list is not empty" yes "$( ((${#standalone[@]} > 0)) && echo yes || echo no)"
+# What the fetched compose files mount from the project folder came with them.
+for path in $(sed -n 's/.*"seccomp:\([^"]*\)".*/\1/p' "$ROOT/docker-compose.yml"); do
+    check "the profile $path is there" yes "$([[ -f "$tmp/install/$path" ]] && echo yes)"
+done
+for path in docker-compose.{,prod.,gpu.,suite.,audio.,openwebui.}yml .env.example VERSION; do
+    check "it fetches $path" yes "$([[ -f "$tmp/install/$path" ]] && echo yes)"
+done
+check "it fetches the management script" yes "$([[ -x "$tmp/install/opencutroom.sh" ]] && echo yes)"
+check "and the setup script, to change settings later" yes \
+    "$([[ -x "$tmp/install/setup-opencutroom.sh" ]] && echo yes)"
+check "it uses the published image" docker-compose.yml:docker-compose.prod.yml \
+    "$(get_env_value COMPOSE_FILE "$tmp/install/.env")"
+
+installed_password="$(get_env_value CUTROOM_PASSWORD "$tmp/install/.env")"
+piped "$tmp/cwd" OPENCUTROOM_DIR="$tmp/install" -- --yes
+check "a second one-liner run succeeds" 0 "$status"
+check "and keeps the password" "$installed_password" "$(get_env_value CUTROOM_PASSWORD "$tmp/install/.env")"
+check_contains "and pulls the image" "compose pull" "$(cat "$DOCKER_LOG")"
+piped "$tmp/cwd" OPENCUTROOM_DIR="$tmp/install" DOCKER_PULL_FAIL=1 -- --yes
+check_contains "a failed pull without source says to clone" "git clone" "$output"
+status=0
+output="$(bash "$tmp/install/setup-opencutroom.sh" --yes --env-only --build 2>&1 < /dev/null)" || status=$?
+check "the installed copy refuses --build too" 1 "$status"
+check "and leaves .env as it was" docker-compose.yml:docker-compose.prod.yml \
+    "$(get_env_value COMPOSE_FILE "$tmp/install/.env")"
+
+piped "$tmp/cwd" -- --yes --env-only
+check "without OPENCUTROOM_DIR it installs into ./opencutroom" yes \
+    "$([[ -f "$tmp/cwd/opencutroom/.env" ]] && echo yes)"
+piped "$tmp/cwd" -- --help
+check "--help works from the one-liner" 0 "$status"
+check_contains "and names the install folder setting" OPENCUTROOM_DIR "$output"
+
+# Without OPENCUTROOM_RAW_BASE the files come from the release tag, never from a branch.
+mkdir -p "$tmp/offline"
+cat > "$tmp/offline/curl" << 'FAKE'
+#!/bin/bash
+# A transfer that breaks off: part of the file is written to the -o target.
+printf '%s\n' "${@: -1}" >> "$CURL_LOG"
+while (($# > 1)); do
+    [[ "$1" != -o ]] || echo half > "$2"
+    shift
+done
+exit 22
+FAKE
+chmod +x "$tmp/offline/curl"
+status=0
+output="$(cd "$tmp/cwd" && CURL_LOG="$tmp/curl.log" PATH="$tmp/offline:$PATH" OPENCUTROOM_DIR="$tmp/install2" \
+    bash -s -- --yes --env-only 2>&1 < "$ROOT/setup-opencutroom.sh")" || status=$?
+check "an install that cannot download fails" 1 "$status"
+check_contains "and says what could not be fetched" "could not download https://" "$output"
+check "the files are fetched from the tag" \
+    "https://raw.githubusercontent.com/davidamacey/OpenCutRoom/v$version/${standalone[0]:-}" \
+    "$(head -n 1 "$tmp/curl.log" 2> /dev/null)"
+check "and nothing half-fetched is left" "" "$(find "$tmp/install2" -type f 2> /dev/null)"
+
+# Every documented one-liner names the same tag.
+urls="$(cd "$ROOT" \
+    && grep -rhoE 'raw\.githubusercontent\.com/davidamacey/OpenCutRoom/[^/ ]+/' README.md docs-site/docs | sort -u)" || urls="none found"
+check "the documented installer URLs name the tag" \
+    "raw.githubusercontent.com/davidamacey/OpenCutRoom/v$version/" "$urls"
 
 # The disk check.
 setup NO_GPU=1 MIN_FREE_GB=100000000 -- --env-only
