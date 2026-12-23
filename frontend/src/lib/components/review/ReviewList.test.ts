@@ -44,7 +44,8 @@ beforeEach(() => {
   };
 });
 
-const cards = (el: Element) => [...el.querySelectorAll('article h3')].map((h) => h.textContent);
+const cards = (el: Element) =>
+  [...el.querySelectorAll('article h3')].map((h) => h.textContent?.trim());
 const count = (el: Element) => el.querySelector('#review-tab-done')!.textContent;
 
 describe('ReviewList', () => {
@@ -59,5 +60,70 @@ describe('ReviewList', () => {
     fake.chat = { loading: true, data: { tasks: [], events: {}, changes: [] } };
     const el = mountUi(ReviewList as never);
     expect(cards(el)).toEqual([]);
+  });
+
+  it('shows the message that asked for the edit, not the one that opened the chat', () => {
+    const first = 'Describe this project, then suggest one cut. Do not change the timeline.';
+    const second = 'Remove the short pause after his opening "Hi".';
+    const asked = (id: string, instruction: string) => ({
+      id,
+      instruction,
+      context: {},
+      createdBy: { type: 'human', name: 'Sam' },
+    });
+    fake.review.items = [
+      item({
+        itemType: 'staged_call',
+        section: 'done',
+        changeId: 'chg_ai',
+        threadId: 'tsk_1',
+        threadTitle: first,
+        label: 'Cut a pause',
+      }),
+    ];
+    fake.chat = {
+      loading: false,
+      data: {
+        tasks: [asked('tsk_1', first), asked('tsk_2', second)],
+        events: {},
+        changes: [change('chg_ai', { taskId: 'tsk_2' })],
+      },
+    };
+    const card = mountUi(ReviewList as never).querySelector('article')!;
+    expect(card.textContent).toContain(second);
+    expect(card.textContent).not.toContain('Do not change the timeline');
+  });
+
+  it('heads a waiting question with the message it is about', () => {
+    fake.review.tab = 'needs_review';
+    fake.review.items = [
+      item({
+        itemType: 'question',
+        status: 'needs_answer',
+        changeId: undefined,
+        taskId: 'tsk_2',
+        threadTitle: 'The first message',
+        label: 'The first message',
+        question: 'Which take?',
+      }),
+    ];
+    fake.chat = {
+      loading: false,
+      data: {
+        tasks: [
+          {
+            id: 'tsk_2',
+            instruction: 'Use the better take',
+            context: {},
+            createdBy: { type: 'human' },
+          },
+        ],
+        events: {},
+        changes: [],
+      },
+    };
+    const el = mountUi(ReviewList as never);
+    expect(cards(el)).toEqual(['Use the better take']);
+    expect(el.textContent).not.toContain('The first message');
   });
 });
