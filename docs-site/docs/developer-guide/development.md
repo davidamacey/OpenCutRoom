@@ -23,4 +23,5 @@ The script needs Docker, the frontend's `npm install`, Playwright's Chromium (`c
 | `E2E_IMAGE_VERSION` | Use the built image with this tag and skip the build. Without it the script builds the tag `e2e`. |
 | `E2E_ASSISTANT`, `E2E_HEARTH` | `1` adds the specs that need a language model or Hearth, and the matching Compose file. |
 | `E2E_ENV_FILE` | The env file those two read (default `.env`). Docker Compose reads it; the script does not. |
+| `CUTROOM_SUITE_NETWORK` | The Docker network Hearth is on, for `E2E_HEARTH=1` (default `open-suite`). |
 | `E2E_CHANNEL` | `chrome` uses an installed Chrome instead of Playwright's Chromium. |

@@ -31,11 +31,13 @@ check_host() {
     fi
 }
 
-# What Compose would otherwise take from the calling shell in place of the files written below.
+# What Compose would otherwise take from the calling shell in place of the files written below. The suite network
+# stays: it names a Docker network of this host, for E2E_HEARTH=1.
 clear_shell_settings() {
     local name
     for name in $(compgen -e); do
         case "$name" in
+            CUTROOM_SUITE_NETWORK) ;;
             CUTROOM_* | COMPOSE_* | VERSION) unset "$name" ;;
         esac
     done
