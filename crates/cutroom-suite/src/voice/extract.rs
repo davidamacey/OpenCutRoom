@@ -13,7 +13,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::VoiceError;
 
-const TIMEOUT: Duration = Duration::from_mins(30);
+const TIMEOUT: Duration = Duration::from_secs(1800);
 
 /// Which audio of the file to take.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

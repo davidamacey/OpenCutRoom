@@ -23,7 +23,7 @@ pub(crate) async fn patch(
     State(state): State<AppState>,
     Json(patch): Json<SettingsPatch>,
 ) -> ApiResult<Json<SettingsView>> {
-    let settings = Settings::apply(&state.store, &state.config, patch).await?;
-    state.settings_changed.notify_one();
+    Settings::apply(&state.store, &state.config, patch).await?;
+    let settings = state.reload_settings().await?;
     Ok(Json(settings.view(&state.config)))
 }

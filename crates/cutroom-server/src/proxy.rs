@@ -9,9 +9,10 @@
 
 use std::time::Duration;
 
+use axum::body::{Body, Bytes};
 use axum::extract::ws::{self, WebSocket, WebSocketUpgrade};
 use axum::extract::{Request, State};
-use axum::http::{HeaderValue, StatusCode, Uri, header};
+use axum::http::{HeaderValue, Method, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use cutroom_engine::{EngineReady, forward};
 use futures_util::{SinkExt, StreamExt};
@@ -20,6 +21,7 @@ use tokio_tungstenite::tungstenite::{self, protocol::CloseFrame};
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 
 use crate::error::ApiError;
+use crate::import_guard;
 use crate::state::AppState;
 
 /// Most WebSocket connections proxied at once.
@@ -44,11 +46,60 @@ fn engine_headers(ready: &EngineReady, from: &axum::http::HeaderMap) -> Option<a
     Some(headers)
 }
 
+/// Reads a write's body far enough to see whether it is JSON (the engine parses JSON whatever the content type says,
+/// `apps/server/src/routes/util.ts` `jsonBody`). A JSON body is read whole and refused when it names a file outside
+/// the import folders (review D2); anything else (a multipart upload) streams on untouched.
+async fn checked_body(state: &AppState, body: Body) -> Result<Body, Response> {
+    let mut stream = body.into_data_stream();
+    let mut head: Vec<Bytes> = Vec::new();
+    let mut seen = 0_usize;
+    let json = loop {
+        let Some(chunk) = stream.next().await else { break import_guard::starts_json(&head.concat()).unwrap_or(false) };
+        let chunk = chunk.map_err(|_| ApiError::invalid("The request body broke off.").into_response())?;
+        seen += chunk.len();
+        head.push(chunk);
+        if let Some(json) = import_guard::starts_json(&head.concat()) {
+            break json;
+        }
+        if seen > import_guard::BODY_MAX {
+            break false;
+        }
+    };
+    if !json {
+        let rest = futures_util::stream::iter(head.into_iter().map(Ok::<_, axum::Error>)).chain(stream);
+        return Ok(Body::from_stream(rest));
+    }
+    let mut bytes = head.concat();
+    while let Some(chunk) = stream.next().await {
+        let chunk = chunk.map_err(|_| ApiError::invalid("The request body broke off.").into_response())?;
+        if bytes.len() + chunk.len() > import_guard::BODY_MAX {
+            return Err(
+                ApiError::new(StatusCode::PAYLOAD_TOO_LARGE, "too_large", "That request is too large.").into_response()
+            );
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    let roots = import_guard::import_roots(&state.config.media_roots, &state.config.data_dir);
+    if let Some(path) = import_guard::refused_path(&bytes, &roots).await {
+        tracing::warn!(path = %path, "refused an engine request naming a file outside the media folders");
+        return Err(ApiError::forbidden("Only files in the media folders can be imported.").into_response());
+    }
+    Ok(Body::from(bytes))
+}
+
 /// Forwards an HTTP request to the engine.
 pub async fn engine_http(State(state): State<AppState>, req: Request) -> Response {
     let Some(ready) = state.engine.ready() else { return ApiError::engine_starting().into_response() };
     let url = engine_target(&ready, req.uri());
     let (parts, body) = req.into_parts();
+    let body = if matches!(parts.method, Method::POST | Method::PUT | Method::PATCH | Method::DELETE) {
+        match checked_body(&state, body).await {
+            Ok(body) => body,
+            Err(refused) => return refused,
+        }
+    } else {
+        body
+    };
     let Some(headers) = engine_headers(&ready, &parts.headers) else {
         return ApiError::internal(&"engine token is not a header value").into_response();
     };

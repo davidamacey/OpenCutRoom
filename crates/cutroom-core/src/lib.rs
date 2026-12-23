@@ -13,6 +13,7 @@ pub mod config;
 pub mod error;
 pub mod jobs;
 pub mod page;
+pub mod paths;
 pub mod settings;
 pub mod store;
 mod time;

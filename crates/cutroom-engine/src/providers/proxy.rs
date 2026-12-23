@@ -1,0 +1,102 @@
+//! The modalities proxy: a loopback address the assistant host reaches the local model through, offered to it as LM
+//! Studio. It forwards every request to [`Providers::local_model`] as it is set now, and adds `input_modalities` to
+//! each model of `GET /v1/models` that lists none, so a vLLM model that takes pictures is offered the picture tools
+//! (the owner's web host did the same: Scarlet `feat/web-host`, `webhost/serve.mjs`, `SCARLET_LOCAL_INPUTS`).
+
+use axum::Router;
+use axum::body::Body;
+use axum::extract::{Request, State};
+use axum::http::{Method, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use serde_json::Value;
+
+use super::{LocalModelTarget, ModelInput, Providers};
+use crate::forward;
+
+/// Largest model list read to rewrite.
+const LIST_MAX: usize = 4 * 1024 * 1024;
+
+#[derive(Clone)]
+struct Proxy {
+    providers: Providers,
+    http: reqwest::Client,
+}
+
+/// The proxy's routes; serve them on a loopback listener and give its address as `ProvidersOptions::local_proxy`.
+/// `http` should bound silence, not length (a model's answer streams for minutes).
+pub fn model_proxy(providers: Providers, http: reqwest::Client) -> Router {
+    Router::new().fallback(forward_request).with_state(Proxy { providers, http })
+}
+
+fn inputs(target: &LocalModelTarget) -> Value {
+    Value::from(
+        target
+            .inputs
+            .iter()
+            .map(|i| match i {
+                ModelInput::Text => "text",
+                ModelInput::Image => "image",
+            })
+            .collect::<Vec<_>>(),
+    )
+}
+
+/// The model list with `input_modalities` filled in where the server left it out.
+fn with_inputs(mut list: Value, target: &LocalModelTarget) -> Value {
+    if let Some(models) = list.get_mut("data").and_then(Value::as_array_mut) {
+        for model in models.iter_mut().filter_map(Value::as_object_mut) {
+            model.entry("input_modalities").or_insert_with(|| inputs(target));
+        }
+    }
+    list
+}
+
+async fn forward_request(State(proxy): State<Proxy>, request: Request) -> Response {
+    let Some(target) = proxy.providers.local_model() else {
+        return (StatusCode::SERVICE_UNAVAILABLE, "No local model is set up.").into_response();
+    };
+    let path = request.uri().path_and_query().map_or("/", |p| p.as_str()).to_owned();
+    let list = request.method() == Method::GET && request.uri().path() == "/v1/models";
+    let (parts, body) = request.into_parts();
+    let headers = forward::request_headers(&parts.headers, &[]);
+    let url = format!("{}{path}", target.url.trim_end_matches('/'));
+    let reply = match forward::send(&proxy.http, parts.method, &url, headers, body).await {
+        Ok(reply) => reply,
+        Err(error) => {
+            tracing::warn!(%error, "the local model did not answer");
+            return StatusCode::BAD_GATEWAY.into_response();
+        }
+    };
+    if !list || reply.status() != StatusCode::OK {
+        return forward::response(reply);
+    }
+    let Ok(bytes) = reply.bytes().await else { return StatusCode::BAD_GATEWAY.into_response() };
+    if bytes.len() > LIST_MAX {
+        return StatusCode::BAD_GATEWAY.into_response();
+    }
+    match serde_json::from_slice::<Value>(&bytes) {
+        Ok(models) => {
+            ([(header::CONTENT_TYPE, "application/json")], Body::from(with_inputs(models, &target).to_string()))
+                .into_response()
+        }
+        Err(_) => ([(header::CONTENT_TYPE, "application/json")], Body::from(bytes)).into_response(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn models_without_inputs_get_the_configured_ones() {
+        let target =
+            LocalModelTarget { url: "http://gpu:8000".into(), inputs: vec![ModelInput::Text, ModelInput::Image] };
+        let list = json!({"data": [{"id": "glimmer"}, {"id": "own", "input_modalities": ["text"]}]});
+        let out = with_inputs(list, &target);
+        assert_eq!(out["data"][0]["input_modalities"], json!(["text", "image"]));
+        assert_eq!(out["data"][1]["input_modalities"], json!(["text"]));
+        assert_eq!(with_inputs(json!({"error": "x"}), &target), json!({"error": "x"}));
+    }
+}

@@ -72,21 +72,45 @@ async fn harness(desktop: bool) -> Harness {
     std::fs::create_dir_all(&static_dir).unwrap();
     std::fs::write(static_dir.join("index.html"), "<!doctype html><title>cutroom</title>").unwrap();
     let data = dir.path().join("data").display().to_string();
+    let media = dir.path().join("media");
+    std::fs::create_dir_all(&media).unwrap();
+    std::fs::write(media.join("clip.mov"), b"footage").unwrap();
+    let media = media.display().to_string();
     let static_path = static_dir.display().to_string();
     let config = Config::from_lookup(|k| match k {
         "CUTROOM_PASSWORD" if !desktop => Some(PASSWORD.into()),
         "CUTROOM_ACCESS_TOKEN" if desktop => Some("desk-token".into()),
         "CUTROOM_DATA" => Some(data.clone()),
+        "CUTROOM_MEDIA_ROOTS" => Some(media.clone()),
         "CUTROOM_STATIC" => Some(static_path.clone()),
         _ => None,
     })
     .unwrap();
     let store = Store::open(&config.database_path()).await.unwrap();
     let jobs = Jobs::start(store.clone(), 8).await.unwrap();
+    crate::wire::register_jobs(&jobs);
     let (engine_tx, engine_rx) = watch::channel(EngineStatus::Starting);
     let engine = EngineHandle::from_receiver(engine_rx);
     let http = reqwest::Client::builder().no_proxy().build().unwrap();
+    let providers = cutroom_engine::providers::Providers::open(cutroom_engine::providers::ProvidersOptions {
+        dir: config.data_dir.join("ai"),
+        agent_json: config.agent_home.join("agent.json"),
+        claude_program: dir.path().join("no-claude"),
+        mode: cutroom_engine::providers::Mode::Web,
+        seed: cutroom_engine::providers::Seed::default(),
+        local_proxy: None,
+        search_path: Some(dir.path().join("no-bin").into_os_string()),
+        home: None,
+    })
+    .await
+    .unwrap();
+    let tools = cutroom_tools::Tools::open(&config.data_dir, None).await.unwrap();
+    let settings = cutroom_core::Settings::load(&store, &config).await.unwrap();
     let state = AppState {
+        settings: crate::state::SettingsCache::new(settings),
+        providers,
+        tools,
+        gen_engine: crate::wire::generation::engine(engine.clone()).unwrap(),
         config: Arc::new(config),
         store,
         jobs,
@@ -234,6 +258,30 @@ async fn the_proxy_adds_the_token_and_strips_cookie_and_origin() {
 }
 
 #[tokio::test]
+async fn the_proxy_lets_imports_name_only_files_in_the_media_folders() {
+    let h = harness(false).await;
+    h.ready().await;
+    let cookie = h.login().await;
+    let media = h.state.config.media_roots[0].join("clip.mov").display().to_string();
+    let secret = h.state.config.database_path().display().to_string();
+    let post = |body: String, kind: &str| {
+        Request::post("/engine/api/echo")
+            .header(header::COOKIE, &cookie)
+            .header(header::CONTENT_TYPE, kind)
+            .body(Body::from(body))
+            .unwrap()
+    };
+    let ok = h.call(post(serde_json::json!({ "path": media }).to_string(), "application/json")).await;
+    assert_eq!(ok.status(), StatusCode::OK);
+    for kind in ["application/json", "text/plain", "multipart/form-data; boundary=x"] {
+        let refused = h.call(post(serde_json::json!({ "path": secret }).to_string(), kind)).await;
+        assert_eq!(refused.status(), StatusCode::FORBIDDEN, "{kind}");
+    }
+    let upload = h.call(post("--x\r\ncontent\r\n--x--".into(), "multipart/form-data; boundary=x")).await;
+    assert_eq!(upload.status(), StatusCode::OK);
+}
+
+#[tokio::test]
 async fn the_websocket_proxy_reaches_the_engine_with_its_token() {
     let h = harness(false).await;
     h.ready().await;
@@ -346,13 +394,66 @@ async fn settings_never_return_keys() {
     assert!(!text.to_string().contains("hk-secret"));
 }
 
+#[tokio::test]
+async fn the_domain_routes_are_mounted_behind_the_right_door() {
+    let h = harness(false).await;
+    let auth = format!("Bearer {API_TOKEN}");
+    let get = |path: &str| Request::get(path).header(header::AUTHORIZATION, &auth).body(Body::empty()).unwrap();
+    // Behind the session: every domain crate.
+    for path in ["/api/gen/models", "/api/op/projects", "/api/voice/capabilities", "/api/tools/keys", "/api/assistant"]
+    {
+        let anonymous = h.call(Request::get(path).body(Body::empty()).unwrap()).await;
+        assert_eq!(anonymous.status(), StatusCode::UNAUTHORIZED, "{path}");
+    }
+    let models = h.call(get("/api/gen/models")).await;
+    assert_eq!(models.status(), StatusCode::OK);
+    assert_eq!(json(models).await["available"], false);
+    assert_eq!(h.call(get("/api/tools/keys")).await.status(), StatusCode::OK);
+    let assistant = h.call(get("/api/assistant")).await;
+    assert_eq!(assistant.status(), StatusCode::OK);
+    assert!(json(assistant).await["default_model"].is_object());
+    let export = h
+        .call(
+            Request::post("/api/projects/p1/exports/film")
+                .header(header::AUTHORIZATION, &auth)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(r#"{"version":"00ff00ff00ff00ff","quality":"high"}"#))
+                .unwrap(),
+        )
+        .await;
+    let status = export.status();
+    let started = json(export).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{started}");
+    assert_eq!(started["job"]["kind"], "film_export");
+    // The tool server answers without a session and checks its own keys.
+    let tools = h.call(Request::get("/tools/projects").body(Body::empty()).unwrap()).await;
+    assert_eq!(tools.status(), StatusCode::UNAUTHORIZED);
+    let contract = h.call(Request::get("/tools/openapi.json").body(Body::empty()).unwrap()).await;
+    assert_eq!(contract.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn the_page_carries_a_content_security_policy() {
+    let h = harness(false).await;
+    let page = h.call(Request::get("/p/123").body(Body::empty()).unwrap()).await;
+    let policy = page.headers().get(header::CONTENT_SECURITY_POLICY).expect("a policy").to_str().unwrap().to_owned();
+    assert!(policy.contains("script-src 'self'"), "{policy}");
+    let api = h.call(Request::get("/healthz").body(Body::empty()).unwrap()).await;
+    assert!(api.headers().get(header::CONTENT_SECURITY_POLICY).is_none());
+}
+
 #[test]
 fn the_committed_openapi_contract_is_current() {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("openapi.json");
     let generated = crate::app::openapi().to_pretty_json().unwrap() + "\n";
-    let committed = std::fs::read_to_string(&path).unwrap_or_default();
-    if committed != generated {
-        std::fs::write(&path, &generated).unwrap();
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    // The server's copy, and the frontend's, which `npm run gen:api` turns into TypeScript types.
+    let mut stale = Vec::new();
+    for path in [root.join("openapi.json"), root.join("../../frontend/openapi.json")] {
+        let committed = std::fs::read_to_string(&path).unwrap_or_default();
+        if committed != generated {
+            std::fs::write(&path, &generated).unwrap();
+            stale.push(path.display().to_string());
+        }
     }
-    assert!(committed == generated, "openapi.json was stale and has been rewritten; commit it");
+    assert!(stale.is_empty(), "{stale:?} were stale and have been rewritten; commit them");
 }

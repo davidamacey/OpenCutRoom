@@ -5,7 +5,7 @@
 //! stored in the database wins once saved.
 
 use std::fmt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::{Error, Result};
 
@@ -66,6 +66,8 @@ pub struct Config {
     pub scarlet_dir: PathBuf,
     /// Node for the agent host (`CUTROOM_NODE`, default `node`).
     pub node: PathBuf,
+    /// `ffmpeg` for the sound jobs (`CUTROOM_FFMPEG`, default `ffmpeg` on `PATH`).
+    pub ffmpeg: PathBuf,
     /// `cutroom-mcp`'s built entry (`CUTROOM_MCP`), given to the agent host as `SCARLET_MCP_CLI`.
     pub mcp_cli: Option<PathBuf>,
     /// Our skills folder (`CUTROOM_SKILLS`), merged with Scarlet's at start.
@@ -111,17 +113,67 @@ pub struct SeedSettings {
     pub transcribe_url: Option<String>,
     /// `CUTROOM_TRANSCRIBE_KEY`.
     pub transcribe_key: Option<Secret>,
+    /// `CUTROOM_OP_PROJECT`: the `OpenProcessor` library (project slug) finished films are ingested into.
+    pub op_project: Option<String>,
+    /// `CUTROOM_OP_FILMS_DIR`: the films folder as `OpenProcessor` sees it.
+    pub op_films_dir: Option<String>,
+    /// `CUTROOM_OPENSPEAKERS_URL`.
+    pub openspeakers_url: Option<String>,
+    /// `CUTROOM_OPENSPEAKERS_KEY`.
+    pub openspeakers_key: Option<Secret>,
+    /// `CUTROOM_AUDIO_GRPC_URL`: the audio engine's gRPC address (default: the transcribe host, port 8711).
+    pub audio_grpc_url: Option<String>,
+    /// `CUTROOM_AUDIO_SHARE_DIR`: a folder shared with the audio engine, as cutroom sees it.
+    pub audio_share_dir: Option<String>,
+    /// `CUTROOM_AUDIO_ENGINE_SHARE_DIR`: the same folder as the audio engine sees it.
+    pub audio_engine_share_dir: Option<String>,
+    /// `ANTHROPIC_API_KEY`: the assistant's Anthropic key, first value only (web build).
+    pub anthropic_key: Option<Secret>,
 }
 
 const MIN_PASSWORD: usize = 12;
+/// Largest secret file read.
+const MAX_SECRET_FILE: u64 = 64 * 1024;
+
+/// Variables that may come from a `<NAME>_FILE` instead.
+pub const SECRET_VARS: [&str; 7] = [
+    "CUTROOM_PASSWORD",
+    "CUTROOM_ACCESS_TOKEN",
+    "CUTROOM_OPENPROCESSOR_KEY",
+    "CUTROOM_HEARTH_KEY",
+    "CUTROOM_TRANSCRIBE_KEY",
+    "CUTROOM_OPENSPEAKERS_KEY",
+    "ANTHROPIC_API_KEY",
+];
+
+/// A secret file's content, trimmed. The file must be a small regular file.
+fn read_secret_file(path: &Path) -> std::io::Result<String> {
+    let meta = std::fs::metadata(path)?;
+    if !meta.is_file() || meta.len() > MAX_SECRET_FILE {
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "not a small regular file"));
+    }
+    Ok(std::fs::read_to_string(path)?.trim().to_owned())
+}
 
 impl Config {
-    /// Reads the process environment.
+    /// Reads the process environment. A secret can come from a file instead (Docker secrets): `<NAME>_FILE` holds
+    /// the path of a file whose content is the value, so keys need not sit in the environment (review B12).
     ///
     /// # Errors
-    /// [`Error::Config`] when neither a password nor an access token is set, or the password is too short.
+    /// [`Error::Config`] when neither a password nor an access token is set, the password is too short, or a
+    /// `<NAME>_FILE` cannot be read.
     pub fn from_env() -> Result<Self> {
-        Self::from_lookup(|key| std::env::var(key).ok())
+        let mut files = Vec::new();
+        for name in SECRET_VARS {
+            if let Some(path) = std::env::var_os(format!("{name}_FILE")) {
+                let value = read_secret_file(Path::new(&path))
+                    .map_err(|e| Error::Config(format!("{name}_FILE could not be read: {e}")))?;
+                files.push((name, value));
+            }
+        }
+        Self::from_lookup(|key| {
+            files.iter().find(|(name, _)| *name == key).map(|(_, v)| v.clone()).or_else(|| std::env::var(key).ok())
+        })
     }
 
     /// Reads configuration through `lookup`, so tests need not touch the process environment.
@@ -150,6 +202,7 @@ impl Config {
             engine,
             engine_port,
             node,
+            ffmpeg: path_or("CUTROOM_FFMPEG", PathBuf::from("ffmpeg")),
             mcp_cli: get("CUTROOM_MCP").map(PathBuf::from),
             skills_dir: get("CUTROOM_SKILLS").map(PathBuf::from),
             sample_dir: path_or("SCARLET_SAMPLE_DIR", scarlet_dir.join("samples/first-project")),
@@ -172,6 +225,14 @@ impl Config {
                 hearth_key: get("CUTROOM_HEARTH_KEY").map(Secret::new),
                 transcribe_url: get("CUTROOM_TRANSCRIBE_URL"),
                 transcribe_key: get("CUTROOM_TRANSCRIBE_KEY").map(Secret::new),
+                op_project: get("CUTROOM_OP_PROJECT"),
+                op_films_dir: get("CUTROOM_OP_FILMS_DIR"),
+                openspeakers_url: get("CUTROOM_OPENSPEAKERS_URL"),
+                openspeakers_key: get("CUTROOM_OPENSPEAKERS_KEY").map(Secret::new),
+                audio_grpc_url: get("CUTROOM_AUDIO_GRPC_URL"),
+                audio_share_dir: get("CUTROOM_AUDIO_SHARE_DIR"),
+                audio_engine_share_dir: get("CUTROOM_AUDIO_ENGINE_SHARE_DIR"),
+                anthropic_key: get("ANTHROPIC_API_KEY").map(Secret::new),
             },
             scarlet_dir,
             data_dir,
@@ -264,6 +325,32 @@ mod tests {
         assert_eq!(c.seed.local_model_inputs, vec!["text", "image"]);
         assert!(!c.agent_enabled);
         assert_eq!(c.engine, EngineProgram::Binary("/bin/scarlet-engine".into()));
+    }
+
+    #[test]
+    fn a_secret_file_is_read_trimmed_and_must_be_small() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("op_key");
+        std::fs::write(&file, "op_secret\n").unwrap();
+        assert_eq!(read_secret_file(&file).unwrap(), "op_secret");
+        assert!(read_secret_file(dir.path()).is_err());
+        std::fs::write(&file, vec![b'x'; 70 * 1024]).unwrap();
+        assert!(read_secret_file(&file).is_err());
+    }
+
+    #[test]
+    fn suite_and_assistant_seeds_are_read() {
+        let c = config(&[
+            ("CUTROOM_ACCESS_TOKEN", "t"),
+            ("CUTROOM_OP_PROJECT", "family"),
+            ("CUTROOM_OPENSPEAKERS_URL", "http://speakers:8000"),
+            ("ANTHROPIC_API_KEY", "sk-ant-x"),
+        ])
+        .unwrap();
+        assert_eq!(c.seed.op_project.as_deref(), Some("family"));
+        assert_eq!(c.seed.openspeakers_url.as_deref(), Some("http://speakers:8000"));
+        assert_eq!(c.seed.anthropic_key.as_ref().map(Secret::expose), Some("sk-ant-x"));
+        assert!(!format!("{c:?}").contains("sk-ant-x"));
     }
 
     #[test]

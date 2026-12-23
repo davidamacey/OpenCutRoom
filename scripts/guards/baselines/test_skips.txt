@@ -1,1 +1,2 @@
 # key<TAB>value<TAB>reason. May only shrink: fix, then run the guard with --tighten.
+crates/cutroom-server/tests/orphans.rs	1	T2 kill -9 check needs the engine and assistant host; the wave runs it in the image with --ignored

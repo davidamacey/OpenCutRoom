@@ -15,7 +15,7 @@ pub(super) const CONNECT: Duration = Duration::from_secs(5);
 /// How long an ordinary request may take.
 pub(super) const REQUEST: Duration = Duration::from_secs(30);
 /// How long moving a whole audio or video file may take.
-pub(super) const TRANSFER: Duration = Duration::from_mins(30);
+pub(super) const TRANSFER: Duration = Duration::from_secs(1800);
 const MAX_JSON: usize = 32 * 1024 * 1024;
 
 pub(super) fn client(service: &'static str) -> Result<Client, VoiceError> {

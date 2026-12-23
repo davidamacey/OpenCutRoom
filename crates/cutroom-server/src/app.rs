@@ -21,7 +21,7 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 use crate::state::AppState;
-use crate::{api, auth, proxy, trace};
+use crate::{api, auth, proxy, security, trace};
 
 #[derive(OpenApi)]
 #[openapi(
@@ -33,6 +33,10 @@ use crate::{api, auth, proxy, trace};
         (name = "assistant", description = "The assistant host"),
         (name = "files", description = "Media roots, read-only"),
         (name = "jobs", description = "Long work"),
+        (name = "suite", description = "The OpenProcessor library"),
+        (name = "gen", description = "Generation and takes"),
+        (name = "exports", description = "Film export and the Final Cut handoff"),
+        (name = "tools", description = "Keys for the Open WebUI tool server"),
     )
 )]
 struct ApiDoc;
@@ -40,11 +44,14 @@ struct ApiDoc;
 /// Routes that need a session (or, under `/api`, the internal API token).
 fn api_routes() -> OpenApiRouter<AppState> {
     api::router()
-    // ---- Domain crates: one merge per crate, added at merge time. ----
-    // .merge(cutroom_suite::router())
-    // .merge(cutroom_gen::router())
-    // .merge(crate::exports::router())
-    // ---- end of domain crates ----
+        .merge(cutroom_suite::router())
+        .merge(cutroom_gen::routes::router())
+        .merge(cutroom_engine::exports::router())
+}
+
+/// Routes behind the session that come as plain routers (their contract is merged in [`parts`] where one exists).
+fn plain_api_routes() -> Router<AppState> {
+    cutroom_suite::voice::router::<AppState>().merge(cutroom_tools::key_router::<AppState>())
 }
 
 /// Routes that answer without a session.
@@ -54,8 +61,6 @@ fn public_routes() -> OpenApiRouter<AppState> {
         .routes(routes!(auth::logout))
         .routes(routes!(auth::session))
         .routes(routes!(api::status::healthz))
-    // ---- Crates with their own authentication (the Open WebUI tool server): merge here. ----
-    // .merge(cutroom_tools::router())
 }
 
 struct Parts {
@@ -68,6 +73,10 @@ fn parts() -> Parts {
     let (api, api_doc) = api_routes().split_for_parts();
     let (public, mut doc) = OpenApiRouter::with_openapi(ApiDoc::openapi()).merge(public_routes()).split_for_parts();
     doc.merge(api_doc);
+    doc.merge(cutroom_tools::ToolKeysApi::openapi());
+    let api = api.merge(plain_api_routes());
+    // The tool server checks its own keys (`Authorization: Bearer ct_...`), so it sits outside the session.
+    let public = public.merge(cutroom_tools::router::<AppState>());
     env!("CARGO_PKG_VERSION").clone_into(&mut doc.info.version);
     Parts { public, api, doc }
 }
@@ -89,6 +98,7 @@ pub fn build(state: AppState) -> Router {
         .route("/engine/{*rest}", any(proxy::engine_http))
         .route_layer(session.clone());
     let index = state.config.static_dir.join("index.html");
+    let policy = security::policy(&state.config.static_dir);
     let page = ServeDir::new(&state.config.static_dir).fallback(ServeFile::new(index));
     Router::new()
         .merge(public)
@@ -99,6 +109,7 @@ pub fn build(state: AppState) -> Router {
             get(move || async move { ([(header::CONTENT_TYPE, "application/json")], (*doc).clone()).into_response() }),
         )
         .fallback_service(page)
+        .layer(middleware::from_fn(move |request, next| security::csp(policy.clone(), request, next)))
         .layer(middleware::from_fn_with_state(state.clone(), auth::desktop_access))
         .layer(middleware::from_fn(auth::refuse_foreign_origin))
         .layer(TraceLayer::new_for_http().make_span_with(trace::request_span::<axum::body::Body>))

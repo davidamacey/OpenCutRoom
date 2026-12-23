@@ -1,0 +1,188 @@
+//! [`ExportEngine`] over the server's [`EngineClient`]: the Scarlet v0.1.1538 routes the export jobs call
+//! (`packages/shared/src/client.ts`: `project`, `requestRender`, `waitForRender`, `releaseRender`, `renderFileUrl`,
+//! `handoff`, and `DELETE /devices/handoffs/:id`).
+
+use std::path::Path;
+use std::time::Duration;
+
+use futures_util::StreamExt;
+use reqwest::Method;
+use serde::Deserialize;
+use serde_json::{Value, json};
+use tokio::io::AsyncWriteExt;
+
+use super::ExportError;
+use super::engine::{CutInfo, ExportEngine, HandoffBundle, Render, RenderSpec};
+use crate::client::{ClientError, EngineClient};
+
+/// Timeout of a short call.
+const CALL: Duration = Duration::from_secs(60);
+/// The engine may hold a render wait this long past the asked seconds before the call gives up.
+const WAIT_MARGIN: Duration = Duration::from_secs(30);
+/// Longest a render download may take.
+const DOWNLOAD: Duration = Duration::from_secs(2 * 60 * 60);
+/// Longest the engine may take to plan a handoff folder.
+const HANDOFF: Duration = Duration::from_secs(600);
+
+#[expect(clippy::needless_pass_by_value, reason = "the shape `map_err` takes")]
+fn engine(error: ClientError) -> ExportError {
+    ExportError::Engine(error.to_string())
+}
+
+fn segment(id: &str) -> String {
+    percent_encoding::utf8_percent_encode(id, percent_encoding::NON_ALPHANUMERIC).to_string()
+}
+
+#[derive(Deserialize)]
+struct RenderAnswer {
+    render: Render,
+}
+
+impl ExportEngine for EngineClient {
+    async fn cut(&self, project_id: &str, version: &str) -> Result<CutInfo, ExportError> {
+        let path = format!("/projects/{}", segment(project_id));
+        let project: Value = self.call(Method::GET, &path, None, CALL).await.map_err(engine)?;
+        let path = format!("/projects/{}/timeline?version={}", segment(project_id), segment(version));
+        let timeline: Value = self.call(Method::GET, &path, None, CALL).await.map_err(engine)?;
+        CutInfo::from_engine(&project, &timeline)
+    }
+
+    async fn request_render(&self, project_id: &str, spec: &RenderSpec) -> Result<Render, ExportError> {
+        let body = serde_json::to_value(spec).map_err(|e| ExportError::Invalid(e.to_string()))?;
+        let path = format!("/projects/{}/renders", segment(project_id));
+        let answer: RenderAnswer = self.call(Method::POST, &path, Some(&body), CALL).await.map_err(engine)?;
+        Ok(answer.render)
+    }
+
+    async fn wait_render(&self, render_id: &str, wait: Duration) -> Result<Render, ExportError> {
+        let path = format!("/renders/{}?wait={}", segment(render_id), wait.as_secs().max(1));
+        let answer: RenderAnswer =
+            self.call(Method::GET, &path, None, wait.saturating_add(WAIT_MARGIN)).await.map_err(engine)?;
+        Ok(answer.render)
+    }
+
+    async fn release_render(&self, render_id: &str, owner: &str) -> Result<(), ExportError> {
+        let path = format!("/renders/{}/owners/{}", segment(render_id), segment(owner));
+        self.call_empty(Method::DELETE, &path, CALL).await.map_err(engine)
+    }
+
+    async fn download_render(&self, render_id: &str, dest: &Path) -> Result<(), ExportError> {
+        let reply = self.stream(&format!("/renders/{}/file", segment(render_id)), DOWNLOAD).await.map_err(engine)?;
+        let mut file = tokio::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(dest)
+            .await
+            .map_err(ExportError::io("create the film file"))?;
+        let mut body = reply.bytes_stream();
+        while let Some(chunk) = body.next().await {
+            let chunk = chunk.map_err(|e| ExportError::Engine(format!("the film download broke off: {e}")))?;
+            file.write_all(&chunk).await.map_err(ExportError::io("write the film"))?;
+        }
+        file.flush().await.map_err(ExportError::io("write the film"))?;
+        file.sync_all().await.map_err(ExportError::io("write the film"))
+    }
+
+    async fn handoff(
+        &self,
+        project_id: &str,
+        version: &str,
+        folder: &str,
+        processed_audio: bool,
+    ) -> Result<HandoffBundle, ExportError> {
+        let mut body = json!({ "folder": folder });
+        if processed_audio {
+            body["includeProcessedAudio"] = json!(true);
+        }
+        let path = format!("/projects/{}/versions/{}/handoff", segment(project_id), segment(version));
+        self.call(Method::POST, &path, Some(&body), HANDOFF).await.map_err(engine)
+    }
+
+    async fn release_handoff(&self, staging: &str) -> Result<(), ExportError> {
+        self.call_empty(Method::DELETE, &format!("/devices/handoffs/{}", segment(staging)), CALL).await.map_err(engine)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{Arc, Mutex};
+
+    use axum::Json;
+    use axum::extract::{Path as UrlPath, Query};
+    use axum::http::StatusCode;
+    use axum::routing::{delete, get, post};
+    use cutroom_core::Secret;
+    use tokio::sync::watch;
+
+    use super::*;
+    use crate::exports::Quality;
+    use crate::supervisor::{EngineHandle, EngineReady, EngineStatus};
+
+    type Seen = Arc<Mutex<Vec<Value>>>;
+
+    async fn fake_engine(seen: Seen) -> EngineClient {
+        let posted = Arc::clone(&seen);
+        let app = axum::Router::new()
+            .route(
+                "/api/projects/{id}/renders",
+                post(move |Json(body): Json<Value>| {
+                    let posted = Arc::clone(&posted);
+                    async move {
+                        posted.lock().expect("lock").push(body.clone());
+                        Json(json!({"render": {"id": "r1", "version": body["version"], "state": "queued"}}))
+                    }
+                }),
+            )
+            .route(
+                "/api/renders/{id}",
+                get(|UrlPath(id): UrlPath<String>, Query(q): Query<std::collections::HashMap<String, String>>| async move {
+                    Json(json!({"render": {"id": id, "version": "00ff00ff00ff00ff", "state": "done",
+                        "progress": 1.0, "waited": q.get("wait")}}))
+                }),
+            )
+            .route("/api/renders/{id}/owners/{owner}", delete(|| async { StatusCode::NO_CONTENT }))
+            .route("/api/devices/handoffs/{id}", delete(|| async { StatusCode::NO_CONTENT }))
+            .route("/api/renders/{id}/file", get(|| async { "frames" }));
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.expect("bind");
+        let port = listener.local_addr().expect("addr").port();
+        tokio::spawn(async move { axum::serve(listener, app).await });
+        let ready = EngineReady { port, editor_token: Secret::new("ed"), version: None };
+        let (_, rx) = watch::channel(EngineStatus::Ready(ready));
+        EngineClient::new(EngineHandle::from_receiver(rx), reqwest::Client::new())
+    }
+
+    #[tokio::test]
+    async fn a_render_is_asked_for_by_its_hex_version_with_an_owner() {
+        let seen = Seen::default();
+        let client = fake_engine(Arc::clone(&seen)).await;
+        let version = "00ff00ff00ff00ff";
+        let owner = "0f6c9a52-7d0e-4f0a-9a57-1f2f6e4b8c11";
+        let spec = RenderSpec {
+            version: version.into(),
+            kind: "full",
+            quality: "delivery",
+            export_options: None,
+            owner: owner.into(),
+        };
+        let render = client.request_render("p1", &spec).await.expect("render");
+        assert_eq!(render.version, version);
+        let body = seen.lock().expect("lock")[0].clone();
+        assert_eq!(body["version"], version, "{body}");
+        assert_eq!(body["owner"], owner, "{body}");
+        assert_eq!(serde_json::to_value(Quality::High).expect("json"), "high");
+    }
+
+    #[tokio::test]
+    async fn releases_accept_an_empty_answer_and_a_download_is_written() {
+        let client = fake_engine(Seen::default()).await;
+        client.release_render("r1", "owner").await.expect("release");
+        client.release_handoff("stage-1").await.expect("release handoff");
+        let done = client.wait_render("r1", Duration::from_secs(1)).await.expect("wait");
+        assert_eq!(done.state, crate::exports::RenderState::Done);
+        let dir = tempfile::tempdir().expect("dir");
+        let dest = dir.path().join("film.part");
+        client.download_render("r1", &dest).await.expect("download");
+        assert_eq!(std::fs::read(&dest).expect("read"), b"frames");
+        assert!(client.download_render("r1", &dest).await.is_err(), "an existing file is never overwritten");
+    }
+}

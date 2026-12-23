@@ -34,8 +34,8 @@ const FEATURE_SEPARATE: &str = "media.separate";
 const MAX_MESSAGE: usize = 16 * 1024 * 1024;
 const GRPC_PORT: u16 = 8711;
 /// Longest wait for the next message: a model may have to load first.
-const IDLE: Duration = Duration::from_mins(10);
-const DEADLINE: Duration = Duration::from_hours(1);
+const IDLE: Duration = Duration::from_secs(600);
+const DEADLINE: Duration = Duration::from_secs(3600);
 /// The largest file taken from the engine (a WAV of a few hours).
 const MAX_FILE: u64 = 4 * 1024 * 1024 * 1024;
 

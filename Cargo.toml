@@ -31,7 +31,7 @@ deadpool-sqlite = { version = "=0.15.0", features = ["rt_tokio_1"] }
 rusqlite_migration = "=2.9.0"
 utoipa = { version = "=6.0.0", features = ["macros", "uuid"] }
 utoipa-axum = "=0.3.0"
-uuid = { version = "=1.30.0", features = ["v4", "serde"] }
+uuid = { version = "=1.30.0", features = ["v4", "v5", "serde"] }
 sha2 = "=0.11.3"
 subtle = "=2.6.1"
 getrandom = "=0.4.4"
@@ -39,11 +39,14 @@ nix = { version = "=0.32.0", default-features = false, features = ["signal"] }
 tracing-subscriber = { version = "=0.3.24", features = ["env-filter", "fmt"] }
 tempfile = "=3.27.0"
 tower = { version = "=0.5.3", features = ["util"] }
+wiremock = "=0.6.5"
+base64 = { version = "=0.23.1", default-features = false, features = ["std"] }
 cutroom-core = { path = "crates/cutroom-core" }
 cutroom-engine = { path = "crates/cutroom-engine" }
 cutroom-suite = { path = "crates/cutroom-suite" }
 cutroom-gen = { path = "crates/cutroom-gen" }
 cutroom-server = { path = "crates/cutroom-server" }
+cutroom-tools = { path = "crates/cutroom-tools" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

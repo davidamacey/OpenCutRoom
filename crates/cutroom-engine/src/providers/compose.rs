@@ -11,6 +11,7 @@
 
 use std::path::Path;
 
+use cutroom_core::Secret;
 use serde_json::{Map, Value, json};
 
 use super::ProviderError;
@@ -126,12 +127,12 @@ pub(crate) fn agent_json(
         "lmstudio": entry(local_url, None, !(config.local.enabled && local_url.is_some())),
         "openrouter": entry(
             None,
-            config.openrouter.key.as_ref().map(super::config::Key::expose),
+            config.openrouter.key.as_ref().map(Secret::expose),
             !(config.openrouter.enabled && config.openrouter.key.is_some()),
         ),
         "custom": entry(
             config.custom.url.as_deref(),
-            config.custom.key.as_ref().map(super::config::Key::expose),
+            config.custom.key.as_ref().map(Secret::expose),
             !(config.custom.enabled && config.custom.url.is_some()),
         ),
     });

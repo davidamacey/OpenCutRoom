@@ -7,14 +7,18 @@
 //! - [`launch`]: both launch descriptions from `cutroom_core::Config`.
 //! - [`client`]: typed calls to the engine routes `cutroom` uses.
 //! - [`forward`]: streaming HTTP forwarding for proxies.
+//! - [`exports`]: the film export and Final Cut handoff jobs and their routes.
+//! - [`providers`]: the assistant's model providers, Claude sign-in and the privacy default.
 
 #![forbid(unsafe_code)]
 
 pub mod agent;
 pub mod client;
+pub mod exports;
 pub mod forward;
 pub mod launch;
 mod process;
+pub mod providers;
 pub mod skills;
 pub mod supervisor;
 pub mod transcribe;

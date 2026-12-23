@@ -21,11 +21,38 @@
 //! and its handlers extract `State<Store>`, `State<Jobs>` and so on. `AppState` implements `FromRef` for each field
 //! below. A crate that needs a state of its own adds a field here and one `FromRef` impl at merge.
 
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError, RwLock};
 
 use axum::extract::FromRef;
-use cutroom_core::{Config, Jobs, Secret, Store};
+use cutroom_core::{Config, Jobs, Secret, Settings, Store};
+use cutroom_engine::providers::Providers;
 use cutroom_engine::{AgentHandle, EngineClient, EngineHandle};
+use cutroom_gen::engine::HttpEngine;
+use cutroom_tools::Tools;
+
+/// The settings in effect, kept in memory so sync callers (the generation provider) can read them. Refreshed by
+/// [`AppState::reload_settings`] after every change.
+#[derive(Clone, Debug, Default)]
+pub struct SettingsCache(Arc<RwLock<Settings>>);
+
+impl SettingsCache {
+    /// A cache holding `settings`.
+    #[must_use]
+    pub fn new(settings: Settings) -> Self {
+        Self(Arc::new(RwLock::new(settings)))
+    }
+
+    /// The settings now.
+    #[must_use]
+    pub fn get(&self) -> Settings {
+        self.0.read().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    /// Replaces them.
+    pub fn set(&self, settings: Settings) {
+        *self.0.write().unwrap_or_else(PoisonError::into_inner) = settings;
+    }
+}
 
 /// Shared state of the server. Cheap to clone.
 #[derive(Clone)]
@@ -56,6 +83,27 @@ pub struct AppState {
     pub engine_client: EngineClient,
     /// Poked after the settings change, so background work (transcription) follows them.
     pub settings_changed: Arc<tokio::sync::Notify>,
+    /// The settings in effect.
+    pub settings: SettingsCache,
+    /// The assistant's model providers, Claude sign-in and the privacy default.
+    pub providers: Providers,
+    /// The Open `WebUI` tool server's keys and limits.
+    pub tools: Tools,
+    /// The engine client generation jobs use.
+    pub gen_engine: HttpEngine,
+}
+
+impl AppState {
+    /// Reads the settings from the store into [`AppState::settings`] and pokes the background work that follows them.
+    ///
+    /// # Errors
+    /// When the settings cannot be read.
+    pub async fn reload_settings(&self) -> cutroom_core::Result<Settings> {
+        let settings = Settings::load(&self.store, &self.config).await?;
+        self.settings.set(settings.clone());
+        self.settings_changed.notify_one();
+        Ok(settings)
+    }
 }
 
 impl FromRef<AppState> for Arc<Config> {

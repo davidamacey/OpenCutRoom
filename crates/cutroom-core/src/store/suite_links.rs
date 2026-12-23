@@ -18,16 +18,21 @@ pub struct SuiteLink {
     pub service: String,
     /// The item's id in that service.
     pub remote_id: String,
+    /// The `OpenProcessor` library (project slug) the item is in; `None` for links made before it was recorded.
+    pub op_project: Option<String>,
     /// When it was linked.
     pub created_at: i64,
 }
 
-pub(crate) const UPSERT: &str = "INSERT INTO suite_links (project, media_id, service, remote_id, created_at) \
-     VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT (project, service, remote_id) DO UPDATE SET media_id = excluded.media_id";
-pub(crate) const FIND: &str = "SELECT project, media_id, service, remote_id, created_at FROM suite_links \
+pub(crate) const UPSERT: &str = "INSERT INTO suite_links (project, media_id, service, remote_id, op_project, \
+     created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT (project, service, remote_id) \
+     DO UPDATE SET media_id = excluded.media_id, op_project = excluded.op_project";
+pub(crate) const FIND: &str = "SELECT project, media_id, service, remote_id, op_project, created_at FROM suite_links \
      WHERE project = ?1 AND service = ?2 AND remote_id = ?3";
-pub(crate) const LIST: &str = "SELECT project, media_id, service, remote_id, created_at FROM suite_links \
+pub(crate) const LIST: &str = "SELECT project, media_id, service, remote_id, op_project, created_at FROM suite_links \
      WHERE project = ?1 ORDER BY id LIMIT ?2";
+pub(crate) const BY_REMOTE: &str = "SELECT project, media_id, service, remote_id, op_project, created_at \
+     FROM suite_links WHERE service = ?1 AND remote_id = ?2 ORDER BY id DESC LIMIT ?3";
 
 fn link_from_row(row: &Row<'_>) -> rusqlite::Result<SuiteLink> {
     Ok(SuiteLink {
@@ -35,7 +40,8 @@ fn link_from_row(row: &Row<'_>) -> rusqlite::Result<SuiteLink> {
         media_id: row.get(1)?,
         service: row.get(2)?,
         remote_id: row.get(3)?,
-        created_at: row.get(4)?,
+        op_project: row.get(4)?,
+        created_at: row.get(5)?,
     })
 }
 
@@ -49,7 +55,8 @@ impl Store {
     /// [`crate::Error::Db`].
     pub async fn upsert_suite_link(&self, link: SuiteLink) -> Result<()> {
         self.run(move |c| {
-            c.execute(UPSERT, params![link.project, link.media_id, link.service, link.remote_id, now_ms()])?;
+            let values = params![link.project, link.media_id, link.service, link.remote_id, link.op_project, now_ms()];
+            c.execute(UPSERT, values)?;
             Ok(())
         })
         .await
@@ -62,6 +69,19 @@ impl Store {
     pub async fn suite_link(&self, project: String, service: String, remote_id: String) -> Result<Option<SuiteLink>> {
         self.run(move |c| {
             Ok(c.prepare_cached(FIND)?.query_row(params![project, service, remote_id], link_from_row).optional()?)
+        })
+        .await
+    }
+
+    /// Where one suite item was pulled to, in any project, newest first, at most `limit`.
+    ///
+    /// # Errors
+    /// [`crate::Error::Db`].
+    pub async fn suite_links_of(&self, service: String, remote_id: String, limit: u32) -> Result<Vec<SuiteLink>> {
+        self.run(move |c| {
+            Ok(c.prepare_cached(BY_REMOTE)?
+                .query_map(params![service, remote_id, limit], link_from_row)?
+                .collect::<rusqlite::Result<Vec<_>>>()?)
         })
         .await
     }
@@ -91,6 +111,9 @@ mod tests {
         assert!(query_plan(&conn, FIND).iter().any(|l| l.contains("sqlite_autoindex_suite_links_1")));
         let plan = query_plan(&conn, LIST);
         assert!(plan.iter().any(|l| l.contains("suite_links_project_id")), "{plan:?}");
+        let plan = query_plan(&conn, BY_REMOTE);
+        assert!(plan.iter().any(|l| l.contains("suite_links_remote_id")), "{plan:?}");
+        assert!(!plan.iter().any(|l| l.starts_with("SCAN") || l.contains("TEMP B-TREE")), "{plan:?}");
     }
 
     #[tokio::test]
@@ -101,6 +124,7 @@ mod tests {
             media_id: media.into(),
             service: "openprocessor".into(),
             remote_id: "a1".into(),
+            op_project: Some("family".into()),
             created_at: 0,
         };
         store.upsert_suite_link(link("m1")).await.unwrap();
@@ -110,5 +134,12 @@ mod tests {
         assert_eq!(all[0].media_id, "m2");
         let found = store.suite_link("p".into(), "openprocessor".into(), "a1".into()).await.unwrap();
         assert_eq!(found.map(|l| l.media_id), Some("m2".to_owned()));
+        let mut other = link("m9");
+        other.project = "q".into();
+        store.upsert_suite_link(other).await.unwrap();
+        let used = store.suite_links_of("openprocessor".into(), "a1".into(), 10).await.unwrap();
+        assert_eq!(used.iter().map(|l| l.project.as_str()).collect::<Vec<_>>(), ["q", "p"]);
+        assert_eq!(used[0].op_project.as_deref(), Some("family"));
+        assert_eq!(store.suite_links_of("openprocessor".into(), "a1".into(), 1).await.unwrap().len(), 1);
     }
 }

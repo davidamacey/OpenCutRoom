@@ -16,7 +16,7 @@ const SERVICE: &str = "OpenSpeakers";
 pub const MAX_SPEECH_CHARS: usize = 4096;
 const POLL: Duration = Duration::from_millis(1500);
 /// The longest one speech job is waited for, model loading included.
-const JOB: Duration = Duration::from_mins(20);
+const JOB: Duration = Duration::from_secs(1200);
 const MAX_AUDIO: u64 = 512 * 1024 * 1024;
 /// Most models asked for their built-in voices.
 const MAX_MODELS: usize = 64;

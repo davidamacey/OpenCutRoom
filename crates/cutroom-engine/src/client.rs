@@ -5,7 +5,6 @@
 use std::time::Duration;
 
 use reqwest::Method;
-use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
@@ -13,8 +12,6 @@ use crate::supervisor::{EngineHandle, EngineReady};
 
 /// Timeout of an ordinary call.
 const CALL_TIMEOUT: Duration = Duration::from_secs(60);
-/// Longest wait the engine may hold a render wait open (`waitForRender` seconds), plus margin.
-const RENDER_WAIT_SECS: u64 = 50;
 
 /// Why an engine call failed.
 #[derive(Debug, thiserror::Error)]
@@ -44,22 +41,6 @@ pub struct EngineClient {
     http: reqwest::Client,
 }
 
-/// What `requestRender` takes (`RenderRequest`, `packages/shared/src/api.ts`).
-#[derive(Clone, Debug, Default, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct RenderRequest {
-    /// Timeline version; `None` for head.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub version: Option<u64>,
-    /// `full` or `export`.
-    pub kind: String,
-    /// `preview` or `delivery`.
-    pub quality: String,
-    /// `{height?, omitCaptions?, bestQuality?}`.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub export_options: Option<Value>,
-}
-
 impl EngineClient {
     /// A client for the engine behind `engine`.
     #[must_use]
@@ -67,8 +48,28 @@ impl EngineClient {
         Self { engine, http }
     }
 
-    fn ready(&self) -> Result<EngineReady, ClientError> {
+    pub(crate) fn ready(&self) -> Result<EngineReady, ClientError> {
         self.engine.ready().ok_or(ClientError::NotReady)
+    }
+
+    fn request(&self, method: Method, path: &str, timeout: Duration) -> Result<reqwest::RequestBuilder, ClientError> {
+        let ready = self.ready()?;
+        Ok(self
+            .http
+            .request(method, format!("{}/api{path}", ready.base_url()))
+            .bearer_auth(ready.editor_token.expose())
+            .timeout(timeout))
+    }
+
+    /// Reads an engine error answer (`{error:{code,message}}`).
+    async fn refused(reply: reqwest::Response) -> ClientError {
+        let status = reply.status();
+        let error: Value = reply.json().await.unwrap_or(Value::Null);
+        ClientError::Status {
+            status: status.as_u16(),
+            code: error["error"]["code"].as_str().map(str::to_owned),
+            message: error["error"]["message"].as_str().unwrap_or("no message").to_owned(),
+        }
     }
 
     /// Calls `/api<path>` and decodes the JSON answer.
@@ -82,26 +83,39 @@ impl EngineClient {
         body: Option<&Value>,
         timeout: Duration,
     ) -> Result<T, ClientError> {
-        let ready = self.ready()?;
-        let mut request = self
-            .http
-            .request(method, format!("{}/api{path}", ready.base_url()))
-            .bearer_auth(ready.editor_token.expose())
-            .timeout(timeout);
+        let mut request = self.request(method, path, timeout)?;
         if let Some(body) = body {
             request = request.json(body);
         }
         let reply = request.send().await?;
-        let status = reply.status();
-        if status.is_success() {
+        if reply.status().is_success() {
             return Ok(reply.json().await?);
         }
-        let error: Value = reply.json().await.unwrap_or(Value::Null);
-        Err(ClientError::Status {
-            status: status.as_u16(),
-            code: error["error"]["code"].as_str().map(str::to_owned),
-            message: error["error"]["message"].as_str().unwrap_or("no message").to_owned(),
-        })
+        Err(Self::refused(reply).await)
+    }
+
+    /// Calls `/api<path>` for a route that answers with no body (`204`), such as a release.
+    ///
+    /// # Errors
+    /// [`ClientError`].
+    pub async fn call_empty(&self, method: Method, path: &str, timeout: Duration) -> Result<(), ClientError> {
+        let reply = self.request(method, path, timeout)?.send().await?;
+        if reply.status().is_success() {
+            return Ok(());
+        }
+        Err(Self::refused(reply).await)
+    }
+
+    /// Calls `GET /api<path>` and hands back the answer for the caller to stream (a render's file).
+    ///
+    /// # Errors
+    /// [`ClientError`].
+    pub async fn stream(&self, path: &str, timeout: Duration) -> Result<reqwest::Response, ClientError> {
+        let reply = self.request(Method::GET, path, timeout)?.send().await?;
+        if reply.status().is_success() {
+            return Ok(reply);
+        }
+        Err(Self::refused(reply).await)
     }
 
     /// `PATCH /api/settings` (`updateSettings`).
@@ -130,52 +144,6 @@ impl EngineClient {
             body["name"] = json!(name);
         }
         self.call(Method::POST, &format!("/projects/{project}/media/import"), Some(&body), CALL_TIMEOUT).await
-    }
-
-    /// `POST /api/projects/:id/renders` (`requestRender`): `{render}`.
-    ///
-    /// # Errors
-    /// [`ClientError`].
-    pub async fn request_render(&self, project: &str, request: &RenderRequest) -> Result<Value, ClientError> {
-        let body = serde_json::to_value(request).unwrap_or(Value::Null);
-        self.call(Method::POST, &format!("/projects/{project}/renders"), Some(&body), CALL_TIMEOUT).await
-    }
-
-    /// `GET /api/renders/:id?wait=N` (`waitForRender`): `{render, waited?}`, held up to N seconds.
-    ///
-    /// # Errors
-    /// [`ClientError`].
-    pub async fn wait_for_render(&self, render: &str) -> Result<Value, ClientError> {
-        let path = format!("/renders/{render}?wait={RENDER_WAIT_SECS}");
-        self.call(Method::GET, &path, None, Duration::from_secs(RENDER_WAIT_SECS + 30)).await
-    }
-
-    /// `POST /api/projects/:id/versions/:v/handoff` (`handoff`): `{files, mediaBytes, staging?, processedAudio?}`.
-    /// `folder` is the folder as the editing computer will see it (only used to build URLs).
-    ///
-    /// # Errors
-    /// [`ClientError`].
-    pub async fn handoff(
-        &self,
-        project: &str,
-        version: &str,
-        folder: &str,
-        processed_audio: bool,
-    ) -> Result<Value, ClientError> {
-        let mut body = json!({ "folder": folder });
-        if processed_audio {
-            body["includeProcessedAudio"] = json!(true);
-        }
-        let path = format!("/projects/{project}/versions/{version}/handoff");
-        self.call(Method::POST, &path, Some(&body), Duration::from_secs(600)).await
-    }
-
-    /// The URL of a render's file on loopback, with the bearer to send (`renderFileUrl`).
-    ///
-    /// # Errors
-    /// [`ClientError::NotReady`].
-    pub fn render_file_url(&self, render: &str) -> Result<String, ClientError> {
-        Ok(format!("{}/api/renders/{render}/file", self.ready()?.base_url()))
     }
 }
 
