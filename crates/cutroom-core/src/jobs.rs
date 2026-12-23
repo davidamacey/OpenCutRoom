@@ -119,6 +119,40 @@ impl<E: std::error::Error> From<E> for JobFailure {
     }
 }
 
+/// Polls in a row that may go unanswered before a long job gives up.
+pub const POLL_FAILURES: u32 = 6;
+
+/// Counts a long job's unanswered polls, so that one missed answer does not end hours of work.
+#[derive(Debug, Default)]
+pub struct FailedPolls(u32);
+
+impl FailedPolls {
+    /// Takes one poll's outcome: `Ok(Some)` is an answer, which starts the count again; `Ok(None)` is a failure that
+    /// is forgiven, after which the caller pauses and asks again.
+    ///
+    /// # Errors
+    /// The poll's own error once [`POLL_FAILURES`] in a row went unanswered.
+    pub fn take<T, E: std::fmt::Display>(
+        &mut self,
+        poll: std::result::Result<T, E>,
+    ) -> std::result::Result<Option<T>, E> {
+        match poll {
+            Ok(answer) => {
+                self.0 = 0;
+                Ok(Some(answer))
+            }
+            Err(error) => {
+                self.0 += 1;
+                if self.0 >= POLL_FAILURES {
+                    return Err(error);
+                }
+                tracing::warn!(%error, failed = self.0, "a poll went unanswered");
+                Ok(None)
+            }
+        }
+    }
+}
+
 #[derive(Clone)]
 struct Lane {
     semaphore: Arc<Semaphore>,
@@ -394,6 +428,19 @@ mod tests {
         }
         assert!(job.state.is_finished(), "job {id} did not finish");
         job
+    }
+
+    #[test]
+    fn polls_are_forgiven_until_six_in_a_row_go_unanswered() {
+        let mut polls = FailedPolls::default();
+        for _ in 1..POLL_FAILURES {
+            assert_eq!(polls.take::<(), _>(Err("no answer")), Ok(None));
+        }
+        assert_eq!(polls.take::<_, &str>(Ok(7)), Ok(Some(7)), "an answer starts the count again");
+        for _ in 1..POLL_FAILURES {
+            assert_eq!(polls.take::<(), _>(Err("no answer")), Ok(None));
+        }
+        assert_eq!(polls.take::<(), _>(Err("gone")), Err("gone"));
     }
 
     #[tokio::test]

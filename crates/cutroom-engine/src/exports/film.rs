@@ -4,6 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use cutroom_core::FailedPolls;
 use serde::{Deserialize, Serialize};
 use tokio::fs;
 
@@ -19,6 +20,8 @@ const STALE_PART: Duration = Duration::from_secs(60 * 60);
 const RENDER_WAIT: Duration = Duration::from_secs(20);
 /// Least time between two wait calls, for an engine that answers at once.
 const RENDER_POLL: Duration = Duration::from_millis(500);
+/// The pause after a wait call that got no answer.
+const RENDER_RETRY: Duration = Duration::from_secs(5);
 /// The share of the progress bar the render takes.
 const RENDER_SHARE: f64 = 0.9;
 
@@ -158,6 +161,7 @@ async fn wait_for<E: ExportEngine>(
     control: &dyn JobControl,
 ) -> Result<Render, ExportError> {
     let started = Instant::now();
+    let mut polls = FailedPolls::default();
     loop {
         match render.state {
             RenderState::Done => return Ok(render),
@@ -175,10 +179,25 @@ async fn wait_for<E: ExportEngine>(
         }
         control.progress(render.progress.clamp(0.0, 1.0) * RENDER_SHARE);
         let asked = Instant::now();
-        render = cancellable(control, engine.wait_render(&render.id, RENDER_WAIT)).await?;
-        if matches!(render.state, RenderState::Queued | RenderState::Running) {
-            tokio::time::sleep(RENDER_POLL.saturating_sub(asked.elapsed())).await;
-        }
+        let answer = match cancellable(control, engine.wait_render(&render.id, RENDER_WAIT)).await {
+            Err(ExportError::Cancelled) => return Err(ExportError::Cancelled),
+            answer => answer,
+        };
+        let pause = match polls.take(answer)? {
+            Some(next) => {
+                render = next;
+                if !matches!(render.state, RenderState::Queued | RenderState::Running) {
+                    continue;
+                }
+                RENDER_POLL.saturating_sub(asked.elapsed())
+            }
+            None => RENDER_RETRY,
+        };
+        cancellable(control, async {
+            tokio::time::sleep(pause).await;
+            Ok(())
+        })
+        .await?;
     }
 }
 
@@ -332,6 +351,7 @@ pub async fn run_film<E: ExportEngine, L: FilmLibrary>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::exports::HandoffBundle;
     use crate::exports::fake::{Control, FakeEngine, FakeLibrary, Scratch};
 
     fn inputs(dir: &Path, ingest: bool) -> FilmInputs {
@@ -499,6 +519,64 @@ mod tests {
         let error =
             run_film(&engine, &FakeLibrary::new(Ok(None)), &root, &Control::default()).await.expect_err("refused");
         assert!(matches!(error, ExportError::NotConfigured(_)), "a media folder itself is never the films folder");
+    }
+
+    /// The fake engine, whose next wait call gets no answer.
+    struct Flaky {
+        engine: FakeEngine,
+        unanswered: std::sync::atomic::AtomicBool,
+    }
+
+    impl ExportEngine for Flaky {
+        async fn cut(&self, project: &str, version: &str) -> Result<CutInfo, ExportError> {
+            self.engine.cut(project, version).await
+        }
+
+        async fn request_render(&self, project: &str, spec: &RenderSpec) -> Result<Render, ExportError> {
+            self.engine.request_render(project, spec).await
+        }
+
+        async fn wait_render(&self, id: &str, wait: Duration) -> Result<Render, ExportError> {
+            if self.unanswered.swap(false, std::sync::atomic::Ordering::SeqCst) {
+                return Err(ExportError::Engine("the engine did not answer".into()));
+            }
+            self.engine.wait_render(id, wait).await
+        }
+
+        async fn release_render(&self, id: &str, owner: &str) -> Result<(), ExportError> {
+            self.engine.release_render(id, owner).await
+        }
+
+        async fn download_render(&self, id: &str, dest: &Path) -> Result<(), ExportError> {
+            self.engine.download_render(id, dest).await
+        }
+
+        async fn handoff(
+            &self,
+            project: &str,
+            version: &str,
+            branch: Option<&str>,
+            folder: &str,
+            processed_audio: bool,
+        ) -> Result<HandoffBundle, ExportError> {
+            self.engine.handoff(project, version, branch, folder, processed_audio).await
+        }
+
+        async fn release_handoff(&self, staging: &str) -> Result<(), ExportError> {
+            self.engine.release_handoff(staging).await
+        }
+    }
+
+    #[tokio::test]
+    async fn one_unanswered_poll_does_not_end_the_render() {
+        let dir = Scratch::new("film-flaky");
+        let engine = Flaky { engine: FakeEngine::new(), unanswered: true.into() };
+
+        let done = run_film(&engine, &FakeLibrary::new(Ok(None)), &inputs(dir.path(), false), &Control::default())
+            .await
+            .expect("exported");
+
+        assert_eq!(done.bytes, 5);
     }
 
     #[tokio::test]

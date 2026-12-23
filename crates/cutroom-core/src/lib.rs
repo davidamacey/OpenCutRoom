@@ -23,7 +23,7 @@ mod time;
 
 pub use config::{Config, EngineProgram, Secret};
 pub use error::{Error, Result};
-pub use jobs::{Job, JobContext, JobFailure, JobFilter, JobKind, JobState, Jobs, Progress};
+pub use jobs::{FailedPolls, Job, JobContext, JobFailure, JobFilter, JobKind, JobState, Jobs, Progress};
 pub use page::{Page, PageRequest};
 pub use settings::{Settings, SettingsPatch, SettingsView, SuiteConnection, SuiteService};
 pub use store::Store;

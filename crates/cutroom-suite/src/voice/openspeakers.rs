@@ -4,6 +4,7 @@
 use std::path::Path;
 use std::time::Duration;
 
+use cutroom_core::FailedPolls;
 use reqwest::{Method, RequestBuilder};
 use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
@@ -229,8 +230,13 @@ impl OpenSpeakers {
     }
 
     async fn finished(&self, job: &str, progress: Progress<'_>) -> Result<(), VoiceError> {
+        let mut polls = FailedPolls::default();
         loop {
-            let state: Job = http::json(SERVICE, self.request(Method::GET, job, http::REQUEST)).await?;
+            let poll = http::json::<Job>(SERVICE, self.request(Method::GET, job, http::REQUEST)).await;
+            let Some(state) = polls.take(poll)? else {
+                tokio::time::sleep(self.poll).await;
+                continue;
+            };
             match state.status.as_str() {
                 "complete" => return Ok(()),
                 "failed" => {
