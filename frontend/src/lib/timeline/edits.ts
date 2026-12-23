@@ -1,0 +1,151 @@
+// Editing commands as engine ops: blade, delete, ripple delete, move and caption import.
+import {
+  clipEnd,
+  clipRange,
+  findClipLocation,
+  mergeRanges,
+  newId,
+  replayOnCopy,
+  type Clip,
+  type TimeRange,
+  type Timeline,
+  type TimelineOp,
+  type Track,
+} from '@scarlet/timeline';
+import { EPSILON, resolveOverlaps } from './overlap';
+import type { Cue } from './srt';
+
+/** Where a dragged clip is dropped: a track there is, or one to make. */
+export type TrackTarget = { trackId: string } | { create: Track };
+
+const allClips = (timeline: Timeline): Clip[] => timeline.tracks.flatMap((t) => t.clips);
+
+/** Cut at `time`: the selected clips playing there or, when none is, every clip playing there. */
+export function splitOps(
+  timeline: Timeline,
+  selected: readonly string[],
+  time: number,
+  fps: number
+): TimelineOp[] {
+  const margin = 0.5 / fps;
+  const under = allClips(timeline).filter(
+    (c) => c.timelineIn + margin < time && clipEnd(c) - margin > time
+  );
+  const picked = under.filter((c) => selected.includes(c.id));
+  return (picked.length ? picked : under).map((c) => ({
+    op: 'splitClip',
+    clipId: c.id,
+    at: time,
+    newClipId: newId('clip'),
+  }));
+}
+
+/** Remove clips and leave the gaps. */
+export function removeOps(timeline: Timeline, ids: readonly string[]): TimelineOp[] {
+  return allClips(timeline)
+    .filter((c) => ids.includes(c.id))
+    .map((c) => ({ op: 'removeClip', clipId: c.id }));
+}
+
+/**
+ * Remove time from every track and close it up: the stretches the selected clips play or, with none selected, the
+ * marked range.
+ */
+export function rippleDeleteOps(
+  timeline: Timeline,
+  ids: readonly string[],
+  range: TimeRange | null
+): TimelineOp[] {
+  const picked = allClips(timeline).filter((c) => ids.includes(c.id));
+  const stretches = picked.length ? mergeRanges(picked.map(clipRange)) : range ? [range] : [];
+  // Last first, so the earlier stretches are still where they were.
+  return stretches
+    .filter((r) => r.end - r.start > EPSILON)
+    .reverse()
+    .map((r) => ({ op: 'rippleDelete', start: r.start, end: r.end }));
+}
+
+/**
+ * Move `ids` by `delta` seconds, the dragged clip (`anchorId`) and those on its track also onto `target`. What a
+ * moved clip lands on is overwritten.
+ */
+export function moveOps(
+  timeline: Timeline,
+  ids: readonly string[],
+  anchorId: string,
+  delta: number,
+  target: TrackTarget | null
+): TimelineOp[] {
+  const anchor = findClipLocation(timeline, anchorId);
+  if (!anchor) return [];
+  const moving = [...new Set([anchorId, ...ids])].flatMap(
+    (id) => findClipLocation(timeline, id) ?? []
+  );
+  const shift = Math.max(delta, -Math.min(...moving.map((m) => m.clip.timelineIn)));
+
+  let destination: Track = anchor.track;
+  if (target) {
+    const found =
+      'create' in target ? target.create : timeline.tracks.find((t) => t.id === target.trackId);
+    if (!found || found.kind !== anchor.track.kind) return [];
+    destination = found;
+  }
+  const changesTrack = destination.id !== anchor.track.id;
+  if (Math.abs(shift) <= EPSILON && !changesTrack) return [];
+
+  const ops: TimelineOp[] = [];
+  if (target && 'create' in target) ops.push({ op: 'addTrack', track: target.create });
+  const ignore = new Set(moving.map((m) => m.clip.id));
+  // Each placement is resolved against what the earlier ones left: two moved clips can land on one clip.
+  let working = timeline;
+  for (const { clip, track } of moving) {
+    const to = track.id === anchor.track.id ? destination : track;
+    const onto = working.tracks.find((t) => t.id === to.id);
+    // A track still to be made is empty.
+    if (!onto) continue;
+    const start = clip.timelineIn + shift;
+    const room = resolveOverlaps(
+      onto,
+      { start, end: start + clipEnd(clip) - clip.timelineIn },
+      ignore
+    );
+    ops.push(...room);
+    working = replayOnCopy(working, room);
+  }
+  for (const { clip, track } of moving) {
+    ops.push({
+      op: 'moveClip',
+      clipId: clip.id,
+      timelineIn: clip.timelineIn + shift,
+      ...(changesTrack && track.id === anchor.track.id && { trackId: destination.id }),
+    });
+  }
+  return ops;
+}
+
+/** Add imported cues to the first caption track, making one when the timeline has none. */
+export function captionImportOps(timeline: Timeline, cues: readonly Cue[]): TimelineOp[] {
+  if (!cues.length) return [];
+  const existing = timeline.tracks.find((t) => t.kind === 'caption');
+  const track: Track = existing ?? newTrack('caption', 'Captions');
+  const ops: TimelineOp[] = existing ? [] : [{ op: 'addTrack', track }];
+  for (const cue of cues) {
+    ops.push({
+      op: 'addClip',
+      trackId: track.id,
+      clip: {
+        kind: 'caption',
+        id: newId('clip'),
+        timelineIn: cue.start,
+        timelineOut: cue.end,
+        text: cue.text,
+        enabled: true,
+      },
+    });
+  }
+  return ops;
+}
+
+export function newTrack(kind: Track['kind'], name: string): Track {
+  return { id: newId('track'), kind, name, muted: false, hidden: false, clips: [] };
+}
