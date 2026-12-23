@@ -52,7 +52,8 @@ async function bundle(entry, root, file) {
   writeFileSync(join(out, root, "package.json"), '{ "type": "module" }\n');
   // The native helper @scarlet/mcp finds beside itself (workspace-files.js).
   mkdirSync(join(dirname(outfile), "../dist"), { recursive: true });
-  copyFileSync(join(scarlet, "packages/mcp/dist/scarlet-artifacts"), join(dirname(outfile), "../dist/scarlet-artifacts"));
+  const helper = process.platform === "win32" ? "scarlet-artifacts.exe" : "scarlet-artifacts";
+  copyFileSync(join(scarlet, "packages/mcp/dist", helper), join(dirname(outfile), "../dist", helper));
 }
 
 await bundle(join(scarlet, "apps/agent/dist/cli.js"), "scarlet/apps/agent", "dist/cli.js");

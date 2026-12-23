@@ -1,10 +1,19 @@
 #!/bin/bash
-# Builds the desktop app: a deb and an AppImage on Linux (x86_64), a .app and a dmg on macOS.
-#   scripts/build_desktop.sh           the whole build
-#   scripts/build_desktop.sh --stage   only build and stage the bundled files (then `cargo check` or `tauri dev`)
+# Builds the desktop app: a deb and an AppImage on Linux (x86_64), a .app and a dmg on macOS. The packages are
+# collected in apps/desktop/dist/; nothing is published.
+#   scripts/build_desktop.sh                the whole build
+#   scripts/build_desktop.sh --stage        only build and stage the bundled files (then `cargo check` or `tauri dev`)
+#   scripts/build_desktop.sh --allow-dirty  build although tracked files have uncommitted changes
+#
+# Windows has its own script, build_desktop.ps1, with the same steps.
 #
 # Needs: Rust, Node with npm, cmake, unzip, curl; Linux also Docker, ffmpeg and the Tauri system libraries
-# (https://v2.tauri.app/start/prerequisites/); macOS also Xcode command line tools, pnpm and Node 24 from nodejs.org.
+# (https://v2.tauri.app/start/prerequisites/); macOS also Xcode command line tools and Node 24 from nodejs.org.
+#
+# macOS signing is ad hoc unless these are set (https://v2.tauri.app/distribute/sign/macos/):
+#   APPLE_SIGNING_IDENTITY                     a "Developer ID Application" identity: sign with it
+#   APPLE_ID, APPLE_PASSWORD, APPLE_TEAM_ID    and notarise the app and the dmg
+# Run a signed build from a terminal at the Mac: over SSH the login keychain is locked.
 # The Rust build folder is CARGO_TARGET_DIR (default .claude/tmp/cargo-target/desktop); CARGO_BUILD_JOBS defaults to 4.
 set -euo pipefail
 
@@ -26,11 +35,14 @@ die() {
 step() { echo "== $*"; }
 
 stage_only=0
-case "${1:-}" in
-    "") ;;
-    --stage) stage_only=1 ;;
-    *) die "usage: build_desktop.sh [--stage]" ;;
-esac
+allow_dirty=0
+for argument in "$@"; do
+    case "$argument" in
+        --stage) stage_only=1 ;;
+        --allow-dirty) allow_dirty=1 ;;
+        *) die "usage: build_desktop.sh [--stage] [--allow-dirty]" ;;
+    esac
+done
 
 case "$(uname -s)" in
     Linux) platform=linux ;;
@@ -40,7 +52,7 @@ esac
 
 tools=(node npm npx cargo rustc cmake unzip curl)
 [[ $platform == linux ]] && tools+=(docker ffmpeg ffprobe)
-[[ $platform == macos ]] && tools+=(pnpm otool)
+[[ $platform == macos ]] && tools+=(otool xcrun codesign)
 for tool in "${tools[@]}"; do
     command -v "$tool" > /dev/null 2>&1 || die "$tool is not installed"
 done
@@ -48,6 +60,26 @@ triple="$(rustc -vV | sed -n 's/^host: //p')"
 [[ $platform == macos || $triple == x86_64-unknown-linux-gnu ]] || die "the Linux package is x86_64 only, not $triple"
 version="$(tr -d '[:space:]' < "$repo/VERSION")"
 grep -qx "version = \"$version\"" "$app/Cargo.toml" || die "apps/desktop/src-tauri/Cargo.toml is not at VERSION $version"
+if [[ $stage_only == 0 && $allow_dirty == 0 && -n $(git -C "$repo" status --porcelain --untracked-files=no) ]]; then
+    die "tracked files have uncommitted changes; commit them or pass --allow-dirty"
+fi
+
+# macOS: signing is all or nothing, and is tried on a throwaway program before the long build.
+signing=0
+if [[ $platform == macos ]]; then
+    if [[ ${APPLE_SIGNING_IDENTITY:--} == - ]]; then
+        # A half-set shell must not sign or notarise part of an ad hoc build.
+        unset APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID APPLE_CERTIFICATE \
+            APPLE_CERTIFICATE_PASSWORD APPLE_API_ISSUER APPLE_API_KEY APPLE_API_KEY_PATH
+    else
+        signing=1
+        preflight="$(mktemp -d)"
+        cp /usr/bin/true "$preflight/true"
+        codesign --force --timestamp --options runtime --sign "$APPLE_SIGNING_IDENTITY" "$preflight/true" \
+            || die "cannot sign with APPLE_SIGNING_IDENTITY (a locked keychain, over SSH?)"
+        rm -rf "$preflight"
+    fi
+fi
 
 step "Scarlet engine, assistant host and MCP packages"
 if [[ $platform == linux ]]; then
@@ -61,8 +93,10 @@ else
     "$repo/engine/prepare.sh" --fetch
     (
         cd "$scarlet"
-        pnpm install --frozen-lockfile
-        pnpm --filter "@scarlet/server..." --filter "@scarlet/agent..." --filter "@scarlet/mcp..." build
+        # The pnpm version Scarlet's lock file is written for.
+        pnpm=(npx --yes "$(node -p 'require("./package.json").packageManager.split("+")[0]')")
+        "${pnpm[@]}" install --frozen-lockfile
+        "${pnpm[@]}" --filter "@scarlet/server..." --filter "@scarlet/agent..." --filter "@scarlet/mcp..." build
         node apps/server/scripts/build-sea.mjs --out build/scarlet-engine
     )
 fi
@@ -107,6 +141,18 @@ fi
 (cd "$repo" && nice -n 19 cargo build --release --locked -p cutroom-server -j "$jobs")
 place "$CARGO_TARGET_DIR/release/cutroom" cutroom
 
+step "scarlet-net (the engine writes the assistant's files through it) and the Mac frame renderer"
+# Fetches its own pinned Go toolchain.
+node "$scarlet_scripts/build-net.mjs"
+place "$scarlet_bin/scarlet-net-$triple" scarlet-net
+cp "$scarlet_bin/scarlet-net-notices.txt" "$resources/licenses/scarlet-net.txt"
+if [[ $platform == macos ]]; then
+    arch=arm64
+    [[ $triple == x86_64-apple-darwin ]] && arch=x86_64
+    node "$scarlet/packages/render/native/mac/build.mjs" "$scarlet/build/scarlet-frames" "$arch"
+    place "$scarlet/build/scarlet-frames" scarlet-frames
+fi
+
 step "headless browser and ffmpeg (Scarlet's pinned fetch scripts)"
 node "$scarlet_scripts/fetch-chrome.mjs"
 cp -R "$scarlet_bin/chrome-headless-shell" "$resources/chrome-headless-shell"
@@ -135,25 +181,82 @@ if [[ $stage_only == 1 ]]; then
     exit 0
 fi
 
+# Tauri signs the app and its sidecars. The programs and libraries among the resources are signed here, before the app
+# is sealed around them, or notarisation refuses it (Scarlet's .github/scripts/sign-macos-release.sh, v0.1.1538).
+sign_resources() {
+    local sign=(codesign --force --timestamp --options runtime --sign "$APPLE_SIGNING_IDENTITY")
+    local file work
+    work="$(mktemp -d)"
+    find "$resources/bin/uhm-runtime" "$resources/bin/speaker-runtime" "$resources/chrome-headless-shell" \
+        -type f \( -name '*.dylib' -o -name '*.node' \) -print0 > "$work/libraries"
+    while IFS= read -r -d '' file; do
+        "${sign[@]}" "$file" < /dev/null
+    done < "$work/libraries"
+    for file in "$resources/mcp/dist/scarlet-artifacts" "$resources/scarlet/apps/agent/dist/scarlet-artifacts"; do
+        "${sign[@]}" "$file"
+    done
+    # Signed away from its folder: codesign takes a program beside a resources/ folder for an old-style bundle.
+    cp -p "$resources/chrome-headless-shell/chrome-headless-shell" "$work/"
+    "${sign[@]}" --entitlements "$app/ChromeEntitlements.plist" "$work/chrome-headless-shell"
+    cp -p "$work/chrome-headless-shell" "$resources/chrome-headless-shell/"
+    rm -rf "$work"
+}
+step "desktop crate tests"
+(cd "$repo" && nice -n 19 cargo test --locked --manifest-path "$app/Cargo.toml" -j "$jobs")
+
+config=()
+if [[ $signing == 1 ]]; then
+    step "sign the programs among the resources"
+    sign_resources
+    config=(--config "$(node -e 'console.log(JSON.stringify({ bundle: { macOS: { signingIdentity: process.env.APPLE_SIGNING_IDENTITY } } }))')")
+fi
+
 step "Tauri bundle"
 # linuxdeploy's strip and rpath edits can corrupt the single-file engine and Node; NO_STRIP stops the first.
-(cd "$repo/apps/desktop" && NO_STRIP=1 nice -n 19 npx --yes "$tauri_cli" build -- --locked -j "$jobs")
+# (macOS ships bash 3.2, where expanding an empty array under `set -u` needs the `+` form.)
+(cd "$repo/apps/desktop" && NO_STRIP=1 nice -n 19 npx --yes "$tauri_cli" build ${config[@]+"${config[@]}"} -- --locked -j "$jobs")
 
 bundle="$CARGO_TARGET_DIR/release/bundle"
+# target/ keeps older packages: only this version's go into a fresh folder.
+dist="$repo/apps/desktop/dist"
+rm -rf "$dist"
+mkdir -p "$dist"
 if [[ $platform == linux ]]; then
     step "check that the AppImage's programs are unchanged"
-    images=("$bundle"/appimage/*.AppImage)
-    [[ -f ${images[0]} ]] || die "no AppImage in $bundle/appimage"
+    images=("$bundle"/appimage/*"$version"*.AppImage)
+    debs=("$bundle"/deb/*"$version"*.deb)
+    [[ -f ${images[0]} && -f ${debs[0]} ]] || die "no v$version AppImage and deb in $bundle"
     mkdir -p "$repo/.claude/tmp"
     check="$(mktemp -d "$repo/.claude/tmp/appimage.XXXXXX")"
     trap 'rm -rf "$check"' EXIT
     (cd "$check" && "${images[0]}" --appimage-extract > /dev/null)
-    for name in scarlet-engine cutroom-node cutroom; do
+    for name in scarlet-engine scarlet-net cutroom-node cutroom; do
         cmp "$resources/bin/$name" "$check/squashfs-root/usr/lib/OpenCutRoom/bin/$name" \
             || die "bundling changed $name; the AppImage would not run it"
     done
-    ls -lh "$bundle"/deb/*.deb "${images[0]}"
+    cp "${images[0]}" "${debs[0]}" "$dist/"
+    if command -v objdump > /dev/null 2>&1; then
+        floor="$(objdump -T "$CARGO_TARGET_DIR/release/opencutroom" "$resources/bin/cutroom" \
+            | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -n 1)"
+        echo "the packages need $floor or newer"
+    fi
 else
-    ls -lh "$bundle"/dmg/*.dmg
-    ls -d "$bundle"/macos/*.app
+    dmgs=("$bundle"/dmg/*"$version"*.dmg)
+    [[ -f ${dmgs[0]} ]] || die "no v$version dmg in $bundle/dmg"
+    program="$bundle/macos/OpenCutRoom.app"
+    codesign --verify --deep --strict "$program"
+    # Tauri notarises the app itself when these are set; it does not notarise the dmg.
+    if [[ $signing == 1 && -n ${APPLE_ID:-} && -n ${APPLE_PASSWORD:-} && -n ${APPLE_TEAM_ID:-} ]]; then
+        step "notarise the dmg and check both"
+        xcrun notarytool submit "${dmgs[0]}" --wait \
+            --apple-id "$APPLE_ID" --password "$APPLE_PASSWORD" --team-id "$APPLE_TEAM_ID"
+        xcrun stapler staple "${dmgs[0]}"
+        xcrun stapler validate "${dmgs[0]}"
+        xcrun stapler validate "$program"
+        spctl --assess --type execute --verbose=2 "$program"
+    else
+        echo "NOT notarised: a downloaded copy of this dmg is blocked by macOS. For testing only."
+    fi
+    cp "${dmgs[0]}" "$dist/"
 fi
+ls -lh "$dist"
