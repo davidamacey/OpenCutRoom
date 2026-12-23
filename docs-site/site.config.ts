@@ -32,7 +32,7 @@ export const siteConfig = {
   githubRepo,
   editUrlBase: `${githubRepo}/tree/main/docs-site/`,
 
-  license: 'to be decided',
+  license: 'AGPL-3.0-or-later',
   copyrightHolder: 'OpenCutRoom Contributors',
 
   // Hero badges.

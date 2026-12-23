@@ -83,7 +83,7 @@ Common to every lane (put in each brief):
 - Light checks only: `cargo check`, `cargo test -p <crate>` for unit tests, `cargo clippy -p <crate>`, `cargo fmt`;
   `npm run check`, `npx vitest run <files>`, `npx eslint <files>`. No Docker, no engine runs, no Playwright.
 - Copy from Scarlet only framework-free files from `apps/web/src/lib` at the pinned tag, unchanged, with line 1:
-  `// Copied from Scarlet (MIT, Copyright (c) Forward Future), apps/web/src/lib/<file> at v0.1.1538.`
+  `// Copied from Scarlet (MIT, Copyright (c) 2026 Matthew Berman and Scarlet contributors), apps/web/src/lib/<file> at v0.1.1538.`
   A copy that must change is listed in `engine/copies_changed.txt` with the reason.
 - Read Scarlet with `git -C /mnt/nvm/repos/scarlet show v0.1.1538:<path>`; never change that repo.
 - Hand-back per the template, with the corner-cut checklist.

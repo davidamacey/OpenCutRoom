@@ -1,4 +1,4 @@
-// Copied from Scarlet (MIT, Copyright (c) Forward Future), apps/web/src/lib/playbackFragments.ts at v0.1.1538.
+// Copied from Scarlet (MIT, Copyright (c) 2026 Matthew Berman and Scarlet contributors), apps/web/src/lib/playbackFragments.ts at v0.1.1538.
 /**
  * Network reads may split a box anywhere. Only expose complete movie
  * fragments, so cancelling a seek never leaves half a box in SourceBuffer.

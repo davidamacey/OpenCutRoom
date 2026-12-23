@@ -1,4 +1,4 @@
-// Copied from Scarlet (MIT, Copyright (c) Forward Future), apps/web/src/lib/cutStream.ts at v0.1.1538.
+// Copied from Scarlet (MIT, Copyright (c) 2026 Matthew Berman and Scarlet contributors), apps/web/src/lib/cutStream.ts at v0.1.1538.
 import { firstIndex, playbackWindowCut, type TimeRange } from "@scarlet/timeline";
 import { refreshVideoRequests, withVideoRequest } from "./videoRequests";
 import { readFragments } from "./playbackFragments";

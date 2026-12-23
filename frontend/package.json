@@ -2,7 +2,7 @@
   "name": "opencutroom-frontend",
   "private": true,
   "version": "0.0.1",
-  "license": "UNLICENSED",
+  "license": "AGPL-3.0-or-later",
   "type": "module",
   "imports": {
     "#lib/*": "./src/lib/*"

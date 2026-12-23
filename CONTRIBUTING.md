@@ -1,6 +1,6 @@
 # Contributing to OpenCutRoom
 
-Bug reports and ideas are welcome as issues. The licence is not decided yet, so open an issue before writing code.
+Bug reports and ideas are welcome as issues. Contributions are accepted under the [AGPL-3.0-or-later](LICENSE), the licence of this repo; open an issue first for anything large.
 
 ## Layout
 

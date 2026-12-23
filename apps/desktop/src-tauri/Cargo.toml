@@ -3,6 +3,7 @@
 name = "opencutroom-desktop"
 description = "OpenCutRoom desktop app: cutroom in-process behind a Tauri window, with Scarlet's engine as a sidecar."
 version = "0.0.1"
+license = "AGPL-3.0-or-later"
 edition = "2024"
 rust-version = "1.90"
 publish = false

@@ -7,6 +7,7 @@ version = "0.0.1"
 edition = "2024"
 rust-version = "1.90"
 publish = false
+license = "AGPL-3.0-or-later"
 
 # Exact versions. Where they overlap, the same pins as OpenProcessor (plan §4.1).
 [workspace.dependencies]

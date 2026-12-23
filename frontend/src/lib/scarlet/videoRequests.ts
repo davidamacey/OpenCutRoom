@@ -1,4 +1,4 @@
-// Copied from Scarlet (MIT, Copyright (c) Forward Future), apps/web/src/lib/videoRequests.ts at v0.1.1538.
+// Copied from Scarlet (MIT, Copyright (c) 2026 Matthew Berman and Scarlet contributors), apps/web/src/lib/videoRequests.ts at v0.1.1538.
 // WebKit can hold just six HTTP/1 connections to the engine. A speculative
 // render can wait indefinitely for memory, so leave room for two stills and
 // the control request that promotes the next frame to the playhead.

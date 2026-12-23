@@ -81,6 +81,9 @@ See [backup, update and uninstall](docs-site/docs/operations/backup-and-update.m
 
 ## Licence
 
-To be decided. Until a `LICENSE` file is added, this code is not offered under an open-source licence.
+[GNU Affero General Public License v3.0 or later](LICENSE), the same as the other apps in the suite. If you run a
+changed copy as a service for other people, you must offer them your changes.
+
+Scarlet's code, used and copied here, stays under its own MIT licence.
 
 Third-party notices, including Scarlet's MIT licence, are in [NOTICE](NOTICE).

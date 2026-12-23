@@ -1,4 +1,4 @@
-// Copied from Scarlet (MIT, Copyright (c) Forward Future), apps/web/src/lib/transcriptMap.ts at v0.1.1538.
+// Copied from Scarlet (MIT, Copyright (c) 2026 Matthew Berman and Scarlet contributors), apps/web/src/lib/transcriptMap.ts at v0.1.1538.
 /**
  * Map transcript words (source-media time) onto the project timeline through
  * the cut list. A word is "kept" if some media clip referencing its media
