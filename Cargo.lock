@@ -380,6 +380,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "cutroom-tools"
+version = "0.0.1"
+dependencies = [
+ "axum",
+ "deadpool-sqlite",
+ "getrandom 0.4.4",
+ "reqwest",
+ "rusqlite",
+ "rusqlite_migration",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "tower",
+ "tracing",
+ "utoipa",
+ "uuid",
+]
+
+[[package]]
 name = "data-encoding"
 version = "2.11.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
