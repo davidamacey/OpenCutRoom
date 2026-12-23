@@ -1,4 +1,7 @@
-<!-- The transition into a clip from the one before it: a built-in style or an imported pack. -->
+<!--
+  The cut into a clip from the one before it: a transition (a built-in style or an imported pack), and where the sound
+  cuts (a J or L cut).
+-->
 <script lang="ts">
   import {
     BUILTIN_TRANSITIONS,
@@ -8,7 +11,13 @@
   } from '@scarlet/timeline';
   import type { Inspector } from '#lib/inspector/inspector.svelte.js';
   import { RANGES } from '#lib/inspector/numbers.js';
-  import { transitionOps, type TransitionChoice } from '#lib/inspector/ops.js';
+  import {
+    clipBefore,
+    splitJoinStep,
+    transitionOps,
+    type SplitKind,
+    type TransitionChoice,
+  } from '#lib/inspector/ops.js';
   import type { Placed } from '#lib/inspector/targets.js';
   import NumberField from './NumberField.svelte';
 
@@ -36,6 +45,20 @@
       return d !== 'in' && d !== 'out';
     })
   );
+
+  const before = $derived(
+    inspector.timeline.base && clip ? clipBefore(inspector.timeline.base, clip.id) : null
+  );
+  let split = $state<SplitKind>('leads');
+  let splitBy = $state(RANGES.splitJoin.fallback);
+
+  const setSplit = (seconds: number) =>
+    before &&
+    clip &&
+    void inspector.propose(
+      [splitJoinStep(before.id, clip.id, split, seconds)],
+      seconds ? (split === 'leads' ? 'J cut' : 'L cut') : 'Sound back on the cut'
+    );
 
   const save = (id: string, choice: TransitionChoice | null) =>
     void inspector.apply(
@@ -125,6 +148,42 @@
         </label>
       {/if}
       {#if note}<p class="chip chip-warn whitespace-normal">{note}</p>{/if}
+    {/if}
+    {#if before}
+      <fieldset class="flex flex-col gap-2">
+        <legend class="label">Sound at this cut</legend>
+        <label>
+          <span class="label">Which sound moves</span>
+          <select class="select" bind:value={split}>
+            <option value="leads">This clip's sound starts early (J cut)</option>
+            <option value="trails">The clip before keeps playing (L cut)</option>
+          </select>
+        </label>
+        <NumberField
+          label="By (s)"
+          range={RANGES.splitJoin}
+          value={splitBy}
+          onchange={(v) => (splitBy = v)}
+        />
+        <div class="flex gap-2">
+          <button
+            type="button"
+            class="btn-sm"
+            disabled={inspector.timeline.busy}
+            onclick={() => setSplit(splitBy)}
+          >
+            Split the sound
+          </button>
+          <button
+            type="button"
+            class="btn-sm"
+            disabled={inspector.timeline.busy}
+            onclick={() => setSplit(0)}
+          >
+            Sound back on the cut
+          </button>
+        </div>
+      </fieldset>
     {/if}
   </div>
 {:else}

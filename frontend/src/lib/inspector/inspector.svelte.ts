@@ -2,15 +2,14 @@
 // built on the timeline the one before it left.
 import { SvelteMap } from 'svelte/reactivity';
 import type { ScarletClient, TransitionPack, SavedLut } from '@scarlet/shared';
-import { clipEnd, type Timeline, type TimelineOp } from '@scarlet/timeline';
+import { clipEnd, type ProposedOp, type Timeline, type TimelineOp } from '@scarlet/timeline';
 import type { EditorSession } from '#lib/editor/session.svelte.js';
 import { engineError } from '#lib/engine/client.js';
 import { toast } from '#lib/stores/toast.svelte.js';
 import type { ControllerEngine, TimelineController } from '#lib/timeline/controller.svelte.js';
-import { TranscriptStore } from '#lib/transcript/transcriptStore.svelte.js';
-import { speechAssets } from '#lib/transcript/transcriptMap.js';
+import type { SaveResult } from '#lib/timeline/save.js';
 import { askColorMatch } from './colorMatch';
-import { duckOps, speechRanges } from './duck';
+import { clamp, RANGES } from './numbers';
 import { mediaClip, selectedMedia, targetClip, type Section } from './targets';
 
 export type InspectorEngine = ControllerEngine &
@@ -23,7 +22,6 @@ export class Inspector {
   packs = $state.raw<TransitionPack[]>([]);
   ducking = $state(false);
   readonly #errors = new SvelteMap<string, string>();
-  readonly #transcripts = new TranscriptStore();
   #queue: Promise<unknown> = Promise.resolve();
 
   readonly session: EditorSession;
@@ -106,31 +104,36 @@ export class Inspector {
     }
   }
 
-  /** Dip the clip under the speech of every other recording in the cut. */
+  /** Save steps the engine works out (`duckUnderSpeech`, `splitJoin`), after the edits before them. */
+  propose(steps: ProposedOp[], description: string): Promise<SaveResult> {
+    const run = this.#queue.then(() => this.timeline.propose(steps, description));
+    this.#queue = run.catch(() => {});
+    return run;
+  }
+
+  /**
+   * Dip the clip under the speech of every other recording in the cut. The engine reads the transcripts and makes the
+   * level keys (`duckUnderSpeech`, engine patches), with its own fades.
+   */
   async duck(clipId: string, depthDb: number): Promise<void> {
-    const base = this.timeline.base;
-    const found = base && mediaClip(base, clipId);
-    if (!found || this.ducking) return;
+    if (this.ducking || !this.timeline.base || !mediaClip(this.timeline.base, clipId)) return;
     this.ducking = true;
     try {
-      const assets = speechAssets(base, this.session.project?.media ?? []).filter(
-        (a) => a.id !== found.clip.mediaId
-      );
-      await this.#transcripts.load(assets);
-      const transcripts = assets.flatMap((a) => this.#transcripts.byMedia.get(a.id) ?? []);
-      const missing = assets.length - transcripts.length;
-      let heard = true;
-      await this.apply((timeline) => {
-        const speech = speechRanges(timeline, transcripts, found.clip.mediaId);
-        const ops = duckOps(timeline, clipId, speech, depthDb);
-        heard = ops !== null;
-        return ops ?? [];
-      }, 'Duck under speech');
-      const unread = missing
-        ? ` ${missing} of ${assets.length} recordings have no transcript yet.`
-        : '';
-      if (!heard) toast.info(`No speech to duck under was found over this clip.${unread}`);
-      else if (unread) toast.info(`Ducked under the speech that is transcribed.${unread}`);
+      const step = {
+        op: 'duckUnderSpeech' as const,
+        clipId,
+        depthDb: clamp(depthDb, RANGES.duckDb),
+      };
+      const result = await this.propose([step], 'Duck under speech');
+      if (!result.ok) return;
+      const dip = result.steps?.musicDips?.find((d) => d.clipId === clipId);
+      if (!dip?.dips.length)
+        toast.info('No transcribed speech plays over this clip, so nothing was ducked.');
+      else if (dip.speechNotUnder?.length) {
+        toast.info(
+          'Some speech is still at full level over it: the clip is too short to dip there.'
+        );
+      }
     } finally {
       this.ducking = false;
     }

@@ -1,5 +1,6 @@
 // The clip effects a person can switch on, with the parameters Scarlet's renderer reads for each
-// (packages/render/src/effects.ts at v0.1.1538). The engine serves no list of them.
+// (packages/render/src/effects.ts at v0.1.1538, and `chromaKey` and `stabilize` from engine/patches, effects lane
+// F7). The engine serves no list of them; one it does not know is saved and left out of the render.
 // LUTs and loudness have their own controls. An effect not listed here, such as a grade, is kept and can only be
 // removed.
 import type { Effect } from '@scarlet/timeline';
@@ -10,10 +11,20 @@ export interface EffectParam extends NumberSpec {
   label: string;
 }
 
+/** A `#RRGGBB` parameter. */
+export interface ColorParam {
+  key: string;
+  label: string;
+  fallback: string;
+}
+
 export interface EffectDef {
   type: string;
   label: string;
   params: EffectParam[];
+  colors?: ColorParam[];
+  /** What to know before using it. */
+  note?: string;
 }
 
 const p = (
@@ -113,6 +124,24 @@ export const PICTURE_DEFS: EffectDef[] = [
     label: 'Pixelate an area',
     params: [...region, p('blockSize', 'Block size', 2, 128, 1, 16)],
   },
+  {
+    type: 'chromaKey',
+    label: 'Key out a colour',
+    colors: [{ key: 'color', label: 'Screen colour', fallback: '#00B140' }],
+    params: [
+      p('similarity', 'Closeness', 0.01, 1, 0.01, 0.12),
+      p('blend', 'Edge softness', 0, 1, 0.01, 0.06),
+      p('spill', 'Spill removal', 0, 1, 0.01, 1),
+    ],
+    note: 'The new background goes on a video track below this one. A keyed HDR clip renders in 8-bit.',
+  },
+  {
+    type: 'stabilize',
+    label: 'Steady the picture',
+    // The renderer takes 16, 32, 48 or 64 pixels: the step keeps the field on those.
+    params: [p('radius', 'Shake to follow (px)', 16, 64, 16, 16)],
+    note: 'Takes out about a fifth of the shake and mirrors the edges: scale the clip up a little to hide them.',
+  },
 ];
 
 export const findEffect = (effects: readonly Effect[], type: string): Effect | undefined =>
@@ -139,5 +168,8 @@ export function withEffect(
 }
 
 /** The parameters an effect is switched on with. */
-export const defaults = (def: EffectDef): Record<string, number> =>
-  Object.fromEntries(def.params.map((param) => [param.key, param.fallback]));
+export const defaults = (def: EffectDef): Record<string, number | string> =>
+  Object.fromEntries([
+    ...def.params.map((param) => [param.key, param.fallback]),
+    ...(def.colors ?? []).map((color) => [color.key, color.fallback]),
+  ]);

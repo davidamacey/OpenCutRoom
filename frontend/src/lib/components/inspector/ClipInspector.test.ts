@@ -36,7 +36,15 @@ const tl = TimelineSchema.parse(
   ])
 );
 
-function open(selected: string[]) {
+/** The test cut with clip `b` carrying `effects`. */
+const withEffects = (effects: unknown[]) =>
+  TimelineSchema.parse(
+    timeline([
+      track('v1', 'video', [media('a', 0, 0, 4), media('b', 4, 10, 14, { effects } as never)]),
+    ])
+  );
+
+function open(selected: string[], cut = tl) {
   fake.session = {
     projectId: 'p1',
     project: {
@@ -48,7 +56,7 @@ function open(selected: string[]) {
         asset('m2', 60, 'audio'),
       ],
     },
-    timeline: tl,
+    timeline: cut,
     error: null,
     playhead: 5,
     selectedClipIds: selected,
@@ -132,6 +140,49 @@ describe('ClipInspector', () => {
     ]);
   });
 
+  it('keys out a green screen with the renderer’s defaults', async () => {
+    const el = open(['b']);
+    change(field(el, 'Key out a colour'), true);
+    await vi.waitFor(() => expect(fake.engine.proposeChangeSummary).toHaveBeenCalledTimes(1));
+    expect(saved().ops[0].patch.effects).toEqual([
+      {
+        type: 'chromaKey',
+        params: { color: '#00B140', similarity: 0.12, blend: 0.06, spill: 1 },
+        enabled: true,
+      },
+    ]);
+  });
+
+  it('keeps a keyed clip’s settings and takes the chosen screen colour', async () => {
+    const keyed = {
+      type: 'chromaKey',
+      params: { color: '#00B140', similarity: 0.3 },
+      enabled: true,
+    };
+    const el = open(['b'], withEffects([keyed]));
+    expect((field(el, 'Closeness') as HTMLInputElement).value).toBe('0.3');
+    change(field(el, 'Screen colour'), '#0047bb');
+    await vi.waitFor(() => expect(fake.engine.proposeChangeSummary).toHaveBeenCalled());
+    expect(saved().ops[0].patch.effects).toEqual([
+      { type: 'chromaKey', params: { color: '#0047BB', similarity: 0.3 }, enabled: true },
+    ]);
+  });
+
+  it('steadies the picture only at the radii the renderer takes', async () => {
+    const el = open(['b']);
+    change(field(el, 'Steady the picture'), true);
+    await vi.waitFor(() => expect(fake.engine.proposeChangeSummary).toHaveBeenCalledTimes(1));
+    expect(saved().ops[0].patch.effects).toEqual([
+      { type: 'stabilize', params: { radius: 16 }, enabled: true },
+    ]);
+    const steady = open(
+      ['b'],
+      withEffects([{ type: 'stabilize', params: { radius: 32 }, enabled: true }])
+    );
+    const radius = field(steady, 'Shake to follow (px)') as HTMLInputElement;
+    expect([radius.value, radius.min, radius.max, radius.step]).toEqual(['32', '16', '64', '16']);
+  });
+
   it('edits the sound clip of a selection on the Sound tab', async () => {
     const el = open(['a', 'song']);
     tab(el, 'Sound');
@@ -140,23 +191,32 @@ describe('ClipInspector', () => {
     expect(saved().ops).toEqual([{ op: 'updateClip', clipId: 'song', patch: { volume: 0 } }]);
   });
 
-  it('ducks music under the speech of the other recordings', async () => {
-    fake.engine.transcript.mockResolvedValue({
-      id: 't1',
-      mediaId: 'm1',
-      segments: [
-        { id: 's', start: 1, end: 2, text: 'hi', words: [{ text: 'hi', start: 1, end: 2 }] },
-      ],
-    });
+  it('asks the engine to duck music under the speech of the other recordings', async () => {
     const el = open(['song']);
     tab(el, 'Sound');
     [...el.querySelectorAll('button')]
       .find((b) => b.textContent?.trim() === 'Duck under speech')!
       .click();
     await vi.waitFor(() => expect(fake.engine.proposeChangeSummary).toHaveBeenCalled());
-    expect(fake.engine.transcript).toHaveBeenCalledWith('m1', { granularity: 'word' });
+    // The engine reads the transcripts and makes the level keys; the page sends only the step.
+    expect(fake.engine.transcript).not.toHaveBeenCalled();
     expect(saved().description).toBe('Duck under speech');
-    expect(saved().ops[0].patch.volumeKeyframes).toHaveLength(4);
+    expect(saved().ops).toEqual([{ op: 'duckUnderSpeech', clipId: 'song', depthDb: -18 }]);
+  });
+
+  it('splits the sound at the cut into a clip as an engine step', async () => {
+    const el = open(['b']);
+    tab(el, 'Transition');
+    change(field(el, 'Which sound moves'), 'trails');
+    change(field(el, 'By (s)'), '1.5');
+    [...el.querySelectorAll('button')]
+      .find((b) => b.textContent?.trim() === 'Split the sound')!
+      .click();
+    await vi.waitFor(() => expect(fake.engine.proposeChangeSummary).toHaveBeenCalled());
+    expect(saved().ops).toEqual([
+      { op: 'splitJoin', leftClipId: 'a', rightClipId: 'b', trails: 1.5 },
+    ]);
+    expect(saved().description).toBe('L cut');
   });
 
   it('puts a transition on from the built-in list', async () => {
