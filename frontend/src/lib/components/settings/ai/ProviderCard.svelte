@@ -1,0 +1,162 @@
+<!-- One provider the assistant runs through Claude Code: its address or key, a switch, and a test. -->
+<script lang="ts">
+  import { untrack } from 'svelte';
+  import { toast } from '#lib/stores/toast.svelte.js';
+  import { errorText } from '../api.js';
+  import { urlError } from '../forms.js';
+  import CheckLine from './CheckLine.svelte';
+  import { aiApi, type AssistantView, type ProviderCheck } from './api.js';
+  import {
+    TONE_CLASS,
+    checkChip,
+    configured,
+    keySet,
+    providerDraft,
+    providerPatch,
+    type CardSpec,
+  } from './forms.js';
+
+  let {
+    spec,
+    view,
+    check,
+    testing,
+    onchange,
+    ontest,
+  }: {
+    spec: CardSpec;
+    view: AssistantView;
+    check: ProviderCheck | undefined;
+    testing: boolean;
+    onchange: (view: AssistantView) => void;
+    ontest: () => void;
+  } = $props();
+
+  const fieldId = $props.id();
+  // The draft is the owner's: filled once and after this card's own save, so another card's save leaves it alone.
+  let draft = $state(untrack(() => providerDraft(view, spec.id)));
+  let busy = $state(false);
+  let error = $state('');
+
+  const invalid = $derived(spec.url ? urlError(draft.url) : '');
+  const patch = $derived(providerPatch(view, spec.id, draft));
+  const dirty = $derived(Object.keys(patch).length > 0);
+  const isSet = $derived(configured(view, spec.id));
+  const chip = $derived(checkChip(check, isSet));
+  const hasKey = $derived(keySet(view, spec.id));
+  const models = $derived(check?.models ?? []);
+
+  async function save(event: SubmitEvent) {
+    event.preventDefault();
+    if (busy || invalid || !dirty) return;
+    busy = true;
+    error = '';
+    try {
+      const next = await aiApi.save(patch);
+      draft = providerDraft(next, spec.id);
+      onchange(next);
+      toast.success(`${spec.title} saved. The assistant restarted.`);
+      if (configured(next, spec.id)) ontest();
+    } catch (err) {
+      error = errorText(err);
+    } finally {
+      busy = false;
+    }
+  }
+</script>
+
+<form class="surface flex flex-col gap-3 p-4" onsubmit={save}>
+  <div class="flex flex-wrap items-center justify-between gap-2">
+    <h3 class="text-title font-semibold">{spec.title}</h3>
+    <div class="flex flex-wrap gap-1.5">
+      <span class="chip {spec.local ? 'chip-accent' : ''}">{spec.local ? 'Local' : 'Cloud'}</span>
+      <span class="chip {TONE_CLASS[chip.tone]} whitespace-normal">{chip.label}</span>
+    </div>
+  </div>
+  <p class="text-meta text-fg-2">{spec.blurb}</p>
+
+  {#if spec.url}
+    <div>
+      <label class="label" for="{fieldId}-url">{spec.url.label}</label>
+      <input
+        id="{fieldId}-url"
+        class="input"
+        type="url"
+        autocomplete="off"
+        placeholder={spec.url.placeholder}
+        bind:value={draft.url}
+        aria-invalid={!!invalid}
+      />
+      {#if invalid}
+        <p class="mt-1 text-meta text-danger-text">{invalid}</p>
+      {/if}
+    </div>
+  {/if}
+
+  {#if spec.key}
+    <div>
+      <label class="label" for="{fieldId}-key">Key</label>
+      <input
+        id="{fieldId}-key"
+        class="input"
+        type="password"
+        autocomplete="new-password"
+        placeholder={hasKey ? 'Saved. Type to replace it.' : 'Not set'}
+        disabled={draft.removeKey}
+        bind:value={draft.key}
+      />
+      {#if hasKey}
+        <label class="mt-1.5 flex items-center gap-2 text-meta text-fg-2">
+          <input type="checkbox" bind:checked={draft.removeKey} />
+          Remove the saved key
+        </label>
+      {/if}
+    </div>
+  {/if}
+
+  {#if spec.model}
+    <div>
+      <label class="label" for="{fieldId}-model">Model</label>
+      <input
+        id="{fieldId}-model"
+        class="input"
+        autocomplete="off"
+        list="{fieldId}-models"
+        placeholder="Chosen in the chat"
+        bind:value={draft.model}
+      />
+      <datalist id="{fieldId}-models">
+        {#each models as model (model.id)}
+          <option value={model.id}>{model.label ?? model.id}</option>
+        {/each}
+      </datalist>
+    </div>
+  {/if}
+
+  {#if spec.inputs}
+    <fieldset>
+      <legend class="label">The model takes</legend>
+      <label class="flex items-center gap-2 text-control">
+        <input type="checkbox" checked disabled /> Text
+      </label>
+      <label class="mt-1 flex items-center gap-2 text-control">
+        <input type="checkbox" bind:checked={draft.images} /> Images, so it can look at frames
+      </label>
+    </fieldset>
+  {/if}
+
+  <label class="flex items-center gap-2 text-control">
+    <input type="checkbox" bind:checked={draft.enabled} />
+    Offer it to the assistant
+  </label>
+
+  <CheckLine {check} busy={testing} disabled={!isSet} {ontest} />
+  {#if error}
+    <p class="text-meta break-words text-danger-text" role="alert">{error}</p>
+  {/if}
+  <div class="flex justify-end">
+    <button type="submit" class="btn btn-primary" disabled={!dirty || !!invalid || busy}>
+      {busy ? 'Saving' : 'Save'}
+    </button>
+  </div>
+</form>

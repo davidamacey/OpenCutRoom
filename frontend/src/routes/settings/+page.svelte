@@ -1,13 +1,11 @@
 <script lang="ts">
-  import ClaudeCard from '#lib/components/settings/ClaudeCard.svelte';
+  import AiSection from '#lib/components/settings/ai/AiSection.svelte';
   import FoldersCard from '#lib/components/settings/FoldersCard.svelte';
   import GenModels from '#lib/components/settings/GenModels.svelte';
-  import LocalModelCard from '#lib/components/settings/LocalModelCard.svelte';
   import SuiteCard from '#lib/components/settings/SuiteCard.svelte';
   import {
     errorText,
     settingsApi,
-    type Assistant,
     type Settings,
     type Status,
   } from '#lib/components/settings/api.js';
@@ -18,10 +16,8 @@
   import Skeleton from '#lib/components/ui/Skeleton.svelte';
 
   let settings = $state<Settings>();
-  let assistant = $state<Assistant>();
   let status = $state<Status>({});
   let settingsError = $state('');
-  let assistantError = $state('');
   /** Bumped when a connection is saved, so what depends on it is read again. */
   let checked = $state(0);
 
@@ -32,13 +28,6 @@
       .settings()
       .then((value) => (settings = value))
       .catch((err: unknown) => (settingsError = errorText(err)));
-  }
-  function loadAssistant() {
-    assistantError = '';
-    settingsApi
-      .assistant()
-      .then((value) => (assistant = value))
-      .catch((err: unknown) => (assistantError = errorText(err)));
   }
   function loadStatus() {
     settingsApi
@@ -55,25 +44,18 @@
   }
 
   loadSettings();
-  loadAssistant();
   loadStatus();
 </script>
 
 <PageShell title="Settings">
-  <PageHeader title="Settings" description="The assistant, the suite and where films go." />
+  <PageHeader
+    title="Settings"
+    description="The assistant's models, the suite and where films go."
+  />
 
   <section class="mb-8" aria-labelledby="assistant-heading">
-    <h2 id="assistant-heading" class="mb-3 text-title font-semibold">Assistant</h2>
-    {#if assistantError}
-      <ErrorState message={assistantError} onretry={loadAssistant} />
-    {:else if assistant}
-      <div class="card-grid items-start">
-        <ClaudeCard {assistant} onchange={(value) => (assistant = value)} />
-        <LocalModelCard {assistant} onchange={(value) => (assistant = value)} />
-      </div>
-    {:else}
-      <Skeleton />
-    {/if}
+    <h2 id="assistant-heading" class="mb-3 text-title font-semibold">AI models</h2>
+    <AiSection />
   </section>
 
   {#if settingsError}
