@@ -40,6 +40,19 @@ RUN --mount=type=cache,id=ocr-npm,target=/root/.npm \
       /app/scripts/licenses/third_party.sh npm ".scarlet/$package" "/licenses/npm-engine-${package##*/}.txt"; \
     done
 
+# What the engine runs, and nothing else: each built package's dist, manifest and production node_modules, in the
+# workspace's own layout (the engine finds ../../../skills and ../dist/scarlet-artifacts from its dist folders). A list
+# of what goes in, so a new upstream folder or test never ships by default. `pnpm deploy` would move each package out of
+# that layout. skills/ is seeded at every start and samples/ is the first-run sample project; the elevenlabs catalog in
+# apps/server/build/ is only written by a --sea build, so this one has none.
+FROM engine-prod AS engine-runtime
+WORKDIR /app/engine/.scarlet
+RUN set -eu; mkdir /scarlet-runtime; \
+    for package in apps/server apps/agent packages/mcp packages/render packages/shared packages/timeline; do \
+      cp -a --parents "$package/package.json" "$package/dist" "$package/node_modules" /scarlet-runtime/; \
+    done; \
+    cp -a --parents LICENSE package.json node_modules skills samples /scarlet-runtime/
+
 FROM engine AS mcp
 WORKDIR /app/cutroom-mcp
 COPY cutroom-mcp/package.json cutroom-mcp/package-lock.json cutroom-mcp/tsconfig.json ./
@@ -111,8 +124,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg ca-certi
   && npm cache clean --force \
   && mkdir -p /data && chown node:node /data
 COPY --from=chrome /app/engine/.scarlet/apps/desktop/src-tauri/binaries/chrome-headless-shell /opt/chrome-headless-shell
-COPY --from=engine-prod /app/engine/.scarlet /app/engine/.scarlet
-COPY --from=mcp /app/cutroom-mcp /app/cutroom-mcp
+COPY --from=engine-runtime /scarlet-runtime /app/engine/.scarlet
+COPY --from=mcp /app/cutroom-mcp/package.json /app/cutroom-mcp/package.json
+COPY --from=mcp /app/cutroom-mcp/dist /app/cutroom-mcp/dist
+COPY --from=mcp /app/cutroom-mcp/node_modules /app/cutroom-mcp/node_modules
 COPY --from=frontend /app/frontend/build /app/static
 COPY --from=rust /cutroom /usr/local/bin/cutroom
 COPY skills /app/skills
