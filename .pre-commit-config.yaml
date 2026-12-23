@@ -270,7 +270,8 @@ repos:
           bash -c 'for f in docker-compose.*.yml; do [[ $f == *.example.yml ]] && continue;
           env -u ANTHROPIC_API_KEY CUTROOM_PASSWORD=placeholder-only CUTROOM_DATA_DIR=/placeholder
           CUTROOM_MEDIA_DIR=/placeholder CUTROOM_AUDIO_SHARE_HOST_DIR=/placeholder
-          CUTROOM_AUDIO_ENGINE_SHARE_DIR=/placeholder CUTROOM_OPENWEBUI_NETWORK=placeholder docker compose --env-file /dev/null -f docker-compose.yml -f "$f" config -q
+          CUTROOM_AUDIO_ENGINE_SHARE_DIR=/placeholder CUTROOM_OPENWEBUI_NETWORK=placeholder
+          CUTROOM_PUBLIC_URL=https://placeholder.invalid CUTROOM_GATE_SECRET_HOST_FILE=/placeholder docker compose --env-file /dev/null -f docker-compose.yml -f "$f" config -q
           || { echo "compose: $f"; exit 1; }; done'
         language: system
         pass_filenames: false
