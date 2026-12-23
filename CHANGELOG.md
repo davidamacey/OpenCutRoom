@@ -9,3 +9,39 @@ All notable changes to this project are documented here. The format follows
 
 - Project scaffold: Rust workspace (`crates/`), Svelte frontend from the Cropwright kit, `cutroom-mcp`, the Scarlet
   engine pin and build script (`engine/`).
+- Editor (wave A): runes timeline on Scarlet's operations with trims, snapping, waveforms and engine undo; chat with
+  skills and questions; transcript with search and strike-to-cut; projects, editor layout, stream player, review
+  cards, media bin and login; `cutroom-mcp` tools, skills and the settings page.
+- Editing tools: one-click AI edits and four skills (tighten pauses, beat cut, B-roll from the library, vertical
+  short); a clip inspector for effects, audio, transitions and captions; mixes in other shapes.
+- `cutroom` server: config, SQLite store, durable jobs, engine supervisor and proxy, login, `/api`, the OpenAPI
+  contract and the transcription adapter.
+- Local image and video generation through Hearth, with takes and gap fill.
+- Suite: OpenProcessor library calls, the pull job, the From album dialog and the `pull_moments` tool.
+- Exports: film export and the Final Cut handoff as jobs, library ingest and the export page.
+- Audio clean-up, stem separation and narration through the shared audio engine and OpenSpeakers.
+- Tauri 2 desktop app for Linux, Windows and macOS, with build scripts.
+- Docs site, security and contributing guides, issue and pull request templates, Dependabot and `opencutroom.sh`.
+- AI providers: Claude sign-in, API keys, local models and agent CLIs; an Open WebUI tool server with scoped keys.
+- The image ships Scarlet's checksum-pinned Chrome for Testing headless shell, so captions and motion graphics
+  render in the web app (`SCARLET_CHROME`).
+- `docker-compose.sandbox.yml`, seccomp and AppArmor profiles that let the assistant's shell sandbox run. Off by
+  default until the read-deny settings for cutroom's data ship.
+- `docker-compose.test.yml` passes `ANTHROPIC_API_KEY` from `.env` for the AI tests.
+- CI: Node and the pinned Scarlet build (cached by pin and patches), checksum-verified hadolint, Rust with sccache,
+  and both hook stages on all files; an image workflow with the Trivy gate; a docs workflow for GitHub Pages.
+- Hooks: desktop crate fmt, clippy and test; cutroom-mcp vitest; Scarlet copy check; compose overlays; shell tests
+  for `engine/prepare.sh` and the container entrypoint.
+
+### Fixed
+
+- `engine/prepare.sh` applies `engine/patches` whatever git repository surrounds `engine/` (`GIT_CEILING_DIRECTORIES`),
+  and the image builds the engine from the pin with the patches through the same script, not from a host's tree.
+- The GPU overlay asks for the `gpu` capability only, so NVENC keeps `compute` and libcuda.
+- HOME, TMPDIR and Scarlet's video folder live under `/data`, and the root filesystem is read-only: render scratch and
+  caches no longer grow in the container layer.
+- A missing data folder stops `docker compose up` with an error instead of becoming a root-owned folder; an unwritable
+  one makes the container explain and wait instead of restarting in a loop. `cutroom.sqlite` is kept at mode 0600.
+- A 60 s stop grace period lets cutroom stop the assistant host and the engine in order.
+- The runtime image carries only production dependencies; base images are pinned by digest; `npm ci` and
+  `cargo build --locked`.
