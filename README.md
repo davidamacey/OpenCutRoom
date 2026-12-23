@@ -122,6 +122,21 @@ and films in it. See [uninstall](docs-site/docs/operations/uninstall.md).
 Use another clone with its own `COMPOSE_PROJECT_NAME`, data folder, and `CUTROOM_BIND_ADDR` or `CUTROOM_PORT` (the
 host port, 5673 unless set). See [a second instance](docs-site/docs/operations/second-instance.md).
 
+## Desktop app
+
+The same editor in one window, with the server, the editing engine, the assistant host and a headless browser for
+captions inside the app. The server is reachable only from your own computer, so there is no sign-in page.
+
+| System | Packages |
+| --- | --- |
+| Linux x86_64 | `.deb`, AppImage |
+| Windows x64 | installer |
+| macOS 13.5 or later | `.app`, dmg |
+
+No packages are published yet, so you build your own. [`apps/desktop/README.md`](apps/desktop/README.md) has the steps,
+the tools each system needs and signing; [the desktop guide](docs-site/docs/installation/desktop.md) has how it differs
+from the web app. Claude Code is not bundled: install it, and the app finds it on your `PATH`.
+
 ## Security
 
 There is one password and plain HTTP, and the port listens on this computer only unless you change `CUTROOM_BIND_ADDR`. Use it on a network you trust and never expose it to the internet. Read [SECURITY.md](SECURITY.md).

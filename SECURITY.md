@@ -41,6 +41,7 @@ as a patch in `engine/patches/` is in scope.
 
 | Version | Supported |
 | --- | --- |
-| `main` | yes |
+| `0.1.x` | yes |
+| earlier | no |
 
-There is no release yet. Fixes go to the default branch.
+Fixes go to the default branch.

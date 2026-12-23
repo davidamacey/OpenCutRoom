@@ -7,5 +7,6 @@
 | [02_build_plan.md](02_build_plan.md) | phases 2 to 5 as lanes, the HTTP surface, corrections to the plan | current |
 | [03_repo_parity_plan.md](03_repo_parity_plan.md) | commands, setup, compose overlays and docs site matched to OpenAudio and OpenSpeakers | current |
 | [04_editing_cues_plan.md](04_editing_cues_plan.md) | OpenTranscribe's voice context as soft editing cues: data path, privacy, UI, assistant tool | current |
+| [05_release_plan.md](05_release_plan.md) | what is left for v0.1.0: release scripts, installer, desktop packages, the release round and owner decisions | current |
 
 Change the plan before changing direction. Where the build plan corrects the plan, the build plan wins.

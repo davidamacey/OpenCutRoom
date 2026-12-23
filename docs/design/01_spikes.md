@@ -82,7 +82,7 @@ through cutroom's proxy with Scarlet's own stream player.
   - It uses the host's ffmpeg (9.1, NVENC found).
   - It exits with the app: `kill_on_drop` plus the stdin rule, so nothing was left running.
 - **Access:** a random token in the first URL becomes an HttpOnly cookie, and the page's engine calls then succeed.
-- **Data:** the desktop library goes to `~/.local/share/<identifier>/`, which is on the root disk on superserver.
+- **Data:** the desktop library goes to `~/.local/share/<identifier>/`, which is on the root disk on the Linux build host.
   That's fine for a laptop, but note it.
 - **Build:** the debug build compiled about 400 crates in ~10 min on the loaded host, with sccache and mold.
 - `getrandom` 0.3 needs its `std` feature for `?` into `Box<dyn Error>`.
