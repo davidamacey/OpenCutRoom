@@ -1,0 +1,159 @@
+#!/bin/bash
+# Builds the desktop app: a deb and an AppImage on Linux (x86_64), a .app and a dmg on macOS.
+#   scripts/build_desktop.sh           the whole build
+#   scripts/build_desktop.sh --stage   only build and stage the bundled files (then `cargo check` or `tauri dev`)
+#
+# Needs: Rust, Node with npm, cmake, unzip, curl; Linux also Docker, ffmpeg and the Tauri system libraries
+# (https://v2.tauri.app/start/prerequisites/); macOS also Xcode command line tools, pnpm and Node 24 from nodejs.org.
+# The Rust build folder is CARGO_TARGET_DIR (default .claude/tmp/cargo-target/desktop); CARGO_BUILD_JOBS defaults to 4.
+set -euo pipefail
+
+repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+app="$repo/apps/desktop/src-tauri"
+scarlet="$repo/engine/.scarlet"
+scarlet_bin="$scarlet/apps/desktop/src-tauri/binaries"
+scarlet_scripts="$scarlet/apps/desktop/scripts"
+resources="$app/resources"
+sidecars="$app/binaries"
+tauri_cli="@tauri-apps/cli@2.13.1"
+export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$repo/.claude/tmp/cargo-target/desktop}"
+jobs="${CARGO_BUILD_JOBS:-4}"
+
+die() {
+    echo "build_desktop: $*" >&2
+    exit 1
+}
+step() { echo "== $*"; }
+
+stage_only=0
+case "${1:-}" in
+    "") ;;
+    --stage) stage_only=1 ;;
+    *) die "usage: build_desktop.sh [--stage]" ;;
+esac
+
+case "$(uname -s)" in
+    Linux) platform=linux ;;
+    Darwin) platform=macos ;;
+    *) die "build on Linux or macOS" ;;
+esac
+
+tools=(node npm npx cargo rustc cmake unzip curl)
+[[ $platform == linux ]] && tools+=(docker ffmpeg ffprobe)
+[[ $platform == macos ]] && tools+=(pnpm otool)
+for tool in "${tools[@]}"; do
+    command -v "$tool" > /dev/null 2>&1 || die "$tool is not installed"
+done
+triple="$(rustc -vV | sed -n 's/^host: //p')"
+[[ $platform == macos || $triple == x86_64-unknown-linux-gnu ]] || die "the Linux package is x86_64 only, not $triple"
+version="$(tr -d '[:space:]' < "$repo/VERSION")"
+grep -qx "version = \"$version\"" "$app/Cargo.toml" || die "apps/desktop/src-tauri/Cargo.toml is not at VERSION $version"
+
+step "Scarlet engine, assistant host and MCP packages"
+if [[ $platform == linux ]]; then
+    "$repo/engine/prepare.sh" --sea
+else
+    # The container in prepare.sh makes Linux programs, so the Mac builds natively from the same pinned source.
+    node -e 'process.exit(process.versions.node.startsWith("24.") ? 0 : 1)' || die "the engine is built with Node 24"
+    if grep -q libnode <<< "$(otool -L "$(command -v node)")"; then
+        die "this Node links its own libraries (Homebrew); use the Node 24 build from nodejs.org"
+    fi
+    "$repo/engine/prepare.sh" --fetch
+    (
+        cd "$scarlet"
+        pnpm install --frozen-lockfile
+        pnpm --filter "@scarlet/server..." --filter "@scarlet/agent..." --filter "@scarlet/mcp..." build
+        node apps/server/scripts/build-sea.mjs --out build/scarlet-engine
+    )
+fi
+[[ -s $scarlet/build/scarlet-engine ]] || die "the single-file engine was not built"
+
+step "frontend and cutroom-mcp"
+[[ -d $repo/frontend/node_modules ]] || (cd "$repo/frontend" && npm ci)
+[[ -d $repo/cutroom-mcp/node_modules ]] || (cd "$repo/cutroom-mcp" && npm ci)
+(cd "$repo/frontend" && npm run build)
+
+step "stage resources"
+rm -rf "$resources" "$sidecars"
+mkdir -p "$resources/bin" "$resources/licenses" "$resources/scarlet/samples" "$sidecars"
+cp -R "$repo/frontend/build" "$resources/page"
+node "$repo/apps/desktop/scripts/bundle-node.mjs" "$resources"
+cp -R "$scarlet/skills" "$resources/scarlet/skills"
+cp -R "$scarlet/samples/first-project" "$resources/scarlet/samples/first-project"
+cp -R "$repo/skills" "$resources/skills"
+cp "$repo/NOTICE" "$resources/licenses/NOTICE"
+cp "$scarlet/LICENSE" "$resources/licenses/scarlet.txt"
+# The engine looks for these two beside itself (macOS: in ../Resources).
+cp -R "$scarlet/build/uhm-runtime" "$scarlet/build/speaker-runtime" "$resources/bin/"
+
+# A program's place: macOS as a Tauri sidecar named for the target, Linux in the resources' bin folder.
+place() { # <source> <name>
+    local dest="$resources/bin/$2"
+    [[ $platform == macos ]] && dest="$sidecars/$2-$triple"
+    [[ -s $1 ]] || die "missing or empty: $1"
+    cp "$1" "$dest"
+    chmod 0755 "$dest"
+}
+
+step "engine, Node and the cutroom command"
+place "$scarlet/build/scarlet-engine" scarlet-engine
+if [[ $platform == linux ]]; then
+    # The Node the engine was made from, out of the image prepare.sh built it in.
+    docker run --rm --user "$(id -u):$(id -g)" -v "$resources/bin:/out" opencutroom-engine-builder \
+        cp /usr/local/bin/node /out/cutroom-node
+else
+    place "$(command -v node)" cutroom-node
+fi
+(cd "$repo" && nice -n 19 cargo build --release --locked -p cutroom-server -j "$jobs")
+place "$CARGO_TARGET_DIR/release/cutroom" cutroom
+
+step "headless browser and ffmpeg (Scarlet's pinned fetch scripts)"
+node "$scarlet_scripts/fetch-chrome.mjs"
+cp -R "$scarlet_bin/chrome-headless-shell" "$resources/chrome-headless-shell"
+# Linux: checks that the distribution's ffmpeg runs (the deb depends on it). macOS: downloads pinned builds.
+node "$scarlet_scripts/fetch-ffmpeg.mjs"
+if [[ $platform == macos ]]; then
+    place "$scarlet_bin/ffmpeg-$triple" ffmpeg
+    place "$scarlet_bin/ffprobe-$triple" ffprobe
+fi
+
+step "whisper.cpp (transcription when the OpenTranscribe engine is not used)"
+nice -n 19 node "$scarlet_scripts/build-whisper.mjs"
+place "$scarlet_bin/whisper-cli-$triple" whisper-cli
+# Linux only: the optimized CPU build and, when the toolchain was there, the GPU builds the engine tries first.
+for variant in whisper-cpu/whisper-cli whisper-vulkan/whisper-cli-x64 whisper-cuda/whisper-cli-x64; do
+    [[ $platform == linux && -s $scarlet_bin/$variant ]] || continue
+    mkdir -p "$resources/bin/${variant%/*}"
+    cp "$scarlet_bin/$variant" "$resources/bin/${variant%/*}/whisper-cli"
+done
+
+for file in page/index.html mcp/dist/index.js scarlet/apps/agent/dist/cli.js chrome-headless-shell/chrome-headless-shell; do
+    [[ -s $resources/$file ]] || die "missing or empty: resources/$file"
+done
+if [[ $stage_only == 1 ]]; then
+    echo "staged in $resources"
+    exit 0
+fi
+
+step "Tauri bundle"
+# linuxdeploy's strip and rpath edits can corrupt the single-file engine and Node; NO_STRIP stops the first.
+(cd "$repo/apps/desktop" && NO_STRIP=1 nice -n 19 npx --yes "$tauri_cli" build -- --locked -j "$jobs")
+
+bundle="$CARGO_TARGET_DIR/release/bundle"
+if [[ $platform == linux ]]; then
+    step "check that the AppImage's programs are unchanged"
+    images=("$bundle"/appimage/*.AppImage)
+    [[ -f ${images[0]} ]] || die "no AppImage in $bundle/appimage"
+    mkdir -p "$repo/.claude/tmp"
+    check="$(mktemp -d "$repo/.claude/tmp/appimage.XXXXXX")"
+    trap 'rm -rf "$check"' EXIT
+    (cd "$check" && "${images[0]}" --appimage-extract > /dev/null)
+    for name in scarlet-engine cutroom-node cutroom; do
+        cmp "$resources/bin/$name" "$check/squashfs-root/usr/lib/OpenCutRoom/bin/$name" \
+            || die "bundling changed $name; the AppImage would not run it"
+    done
+    ls -lh "$bundle"/deb/*.deb "${images[0]}"
+else
+    ls -lh "$bundle"/dmg/*.dmg
+    ls -d "$bundle"/macos/*.app
+fi
