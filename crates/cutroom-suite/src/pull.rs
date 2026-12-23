@@ -351,7 +351,7 @@ async fn propose<E: PullEngine>(
         return;
     }
     let outcome = async {
-        let tracks = timeline::tracks_of(&ctx.engine.timeline(ctx.project).await?);
+        let tracks = timeline::tracks_of(&ctx.engine.timeline(ctx.project).await?)?;
         let proposal = match memory {
             Some(document) => timeline::from_memory(document, sources, &tracks),
             None => timeline::from_moments(&request.moments, sources, &tracks),

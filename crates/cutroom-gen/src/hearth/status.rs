@@ -1,5 +1,6 @@
 //! `GET /v1/hearth/status` to a [`Catalog`]. The feed merges other services' entries, so parsing is lenient: extra
-//! fields are ignored, missing or null ones are tolerated, and an entry without an id or kind is skipped.
+//! fields are ignored, missing or null ones are tolerated, and an entry without an id or kind is skipped. A feed with
+//! no `models` list, or with entries of which none can be read, has changed shape and is refused.
 
 use serde::Deserialize;
 
@@ -8,7 +9,6 @@ use crate::provider::{Capability, Catalog, GenModel, ModelKind};
 
 #[derive(Deserialize)]
 struct Feed {
-    #[serde(default)]
     models: Vec<serde_json::Value>,
 }
 
@@ -35,7 +35,12 @@ impl Entry {
 pub(super) fn parse(body: &[u8], config: &HearthConfig) -> Result<Catalog, serde_json::Error> {
     let feed: Feed = serde_json::from_slice(body)?;
     let mut catalog = Catalog { models: Vec::new(), chat_model: None };
-    for entry in feed.models.into_iter().filter_map(|v| serde_json::from_value::<Entry>(v).ok()) {
+    let listed = feed.models.len();
+    let entries: Vec<Entry> = feed.models.into_iter().filter_map(|v| serde_json::from_value(v).ok()).collect();
+    if listed > 0 && entries.is_empty() {
+        return Err(serde::de::Error::custom("no entry of the feed has an id and a kind"));
+    }
+    for entry in entries {
         match entry.kind.as_str() {
             "image" => catalog.models.push(model(entry, ModelKind::Image, config)),
             "video" => catalog.models.push(model(entry, ModelKind::Video, config)),
@@ -106,6 +111,18 @@ mod tests {
         config.swap_url = Some("http://swap:8080/v1".into());
         config.chat_url = Some("http://chat:8000/v1".into());
         config
+    }
+
+    #[test]
+    fn a_feed_of_another_shape_is_refused_not_read_as_no_models() {
+        for body in [
+            r#"{"pools":[]}"#,
+            r#"{"data":[{"id":"ltx","kind":"video"}]}"#,
+            r#"{"models":[{"model_id":"ltx","type":"video"}]}"#,
+        ] {
+            assert!(parse(body.as_bytes(), &config()).is_err(), "{body}");
+        }
+        assert_eq!(parse(br#"{"models":[]}"#, &config()).unwrap().models.len(), 0);
     }
 
     #[test]

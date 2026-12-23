@@ -8,6 +8,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+use crate::SuiteError;
 use crate::op::wire::{MediaKind, Motion, Shot, TimelineDocument};
 use crate::pull::MomentRange;
 
@@ -88,16 +89,19 @@ impl EngineClip {
 }
 
 /// The tracks of an engine `Timeline`, with where each one ends.
-#[must_use]
-pub fn tracks_of(timeline: &Value) -> Vec<TrackState> {
-    let tracks = timeline.get("tracks").and_then(Value::as_array);
-    let tracks = tracks.into_iter().flatten().filter_map(|t| EngineTrack::deserialize(t).ok());
-    tracks
-        .map(|t| {
-            let end = t.clips.iter().map(EngineClip::end).fold(0.0, f64::max);
-            TrackState { id: t.id, kind: t.kind, end }
-        })
-        .collect()
+///
+/// # Errors
+/// [`SuiteError::Engine`] when a track cannot be read: left out, new material could be laid over it.
+pub fn tracks_of(timeline: &Value) -> Result<Vec<TrackState>, SuiteError> {
+    let tracks = Vec::<EngineTrack>::deserialize(&timeline["tracks"]).map_err(|error| {
+        tracing::warn!(%error, "the engine's timeline could not be read");
+        SuiteError::Engine("its timeline could not be read.".into())
+    })?;
+    let tracks = tracks.into_iter().map(|t| {
+        let end = t.clips.iter().map(EngineClip::end).fold(0.0, f64::max);
+        TrackState { id: t.id, kind: t.kind, end }
+    });
+    Ok(tracks.collect())
 }
 
 struct Caption {
@@ -390,7 +394,7 @@ mod tests {
                 {"timelineIn": 2.0, "sourceIn": 10.0, "sourceOut": 14.0, "speed": 2.0}]},
             {"id": "c1", "kind": "caption", "clips": [{"timelineIn": 0.0, "timelineOut": 1.0}]}
         ]});
-        let tracks = tracks_of(&timeline);
+        let tracks = tracks_of(&timeline).unwrap();
         assert!(close(&json!(tracks[0].end), 4.0));
         let moments = [
             MomentRange { image_id: "a".into(), start_s: 5.0, end_s: 8.0 },
@@ -413,7 +417,7 @@ mod tests {
             {"timelineIn": 1.0, "sourceIn": 0.0, "sourceOut": 10.0, "speed": 1.0,
              "speedKeyframes": [{"time": 0, "speed": 0.5, "ease": "linear"}]}
         ]}]});
-        let end = tracks_of(&timeline)[0].end;
+        let end = tracks_of(&timeline).unwrap()[0].end;
         assert!(close(&json!(end), 21.0), "{end}");
     }
 
