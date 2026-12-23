@@ -86,6 +86,26 @@ describe('settings cards', () => {
     });
   });
 
+  it('says a saved key is removed with a new address, until the key is typed again', () => {
+    const el = mountUi(SuiteCard, {
+      id: 'hearth',
+      name: 'Hearth',
+      unlocks: 'Generation',
+      settings,
+      status: undefined,
+      onsaved: vi.fn(),
+    });
+    const url = el.querySelector<HTMLInputElement>('input[type="url"]')!;
+    const warned = () => el.textContent!.includes('removes the saved key');
+    expect(warned()).toBe(false);
+    type(url, 'http://hearth:8000/');
+    expect(warned()).toBe(false);
+    type(url, 'http://other:8000');
+    expect(warned()).toBe(true);
+    type(el.querySelector<HTMLInputElement>('input[type="password"]')!, 'k2');
+    expect(warned()).toBe(false);
+  });
+
   it('says under the films folder why Save is off', () => {
     const el = mountUi(FoldersCard, { settings, onsaved: vi.fn() });
     const films = el.querySelector<HTMLInputElement>('input')!;
@@ -105,6 +125,22 @@ describe('settings cards', () => {
 });
 
 describe('CuesCard', () => {
+  it('says a saved token is removed with a new address, until the token is typed again', () => {
+    const saved = {
+      ...settings,
+      transcribe_backend_url: 'http://ot:8080',
+      transcribe_backend_token_set: true,
+    };
+    const el = mountUi(CuesCard, { settings: saved, onsaved: vi.fn() });
+    const warned = () => el.textContent!.includes('removes the saved token');
+    expect(warned()).toBe(false);
+    // The address field is the second input, after the switch.
+    type(el.querySelectorAll<HTMLInputElement>('input')[1]!, 'http://other:8080');
+    expect(warned()).toBe(true);
+    type(el.querySelector<HTMLInputElement>('input[type="password"]')!, 'otst_2');
+    expect(warned()).toBe(false);
+  });
+
   it('starts off, and saving turns cues on without touching the token', () => {
     const el = mountUi(CuesCard, { settings, onsaved: vi.fn() });
     const [enabled, , , emotion] = [...el.querySelectorAll<HTMLInputElement>('input')];

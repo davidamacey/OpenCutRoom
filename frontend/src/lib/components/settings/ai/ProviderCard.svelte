@@ -4,7 +4,7 @@
   import { toast } from '#lib/stores/toast.svelte.js';
   import { errorMessage } from '#lib/api/http.js';
   import { TypedTest } from '../typedTest.svelte.js';
-  import { urlError } from '../forms.js';
+  import { losesKey, urlError } from '../forms.js';
   import CheckLine from './CheckLine.svelte';
   import { aiApi, type AssistantView, type ProviderCheck } from './api.js';
   import {
@@ -47,6 +47,7 @@
   const isSet = $derived(configured(view, spec.id));
   const chip = $derived(checkChip(check, isSet));
   const hasKey = $derived(keySet(view, spec.id));
+  const keyGoes = $derived(losesKey(hasKey, providerDraft(view, spec.id).url, draft));
   // Untouched, the card tests what is saved (and its chip follows). With something typed, it tests that instead.
   const typed = $derived(typedValues(view, spec.id, draft));
   const isTyped = $derived(Object.keys(typed).length > 0);
@@ -120,6 +121,11 @@
         disabled={draft.removeKey}
         bind:value={draft.key}
       />
+      {#if keyGoes}
+        <p class="mt-1 text-meta text-warn-text">
+          Saving a new address removes the saved key. Type the key again to keep using one.
+        </p>
+      {/if}
       {#if hasKey}
         <label class="mt-1.5 flex items-center gap-2 text-meta text-fg-2">
           <input type="checkbox" bind:checked={draft.removeKey} />

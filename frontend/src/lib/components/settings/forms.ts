@@ -46,6 +46,20 @@ export function typedSuiteValues(
   return { ...(url !== undefined && { url }), ...(key !== undefined && { key }) };
 }
 
+const bare = (address: string) => address.trim().replace(/\/+$/, '');
+
+/**
+ * Whether saving would remove the saved key: the server does not let a key follow a changed address, so the key has
+ * to be typed again with it.
+ */
+export function losesKey(
+  keySet: boolean,
+  savedUrl: string,
+  draft: { url: string; key: string; removeKey: boolean }
+): boolean {
+  return keySet && !draft.removeKey && !draft.key.trim() && bare(draft.url) !== bare(savedUrl);
+}
+
 export interface CuesDraft {
   enabled: boolean;
   emotion: boolean;
