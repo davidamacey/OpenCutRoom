@@ -11,6 +11,7 @@ import { engineEvents } from '#lib/engine/events.svelte.js';
 import { compareRange, compareVersions, needsChange, type Side } from '#lib/review/compare.js';
 import { itemKey, outcomeMessage, type ReviewTab } from '#lib/review/items.js';
 import { toast } from '#lib/stores/toast.svelte.js';
+import type { TimelineController } from '#lib/timeline/controller.svelte.js';
 
 const KEY = Symbol('review');
 /** The most rows the engine lists at once. */
@@ -36,10 +37,13 @@ export class ReviewState {
   comparison = $state.raw<Comparison | null>(null);
 
   readonly #session: EditorSession;
+  readonly #timeline: Pick<TimelineController, 'inTurn'>;
   #asked = 0;
 
-  constructor(session: EditorSession) {
+  /** `timeline` is the editor's one controller: a decision takes its turn among the timeline's edits. */
+  constructor(session: EditorSession, timeline: Pick<TimelineController, 'inTurn'>) {
     this.#session = session;
+    this.#timeline = timeline;
   }
 
   /** Load the rows and follow the engine; returns the stop function. */
@@ -223,7 +227,10 @@ export class ReviewState {
     return engine.editAction(this.#session.projectId, body);
   }
 
-  /** One decision at a time; its message is shown and the rows are read again. */
+  /**
+   * One decision at a time, sent after the timeline edits made before it; its message is shown and the rows are read
+   * again.
+   */
   async #decide(
     item: WorkspaceEditItem,
     send: () => Promise<string | undefined>
@@ -231,16 +238,16 @@ export class ReviewState {
     if (this.busy) return false;
     this.busy = itemKey(item);
     try {
-      const message = await send();
+      let message: string | undefined;
+      // The queue says why one failed, and reads the workspace again either way.
+      const sent = await this.#timeline.inTurn(async () => void (message = await send()));
+      if (!sent) return false;
       if (message) toast.success(message);
       this.close();
       return true;
-    } catch (e) {
-      toast.error(engineError(e));
-      return false;
     } finally {
       this.busy = null;
-      await Promise.all([this.refresh(), this.#session.refresh()]);
+      await this.refresh();
     }
   }
 }

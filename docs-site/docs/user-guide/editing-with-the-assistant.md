@@ -37,6 +37,10 @@ for you, under **Needs review**, **Working** and **Done**. Edits you make by han
 - **Reject** takes it out.
 - **Undo keep** brings a kept change back for review.
 
+A decision waits for the timeline edits you made before it to be saved, and edits you make after it wait for it. One
+of those made at a place in time is dropped, with a message, if the decision moved the clips under it (see
+[timeline](timeline-and-transcript.md#timeline)).
+
 ## What leaves your computer
 
 With a cloud model, what the assistant reads and looks at, such as transcripts and frames from your footage, is sent to that provider. With a local model it stays on your network. See [AI providers](../ai-providers/overview.md).

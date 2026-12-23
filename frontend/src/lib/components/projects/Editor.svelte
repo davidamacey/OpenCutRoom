@@ -34,11 +34,11 @@
   let { projectId }: { projectId: string } = $props();
 
   const session = provideEditorSession(new EditorSession(untrack(() => projectId)));
-  const review = provideReview(new ReviewState(session));
   const { chat, timeline } = provideEditorShared({
     chat: new ChatStore(session.projectId),
     timeline: new TimelineController(session, engine),
   });
+  const review = provideReview(new ReviewState(session, timeline));
   /** How many edits wait to be kept or rejected. The chat's records tell hand edits apart, so it waits for them. */
   const waiting = $derived(
     chat.loading ? 0 : groupItems(listedItems(review.items, chat.data.changes)).needs_review.length

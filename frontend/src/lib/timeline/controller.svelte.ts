@@ -493,6 +493,18 @@ export class TimelineController {
   }
 
   /**
+   * Run `write`, a change of the video made elsewhere (a decision on the Review tab), in its turn: after the edits
+   * before it, with those after it waiting. False when it threw, which is said here.
+   */
+  async inTurn(write: () => Promise<void>): Promise<boolean> {
+    const { ok } = await this.#enqueue(null, async () => {
+      await write();
+      return { ok: true };
+    });
+    return ok;
+  }
+
+  /**
    * Run `write` after every save queued before it (as Scarlet's web app chains its saves: apps/web/src/lib/
    * pendingSaves.ts). Each runs on the video as the one before it left it, reads the result back and is its own undo
    * step. A refusal is said, never dropped.
