@@ -85,8 +85,7 @@ export const siteConfig = {
       'git clone https://github.com/davidamacey/OpenCutRoom.git\n' +
       'cd OpenCutRoom\n' +
       'cp .env.example .env    # set the password and folders\n' +
-      'engine/prepare.sh\n' +
-      './opencutroom.sh up',
+      './opencutroom.sh up --build',
     guideLabel: 'Full installation guide',
     guidePath: '/docs/installation/docker',
   },

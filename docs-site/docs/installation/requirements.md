@@ -3,7 +3,7 @@
 ## Web app
 
 - A Linux x86_64 machine with Docker Engine and the Compose plugin.
-- `git`, `bash`, `tar` and `curl`, to fetch and build the editing engine.
+- `git` and `bash`. The image build fetches and builds the editing engine, so it needs network access.
 - A folder for OpenCutRoom's data that user 1000 can write to, and a folder of footage, which is mounted read-only.
 - Disk space for renders and generated files. They grow with your projects.
 - Optional: an NVIDIA GPU with the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html), for hardware video encoding and decoding.

@@ -4,6 +4,10 @@ set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")"
 
+# The image's tag (docker-compose.yml), for the build and for every later command that names the image.
+VERSION="$(cat VERSION)"
+export VERSION
+
 usage() {
     cat << 'END'
 Usage: ./opencutroom.sh COMMAND
@@ -15,7 +19,7 @@ Usage: ./opencutroom.sh COMMAND
   update         Rebuild from this checkout with newer base images and restart
   help           This text
 
-Before the first start: cp .env.example .env, set the values, then run engine/prepare.sh.
+Before the first start: cp .env.example .env and set the values.
 END
 }
 
@@ -30,19 +34,11 @@ require_env() {
     [[ -f .env ]] || die "no .env here; copy .env.example to .env and set the values"
 }
 
-# The image is built from the pinned Scarlet source, which engine/prepare.sh fetches.
-require_engine_source() {
-    [[ -f engine/.scarlet/.pinned ]] || die "no engine source; run engine/prepare.sh first"
-}
-
 up() {
     local args=(up -d --wait --wait-timeout 300)
     case "${1:-}" in
         "") ;;
-        --build)
-            require_engine_source
-            args+=(--build)
-            ;;
+        --build) args+=(--build) ;;
         *) die "unknown option for up: $1" ;;
     esac
     docker compose "${args[@]}"
@@ -71,7 +67,6 @@ main() {
             ;;
         update)
             require_env
-            require_engine_source
             docker compose build --pull
             up
             ;;
