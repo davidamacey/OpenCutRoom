@@ -1,5 +1,5 @@
 // The two ways the timeline writes: saving ops and stepping through history. The engine does the merging.
-import type { ScarletClient } from '@scarlet/shared';
+import { ScarletApiError, type ScarletClient } from '@scarlet/shared';
 import type { Project, TimelineOp } from '@scarlet/timeline';
 import { engineError } from '#lib/engine/client.js';
 import { redoTarget, undoTarget } from './history';
@@ -39,13 +39,33 @@ export async function saveOps(
   }
 }
 
+type HistoryProject = Pick<Project, 'id' | 'head' | 'branch' | 'branchId'>;
+
+/**
+ * Undo or redo through the engine's history, against the head this page has read. When an assistant save moved the
+ * head and its event has not arrived, the engine refuses (`cut_changed`); `reread` reads the project again and the
+ * step is tried once more on the new head.
+ */
 export async function historyStep(
   engine: TimelineEngine,
-  project: Pick<Project, 'id' | 'head' | 'branch' | 'branchId'>,
-  step: 'undo' | 'redo'
+  project: HistoryProject | null,
+  step: 'undo' | 'redo',
+  reread?: () => Promise<HistoryProject | null>
 ): Promise<SaveResult> {
+  const first = await stepOnce(engine, project, step);
+  if (first !== 'stale') return first;
+  const fresh = reread ? await reread() : null;
+  const second = fresh ? await stepOnce(engine, fresh, step) : 'stale';
+  return second === 'stale' ? { ok: false, message: 'The video changed. Try again.' } : second;
+}
+
+async function stepOnce(
+  engine: TimelineEngine,
+  project: HistoryProject | null,
+  step: 'undo' | 'redo'
+): Promise<SaveResult | 'stale'> {
   const nothing = { ok: false as const, message: `Nothing to ${step}.` };
-  if (!project.head) return nothing;
+  if (!project?.head) return nothing;
   try {
     const { versions } = await engine.versions(project.id);
     const target = (step === 'undo' ? undoTarget : redoTarget)(versions, project.head);
@@ -55,6 +75,7 @@ export async function historyStep(
     });
     return { ok: true };
   } catch (e) {
+    if (e instanceof ScarletApiError && e.code === 'cut_changed') return 'stale';
     return { ok: false, message: engineError(e) };
   }
 }

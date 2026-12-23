@@ -185,7 +185,12 @@ export class TimelineController {
         return;
       case 'undo':
       case 'redo':
-        await this.#saving(() => historyStep(this.#engine, session.project!, command));
+        await this.#saving(() =>
+          historyStep(this.#engine, session.project, command, async () => {
+            await session.refresh();
+            return session.project;
+          })
+        );
         return;
     }
   }

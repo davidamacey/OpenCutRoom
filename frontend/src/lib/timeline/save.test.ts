@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { ScarletApiError } from '@scarlet/shared';
 import { historyStep, saveOps, type TimelineEngine } from './save';
 
 // The engine client module reads the page's address on load.
@@ -74,5 +75,34 @@ describe('historyStep', () => {
       message: 'Nothing to redo.',
     });
     expect(e.historyEdit).not.toHaveBeenCalled();
+  });
+
+  it('reads the project again and tries once more when an assistant save moved the head', async () => {
+    const e = engine({
+      versions: vi.fn().mockResolvedValue({
+        versions: [
+          { version: 'root', parent: null },
+          { version: 'e1', parent: 'root' },
+          { version: 'ai', parent: 'e1' },
+        ],
+      }),
+      historyEdit: vi
+        .fn()
+        .mockRejectedValueOnce(
+          new ScarletApiError(409, 'cut_changed', 'The video changed. Try again.')
+        )
+        .mockResolvedValueOnce({}),
+    });
+    const reread = vi.fn().mockResolvedValue({ ...project, head: 'ai' });
+    expect(await historyStep(e, project, 'undo', reread)).toEqual({ ok: true });
+    expect(reread).toHaveBeenCalledTimes(1);
+    expect(e.historyEdit).toHaveBeenLastCalledWith('p1', 'ai', 'revert', 'ai', 'main', {
+      branchId: 'b1',
+    });
+  });
+
+  it('has nothing to step through before the project is read', async () => {
+    const e = engine();
+    expect(await historyStep(e, null, 'undo')).toEqual({ ok: false, message: 'Nothing to undo.' });
   });
 });
