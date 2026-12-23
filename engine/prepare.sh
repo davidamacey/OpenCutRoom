@@ -47,6 +47,6 @@ build='pnpm install --frozen-lockfile --store-dir "$STORE" && pnpm --filter "@sc
 [[ $sea == 1 ]] && build="$build && node apps/server/scripts/build-sea.mjs --out build/scarlet-engine"
 mkdir -p "$here/.pnpm-store" "$here/.home"
 # Same absolute path inside and out, so pnpm's links work from the host; files stay owned by this user.
-docker run --rm --user "$(id -u):$(id -g)" -e HOME="$here/.home" -e STORE="$here/.pnpm-store" \
+docker run --rm --cpus "${PREPARE_CPUS:-8}" --user "$(id -u):$(id -g)" -e HOME="$here/.home" -e STORE="$here/.pnpm-store" \
     -v "$here:$here" -w "$tree" opencutroom-engine-builder bash -c "$build"
 echo "Scarlet $tag built in $tree"
