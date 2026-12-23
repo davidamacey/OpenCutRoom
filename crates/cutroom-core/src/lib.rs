@@ -9,6 +9,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod clip;
 pub mod config;
 pub mod error;
 #[cfg(all(unix, any(test, feature = "test-support")))]

@@ -9,6 +9,7 @@ license.workspace = true
 
 [dependencies]
 axum.workspace = true
+cutroom-core.workspace = true
 fs4 = "=1.1.1"
 prost = "=0.14.6"
 reqwest.workspace = true

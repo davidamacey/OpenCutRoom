@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 
+use cutroom_core::clip::{SpeedKey, media_seconds};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -61,15 +62,29 @@ struct EngineTrack {
     clips: Vec<EngineClip>,
 }
 
+/// Where an engine clip sits on the timeline.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct EngineClip {
+pub(crate) struct EngineClip {
     #[serde(default)]
-    timeline_in: f64,
+    pub(crate) timeline_in: f64,
     timeline_out: Option<f64>,
     source_in: Option<f64>,
     source_out: Option<f64>,
     speed: Option<f64>,
+    #[serde(default)]
+    speed_keyframes: Vec<SpeedKey>,
+    #[serde(default)]
+    freeze_frame: bool,
+}
+
+impl EngineClip {
+    pub(crate) fn end(&self) -> f64 {
+        self.timeline_out.unwrap_or_else(|| {
+            let span = self.source_out.unwrap_or(0.0) - self.source_in.unwrap_or(0.0);
+            self.timeline_in + media_seconds(span, self.speed, &self.speed_keyframes, self.freeze_frame)
+        })
+    }
 }
 
 /// The tracks of an engine `Timeline`, with where each one ends.
@@ -79,17 +94,10 @@ pub fn tracks_of(timeline: &Value) -> Vec<TrackState> {
     let tracks = tracks.into_iter().flatten().filter_map(|t| EngineTrack::deserialize(t).ok());
     tracks
         .map(|t| {
-            let end = t.clips.iter().map(clip_end).fold(0.0, f64::max);
+            let end = t.clips.iter().map(EngineClip::end).fold(0.0, f64::max);
             TrackState { id: t.id, kind: t.kind, end }
         })
         .collect()
-}
-
-fn clip_end(clip: &EngineClip) -> f64 {
-    clip.timeline_out.unwrap_or_else(|| {
-        let span = clip.source_out.unwrap_or(0.0) - clip.source_in.unwrap_or(0.0);
-        clip.timeline_in + span / clip.speed.filter(|s| *s > 0.0).unwrap_or(1.0)
-    })
 }
 
 struct Caption {
@@ -396,6 +404,17 @@ mod tests {
         assert!(close(&added[1]["timelineIn"], 7.0) && close(&added[1]["sourceOut"], 2.0));
         assert_eq!(proposal.ops[0]["trackId"], "v1");
         assert_eq!(proposal.warnings.len(), 1);
+    }
+
+    #[test]
+    fn a_slowed_ramp_moves_where_its_track_ends() {
+        // Ten seconds of footage held at half speed by a ramp fill twenty seconds of the timeline.
+        let timeline = json!({"tracks": [{"id": "v1", "kind": "video", "clips": [
+            {"timelineIn": 1.0, "sourceIn": 0.0, "sourceOut": 10.0, "speed": 1.0,
+             "speedKeyframes": [{"time": 0, "speed": 0.5, "ease": "linear"}]}
+        ]}]});
+        let end = tracks_of(&timeline)[0].end;
+        assert!(close(&json!(end), 21.0), "{end}");
     }
 
     #[test]
