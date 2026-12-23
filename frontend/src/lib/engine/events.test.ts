@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { authSession, toLogin } from '#lib/api/http.js';
 
 vi.mock('#lib/api/transport.js', () => ({ ENGINE_BASE: 'http://cutroom.test/engine' }));
@@ -18,6 +18,12 @@ class RefusedSocket {
   send() {}
   close() {}
 }
+
+// The first import compiles the module and all it imports, which on a loaded machine alone can pass a test's 5 s;
+// done once here, each test's own limit measures only the behaviour.
+beforeAll(async () => {
+  await import('./events.svelte.js');
+}, 60_000);
 
 beforeEach(() => {
   vi.useFakeTimers();
