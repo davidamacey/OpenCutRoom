@@ -1,1 +1,26 @@
-//! Configuration, typed errors, the `SQLite` store (integer keys inside, UUIDs outside, keyset paging) and durable jobs with bounded lanes.
+//! Configuration, typed errors, the `SQLite` store (integer keys inside, UUIDs outside, keyset paging) and durable jobs
+//! with bounded lanes.
+//!
+//! - [`Config`] is read once from `CUTROOM_*` variables ([`Config::from_env`]).
+//! - [`Store`] owns the `SQLite` file: a bounded pool, WAL, migrations, and one repository module per table. All SQL in
+//!   `OpenCutRoom` lives in [`store`].
+//! - [`Jobs`] runs long work: a durable row per job, a bounded lane per kind, progress, cancel, and a restart that marks
+//!   unfinished jobs failed. See [`jobs`] for the API other crates use to register their job bodies.
+
+#![forbid(unsafe_code)]
+
+pub mod config;
+pub mod error;
+pub mod jobs;
+pub mod page;
+pub mod settings;
+pub mod store;
+mod time;
+
+pub use config::{Config, EngineProgram, Secret};
+pub use error::{Error, Result};
+pub use jobs::{Job, JobContext, JobFailure, JobFilter, JobKind, JobState, Jobs, Progress};
+pub use page::{Page, PageRequest};
+pub use settings::{Settings, SettingsPatch, SettingsView};
+pub use store::Store;
+pub use time::now_ms;

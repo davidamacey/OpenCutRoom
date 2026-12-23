@@ -1,0 +1,321 @@
+//! The `jobs` table. The runner in [`crate::jobs`] is the only writer.
+
+use rusqlite::{OptionalExtension, Row, params};
+use serde::Serialize;
+use uuid::Uuid;
+
+use super::Store;
+use crate::{Error, Page, PageRequest, Result, now_ms};
+
+/// Where a job is in its life.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum JobState {
+    /// Waiting for a slot in its kind's lane.
+    Queued,
+    /// Its body is running.
+    Running,
+    /// Finished with a result.
+    Succeeded,
+    /// Finished with an error, or `cutroom` stopped before it finished.
+    Failed,
+    /// Stopped on request; any result was discarded.
+    Cancelled,
+}
+
+impl JobState {
+    /// The stored name.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Queued => "queued",
+            Self::Running => "running",
+            Self::Succeeded => "succeeded",
+            Self::Failed => "failed",
+            Self::Cancelled => "cancelled",
+        }
+    }
+
+    fn parse(text: &str) -> rusqlite::Result<Self> {
+        Ok(match text {
+            "queued" => Self::Queued,
+            "running" => Self::Running,
+            "succeeded" => Self::Succeeded,
+            "failed" => Self::Failed,
+            "cancelled" => Self::Cancelled,
+            other => {
+                return Err(rusqlite::Error::FromSqlConversionFailure(
+                    3,
+                    rusqlite::types::Type::Text,
+                    format!("unknown job state {other}").into(),
+                ));
+            }
+        })
+    }
+
+    /// Whether the job has ended.
+    #[must_use]
+    pub fn is_finished(self) -> bool {
+        matches!(self, Self::Succeeded | Self::Failed | Self::Cancelled)
+    }
+}
+
+/// A job as the API shows it. Times are Unix milliseconds.
+#[derive(Clone, Debug, PartialEq, Serialize, utoipa::ToSchema)]
+pub struct Job {
+    /// Public id.
+    pub id: Uuid,
+    /// What kind of work (for example `film_export`).
+    pub kind: String,
+    /// The engine project it belongs to, if any.
+    pub project: Option<String>,
+    /// Where it is in its life.
+    pub state: JobState,
+    /// 0 to 1.
+    pub progress: f64,
+    /// A short line about the current step.
+    pub message: Option<String>,
+    /// The body's answer once succeeded.
+    pub result: Option<serde_json::Value>,
+    /// One sentence for the user once failed.
+    pub error: Option<String>,
+    /// When it was submitted.
+    pub created_at: i64,
+    /// When it last changed.
+    pub updated_at: i64,
+}
+
+/// Which jobs to list.
+#[derive(Clone, Debug, Default)]
+pub struct JobFilter {
+    /// Only this engine project's jobs.
+    pub project: Option<String>,
+}
+
+const COLUMNS: &str = "public_id, kind, project, state, progress, message, result, error, created_at, updated_at";
+pub(crate) const LIST_ALL: &str = "SELECT public_id, kind, project, state, progress, message, result, error, \
+     created_at, updated_at FROM jobs WHERE id < ?1 ORDER BY id DESC LIMIT ?2";
+pub(crate) const LIST_PROJECT: &str = "SELECT public_id, kind, project, state, progress, message, result, error, \
+     created_at, updated_at FROM jobs WHERE project = ?3 AND id < ?1 ORDER BY id DESC LIMIT ?2";
+pub(crate) const KEY_OF: &str = "SELECT id FROM jobs WHERE public_id = ?1";
+pub(crate) const FAIL_UNFINISHED: &str =
+    "UPDATE jobs SET state = 'failed', error = ?1, updated_at = ?2 WHERE state IN ('queued', 'running')";
+
+fn job_from_row(row: &Row<'_>) -> rusqlite::Result<Job> {
+    let id: String = row.get(0)?;
+    let result: Option<String> = row.get(6)?;
+    Ok(Job {
+        id: Uuid::parse_str(&id)
+            .map_err(|e| rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(e)))?,
+        kind: row.get(1)?,
+        project: row.get(2)?,
+        state: JobState::parse(&row.get::<_, String>(3)?)?,
+        progress: row.get(4)?,
+        message: row.get(5)?,
+        result: result.and_then(|r| serde_json::from_str(&r).ok()),
+        error: row.get(7)?,
+        created_at: row.get(8)?,
+        updated_at: row.get(9)?,
+    })
+}
+
+fn job_by_key(conn: &rusqlite::Connection, key: i64) -> Result<Job> {
+    let sql = format!("SELECT {COLUMNS} FROM jobs WHERE id = ?1");
+    Ok(conn.query_row(&sql, [key], job_from_row)?)
+}
+
+/// What [`Store::finish_job`] records.
+#[derive(Clone, Debug)]
+pub struct JobOutcome {
+    /// Succeeded, failed or cancelled.
+    pub state: JobState,
+    /// The answer (succeeded only).
+    pub result: Option<serde_json::Value>,
+    /// The user-facing sentence (failed only).
+    pub error: Option<String>,
+}
+
+impl Store {
+    /// Adds a queued job and returns its internal key and its wire form.
+    ///
+    /// # Errors
+    /// [`Error::Db`] on a failed insert.
+    pub async fn insert_job(
+        &self,
+        kind: String,
+        project: Option<String>,
+        input: serde_json::Value,
+    ) -> Result<(i64, Job)> {
+        let input = serde_json::to_string(&input)?;
+        self.run(move |c| {
+            let now = now_ms();
+            c.execute(
+                "INSERT INTO jobs (public_id, kind, project, state, input, created_at, updated_at) \
+                 VALUES (?1, ?2, ?3, 'queued', ?4, ?5, ?5)",
+                params![Uuid::new_v4().to_string(), kind, project, input, now],
+            )?;
+            let key = c.last_insert_rowid();
+            Ok((key, job_by_key(c, key)?))
+        })
+        .await
+    }
+
+    /// A job by public id, with its internal key.
+    ///
+    /// # Errors
+    /// [`Error::NotFound`] when no job has that id.
+    pub async fn job(&self, id: Uuid) -> Result<(i64, Job)> {
+        self.run(move |c| {
+            let key: i64 =
+                c.query_row(KEY_OF, [id.to_string()], |r| r.get(0)).optional()?.ok_or(Error::NotFound("job"))?;
+            Ok((key, job_by_key(c, key)?))
+        })
+        .await
+    }
+
+    /// Marks a job running.
+    ///
+    /// # Errors
+    /// [`Error::Db`].
+    pub async fn set_job_running(&self, key: i64) -> Result<()> {
+        self.run(move |c| {
+            c.execute(
+                "UPDATE jobs SET state = 'running', updated_at = ?2 WHERE id = ?1 AND state = 'queued'",
+                params![key, now_ms()],
+            )?;
+            Ok(())
+        })
+        .await
+    }
+
+    /// Records progress (clamped to 0–1) while the job runs.
+    ///
+    /// # Errors
+    /// [`Error::Db`].
+    pub async fn set_job_progress(&self, key: i64, progress: f64, message: Option<String>) -> Result<()> {
+        let progress = if progress.is_finite() { progress.clamp(0.0, 1.0) } else { 0.0 };
+        self.run(move |c| {
+            c.execute(
+                "UPDATE jobs SET progress = ?2, message = coalesce(?3, message), updated_at = ?4 \
+                 WHERE id = ?1 AND state = 'running'",
+                params![key, progress, message, now_ms()],
+            )?;
+            Ok(())
+        })
+        .await
+    }
+
+    /// Records how a job ended and returns it.
+    ///
+    /// # Errors
+    /// [`Error::Db`].
+    pub async fn finish_job(&self, key: i64, outcome: JobOutcome) -> Result<Job> {
+        let result = outcome.result.map(|v| serde_json::to_string(&v)).transpose()?;
+        self.run(move |c| {
+            let progress = if outcome.state == JobState::Succeeded { Some(1.0) } else { None };
+            c.execute(
+                "UPDATE jobs SET state = ?2, result = ?3, error = ?4, progress = coalesce(?5, progress), \
+                 updated_at = ?6 WHERE id = ?1",
+                params![key, outcome.state.as_str(), result, outcome.error, progress, now_ms()],
+            )?;
+            job_by_key(c, key)
+        })
+        .await
+    }
+
+    /// Marks every queued or running job failed (they cannot survive a restart). Returns how many.
+    ///
+    /// # Errors
+    /// [`Error::Db`].
+    pub async fn fail_unfinished_jobs(&self, reason: &str) -> Result<usize> {
+        let reason = reason.to_owned();
+        self.run(move |c| Ok(c.execute(FAIL_UNFINISHED, params![reason, now_ms()])?)).await
+    }
+
+    /// Lists jobs newest first, by keyset.
+    ///
+    /// # Errors
+    /// [`Error::Invalid`] for a cursor that names no job, [`Error::Db`].
+    pub async fn list_jobs(&self, filter: JobFilter, page: PageRequest) -> Result<Page<Job>> {
+        let request = page.clone();
+        let rows = self
+            .run(move |c| {
+                let before = match &page.cursor {
+                    Some(cursor) => c
+                        .query_row(KEY_OF, [cursor], |r| r.get::<_, i64>(0))
+                        .optional()?
+                        .ok_or_else(|| Error::Invalid("unknown cursor".into()))?,
+                    None => i64::MAX,
+                };
+                let rows = match &filter.project {
+                    Some(project) => c
+                        .prepare_cached(LIST_PROJECT)?
+                        .query_map(params![before, page.fetch(), project], job_from_row)?
+                        .collect::<rusqlite::Result<Vec<_>>>()?,
+                    None => c
+                        .prepare_cached(LIST_ALL)?
+                        .query_map(params![before, page.fetch()], job_from_row)?
+                        .collect::<rusqlite::Result<Vec<_>>>()?,
+                };
+                Ok(rows)
+            })
+            .await?;
+        Ok(Page::from_rows(rows, &request, |j| j.id.to_string()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::store::{query_plan, test_support};
+
+    fn plan_uses(sql: &str, needle: &str) {
+        let plan = query_plan(&test_support::connection(), sql);
+        assert!(plan.iter().any(|l| l.contains(needle)), "{sql}\n{plan:?}");
+        assert!(!plan.iter().any(|l| l.starts_with("SCAN jobs")), "{plan:?}");
+    }
+
+    #[test]
+    fn every_job_query_uses_its_index() {
+        plan_uses(LIST_ALL, "USING INTEGER PRIMARY KEY");
+        plan_uses(LIST_PROJECT, "USING INDEX jobs_project_id");
+        plan_uses(KEY_OF, "INDEX sqlite_autoindex_jobs_1");
+        plan_uses(FAIL_UNFINISHED, "USING INDEX jobs_unfinished");
+    }
+
+    #[tokio::test]
+    async fn pages_by_keyset_and_filters_by_project() {
+        let (store, _dir) = test_support::store().await;
+        for i in 0..5 {
+            let project = if i % 2 == 0 { Some("p1".to_owned()) } else { None };
+            store.insert_job("k".into(), project, serde_json::json!({ "i": i })).await.unwrap();
+        }
+        let first = store.list_jobs(JobFilter::default(), PageRequest::new(None, Some(2)).unwrap()).await.unwrap();
+        assert_eq!(first.items.len(), 2);
+        let second =
+            store.list_jobs(JobFilter::default(), PageRequest::new(first.next_cursor, Some(2)).unwrap()).await.unwrap();
+        assert_eq!(second.items.len(), 2);
+        assert!(second.items[0].created_at <= first.items[1].created_at);
+        assert_ne!(second.items[0].id, first.items[1].id);
+        let p1 = store.list_jobs(JobFilter { project: Some("p1".into()) }, PageRequest::first()).await.unwrap();
+        assert_eq!(p1.items.len(), 3);
+        assert!(p1.next_cursor.is_none());
+    }
+
+    #[tokio::test]
+    async fn restart_fails_unfinished_jobs() {
+        let (store, _dir) = test_support::store().await;
+        let (key, _) = store.insert_job("k".into(), None, serde_json::Value::Null).await.unwrap();
+        store.set_job_running(key).await.unwrap();
+        let (done, _) = store.insert_job("k".into(), None, serde_json::Value::Null).await.unwrap();
+        store
+            .finish_job(done, JobOutcome { state: JobState::Succeeded, result: Some(1.into()), error: None })
+            .await
+            .unwrap();
+        assert_eq!(store.fail_unfinished_jobs("restarted").await.unwrap(), 1);
+        let page = store.list_jobs(JobFilter::default(), PageRequest::first()).await.unwrap();
+        let failed = page.items.iter().find(|j| j.state == JobState::Failed).unwrap();
+        assert_eq!(failed.error.as_deref(), Some("restarted"));
+        assert_eq!(page.items.iter().filter(|j| j.state == JobState::Succeeded).count(), 1);
+    }
+}
