@@ -114,7 +114,8 @@ speakers are not ours. No transcript text is passed on: the cue says *when* and 
 ## 5. Privacy
 
 - **Emotion** appears only when (a) our `cues_emotion` setting is on (off by default) and (b) OpenTranscribe did not
-  withhold it (`emotion_withheld` null). Silent codes (`neutral`, `unsure`) are dropped as they say nothing.
+  withhold it (`emotion_withheld` null). Every code is passed on, `neutral` included: no list of
+  codes is kept here, and the UI's score filter hides weak ones.
 - **`redaction_pending`** on either read answers `state: withheld` with no items at all, even if the other read had
   some: a sound beside a sentence under review tells something (their own reasoning in `voice_events.py`).
 - **Cloud models.** The MCP tool returns cues to whichever model the assistant runs, which may be a cloud model.
@@ -163,7 +164,7 @@ network call, the UI shows no lane and no markers, and `cues_get` says cues are 
 
 ## 10. Tests
 
-- Rust (`cutroom-suite`): normalising fixtures into cues; emotion dropped when withheld or off; silent codes dropped;
+- Rust (`cutroom-suite`): normalising fixtures into cues; emotion dropped when withheld or off;
   redaction pending empties the answer; range filter; open strings pass through (an unknown label survives); the
   client pages events and segments with wiremock, sends the Bearer token, stops at the page bound and maps 401/403.
 - Rust (`cutroom-core`): `transcribe_links` upsert, find, delete and their query plans; settings patch for the bools.
