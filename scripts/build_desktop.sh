@@ -226,6 +226,30 @@ if [[ $signing == 1 ]]; then
     config=(--config "$(node -e 'console.log(JSON.stringify({ bundle: { macOS: { signingIdentity: process.env.APPLE_SIGNING_IDENTITY } } }))')")
 fi
 
+# repack_appimage IMAGE WORK: linuxdeploy writes RUNPATH=$ORIGIN into every program it finds, even with NO_STRIP. That
+# grows the single-file engine (Node with its code appended) by a page and moves the code it reads from its own end, so
+# the engine cannot start. The deb ships the programs untouched; this puts the same files back into the AppImage and
+# packs it again with its own runtime and appimagetool from Tauri's linuxdeploy-plugin-appimage.
+repack_appimage() {
+    local image="$1" work="$2" offset tool name
+    tool="$(find "${XDG_CACHE_HOME:-$HOME/.cache}/tauri" -maxdepth 2 -name 'linuxdeploy-plugin-appimage*.AppImage' \
+        -type f | head -n 1)"
+    [[ -n "$tool" ]] || die "no linuxdeploy-plugin-appimage in Tauri's cache to repack the AppImage with"
+    (cd "$work" && "$tool" --appimage-extract > /dev/null && mv squashfs-root plugin)
+    (cd "$work" && "$image" --appimage-extract > /dev/null && mv squashfs-root appdir)
+    for name in scarlet-engine scarlet-net cutroom-node cutroom; do
+        cp -p "$resources/bin/$name" "$work/appdir/usr/lib/OpenCutRoom/bin/$name"
+    done
+    # Extraction leaves the root folder private; an AppImage is run by other users too (appimagetool checks).
+    chmod -R a+rX "$work/appdir"
+    offset="$("$image" --appimage-offset)"
+    head -c "$offset" "$image" > "$work/runtime"
+    ARCH=x86_64 "$work/plugin/usr/bin/appimagetool" --no-appstream --runtime-file "$work/runtime" \
+        "$work/appdir" "$image" > /dev/null
+    chmod +x "$image"
+    rm -rf "${work:?}/plugin" "${work:?}/appdir" "${work:?}/runtime"
+}
+
 step "Tauri bundle"
 # linuxdeploy's strip and rpath edits can corrupt the single-file engine and Node; NO_STRIP stops the first.
 # (macOS ships bash 3.2, where expanding an empty array under `set -u` needs the `+` form.)
@@ -244,6 +268,7 @@ if [[ $platform == linux ]]; then
     mkdir -p "$repo/.claude/tmp"
     check="$(mktemp -d "$repo/.claude/tmp/appimage.XXXXXX")"
     trap 'rm -rf "$check"' EXIT
+    repack_appimage "${images[0]}" "$check"
     (cd "$check" && "${images[0]}" --appimage-extract > /dev/null)
     for name in scarlet-engine scarlet-net cutroom-node cutroom; do
         cmp "$resources/bin/$name" "$check/squashfs-root/usr/lib/OpenCutRoom/bin/$name" \
