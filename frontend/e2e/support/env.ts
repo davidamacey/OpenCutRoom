@@ -1,0 +1,17 @@
+// What the stack under test was started with. scripts/e2e.sh sets all of it.
+import { fileURLToPath } from 'node:url';
+
+export const stack = {
+  password: process.env.E2E_PASSWORD ?? '',
+  /** A language model is set up, so the assistant answers. */
+  assistant: process.env.E2E_ASSISTANT === '1',
+  /** Hearth is set up, so generation works. */
+  hearth: process.env.E2E_HEARTH === '1',
+};
+
+/** The signed-in browser state every test starts from (auth.setup.ts writes it). */
+export const AUTH_FILE = fileURLToPath(new URL('../.artifacts/auth.json', import.meta.url));
+
+/** A file in e2e/fixtures. scripts/e2e.sh also puts them in the stack's media folder. */
+export const fixture = (name: string): string =>
+  fileURLToPath(new URL(`../fixtures/${name}`, import.meta.url));
