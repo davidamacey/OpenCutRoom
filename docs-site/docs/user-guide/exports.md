@@ -35,7 +35,7 @@ Chapter markers on the timeline become chapters in the file. **Earlier exports**
 
 ## Captions
 
-Each caption track downloads as SRT or VTT.
+Each caption track downloads as SRT or VTT. With **From** or **To** set under [Download a file](#download-a-file), the captions cover the same stretch as that video, and their times count from its start. A track with nothing in the stretch says so instead. Hidden and empty tracks are not listed.
 
 ## Other editors
 

@@ -22,8 +22,8 @@
     version,
     name,
     duration,
-    from,
-    to,
+    from = $bindable(),
+    to = $bindable(),
   }: {
     projectId: string;
     version: string;
@@ -34,7 +34,8 @@
     to: string;
   } = $props();
 
-  const form = $state(untrack(() => ({ ...blankForm(), from, to })));
+  // The range is the page's, which the captions take too.
+  const form = $state(blankForm());
   const preset = $derived(presetOf(form.preset));
   const offered = $derived(offers(preset.format ?? 'h264'));
   let refused = $state<string | null>(null);
@@ -66,7 +67,7 @@
 
   function start(e: SubmitEvent) {
     e.preventDefault();
-    const made = exportRequest(form, version, duration);
+    const made = exportRequest({ ...form, from, to }, version, duration);
     refused = made.ok ? null : made.message;
     if (made.ok) void run.start(projectId, made.body);
   }
@@ -150,11 +151,11 @@
       <div class="grid grid-cols-2 gap-2">
         <label>
           <span class="label">From</span>
-          <input class="input" placeholder="Start" bind:value={form.from} />
+          <input class="input" placeholder="Start" bind:value={from} />
         </label>
         <label>
           <span class="label">To</span>
-          <input class="input" placeholder="End" bind:value={form.to} />
+          <input class="input" placeholder="End" bind:value={to} />
         </label>
       </div>
     </Group>

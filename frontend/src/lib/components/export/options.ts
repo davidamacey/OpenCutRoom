@@ -2,7 +2,12 @@
 // request schema decides which settings a format takes and refuses bad ones; what is left blank is not sent, so the
 // engine's defaults apply.
 import { RenderRequest } from '@scarlet/shared';
-import { EXPORT_EXTENSIONS, type ExportFormat, type TimeRange } from '@scarlet/timeline';
+import {
+  EXPORT_EXTENSIONS,
+  snapToFrame,
+  type ExportFormat,
+  type TimeRange,
+} from '@scarlet/timeline';
 import { formatTimestamp, parseTimestamp } from '#lib/format.js';
 
 export interface Preset {
@@ -103,13 +108,32 @@ export type ExportBody = Partial<RenderRequest>;
 export type MadeRequest = { ok: true; body: ExportBody } | { ok: false; message: string };
 
 /** The marked stretch, or nothing for the whole video; a string says why it cannot be read. */
-function rangeOf(form: ExportForm, duration: number): TimeRange | string | undefined {
+function rangeOf(
+  form: Pick<ExportForm, 'from' | 'to'>,
+  duration: number
+): TimeRange | string | undefined {
   if (!form.from.trim() && !form.to.trim()) return undefined;
   const start = form.from.trim() ? parseTimestamp(form.from) : 0;
   const end = form.to.trim() ? parseTimestamp(form.to) : duration;
   if (start === null || end === null) return 'Range: write times as 83.4 or 1:23.4.';
   if (Math.min(end, duration) <= start) return 'Range: the end must come after the start.';
   return { start, end: Math.min(end, duration) };
+}
+
+/**
+ * The chosen range as the engine cuts the video to it, on whole frames, for files it does not snap itself (captions);
+ * nothing for the whole video, and a string that says why it cannot be used.
+ */
+export function frameRange(
+  form: Pick<ExportForm, 'from' | 'to'>,
+  fps: number,
+  duration: number
+): TimeRange | string | undefined {
+  const range = rangeOf(form, duration);
+  if (typeof range !== 'object') return range;
+  const start = snapToFrame(range.start, fps);
+  const end = snapToFrame(range.end, fps);
+  return end > start ? { start, end } : 'Range: choose at least one frame within the video.';
 }
 
 /** The render request for `form` on `version`, a video `duration` seconds long. */
