@@ -298,6 +298,6 @@ Cleanup at the end: `.claude/tmp/cargo-target/*`, `.claude/tmp/fresh`, round log
 | D9 | macOS: Developer ID + notarisation for v0.1.0, or ad hoc (testing only) | `apps/desktop/README.md` "Signing"; `00_plan.md:238` | mac package |
 | D10 | Windows code signing (Azure Artifact Signing or a cert) or ship unsigned with the SmartScreen note | standard 18 §2 Windows; `scripts/build_desktop.ps1:287` | win package |
 | D11 | Ship `scarlet-net` (Go, Tailscale tsnet) in the desktop app: it is not covered by the image Trivy gate; scan the staged binary with `trivy rootfs` or drop it | `NOTICE:56` | desktop release |
-| D12 | Publish history as is (design docs held absolute mount paths and one line with a NAS path and a LAN address, 4 added lines; commit e-mail `the commit author e-mail`) or start the public repo from a scrubbed squash/rewrite | `git log -p -G '/mnt/\|192\.168'`; `git log --format=%ae` | going public |
+| D12 | Publish history as is (design docs held absolute mount paths and one line with a NAS path and a LAN address, 4 added lines; the commit author e-mail) or start the public repo from a scrubbed squash/rewrite | `git log -p -G '/mnt/\|192\.168'`; `git log --format=%ae` | going public |
 | D13 | Version number: `0.1.0` as planned (`02_build_plan.md:71`), and which areas the release notes call preview (desktop, sandbox overlay off by default per `CHANGELOG.md`) | `CHANGELOG.md` `[Unreleased]` | step V |
 | D14 | Chat model default for 0.1 (decision 8, "decided by G2") recorded as decided | `00_plan.md:417` | docs, release notes |
