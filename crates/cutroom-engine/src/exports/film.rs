@@ -11,8 +11,10 @@ use super::engine::{CutInfo, ExportEngine, ExportOptions, Render, RenderSpec, Re
 use super::names::{dated_stem, reserve_film, today};
 use super::{ExportError, JobControl, Keep, cancellable, check_output_dir};
 
-/// Longest a render may take.
-const RENDER_TIMEOUT: Duration = Duration::from_secs(6 * 60 * 60);
+/// Longest a render may take: inside the film lane's six hours, so that there is time left to fetch the file.
+const RENDER_TIMEOUT: Duration = Duration::from_secs(5 * 60 * 60 + 30 * 60);
+/// A part untouched this long belongs to no running export: a download writes all the time.
+const STALE_PART: Duration = Duration::from_secs(60 * 60);
 /// How long one wait call holds on.
 const RENDER_WAIT: Duration = Duration::from_secs(20);
 /// Least time between two wait calls, for an engine that answers at once.
@@ -251,6 +253,34 @@ async fn discard(path: &Path) {
     }
 }
 
+/// Removes the parts that a killed export left in the films folder. Nothing else is touched.
+async fn sweep_parts(films: &Path) {
+    let mut entries = match fs::read_dir(films).await {
+        Ok(entries) => entries,
+        Err(error) => {
+            tracing::warn!(%error, "could not look for unfinished exports");
+            return;
+        }
+    };
+    loop {
+        let entry = match entries.next_entry().await {
+            Ok(Some(entry)) => entry,
+            Ok(None) => return,
+            Err(error) => {
+                tracing::warn!(%error, "could not look for unfinished exports");
+                return;
+            }
+        };
+        let path = entry.path();
+        let ours =
+            path.extension().is_some_and(|e| e == "part") && entry.file_name().to_string_lossy().starts_with(".film-");
+        let idle = entry.metadata().await.and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok());
+        if ours && idle.is_some_and(|idle| idle >= STALE_PART) {
+            discard(&path).await;
+        }
+    }
+}
+
 /// The film job.
 ///
 /// # Errors
@@ -266,6 +296,7 @@ pub async fn run_film<E: ExportEngine, L: FilmLibrary>(
     check(inputs).await?;
     let cut = engine.cut(&inputs.project_id, &inputs.version).await?;
     fs::create_dir_all(&inputs.films_dir).await.map_err(ExportError::io("create the films folder"))?;
+    sweep_parts(&inputs.films_dir).await;
     // Not an .mp4 name, so a library scan never takes a half-written film.
     let part = inputs.films_dir.join(format!(".film-{}.part", inputs.job_id));
     let published = async {
@@ -468,6 +499,33 @@ mod tests {
         let error =
             run_film(&engine, &FakeLibrary::new(Ok(None)), &root, &Control::default()).await.expect_err("refused");
         assert!(matches!(error, ExportError::NotConfigured(_)), "a media folder itself is never the films folder");
+    }
+
+    #[tokio::test]
+    async fn parts_left_by_a_killed_export_are_swept() {
+        let dir = Scratch::new("film-sweep");
+        let films = dir.path().join("films");
+        std::fs::create_dir_all(&films).expect("films");
+        let old = std::time::SystemTime::now() - Duration::from_secs(2 * 60 * 60);
+        let age = |name: &str| {
+            let file = std::fs::File::create(films.join(name)).expect("create");
+            file.set_modified(old).expect("age");
+        };
+        age(".film-dead.part");
+        age("Holiday.mp4");
+        age("notes.part");
+        // Another export writing now.
+        std::fs::write(films.join(".film-live.part"), b"x").expect("write");
+
+        run_film(&FakeEngine::new(), &FakeLibrary::new(Ok(None)), &inputs(dir.path(), false), &Control::default())
+            .await
+            .expect("exported");
+
+        let left = names(&films);
+        assert!(!left.contains(&".film-dead.part".to_owned()), "{left:?}");
+        for kept in [".film-live.part", "Holiday.mp4", "notes.part"] {
+            assert!(left.contains(&kept.to_owned()), "{kept} is gone: {left:?}");
+        }
     }
 
     #[cfg(unix)]
