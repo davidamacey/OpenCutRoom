@@ -1,0 +1,101 @@
+import type { ServiceStatus, Settings, SettingsPatch, SuiteId } from './api.js';
+
+export const SUITE_SERVICES: { id: SuiteId; name: string; unlocks: string }[] = [
+  {
+    id: 'openprocessor',
+    name: 'OpenProcessor',
+    unlocks: 'Albums, moment search and people; finished films into the library.',
+  },
+  { id: 'hearth', name: 'Hearth', unlocks: 'Image and video generation.' },
+  { id: 'transcribe', name: 'OpenTranscribe', unlocks: 'Transcripts with word times.' },
+];
+
+export interface SuiteDraft {
+  url: string;
+  /** A new key; empty leaves the saved one. */
+  key: string;
+  removeKey: boolean;
+}
+
+export const suiteDraft = (settings: Settings, id: SuiteId): SuiteDraft => ({
+  url: settings[`${id}_url`] ?? '',
+  key: '',
+  removeKey: false,
+});
+
+/** Only what changed, so saving one field never rewrites another or a key. */
+export function suitePatch(settings: Settings, id: SuiteId, draft: SuiteDraft): SettingsPatch {
+  const patch: SettingsPatch = {};
+  const url = draft.url.trim();
+  if (url !== (settings[`${id}_url`] ?? '')) patch[`${id}_url`] = url;
+  const key = draft.key.trim();
+  if (draft.removeKey) patch[`${id}_key`] = '';
+  else if (key) patch[`${id}_key`] = key;
+  return patch;
+}
+
+export interface FolderDraft {
+  films_dir: string;
+  fcp_path_from: string;
+  fcp_path_to: string;
+}
+
+export const folderDraft = (settings: Settings): FolderDraft => ({
+  films_dir: settings.films_dir ?? '',
+  fcp_path_from: settings.fcp_path_from ?? '',
+  fcp_path_to: settings.fcp_path_to ?? '',
+});
+
+export function folderPatch(settings: Settings, draft: FolderDraft): SettingsPatch {
+  const patch: SettingsPatch = {};
+  for (const field of ['films_dir', 'fcp_path_from', 'fcp_path_to'] as const) {
+    const value = draft[field].trim();
+    if (value !== (settings[field] ?? '')) patch[field] = value;
+  }
+  return patch;
+}
+
+/** An empty string when the folders can be saved, otherwise what is wrong. */
+export function folderError(draft: FolderDraft): string {
+  const [films, from, to] = [draft.films_dir, draft.fcp_path_from, draft.fcp_path_to].map((v) =>
+    v.trim()
+  );
+  if (films && !films.startsWith('/')) return 'The films folder must be a full path.';
+  if (!from !== !to) return 'Give both Final Cut paths, or neither.';
+  if (from && (!from.startsWith('/') || !to.startsWith('/'))) {
+    return 'Both Final Cut paths must be full paths.';
+  }
+  return '';
+}
+
+/** Empty (not set) or an http(s) address without a user or password in it. */
+export function urlError(value: string): string {
+  const text = value.trim();
+  if (!text) return '';
+  let url: URL;
+  try {
+    url = new URL(text);
+  } catch {
+    return 'This is not a web address.';
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    return 'The address must start with http or https.';
+  }
+  if (url.username || url.password) return 'Put the key in its own field, not in the address.';
+  return '';
+}
+
+export interface Reach {
+  state: 'ok' | 'down' | 'off' | 'unknown';
+  label: string;
+}
+
+export function reach(status: ServiceStatus | undefined): Reach {
+  if (!status) return { state: 'unknown', label: 'Not checked' };
+  if (!status.configured) return { state: 'off', label: 'Not set up' };
+  if (status.reachable) return { state: 'ok', label: 'Connected' };
+  return {
+    state: 'down',
+    label: status.reason ? `Unreachable: ${status.reason}` : 'Unreachable',
+  };
+}
