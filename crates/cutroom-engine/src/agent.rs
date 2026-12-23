@@ -311,11 +311,9 @@ if [ "$1" = start ]; then exec sleep 30; fi
 
     #[tokio::test]
     async fn connects_starts_and_restarts_on_change() {
-        use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
         let node = dir.path().join("node");
-        std::fs::write(&node, FAKE_NODE).unwrap();
-        std::fs::set_permissions(&node, std::fs::Permissions::from_mode(0o755)).unwrap();
+        cutroom_core::fixtures::write_program(&node, FAKE_NODE).unwrap();
         let home = dir.path().join("home");
         let launch = AgentLaunch {
             node,

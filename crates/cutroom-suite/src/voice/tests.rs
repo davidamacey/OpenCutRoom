@@ -220,10 +220,9 @@ impl AudioProvider for Fake {
 
 /// An `ffmpeg` that writes `window` to its last argument.
 fn fake_ffmpeg(dir: &Path) -> PathBuf {
-    use std::os::unix::fs::PermissionsExt;
     let program = dir.join("ffmpeg");
-    std::fs::write(&program, "#!/bin/sh\nfor last; do :; done\nprintf window > \"$last\"\n").unwrap();
-    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    cutroom_core::fixtures::write_program(&program, "#!/bin/sh\nfor last; do :; done\nprintf window > \"$last\"\n")
+        .unwrap();
     program
 }
 

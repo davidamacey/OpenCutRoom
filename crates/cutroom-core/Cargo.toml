@@ -23,5 +23,9 @@ utoipa = { workspace = true }
 [dev-dependencies]
 tempfile = { workspace = true }
 
+[features]
+# Helpers for other crates' tests; never on in a build.
+test-support = []
+
 [lints]
 workspace = true

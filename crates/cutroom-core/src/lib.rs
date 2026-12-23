@@ -11,6 +11,8 @@
 
 pub mod config;
 pub mod error;
+#[cfg(all(unix, any(test, feature = "test-support")))]
+pub mod fixtures;
 pub mod jobs;
 pub mod page;
 pub mod paths;

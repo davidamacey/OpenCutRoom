@@ -364,6 +364,7 @@ name = "cutroom-suite"
 version = "0.0.1"
 dependencies = [
  "axum",
+ "cutroom-core",
  "fs4",
  "prost",
  "reqwest",

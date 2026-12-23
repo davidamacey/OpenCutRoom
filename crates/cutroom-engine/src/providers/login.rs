@@ -164,9 +164,10 @@ impl ClaudeLogin {
             .stderr(Stdio::piped())
             .kill_on_drop(true);
         command.sign_in_env.apply(&mut cmd);
-        let mut child = cmd
-            .spawn()
-            .map_err(|_| ProviderError::Unavailable("Claude Code could not start. Is it installed?".into()))?;
+        let mut child = cmd.spawn().map_err(|error| {
+            tracing::warn!(%error, program = %command.program.display(), "Claude Code sign-in could not start");
+            ProviderError::Unavailable("Claude Code could not start. Is it installed?".into())
+        })?;
         let id = self.next_id.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let (stop_tx, stop_rx) = oneshot::channel();
         let view = LoginView { state: LoginState::Waiting, url: None, accepts_code: true, message: None };
@@ -333,7 +334,6 @@ impl ClaudeLogin {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
-    use std::os::unix::fs::PermissionsExt;
 
     /// A fake `claude`: `auth login` prints an address, reads a code; `good` signs in, anything else is refused on
     /// the error output and the program goes on waiting, as Claude Code does; `fail` ends it. `auth status` answers
@@ -374,8 +374,7 @@ exit 2
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().to_path_buf();
         let program = root.join("claude");
-        std::fs::write(&program, FAKE_CLAUDE).unwrap();
-        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        cutroom_core::fixtures::write_program(&program, FAKE_CLAUDE).unwrap();
         let sign_in_env = CliEnv { remove: vec!["ANTHROPIC_API_KEY"], set: Vec::new() };
         let command = LoginCommand { program, sign_in_env: sign_in_env.clone(), status_env: sign_in_env };
         let (tx, revision) = watch::channel(0);
