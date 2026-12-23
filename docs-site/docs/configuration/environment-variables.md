@@ -77,7 +77,7 @@ The image, the compose files or the desktop app set these. Writing them in `.env
 | `CUTROOM_BIND` | `0.0.0.0:5673` | listen address in the container |
 | `CUTROOM_DATA` | `/data` | the data folder in the container |
 | `CUTROOM_STATIC` | `/app/static` | the built page |
-| `CUTROOM_SCARLET` | `/app/engine/.scarlet` | the editing engine's source tree |
+| `CUTROOM_SCARLET` | `/app/engine/.scarlet` | the built editing engine: each package's `package.json`, `dist` and production `node_modules`, with `skills/` and `samples/` (no source) |
 | `CUTROOM_ENGINE_BIN` | not set | the desktop app's engine program |
 | `CUTROOM_NODE` | `node` | Node for the assistant host |
 | `CUTROOM_MCP` | `/app/cutroom-mcp/dist/index.js` | our tools for the assistant |
