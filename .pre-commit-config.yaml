@@ -318,11 +318,51 @@ repos:
       - id: markdownlint-cli2
         language_version: system
 
+  # Python: only the hook guards in scripts/guards/ (copied from the standards kit) are Python here.
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.8
+    hooks:
+      - id: ruff-check
+        args: [--fix, --show-fixes]
+        types_or: [python, pyi]
+      - id: ruff-format
+        types_or: [python, pyi]
+
+  - repo: https://github.com/pre-commit/pygrep-hooks
+    rev: v1.10.0
+    hooks:
+      - id: python-check-blanket-noqa
+      - id: python-check-blanket-type-ignore
+      - id: python-use-type-annotations
+
+  - repo: local
+    hooks:
+      # A coded noqa says why: `# noqa: CODE  # <reason>`.
+      - id: noqa-needs-reason
+        name: noqa carries a reason
+        language: pygrep
+        entry: '# noqa: ?[A-Z][A-Z0-9, ]*$'
+        types: [python]
+      # Both ratchets run ruff from the project venv, so they use the pinned version.
+      - id: check-ruff-ratchet
+        name: Complexity (per function) and broad-except (per file) ratchets
+        entry: python3 -B scripts/guards/check_ruff_ratchet.py
+        language: system
+        pass_filenames: false
+        files: \.py$|^scripts/guards/baselines/(complexity|broad_except)\.txt$
+      - id: check-test-assertions
+        name: A Python test has an assertion and no early return
+        entry: python3 -B scripts/guards/check_test_assertions.py
+        language: system
+        pass_filenames: false
+        files: \.py$|^scripts/guards/baselines/test_assertions\.txt$
+
 
 # `pre-commit install` installs all four hook types. pre-merge-commit makes `git merge --no-ff` run the
 # commit-stage hooks on what the merge brings in. A hook that names no `stages` runs at commit and merge.
 default_install_hook_types: [pre-commit, pre-merge-commit, commit-msg, pre-push]
 default_stages: [pre-commit, pre-merge-commit]
+
 fail_fast: false
 
 # Do not add a global `exclude` that can match .git/: pre-commit applies it to .git/COMMIT_EDITMSG and would
