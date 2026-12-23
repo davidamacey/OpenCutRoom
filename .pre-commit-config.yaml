@@ -207,7 +207,7 @@ repos:
         files: \.rs$|(^|/)Cargo\.(toml|lock)$|^(clippy|rustfmt)\.toml$|^apps/desktop/src-tauri/tauri[^/]*\.json$
         stages: [pre-push]
 
-  # Shell tests (unit tier): the engine build script. No network, no Docker.
+  # Shell tests (unit tier): the engine build script and the container entrypoint. No network, no Docker.
   - repo: local
     hooks:
       - id: prepare-test
@@ -216,6 +216,23 @@ repos:
         language: system
         pass_filenames: false
         files: ^engine/prepare(_test)?\.sh$
+      - id: entrypoint-test
+        name: docker/entrypoint.sh checks the data folder and keeps the store private
+        entry: docker/entrypoint_test.sh
+        language: system
+        pass_filenames: false
+        files: ^docker/entrypoint(_test)?\.sh$
+      # Every overlay resolves on top of the main file. Placeholder values only: .env is never read here.
+      - id: compose-config
+        name: docker compose config (each overlay)
+        entry: >-
+          bash -c 'for f in docker-compose.*.yml; do [[ $f == *.example.yml ]] && continue;
+          env -u ANTHROPIC_API_KEY CUTROOM_PASSWORD=placeholder-only CUTROOM_DATA_DIR=/placeholder
+          CUTROOM_MEDIA_DIR=/placeholder docker compose --env-file /dev/null -f docker-compose.yml -f "$f" config -q
+          || { echo "compose: $f"; exit 1; }; done'
+        language: system
+        pass_filenames: false
+        files: ^docker-compose[^/]*\.yml$|^docker/seccomp[^/]*\.json$
 
   - repo: https://github.com/shellcheck-py/shellcheck-py
     rev: v0.12.0.1
