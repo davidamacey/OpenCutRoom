@@ -9,6 +9,7 @@
   import { TypedTest } from '../typedTest.svelte.js';
   import ClaudeSignIn from './ClaudeSignIn.svelte';
   import CheckLine from './CheckLine.svelte';
+  import { CLAUDE_DOCS } from './labels.js';
   import {
     aiApi,
     type AssistantPatch,
@@ -98,7 +99,10 @@
     <p class="text-meta text-danger-text" role="alert">
       {view.desktop
         ? 'Claude Code was not found. Install it, then test again.'
-        : 'Claude Code is missing from this install.'}
+        : 'Claude Code is not in this install. Mount the one on your computer, or build an image with it.'}
+      {#if !view.desktop}
+        <a class="underline" href={CLAUDE_DOCS} target="_blank" rel="noreferrer">How</a>
+      {/if}
     </p>
   {/if}
 
