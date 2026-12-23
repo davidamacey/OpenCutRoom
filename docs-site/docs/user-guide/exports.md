@@ -43,7 +43,7 @@ Each caption track downloads as SRT or VTT. With **From** or **To** set under [D
 
 **Import OTIO** (here, or in the editor under **Media**, **Add**) reads a timeline edited elsewhere. It arrives as a change under **Needs review**, so you see it before and after and then keep or reject it. The footage it names must already be in the project; if some is missing, the page lists it.
 
-OTIO carries reversed clips, and a speed ramp at its average speed. It does not carry opacity keys. Importing Final Cut or Premiere XML is not supported.
+OTIO carries reversed clips, a speed ramp at its average speed, and opacity keys (in its metadata: OpenCutRoom reads them back, other apps play the clip at one opacity). Importing Final Cut or Premiere XML is not supported.
 
 ## Final Cut handoff
 
