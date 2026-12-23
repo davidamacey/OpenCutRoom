@@ -1,0 +1,81 @@
+// The skills this lane ships, and the commands the quick actions call, checked with Scarlet's own reading of them.
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import {
+  dialogueShortcut,
+  parseFrontmatter,
+  SCARLET_TOOL_NAMES,
+  skillExtends,
+  skillOnRequest,
+  skillReadBefore,
+  type Skill,
+} from '@scarlet/shared';
+import { describe, expect, it } from 'vitest';
+import { skillIdsFor } from '#lib/chat/skillMenu.js';
+import { instructionFor, QUICK_ACTIONS } from './actions.js';
+
+const root = fileURLToPath(new URL('../../../../', import.meta.url));
+const OURS = ['beat-cut', 'broll-from-library', 'tighten-pauses', 'vertical-short'];
+
+function readSkills(dir: string): Skill[] {
+  return readdirSync(`${root}${dir}`, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && existsSync(`${root}${dir}/${entry.name}/SKILL.md`))
+    .map((entry) => {
+      const content = readFileSync(`${root}${dir}/${entry.name}/SKILL.md`, 'utf8');
+      const { name = '', description = '' } = parseFrontmatter(content);
+      return { id: `skl_${entry.name}`, name, description, content, enabled: true } as Skill;
+    });
+}
+
+const stock = readSkills('engine/.scarlet/skills');
+const library = [...stock, ...readSkills('skills')];
+const category = (skill: Skill) => /^category: (.+)$/m.exec(skill.content)?.[1];
+
+// The names cutroom-mcp registers, read from its source.
+const cutroomTools = [
+  ...readFileSync(`${root}cutroom-mcp/src/tools.ts`, 'utf8').matchAll(
+    /registerTool\(\s*"([a-z_]+)"/g
+  ),
+].map((match) => match[1]);
+const tools = new Set<string>([...SCARLET_TOOL_NAMES, ...cutroomTools]);
+
+describe('quick-action skills', () => {
+  it('reads the real tool names', () => {
+    expect(tools).toContain('find_moments');
+    expect(tools).toContain('music_beats');
+  });
+
+  it.each(OURS)("%s has Scarlet's header and names only real tools and skills", (name) => {
+    const skill = library.find((s) => s.id === `skl_${name}`)!;
+    expect(skill.name).toBe(name);
+    expect(skill.description.length).toBeGreaterThan(20);
+    expect(stock.map(category)).toContain(category(skill));
+
+    const named = [...skill.content.matchAll(/`([a-z]+(?:_[a-z]+)+)`/g)].map((m) => m[1]);
+    expect(named.length).toBeGreaterThan(2);
+    expect(named.filter((t) => !tools.has(t))).toEqual([]);
+
+    const called = [...skillExtends(skill), ...skillOnRequest(skill)];
+    expect(called.filter((n) => !library.some((s) => s.name === n))).toEqual([]);
+    expect(skillReadBefore(skill).filter((t) => !tools.has(t))).toEqual([]);
+  });
+
+  it("starts no dialogue pass from a skill that must leave the speaker's words alone", () => {
+    for (const name of OURS) expect(dialogueShortcut(name, library), name).toBeUndefined();
+  });
+
+  it('every quick action names a command the engine resolves', () => {
+    const context = { range: null, clipIds: [], media: [] };
+    for (const action of QUICK_ACTIONS) {
+      for (const values of [{}, { where: 'here' }] as Record<string, string>[]) {
+        const text = instructionFor(action, values, context);
+        expect(skillIdsFor(text, library), text).toHaveLength(1);
+      }
+    }
+  });
+
+  it("uses Scarlet's operations for the dialogue actions", () => {
+    expect(dialogueShortcut('dialogue-pass', library)).toBe('first-cut');
+    expect(dialogueShortcut('tighten-pauses-here', library)).toBe('local-pauses');
+  });
+});
