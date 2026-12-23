@@ -1,6 +1,6 @@
 // Pure helpers of the narration dialog and the sound actions.
 import type { Timeline } from '@scarlet/timeline';
-import type { Voice } from './api.js';
+import type { Voice } from '#lib/api/voice.js';
 
 /** The server speaks at most this much in a preview. */
 export const PREVIEW_CHARS = 200;

@@ -1,10 +1,10 @@
 <script lang="ts">
   import ErrorState from '#lib/components/ui/ErrorState.svelte';
   import Icon from '#lib/components/ui/Icon.svelte';
-  import type { JobRun } from './jobRun.svelte.js';
+  import type { JobFollower } from '#lib/api/jobFollower.svelte.js';
   import { resultLines } from './results.js';
 
-  let { run, label }: { run: JobRun; label: string } = $props();
+  let { run, label }: { run: JobFollower; label: string } = $props();
 
   const STATES = {
     queued: 'Waiting to start',

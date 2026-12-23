@@ -5,8 +5,8 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
   import { editorSession, type EditorSession } from '#lib/editor/session.svelte.js';
-  import { capabilities, startClean, startSeparate, type Capabilities } from '#lib/voice/api.js';
-  import { JobRun } from '#lib/voice/jobRun.svelte.js';
+  import { capabilities, startClean, startSeparate, type Capabilities } from '#lib/api/voice.js';
+  import { JobFollower } from '#lib/api/jobFollower.svelte.js';
   import { selectedMediaClip } from '#lib/voice/voices.js';
   import ErrorState from '../ui/ErrorState.svelte';
   import Icon from '../ui/Icon.svelte';
@@ -20,7 +20,7 @@
   let loadError = $state<string | null>(null);
   let prompt = $state('');
   let done = $state<string | null>(null);
-  const run = new JobRun();
+  const run = new JobFollower();
 
   const clip = $derived(selectedMediaClip(session.timeline, session.selectedClipIds));
 
@@ -36,7 +36,7 @@
   onMount(() => void load());
   onDestroy(() => run.stop());
 
-  async function propose(begin: Parameters<JobRun['run']>[0]) {
+  async function propose(begin: Parameters<JobFollower['run']>[0]) {
     done = null;
     if (await run.run(begin))
       done = 'The new sound is on the timeline. Review the change to keep it.';
@@ -54,7 +54,7 @@
     <button
       type="button"
       class="btn"
-      disabled={!clip || !can.clean.ready || run.busy}
+      disabled={!clip || !can.clean.ready || run.active}
       onclick={() => void clean()}
     >
       <Icon name="ear-off" /> Clean with OpenAudio
@@ -74,7 +74,7 @@
         <button
           type="button"
           class="btn-sm"
-          disabled={!clip || !prompt.trim() || run.busy}
+          disabled={!clip || !prompt.trim() || run.active}
           onclick={() => void separate('rest')}
         >
           Remove it
@@ -82,7 +82,7 @@
         <button
           type="button"
           class="btn-sm"
-          disabled={!clip || !prompt.trim() || run.busy}
+          disabled={!clip || !prompt.trim() || run.active}
           onclick={() => void separate('sound')}
         >
           Keep only it

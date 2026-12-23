@@ -1,3 +1,6 @@
 # Parity ledger: one row per deleted or renamed test. <test id><TAB><replacement id or reason>
 frontend/src/lib/components/settings/login.test.ts::links only https addresses	frontend/src/lib/components/settings/ai/login.test.ts::links only https addresses (moved with the AI section)
 frontend/src/lib/components/settings/login.test.ts::polls until there is an address, then only after a code	frontend/src/lib/components/settings/ai/login.test.ts::polls until there is an address, then only after a code (moved with the AI section)
+frontend/src/lib/components/export/export.test.ts::polls until the job ends, then stops	frontend/src/lib/api/jobFollower.test.ts::polls until the job ends, then stops (one job follower for every feature)
+frontend/src/lib/components/export/export.test.ts::keeps asking after a lost answer, more slowly	frontend/src/lib/api/jobFollower.test.ts::keeps asking after a lost answer, more slowly (one job follower for every feature)
+frontend/src/lib/components/export/export.test.ts::does not start a second job over a running one	frontend/src/lib/api/jobFollower.test.ts::does not start a second job over a running one (one job follower for every feature)

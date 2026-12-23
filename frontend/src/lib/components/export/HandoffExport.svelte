@@ -3,12 +3,12 @@
   import Icon from '#lib/components/ui/Icon.svelte';
   import { startHandoff } from './api.js';
   import JobStatus from './JobStatus.svelte';
-  import { JobRun } from './jobRun.svelte.js';
+  import { JobFollower } from '#lib/api/jobFollower.svelte.js';
 
   let { projectId, version }: { projectId: string; version: string } = $props();
 
   let processedAudio = $state(false);
-  const run = new JobRun();
+  const run = new JobFollower();
   onDestroy(() => run.stop());
 </script>
 

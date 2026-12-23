@@ -4,7 +4,7 @@
   import Segmented from '#lib/components/ui/Segmented.svelte';
   import { startFilm, type Quality } from './api.js';
   import JobStatus from './JobStatus.svelte';
-  import { JobRun } from './jobRun.svelte.js';
+  import { JobFollower } from '#lib/api/jobFollower.svelte.js';
 
   let { projectId, version }: { projectId: string; version: string } = $props();
 
@@ -29,7 +29,7 @@
 
   let quality = $state<Quality>('high');
   let ingest = $state(true);
-  const run = new JobRun();
+  const run = new JobFollower();
   onDestroy(() => run.stop());
 
   const hint = $derived(LEVELS.find((level) => level.value === quality)?.hint);

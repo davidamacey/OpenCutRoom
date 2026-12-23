@@ -11,8 +11,8 @@
     startNarration,
     startPreview,
     type Voice,
-  } from '#lib/voice/api.js';
-  import { JobRun } from '#lib/voice/jobRun.svelte.js';
+  } from '#lib/api/voice.js';
+  import { JobFollower } from '#lib/api/jobFollower.svelte.js';
   import { byModel, clock, previewText, voiceKey, voiceLabel } from '#lib/voice/voices.js';
   import Modal from '../Modal.svelte';
   import ErrorState from '../ui/ErrorState.svelte';
@@ -31,12 +31,12 @@
   let speed = $state(1);
   let preview = $state<string | null>(null);
   let added = $state<string | null>(null);
-  const run = new JobRun();
+  const run = new JobFollower();
 
   const voice = $derived(voices?.find((v) => voiceKey(v) === chosen) ?? null);
   const length = $derived(Array.from(text.trim()).length);
   const tooLong = $derived(voice !== null && length > voice.max_chars);
-  const ready = $derived(voice !== null && length > 0 && !tooLong && !run.busy);
+  const ready = $derived(voice !== null && length > 0 && !tooLong && !run.active);
 
   async function load() {
     loadError = null;

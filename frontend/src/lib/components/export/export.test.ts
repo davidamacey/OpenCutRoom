@@ -4,18 +4,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mountUi } from '#lib/test/mountUi.js';
 import { startHandoff, type Job } from './api.js';
 import FilmExport from './FilmExport.svelte';
-import { JobRun } from './jobRun.svelte.js';
 import { resultLines } from './results.js';
 
-const job = (over: Partial<Job> = {}): Job => ({
-  id: 'j1',
-  state: 'queued',
-  progress: 0,
-  message: null,
-  result: null,
-  error: null,
-  ...over,
-});
+const job = (over: Partial<Job> = {}) =>
+  ({ id: 'j1', state: 'queued', progress: 0, ...over }) as Job;
 
 const answer = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 
@@ -53,53 +45,6 @@ describe('export calls', () => {
     await expect(startHandoff('p1', { version: 'v7', processed_audio: false })).rejects.toThrow(
       'set a films folder first'
     );
-  });
-});
-
-describe('JobRun', () => {
-  it('polls until the job ends, then stops', async () => {
-    fetchMock
-      .mockResolvedValueOnce(answer(job({ state: 'running', progress: 0.4 })))
-      .mockResolvedValueOnce(answer(job({ state: 'succeeded', progress: 1 })));
-    const run = new JobRun();
-
-    await run.start(async () => job());
-    expect(run.active).toBe(true);
-    await vi.advanceTimersByTimeAsync(1000);
-    expect(run.job?.progress).toBe(0.4);
-    await vi.advanceTimersByTimeAsync(10_000);
-
-    expect(run.job?.state).toBe('succeeded');
-    expect(run.active).toBe(false);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-  });
-
-  it('keeps asking after a lost answer, more slowly', async () => {
-    fetchMock
-      .mockRejectedValueOnce(new Error('offline'))
-      .mockResolvedValueOnce(answer(job({ state: 'failed', error: 'no space' })));
-    const run = new JobRun();
-
-    await run.start(async () => job());
-    await vi.advanceTimersByTimeAsync(1000);
-    expect(run.error).toBe('offline');
-    await vi.advanceTimersByTimeAsync(1000);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    await vi.advanceTimersByTimeAsync(1000);
-
-    expect(run.error).toBeNull();
-    expect(run.job?.state).toBe('failed');
-  });
-
-  it('does not start a second job over a running one', async () => {
-    const begin = vi.fn(async () => job());
-    const run = new JobRun();
-
-    await run.start(begin);
-    await run.start(begin);
-    run.stop();
-
-    expect(begin).toHaveBeenCalledTimes(1);
   });
 });
 

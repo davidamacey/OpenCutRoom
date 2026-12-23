@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Timeline } from '@scarlet/timeline';
-import type { Voice } from './api.js';
+import type { Voice } from '#lib/api/voice.js';
 import { byModel, clock, previewText, selectedMediaClip, voiceLabel } from './voices.js';
 
 const voice = (model: string, id: string, extra: Partial<Voice> = {}): Voice => ({
