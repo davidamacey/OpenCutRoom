@@ -39,13 +39,8 @@
   const still = $derived.by(() => {
     const { project, timeline } = session;
     if (player.picture || player.error || !project || !timeline || !player.duration) return null;
-    return cutStillUrl(
-      (path) => engine.fileUrl(path),
-      project,
-      timeline.version,
-      session.playhead,
-      player.duration
-    );
+    // The length comes from the same version as the id: `player.duration` follows the stream, a step behind an edit.
+    return cutStillUrl((path) => engine.fileUrl(path), project, timeline, session.playhead);
   });
   /** A scrub asks for the newest still once the one on screen has loaded, not one per frame crossed. */
   const stillImage = new LatestImage();
