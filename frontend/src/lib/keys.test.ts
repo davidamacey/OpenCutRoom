@@ -19,3 +19,16 @@ describe('typingTarget', () => {
     expect([at('a'), at('b'), at('c')]).toEqual([true, true, false]);
   });
 });
+
+describe('typingTarget with every editable contenteditable value', () => {
+  it('treats "", "true" and "plaintext-only" as typing, and "false" as not', () => {
+    document.body.innerHTML = `
+      <div id="empty" contenteditable=""></div>
+      <div id="plain" contenteditable="plaintext-only"></div>
+      <div id="off" contenteditable="false"></div>`;
+    const at = (id: string) => typingTarget(document.getElementById(id));
+    expect(at('empty')).toBe(true);
+    expect(at('plain')).toBe(true);
+    expect(at('off')).toBe(false);
+  });
+});

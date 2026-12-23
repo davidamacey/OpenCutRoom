@@ -25,6 +25,6 @@ export function formatKey(combo: string): string {
 export function typingTarget(target: EventTarget | null): boolean {
   if (!(target instanceof Element)) return false;
   return !!target.closest(
-    'input, textarea, select, [contenteditable="true"], dialog, [role="menu"]'
+    'input, textarea, select, [contenteditable]:not([contenteditable="false"]), dialog, [role="menu"]'
   );
 }
