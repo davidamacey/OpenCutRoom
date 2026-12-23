@@ -11,6 +11,7 @@
     "node": ">=22.17"
   },
   "scripts": {
+    "prepare": "svelte-kit sync || echo ''",
     "dev": "vite dev --host 0.0.0.0",
     "build": "vite build",
     "preview": "vite preview",
