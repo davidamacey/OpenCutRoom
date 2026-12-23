@@ -1,0 +1,158 @@
+use std::{future::ready, sync::Mutex};
+
+use super::*;
+use crate::{
+    takes::NewTake,
+    testing::{FakeProvider, Folder, Log, MemoryTakes, engine, sent},
+};
+
+#[derive(Clone)]
+struct Server {
+    provider: Option<Arc<FakeProvider>>,
+    engine: HttpEngine,
+    takes: MemoryTakes,
+    folder: Arc<Folder>,
+    queued: Arc<Mutex<Vec<GenJob>>>,
+}
+
+impl GenState for Server {
+    type Takes = MemoryTakes;
+
+    fn provider(&self) -> Option<Arc<dyn GenerationProvider>> {
+        self.provider.clone().map(|p| p as Arc<dyn GenerationProvider>)
+    }
+    fn engine(&self) -> HttpEngine {
+        self.engine.clone()
+    }
+    fn takes(&self) -> MemoryTakes {
+        self.takes.clone()
+    }
+    fn data_dir(&self) -> PathBuf {
+        self.folder.path().to_path_buf()
+    }
+    fn submit(&self, job: GenJob) -> impl Future<Output = Result<Value, GenError>> + Send {
+        self.queued.lock().unwrap().push(job);
+        ready(Ok(json!({ "id": "job-1" })))
+    }
+}
+
+async fn start(configured: bool) -> (String, Server, Log) {
+    let (engine, log) = engine().await;
+    let server = Server {
+        provider: configured.then(Arc::default),
+        engine,
+        takes: MemoryTakes::default(),
+        folder: Arc::new(Folder::new()),
+        queued: Arc::default(),
+    };
+    let app = axum::Router::from(router::<Server>()).with_state(server.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    (url, server, log)
+}
+
+async fn call(request: reqwest::RequestBuilder) -> (u16, Value) {
+    let response = request.send().await.unwrap();
+    let status = response.status().as_u16();
+    (status, response.json().await.unwrap_or_default())
+}
+
+#[tokio::test]
+async fn models_say_why_generation_is_off() {
+    let (url, ..) = start(false).await;
+    let (status, body) = call(reqwest::Client::new().get(format!("{url}/api/gen/models"))).await;
+    assert_eq!((status, body["available"].as_bool()), (200, Some(false)));
+    assert_eq!(body["items"], json!([]));
+    assert!(body["reason"].as_str().unwrap().contains("Settings"));
+    let (status, body) =
+        call(reqwest::Client::new().post(format!("{url}/api/projects/p1/gen/image")).json(&json!({ "prompt": "x" })))
+            .await;
+    assert_eq!((status, body["error"]["code"].as_str()), (409, Some("generation_not_configured")));
+}
+
+#[tokio::test]
+async fn a_video_request_is_queued_as_a_job() {
+    let (url, server, _) = start(true).await;
+    let client = reqwest::Client::new();
+    let (_, models) = call(client.get(format!("{url}/api/gen/models"))).await;
+    assert_eq!((models["items"][1]["id"].as_str(), models["chat_model"].as_str()), (Some("vid"), Some("chat")));
+    let request = json!({ "prompt": "x", "seconds": 4, "from_frame": { "time": 2.0 } });
+    let (status, body) = call(client.post(format!("{url}/api/projects/p1/gen/video")).json(&request)).await;
+    assert_eq!((status, body["job"]["id"].as_str()), (202, Some("job-1")));
+    let job = server.queued.lock().unwrap()[0].clone();
+    assert_eq!((job.kind(), job.project_id.as_str(), job.params.seconds), ("gen_video", "p1", Some(4.0)));
+    let bad = json!({ "prompt": "x", "size": "huge" });
+    let (status, body) = call(client.post(format!("{url}/api/projects/p1/gen/video")).json(&bad)).await;
+    assert_eq!((status, body["error"]["code"].as_str()), (400, Some("invalid_request")));
+    let (status, body) = call(client.post(format!("{url}/api/projects/p1/gen/video")).json(&json!({}))).await;
+    assert_eq!((status, body["error"]["code"].as_str()), (400, Some("invalid_request")));
+    assert_eq!(server.queued.lock().unwrap().len(), 1);
+}
+
+fn take(clip: Option<&str>, media: &str) -> NewTake {
+    NewTake {
+        project: "p1".into(),
+        clip: clip.map(str::to_string),
+        media_id: media.into(),
+        job: None,
+        provider: "hearth".into(),
+        model: None,
+        prompt: "p".into(),
+    }
+}
+
+#[tokio::test]
+async fn takes_are_paged_marked_and_used_through_a_change() {
+    let (url, server, log) = start(true).await;
+    server.takes.insert(take(Some("a"), "m1")).await.unwrap();
+    let added = server.takes.insert(take(Some("a"), "m9")).await.unwrap();
+    let client = reqwest::Client::new();
+    let takes = format!("{url}/api/projects/p1/takes?clip=a");
+
+    let (_, page) = call(client.get(format!("{takes}&limit=1"))).await;
+    assert_eq!(
+        (page["items"][0]["media_id"].as_str(), page["items"][0]["chosen"].as_bool()),
+        (Some("m9"), Some(false))
+    );
+    let cursor = page["next_cursor"].as_str().unwrap();
+    let (_, rest) = call(client.get(format!("{takes}&cursor={cursor}"))).await;
+    assert_eq!((rest["items"][0]["chosen"].as_bool(), rest["next_cursor"].is_null()), (Some(true), true));
+    let (status, _) = call(client.get(format!("{takes}&limit=0"))).await;
+    assert_eq!(status, 400);
+
+    let (status, body) = call(client.post(format!("{url}/api/projects/p1/takes/{}/use", added.id))).await;
+    assert_eq!((status, body["change_id"].as_str()), (200, Some("change-1")));
+    let change: Value = serde_json::from_str(&sent(&log, "/changes?summary=true").unwrap().body).unwrap();
+    assert_eq!(
+        change["ops"],
+        json!([{ "op": "updateClip", "clipId": "a", "patch": { "mediaId": "m9", "sourceIn": 0, "sourceOut": 2.5 } }])
+    );
+    assert!(server.takes.take(added.id).await.unwrap().used_at.is_some());
+}
+
+#[tokio::test]
+async fn another_projects_take_cannot_be_used() {
+    let (url, server, log) = start(true).await;
+    let added = server.takes.insert(take(Some("a"), "m9")).await.unwrap();
+    let (status, body) =
+        call(reqwest::Client::new().post(format!("{url}/api/projects/p2/takes/{}/use", added.id))).await;
+    assert_eq!((status, body["error"]["code"].as_str()), (404, Some("not_found")));
+    assert!(sent(&log, "/changes").is_none());
+}
+
+#[test]
+fn the_openapi_document_lists_every_route() {
+    let api = router::<Server>().into_openapi();
+    let paths: Vec<&str> = api.paths.paths.keys().map(String::as_str).collect();
+    assert_eq!(
+        paths,
+        [
+            "/api/gen/models",
+            "/api/projects/{pid}/gen/image",
+            "/api/projects/{pid}/gen/video",
+            "/api/projects/{pid}/takes",
+            "/api/projects/{pid}/takes/{take}/use",
+        ]
+    );
+}

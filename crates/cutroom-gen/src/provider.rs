@@ -1,0 +1,263 @@
+//! What a generation server can do, and the loop that waits for a video.
+
+use std::{future::Future, path::Path, pin::Pin, time::Duration};
+
+use serde::{Deserialize, Serialize};
+use tokio::time::Instant;
+use tokio_util::sync::CancellationToken;
+use utoipa::ToSchema;
+
+use crate::error::GenError;
+
+/// A boxed future, so a provider can be used as `Arc<dyn GenerationProvider>`.
+pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+
+/// One thing a model (and its provider) can do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Capability {
+    /// Video from words.
+    T2v,
+    /// Video from words and a first picture.
+    I2v,
+    /// A picture from words.
+    Image,
+    /// Editing a picture.
+    ImageEdit,
+}
+
+/// What kind of thing a model makes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ModelKind {
+    /// Makes pictures.
+    Image,
+    /// Makes video clips.
+    Video,
+}
+
+/// A model the generation server lists, with the choices the page offers for it.
+#[derive(Debug, Clone, PartialEq, Serialize, ToSchema)]
+pub struct GenModel {
+    /// The id sent back when generating.
+    pub id: String,
+    /// The name shown.
+    pub name: String,
+    /// Image or video.
+    pub kind: ModelKind,
+    /// What it can do through this provider.
+    pub capabilities: Vec<Capability>,
+    /// False when the server says it cannot run it.
+    pub available: bool,
+    /// The server's state word (`stopped`, `ready`, ...).
+    pub state: String,
+    /// Why it is unavailable, if the server says.
+    pub reason: Option<String>,
+    /// One line about the model.
+    pub summary: Option<String>,
+    /// What it is good for.
+    pub best_for: Option<String>,
+    /// Sizes to offer, `WxH`.
+    pub sizes: Vec<String>,
+    /// The size used when none is asked for.
+    pub default_size: String,
+    /// Clip length used when none is asked for (video only).
+    pub default_seconds: Option<f64>,
+    /// Longest clip it makes (video only).
+    pub max_seconds: Option<f64>,
+}
+
+/// The models of a generation server at one moment.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Catalog {
+    /// Image and video models.
+    pub models: Vec<GenModel>,
+    /// The chat model that can rewrite prompts, when one is reachable.
+    pub chat_model: Option<String>,
+}
+
+impl Catalog {
+    /// The model to use: the requested one, else the first available one that has `need`.
+    ///
+    /// # Errors
+    /// When the requested model is missing, unavailable or lacks `need`, or no model has it.
+    pub fn choose(&self, requested: Option<&str>, need: Capability) -> Result<&GenModel, GenError> {
+        let Some(id) = requested else {
+            return self
+                .models
+                .iter()
+                .find(|m| m.available && m.capabilities.contains(&need))
+                .ok_or_else(|| GenError::Unavailable("Hearth has no model for this right now.".into()));
+        };
+        let model = self
+            .models
+            .iter()
+            .find(|m| m.id == id)
+            .ok_or_else(|| GenError::Invalid(format!("Hearth has no model called {id}.")))?;
+        if !model.available {
+            let why = model.reason.as_deref().unwrap_or("Hearth says so");
+            return Err(GenError::Unavailable(format!("{} is not available: {why}.", model.name)));
+        }
+        if !model.capabilities.contains(&need) {
+            return Err(GenError::Invalid(format!("{} cannot do this.", model.name)));
+        }
+        Ok(model)
+    }
+}
+
+/// A picture to make.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ImageRequest {
+    /// Model id.
+    pub model: String,
+    /// What to draw.
+    pub prompt: String,
+    /// `WxH`.
+    pub size: String,
+}
+
+/// A picture or frame held in memory.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Picture {
+    /// The file's bytes.
+    pub bytes: Vec<u8>,
+    /// Its MIME type.
+    pub content_type: String,
+}
+
+impl Picture {
+    /// The file extension for the content type, from the bytes when the type is unknown.
+    #[must_use]
+    pub fn extension(&self) -> &'static str {
+        match self.content_type.as_str() {
+            "image/jpeg" => "jpg",
+            "image/webp" => "webp",
+            _ => "png",
+        }
+    }
+}
+
+/// A video to make.
+#[derive(Debug, Clone, PartialEq)]
+pub struct VideoRequest {
+    /// Model id.
+    pub model: String,
+    /// What happens in the clip.
+    pub prompt: String,
+    /// Clip length.
+    pub seconds: f64,
+    /// `WxH`.
+    pub size: String,
+    /// The first frame, for image-to-video.
+    pub first_frame: Option<Picture>,
+}
+
+/// Where a video job stands on the server.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum VideoState {
+    /// Waiting for the model.
+    Queued,
+    /// Being made.
+    Running,
+    /// Ready to download.
+    Completed,
+    /// The server gave up, with its reason.
+    Failed(String),
+}
+
+/// A generation server.
+pub trait GenerationProvider: Send + Sync {
+    /// Everything this provider can ask its server for.
+    fn capabilities(&self) -> &'static [Capability];
+    /// The models on offer now.
+    fn catalog(&self) -> BoxFuture<'_, Result<Catalog, GenError>>;
+    /// Make one picture.
+    fn image<'a>(&'a self, request: &'a ImageRequest) -> BoxFuture<'a, Result<Picture, GenError>>;
+    /// Queue a video; returns the server's id for it.
+    fn start_video<'a>(&'a self, request: &'a VideoRequest) -> BoxFuture<'a, Result<String, GenError>>;
+    /// Where the video stands.
+    fn video_state<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<VideoState, GenError>>;
+    /// Copy a finished video to `target` (no partial file is left there).
+    fn save_video<'a>(&'a self, id: &'a str, target: &'a Path) -> BoxFuture<'a, Result<(), GenError>>;
+    /// Ask the chat model for a better prompt.
+    fn rewrite<'a>(&'a self, model: &'a str, system: &'a str, user: &'a str)
+    -> BoxFuture<'a, Result<String, GenError>>;
+}
+
+/// How long, how often and how patiently a video is polled.
+#[derive(Debug, Clone, Copy)]
+pub struct PollPolicy {
+    /// Time between polls.
+    pub interval: Duration,
+    /// The whole wait, queue included.
+    pub deadline: Duration,
+    /// Failed polls in a row before giving up.
+    pub max_failures: u32,
+}
+
+impl Default for PollPolicy {
+    /// Every 5 s for up to an hour: a Hearth video may wait behind four others.
+    fn default() -> Self {
+        Self { interval: Duration::from_secs(5), deadline: Duration::from_secs(60 * 60), max_failures: 6 }
+    }
+}
+
+/// Poll until the video is complete. Cancelling only stops polling: Hearth has no cancel route.
+///
+/// # Errors
+/// [`GenError::Cancelled`], [`GenError::TimedOut`], the server's failure, or the last poll error.
+pub async fn wait_for_video(
+    provider: &dyn GenerationProvider,
+    id: &str,
+    policy: PollPolicy,
+    on_state: &(dyn Fn(&VideoState) + Send + Sync),
+    cancel: &CancellationToken,
+) -> Result<(), GenError> {
+    let end = Instant::now() + policy.deadline;
+    let mut failures = 0;
+    loop {
+        match abortable(cancel, provider.video_state(id)).await {
+            Ok(VideoState::Completed) => return Ok(()),
+            Ok(VideoState::Failed(reason)) => return Err(GenError::Upstream(reason)),
+            Ok(state) => {
+                failures = 0;
+                on_state(&state);
+            }
+            // Only a server that may answer next time is asked again.
+            Err(error @ (GenError::Upstream(_) | GenError::TimedOut(_))) => {
+                failures += 1;
+                if failures >= policy.max_failures {
+                    return Err(error);
+                }
+                tracing::warn!(video = id, %error, "poll failed");
+            }
+            Err(error) => return Err(error),
+        }
+        if Instant::now() >= end {
+            return Err(GenError::TimedOut("Hearth did not finish the video in time.".into()));
+        }
+        abortable(cancel, async {
+            tokio::time::sleep(policy.interval).await;
+            Ok(())
+        })
+        .await?;
+    }
+}
+
+/// Run `work`, dropping it as soon as `cancel` fires.
+///
+/// # Errors
+/// [`GenError::Cancelled`], else what `work` returns.
+pub(crate) async fn abortable<T>(
+    cancel: &CancellationToken,
+    work: impl Future<Output = Result<T, GenError>>,
+) -> Result<T, GenError> {
+    tokio::select! {
+        biased;
+        () = cancel.cancelled() => Err(GenError::Cancelled),
+        done = work => done,
+    }
+}
+
+#[cfg(test)]
+mod tests;
