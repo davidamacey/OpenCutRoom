@@ -57,7 +57,7 @@ On macOS, use Command in place of Ctrl.
 
 ## Transcript
 
-The **Transcript** tab shows the words of the cut or of one media file. Click a word to go there, search the text, or select words and choose **Cut** to remove them from the video. Word times need [transcription](../integrations/suite.md#opentranscribe).
+The **Transcript** tab shows the words of the cut or of one media file. Click a word to go there, search the text, or select words and choose **Cut** to remove them from the video. Word times need [transcription](../integrations/suite.md#opentranscribe). With none set up, **Transcribe** is off and links to **Settings**.
 
 ## Clip inspector
 
