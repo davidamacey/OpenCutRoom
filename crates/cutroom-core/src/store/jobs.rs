@@ -63,6 +63,9 @@ impl JobState {
 /// How long a finished job stays listed. Adding a job removes the older ones, which bounds the table.
 pub const JOB_RETENTION_MS: i64 = 90 * 24 * 60 * 60 * 1000;
 
+/// What a job whose stored result cannot be read says instead of succeeding.
+const UNREADABLE_RESULT: &str = "The stored result of this job could not be read.";
+
 /// A job as the API shows it. Times are Unix milliseconds.
 #[derive(Clone, Debug, PartialEq, Serialize, utoipa::ToSchema)]
 pub struct Job {
@@ -126,7 +129,7 @@ pub(crate) const FINISH: &str = "UPDATE jobs SET state = ?2, result = ?3, error 
 fn job_from_row(row: &Row<'_>) -> rusqlite::Result<Job> {
     let id: String = row.get(0)?;
     let result: Option<String> = row.get(6)?;
-    Ok(Job {
+    let mut job = Job {
         id: Uuid::parse_str(&id)
             .map_err(|e| rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(e)))?,
         kind: row.get(1)?,
@@ -134,11 +137,21 @@ fn job_from_row(row: &Row<'_>) -> rusqlite::Result<Job> {
         state: JobState::parse(&row.get::<_, String>(3)?)?,
         progress: row.get(4)?,
         message: row.get(5)?,
-        result: result.and_then(|r| serde_json::from_str(&r).ok()),
+        result: None,
         error: row.get(7)?,
         created_at: row.get(8)?,
         updated_at: row.get(9)?,
-    })
+    };
+    match result.map(|r| serde_json::from_str(&r)).transpose() {
+        Ok(result) => job.result = result,
+        // One bad row fails that job only, never the list it is in.
+        Err(error) => {
+            tracing::error!(job = %job.id, %error, "a stored job result could not be read");
+            job.state = JobState::Failed;
+            job.error = Some(UNREADABLE_RESULT.to_owned());
+        }
+    }
+    Ok(job)
 }
 
 /// A row of `select_jobs!` with its integer key, to order rows of several reads.
@@ -381,6 +394,31 @@ mod tests {
         let p1 = store.list_jobs(JobFilter { project: Some("p1".into()) }, PageRequest::first()).await.unwrap();
         assert_eq!(p1.items.len(), 3);
         assert!(p1.next_cursor.is_none());
+    }
+
+    /// A result that no longer parses must not pass for "succeeded with nothing".
+    #[tokio::test]
+    async fn an_unreadable_result_shows_as_a_failed_job() {
+        let (store, _dir) = test_support::store().await;
+        let (key, job) = store.insert_job("k".into(), Some("p".into()), serde_json::Value::Null).await.unwrap();
+        let done =
+            JobOutcome { state: JobState::Succeeded, result: Some(serde_json::json!({"file": "a"})), error: None };
+        store.finish_job(key, done).await.unwrap();
+        store
+            .run(move |c| {
+                c.execute("UPDATE jobs SET result = '{\"file\":' WHERE id = ?1", [key])?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+
+        let (_, read) = store.job(job.id).await.unwrap();
+        let listed = store.list_jobs(JobFilter::default(), PageRequest::first()).await.unwrap().items;
+        for job in [&read, &listed[0]] {
+            assert_eq!(job.state, JobState::Failed);
+            assert_eq!(job.result, None);
+            assert_eq!(job.error.as_deref(), Some(UNREADABLE_RESULT));
+        }
     }
 
     #[test]
