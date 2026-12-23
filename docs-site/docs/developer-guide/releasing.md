@@ -8,5 +8,6 @@ There is no release yet. A release follows the same steps as the sibling apps.
 4. **Image gate.** `scripts/release/trivy_gate.sh image davidamacey/opencutroom:<VERSION>` fails on HIGH and CRITICAL findings unless `scripts/release/trivy-allowlist.txt` names them with a reason. The `image` workflow runs the same gate weekly and on every change to what goes into the image.
 5. **Tag.** An annotated tag, `git tag -a v<VERSION>`, then a GitHub release that publishes at once, from `gh`.
 6. **Images.** Push the scanned image to Docker Hub. From then on `./setup-opencutroom.sh --prod` and `docker-compose.prod.yml` use it.
-7. **Desktop.** `scripts/build_desktop.sh` (Linux, macOS) and `scripts/build_desktop.ps1` (Windows) build the packages into `apps/desktop/dist/`; attach them to the release. Signing is described in `apps/desktop/README.md`.
-8. **Docs.** The `docs` workflow publishes this site from `main`.
+7. **Licences.** The image and desktop builds make the third-party licence files and stop on a licence `deny.toml` does not allow ([About and licences](../about.md)). Before publishing a macOS or Windows package, keep the FFmpeg source its written offer promises (`scripts/licenses/ffmpeg.txt`): the FFmpeg 9.0.2 tarball and the builders' library sources, ready to send for three years.
+8. **Desktop.** `scripts/build_desktop.sh` (Linux, macOS) and `scripts/build_desktop.ps1` (Windows) build the packages into `apps/desktop/dist/`; attach them to the release. Signing is described in `apps/desktop/README.md`.
+9. **Docs.** The `docs` workflow publishes this site from `main`.

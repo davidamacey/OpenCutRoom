@@ -1,18 +1,70 @@
-OpenCutRoom includes or builds on the following third-party work.
+OpenCutRoom
+Copyright (c) 2026 OpenCutRoom Contributors
 
-Scarlet (Forward Future) — Copyright (c) 2026 Matthew Berman and Scarlet contributors. MIT licence, in full below.
+OpenCutRoom is free software: you can redistribute it and/or modify it under the terms of the GNU Affero General
+Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any
+later version (LICENSE). It is distributed WITHOUT ANY WARRANTY; see the licence for details.
+
+Source code
+-----------
+The Corresponding Source of OpenCutRoom is at https://github.com/davidamacey/OpenCutRoom: the tag of a release, or the
+commit a build names. Each running copy links to its source in Settings > About and on the sign-in page, as section 13
+of the licence asks of a program people use over a network. If you run a changed copy for others, build it with
+OPENCUTROOM_SOURCE_URL set to where your changed source is (docs-site: About and licences).
+
+Where the notices are
+---------------------
+The Docker image carries this file, LICENSE and the third-party licences in /app/licenses; the desktop app in its
+resources' licenses folder. Both serve them at /licenses and list them in Settings > About. The third-party files are
+made at build time by scripts/licenses/third_party.sh, which also stops a build when a dependency's licence is not one
+deny.toml allows.
+
+================================================================================================================
+Code included in OpenCutRoom
+================================================================================================================
+
+Scarlet (Forward Future): Copyright (c) 2026 Matthew Berman and Scarlet contributors. MIT licence, in full below.
   https://github.com/Forward-Future/scarlet
-  The engine, assistant host and MCP server are built unchanged from the tag in engine/scarlet.pin.
-  Files copied from apps/web/src/lib carry a header naming their source path and tag.
+  The engine, the assistant host and the MCP server are built from Scarlet's tag v0.1.1538 (engine/scarlet_pin.md,
+  engine/scarlet.pin) with the changes in engine/patches/ applied: bug fixes and editor features, each patch saying
+  what it changes. The MIT licence allows modified copies; the patched files keep their notices.
+  Files copied from apps/web/src/lib carry a header naming their source path, the tag and the MIT notice.
 
-LTX-Desktop — Copyright (c) Lightricks. Apache License 2.0.
-  Recipe JSON and timeline-import logic, where used, carry a header naming their source.
+Cropwright UI kit: design tokens and controls from OpenProcessor (https://github.com/davidamacey/OpenProcessor) and
+  OpenSpeakers (https://github.com/davidamacey/OpenSpeakers), AGPL-3.0, by the same author. Files carry a provenance
+  header.
 
-Cropwright UI kit — from OpenProcessor, OpenSpeakers and OpenAudio (same author). Files carry a provenance header.
+Timeline math: ported from OpenLTXUI (the author's run_ltx2 repository), by the same author. Files carry a header
+  naming their source.
 
-Timeline math — ported from OpenLTXUI (same author). Files carry a header naming their source.
+Third-party npm packages and Rust crates: listed with their licence texts in the generated files beside this one
+  (npm-*.txt, rust-crates*.txt).
 
-Documentation site (docs-site/) — the framework shared with the OpenAudio, OpenSpeakers and OpenProcessor sites (same author).
+Ideas only, no code: LTX-Desktop (Lightricks, Apache-2.0, https://github.com/Lightricks/LTX-Desktop) shaped the
+  generation page's design. No LTX-Desktop code or data file is copied into OpenCutRoom.
+
+================================================================================================================
+Separate programs shipped with OpenCutRoom
+================================================================================================================
+These run as their own programs beside OpenCutRoom, each under its own licence.
+
+Node.js: MIT and others, in node.txt. https://github.com/nodejs/node
+Chrome for Testing headless shell 158.0.8127.107 (Google): BSD-3-Clause and the licences of Chromium's libraries, in
+  chrome-headless-shell.txt. Source: https://chromium.googlesource.com/chromium/src/+/refs/tags/158.0.8127.107
+Scarlet's runtimes and models (whisper.cpp and ggml, MIT; sherpa-onnx, Apache-2.0; ONNX Runtime, MIT; the Uhm filler
+  model under the Desert Ant Labs Source-Available License 1.0; and others): Scarlet's notices, in scarlet-runtime/.
+scarlet-net, Scarlet's linking helper (Go, with Tailscale's tsnet; desktop only): scarlet-net.txt.
+
+FFmpeg (ffmpeg and ffprobe):
+  Docker image: Debian's ffmpeg package, with every Debian package's licence in /usr/share/doc/<package>/copyright and
+    its source at https://sources.debian.org.
+  Desktop, Linux: the distribution's ffmpeg, not shipped.
+  Desktop, macOS and Windows: FFmpeg 9.0.2 static builds under GPL-3.0-or-later, with their source and a written
+    offer of it in ffmpeg/ffmpeg.txt and the licence in ffmpeg/GPL-3.0.txt.
+
+Claude Code (Docker image only, for the assistant host): Anthropic's program, installed from npm as published, under
+  Anthropic's own terms, not an open source licence: "All rights reserved", use subject to
+  https://code.claude.com/docs/en/legal-and-compliance (/usr/local/lib/node_modules/@anthropic-ai/claude-code/LICENSE.md).
 
 ----------------------------------------------------------------------------------------------------------------
 Scarlet licence

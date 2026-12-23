@@ -119,6 +119,10 @@ A cloud model receives what the assistant reads and looks at. A local model keep
 [GNU Affero General Public License v3.0 or later](LICENSE), the same as the other apps in the suite. If you run a
 changed copy as a service for other people, you must offer them your changes.
 
-Scarlet's code, used and copied here, stays under its own MIT licence.
+Every running copy links to its source in Settings > About and under the sign-in form. The source is this repository;
+a release's source is its tag.
 
-Third-party notices, including Scarlet's MIT licence, are in [NOTICE](NOTICE).
+Scarlet's code, used, patched (`engine/patches/`) and copied here, stays under its own MIT licence. [NOTICE](NOTICE)
+lists what OpenCutRoom includes and ships, with Scarlet's licence in full. The image and the desktop packages carry the
+licence, NOTICE and every third-party licence, shown in Settings > About and served at `/licenses/`; see
+[About and licences](docs-site/docs/about.md).
