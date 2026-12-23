@@ -80,8 +80,20 @@ ALTER TABLE suite_links ADD COLUMN op_project TEXT;   -- the OpenProcessor libra
 CREATE INDEX suite_links_remote_id ON suite_links (service, remote_id, id);
 ";
 
+/// Which `OpenTranscribe` file holds an engine media item's voice context (editing cues). Engine ids are references.
+const V3: &str = "
+CREATE TABLE transcribe_links (
+    id INTEGER PRIMARY KEY,
+    project TEXT NOT NULL,                 -- the engine's project id
+    media_id TEXT NOT NULL,                -- the engine's media id
+    file_uuid TEXT NOT NULL,               -- the OpenTranscribe file
+    created_at INTEGER NOT NULL,
+    UNIQUE (project, media_id)             -- transcribe_links::upsert, find, delete
+) STRICT;
+";
+
 fn migrations() -> Migrations<'static> {
-    Migrations::new(vec![M::up(V1), M::up(V2)])
+    Migrations::new(vec![M::up(V1), M::up(V2), M::up(V3)])
 }
 
 /// Brings `conn`'s schema to the latest version.

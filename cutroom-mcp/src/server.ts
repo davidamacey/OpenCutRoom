@@ -2,6 +2,7 @@ import type { CliOptions } from "@scarlet/mcp/cli";
 import { createScarletMcpServer } from "@scarlet/mcp";
 import { agentCapabilities, ScarletClient, taskCapabilities } from "@scarlet/shared";
 import { createApi } from "./api.js";
+import { registerCueTools } from "./cueTools.js";
 import { loadConfig } from "./config.js";
 import { registerCutroomTools } from "./tools.js";
 import { registerVoiceTools } from "./voiceTools.js";
@@ -31,6 +32,7 @@ export async function createCutroomServer(opts: CliOptions, env: NodeJS.ProcessE
     });
     registerCutroomTools(server, { api, projectId });
     registerVoiceTools(server, { api, projectId });
+    registerCueTools(server, { api, projectId });
     return server;
   }
 
@@ -62,5 +64,7 @@ export async function createCutroomServer(opts: CliOptions, env: NodeJS.ProcessE
     registerCutroomTools(server, { api, projectId: opts.project });
     registerVoiceTools(server, { api, projectId: opts.project });
   }
+  // Cues only read: a check that may only read evidence gets them too.
+  registerCueTools(server, { api, projectId: opts.project });
   return server;
 }

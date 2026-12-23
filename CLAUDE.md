@@ -34,7 +34,7 @@ a **Tauri desktop app**.
 - `engine/prepare.sh` once (and after a pin change): needed before `npm install` in `frontend/` and `cutroom-mcp/`.
 - `cargo check --workspace` with `CARGO_TARGET_DIR=.claude/tmp/cargo-target/<name>`.
 - `cd frontend && npm run check && npm test`. The same in `cutroom-mcp/`.
-- `./setup-opencutroom.sh` once (writes `.env`, folders, checks), then `./opencutroom.sh start --build` (web app on :5673);
+- `./setup-opencutroom.sh --build` once on a clone (writes `.env` to build the image locally, folders, checks; plain setup uses the published image), then `./opencutroom.sh start` (web app on :5673);
   `stop`, `restart`, `logs`, `status`, `health`, `update`, `backup`, `restore`, `help`. Shell tests: `tests/shell/test_*.sh`.
 - Hooks: `.venv/bin/pre-commit run --files <touched files>` in a lane; `--all-files`, then again with
   `--hook-stage pre-push`, on the merged tree.

@@ -1,6 +1,7 @@
 //! The domain crates, wired to [`AppState`](crate::state::AppState): each submodule implements one crate's state
 //! trait and registers its job kinds.
 
+pub mod cues;
 pub mod exports;
 pub mod generation;
 pub mod suite;

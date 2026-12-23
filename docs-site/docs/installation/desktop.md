@@ -10,6 +10,38 @@ The desktop app is the same editor in one window. The server runs inside the app
 
 No packages are published yet, so you build your own. The steps, the tools each system needs, and signing are in `apps/desktop/README.md` in the repository.
 
+## Checking a download
+
+Each system's packages come with a list of their SHA-256 checksums, `SHA256SUMS-<os>-<arch>.txt`. Put the list beside the file you downloaded and run the line for your system.
+
+Linux:
+
+```sh
+sha256sum -c --ignore-missing SHA256SUMS-linux-x86_64.txt
+```
+
+macOS, with `aarch64` for Apple Silicon and `x86_64` for Intel:
+
+```sh
+shasum -a 256 -c SHA256SUMS-macos-aarch64.txt
+```
+
+Windows, in PowerShell. Compare the hash it prints with the one in `SHA256SUMS-windows-x86_64.txt` (the letters' case differs):
+
+```powershell
+Get-FileHash .\OpenCutRoom_*-setup.exe -Algorithm SHA256
+```
+
+A match shows the download is whole and is the listed file. It does not show who made it.
+
+## Signatures
+
+Whether the v0.1.0 packages are signed on Windows and macOS is not decided yet; its release notes say. Unless they say otherwise:
+
+- **Linux:** the packages are not signed. Check the checksum.
+- **Windows:** the installer is not signed, so SmartScreen warns about it ("More info", "Run anyway"). Smart App Control on Windows 11 can block it.
+- **macOS:** the app is not notarised, so macOS blocks a downloaded copy until you allow it under System Settings, Privacy & Security.
+
 ## Differences from the web app
 
 - Claude Code is not bundled. Install it, and the app finds it on your `PATH`.

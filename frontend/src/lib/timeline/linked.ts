@@ -1,7 +1,6 @@
-// Which clips are one thing to the editor, and the ops that link them. Two kinds of link: the engine's stored `link`
-// (clips that share one are one shot, which the engine's edits keep together: Scarlet links.ts), and, ported from
-// OpenLTXUI (run_ltx2 frontend/src/lib/timeline/linked.ts), a picture and a sound of the same recording that play it in
-// sync over the same time, which selection takes together.
+// Which clips are one thing to the editor, and the ops that link them. A link is the engine's stored `link`: clips that
+// share one are one shot, which the engine's edits keep together (Scarlet links.ts). A picture and sound merely in sync
+// are separate clips.
 import {
   clipEnd,
   detachedAudioClip,
@@ -9,89 +8,30 @@ import {
   linkedPartners,
   newId,
   type MediaAsset,
-  type MediaClip,
   type Timeline,
   type TimelineOp,
-  type TrackKind,
 } from '@scarlet/timeline';
 import { newTrack } from './edits';
 
-interface Placed {
-  clip: MediaClip;
-  kind: TrackKind;
-}
-
-/** The source time a clip would show at timeline zero: equal for two clips in sync. */
-function lead(clip: MediaClip): number {
-  return clip.reverse
-    ? clip.sourceOut + clip.timelineIn * clip.speed
-    : clip.sourceIn - clip.timelineIn * clip.speed;
-}
-
-function inSync(a: MediaClip, b: MediaClip, fps: number): boolean {
-  if (a.mediaId !== b.mediaId || a.speed !== b.speed || !a.reverse !== !b.reverse) return false;
-  if (a.timelineIn >= clipEnd(b) - 1e-6 || b.timelineIn >= clipEnd(a) - 1e-6) return false;
-  // A ramp or a held frame has no single clock: only the very same placement is in sync.
-  if (a.speedKeyframes?.length || b.speedKeyframes?.length || a.freezeFrame || b.freezeFrame) {
-    return a.timelineIn === b.timelineIn && a.sourceIn === b.sourceIn;
-  }
-  return Math.abs(lead(a) - lead(b)) <= (0.5 / fps) * a.speed;
-}
-
-function mediaClips(timeline: Timeline): Map<string, Placed> {
-  const found = new Map<string, Placed>();
-  for (const track of timeline.tracks) {
-    for (const clip of track.clips) {
-      if (clip.kind === 'media') found.set(clip.id, { clip, kind: track.kind });
-    }
-  }
-  return found;
-}
-
-/** `ids` with every clip linked to one of them, directly or through another. Ids on no track are dropped. */
-export function expandWithLinkedClips(
-  ids: Iterable<string>,
-  timeline: Timeline,
-  fps: number
-): Set<string> {
-  const all = new Set(timeline.tracks.flatMap((t) => t.clips.map((c) => c.id)));
-  const media = mediaClips(timeline);
-  const expanded = new Set([...ids].filter((id) => all.has(id)));
-  const queue = [...expanded];
-  while (queue.length) {
-    const id = queue.pop()!;
-    const at = findClipLocation(timeline, id);
-    for (const partner of at ? linkedPartners(timeline, at.clip) : []) {
-      if (expanded.has(partner.clip.id)) continue;
-      expanded.add(partner.clip.id);
-      queue.push(partner.clip.id);
-    }
-    const from = media.get(id);
-    if (!from) continue;
-    for (const [id, to] of media) {
-      if (expanded.has(id) || from.kind === to.kind || !inSync(from.clip, to.clip, fps)) continue;
-      expanded.add(id);
-      queue.push(id);
-    }
-  }
-  return expanded;
-}
-
 /**
  * What a click selects with Linked selection on: `clipId` and the clips that share its stored link, as Final Cut
- * selects a clip with its linked items only. A picture and sound merely in sync are separate clips to a click, so one
- * unlinked with Ctrl+L is selected alone.
+ * selects a clip with its linked items only. So one unlinked with Ctrl+L is selected alone.
  */
 export function linkGroup(clipId: string, timeline: Timeline): string[] {
   const at = findClipLocation(timeline, clipId);
   return at ? [clipId, ...linkedPartners(timeline, at.clip).map((p) => p.clip.id)] : [clipId];
 }
 
-/** The clips linked to `clipId`, without itself. */
-export function linkedClipIds(clipId: string, timeline: Timeline, fps: number): string[] {
-  const all = expandWithLinkedClips([clipId], timeline, fps);
-  all.delete(clipId);
-  return [...all];
+/**
+ * The clips an edit of `clipId` from the inspector changes with it: those of its link group that are selected too. A
+ * click selects the group with Linked selection on, and one side alone with it off or with Alt.
+ */
+export function selectedGroup(
+  clipId: string,
+  timeline: Timeline,
+  selected: readonly string[]
+): string[] {
+  return linkGroup(clipId, timeline).filter((id) => id === clipId || selected.includes(id));
 }
 
 const relink = (clipId: string, link: string | null): TimelineOp => ({

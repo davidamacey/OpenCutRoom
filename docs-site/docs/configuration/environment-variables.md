@@ -39,6 +39,8 @@ These reach the app only when `docker-compose.suite.yml` is in use. Each `KEY` b
 | `CUTROOM_HEARTH_KEY_FILE` | the key from a file |
 | `CUTROOM_TRANSCRIBE_URL`, `CUTROOM_TRANSCRIBE_KEY` | transcription, with the engine's internal secret |
 | `CUTROOM_TRANSCRIBE_KEY_FILE` | the secret from a file |
+| `CUTROOM_TRANSCRIBE_BACKEND_URL`, `CUTROOM_TRANSCRIBE_BACKEND_TOKEN` | [editing cues](../user-guide/editing-cues.md): OpenTranscribe's backend, with a service token that has `media:read` |
+| `CUTROOM_TRANSCRIBE_BACKEND_TOKEN_FILE` | the token from a file |
 | `CUTROOM_OPENSPEAKERS_URL`, `CUTROOM_OPENSPEAKERS_KEY` | voices and narration |
 | `CUTROOM_OPENSPEAKERS_KEY_FILE` | the key from a file |
 

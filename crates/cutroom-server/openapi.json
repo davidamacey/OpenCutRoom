@@ -1063,6 +1063,153 @@
         }
       }
     },
+    "/api/projects/{pid}/media/{mid}/cues": {
+      "get": {
+        "tags": [
+          "cues"
+        ],
+        "summary": "A media item's editing cues: hints with scores from audio models, never instructions.",
+        "operationId": "list",
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "mid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "in": "path",
+            "description": "From, seconds of the media.",
+            "required": true,
+            "schema": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "format": "double"
+            }
+          },
+          {
+            "name": "to",
+            "in": "path",
+            "description": "To, seconds of the media.",
+            "required": true,
+            "schema": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "format": "double"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CueList"
+                }
+              }
+            }
+          },
+          "400": {},
+          "404": {},
+          "409": {},
+          "502": {}
+        }
+      }
+    },
+    "/api/projects/{pid}/media/{mid}/cues/link": {
+      "put": {
+        "tags": [
+          "cues"
+        ],
+        "summary": "Links the `OpenTranscribe` file that holds this media item's voice context.",
+        "operationId": "link",
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "mid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CueLink"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CueLink"
+                }
+              }
+            }
+          },
+          "400": {}
+        }
+      },
+      "delete": {
+        "tags": [
+          "cues"
+        ],
+        "summary": "Forgets the link; the file stays in `OpenTranscribe`.",
+        "operationId": "unlink",
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "mid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "400": {},
+          "404": {}
+        }
+      }
+    },
     "/api/projects/{pid}/pull": {
       "post": {
         "tags": [
@@ -1964,6 +2111,156 @@
         },
         "additionalProperties": false
       },
+      "Cue": {
+        "type": "object",
+        "description": "One cue, in seconds of the media's own time.",
+        "required": [
+          "kind",
+          "code",
+          "start",
+          "end",
+          "origin"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "`OpenTranscribe`'s label or code, as it sent it (an open set)."
+          },
+          "end": {
+            "type": "number",
+            "format": "double",
+            "description": "End, seconds."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/CueKind",
+            "description": "What it is about."
+          },
+          "origin": {
+            "type": "string",
+            "description": "`model`, or `person` when a person added or confirmed it."
+          },
+          "score": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "The model's score, 0 to 1, when it gave one."
+          },
+          "start": {
+            "type": "number",
+            "format": "double",
+            "description": "Start, seconds."
+          }
+        }
+      },
+      "CueKind": {
+        "type": "string",
+        "description": "What a cue is about.",
+        "enum": [
+          "event",
+          "delivery",
+          "emotion",
+          "language"
+        ]
+      },
+      "CueLink": {
+        "type": "object",
+        "description": "The body of `PUT .../cues/link` and its answer.",
+        "required": [
+          "file_uuid"
+        ],
+        "properties": {
+          "file_uuid": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The `OpenTranscribe` file's uuid."
+          }
+        },
+        "additionalProperties": false
+      },
+      "CueList": {
+        "type": "object",
+        "description": "The cues of one media item: hints with scores, never instructions.",
+        "required": [
+          "state",
+          "items",
+          "slots",
+          "emotion",
+          "truncated"
+        ],
+        "properties": {
+          "emotion": {
+            "$ref": "#/components/schemas/EmotionShown",
+            "description": "Whether emotion is among the cues."
+          },
+          "file_uuid": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The linked `OpenTranscribe` file."
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Cue"
+            },
+            "description": "The cues, in time order."
+          },
+          "slots": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CueSlot"
+            },
+            "description": "What ran for the file."
+          },
+          "state": {
+            "$ref": "#/components/schemas/CueState",
+            "description": "Why the list holds what it holds."
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "The read stopped at its bound; later cues are missing."
+          }
+        }
+      },
+      "CueSlot": {
+        "type": "object",
+        "description": "How one part of voice context stands for the file, as `OpenTranscribe` reported it.",
+        "required": [
+          "slot",
+          "state"
+        ],
+        "properties": {
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it has nothing."
+          },
+          "slot": {
+            "type": "string",
+            "description": "`events`, `affect`, `quality`, `language`, `delivery`, or a newer one."
+          },
+          "state": {
+            "type": "string",
+            "description": "`done`, `partial`, `skipped` or `failed`."
+          }
+        }
+      },
+      "CueState": {
+        "type": "string",
+        "description": "Why the list holds what it holds.",
+        "enum": [
+          "off",
+          "not_set_up",
+          "unlinked",
+          "withheld",
+          "ready"
+        ]
+      },
       "CustomPatch": {
         "type": "object",
         "description": "A change to the custom endpoint.",
@@ -2099,6 +2396,15 @@
             "description": "Why: the owner picked it, a local model is set, only a cloud model is set up, or nothing is."
           }
         }
+      },
+      "EmotionShown": {
+        "type": "string",
+        "description": "Whether emotion is among the cues.",
+        "enum": [
+          "shown",
+          "off",
+          "withheld"
+        ]
       },
       "EngineView": {
         "type": "object",
@@ -3940,6 +4246,22 @@
             "description": "The folder shared with the audio engine, as cutroom sees it (absolute).",
             "default": null
           },
+          "cues_emotion": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Emotion among the cues on or off.",
+            "default": null
+          },
+          "cues_enabled": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Editing cues on or off.",
+            "default": null
+          },
           "fcp_path_from": {
             "type": [
               "string",
@@ -4028,6 +4350,22 @@
             "description": "`OpenSpeakers` base URL.",
             "default": null
           },
+          "transcribe_backend_token": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "An `OpenTranscribe` service token (write-only).",
+            "default": null
+          },
+          "transcribe_backend_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The `OpenTranscribe` backend's base URL.",
+            "default": null
+          },
           "transcribe_key": {
             "type": [
               "string",
@@ -4064,7 +4402,10 @@
           "transcribe_key_set",
           "transcribe_model",
           "films_dir",
-          "openspeakers_key_set"
+          "openspeakers_key_set",
+          "transcribe_backend_token_set",
+          "cues_enabled",
+          "cues_emotion"
         ],
         "properties": {
           "audio_engine_share_dir": {
@@ -4087,6 +4428,14 @@
               "null"
             ],
             "description": "The folder shared with the audio engine, as cutroom sees it."
+          },
+          "cues_emotion": {
+            "type": "boolean",
+            "description": "Emotion among the cues."
+          },
+          "cues_enabled": {
+            "type": "boolean",
+            "description": "Editing cues on."
           },
           "fcp_path_from": {
             "type": [
@@ -4152,6 +4501,17 @@
               "null"
             ],
             "description": "`OpenSpeakers` base URL."
+          },
+          "transcribe_backend_token_set": {
+            "type": "boolean",
+            "description": "Whether an `OpenTranscribe` service token is saved."
+          },
+          "transcribe_backend_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The `OpenTranscribe` backend's base URL."
           },
           "transcribe_key_set": {
             "type": "boolean",
@@ -4517,6 +4877,10 @@
     {
       "name": "suite",
       "description": "The OpenProcessor library"
+    },
+    {
+      "name": "cues",
+      "description": "Editing cues from OpenTranscribe's voice context"
     },
     {
       "name": "gen",

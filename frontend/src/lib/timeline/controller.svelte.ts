@@ -277,7 +277,7 @@ export class TimelineController {
       case 'rippleDelete':
         if (base) {
           const ops = rippleDeleteOps(base, session.selectedClipIds, session.range);
-          const saved = this.#edit(ops, 'Ripple delete');
+          const saved = this.edit(ops, 'Ripple delete');
           if (saved) {
             this.clearSelection();
             session.range = null;
@@ -384,12 +384,12 @@ export class TimelineController {
     if (selectedGap) {
       const { start, end, trackId } = selectedGap;
       const close: TimelineOp = { op: 'rippleDelete', start, end, trackIds: [trackId] };
-      const saved = this.#edit([close], 'Close a gap');
+      const saved = this.edit([close], 'Close a gap');
       if (saved) this.selectedGap = null;
       await saved;
       return;
     }
-    const saved = this.#edit(removeOps(base, session.selectedClipIds), 'Delete clips');
+    const saved = this.edit(removeOps(base, session.selectedClipIds), 'Delete clips');
     if (saved) this.clearSelection();
     await saved;
   }
@@ -412,14 +412,19 @@ export class TimelineController {
    * them, false when it refused (the user is told why). An edit made while another saves waits its turn.
    */
   commit(ops: TimelineOp[], description: string): Promise<boolean> {
-    return this.#edit(ops, description) ?? Promise.resolve(false);
+    return this.edit(ops, description) ?? Promise.resolve(false);
   }
 
   /**
    * Queue an edit made on the timeline shown (`base`, which holds every edit still on its way). Returns the save, or
-   * null when the ops are empty or do not apply, which is said here.
+   * null when the ops are empty or do not apply, which is said here. `holds` is for ops that name times rather than
+   * clips: asked when their turn comes, false when those times no longer mean what they did, so nothing is saved.
    */
-  #edit(ops: TimelineOp[], description: string): Promise<boolean> | null {
+  edit(
+    ops: TimelineOp[],
+    description: string,
+    holds?: (saved: Timeline) => boolean
+  ): Promise<boolean> | null {
     const base = this.base;
     if (!base || !ops.length) return null;
     let result: Timeline;
@@ -440,6 +445,11 @@ export class TimelineController {
           message: `${description}: not saved, the timeline is gone.`,
         });
       // Made on the edits before it; when one of those was refused, check it still fits the video as saved.
+      if (holds && !holds(head))
+        return Promise.resolve({
+          ok: false,
+          message: `${description}: not saved. The video changed under it; choose again.`,
+        });
       try {
         applyOps(head, ops);
       } catch (e) {
@@ -707,7 +717,7 @@ export class TimelineController {
     if (!base) return false;
     const { ops, clipId } = placeOps(base, placement);
     const said = verb ?? (placement.mode === 'insert' ? 'Insert' : 'Overwrite with');
-    const saved = this.#edit(ops, `${said} ${placement.asset.name}`);
+    const saved = this.edit(ops, `${said} ${placement.asset.name}`);
     if (!saved) return false;
     this.select(clipId);
     const { span, at } = placement;
@@ -817,7 +827,7 @@ export class TimelineController {
       toast.info('This clip has no sound of its own to detach.');
       return;
     }
-    const saved = this.#edit(ops, 'Detach sound');
+    const saved = this.edit(ops, 'Detach sound');
     if (saved) this.select(clipId);
     await saved;
   }

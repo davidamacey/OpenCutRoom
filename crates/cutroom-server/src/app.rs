@@ -34,6 +34,7 @@ use crate::{api, auth, licenses, proxy, security, trace};
         (name = "files", description = "Media roots, read-only"),
         (name = "jobs", description = "Long work"),
         (name = "suite", description = "The OpenProcessor library"),
+        (name = "cues", description = "Editing cues from OpenTranscribe's voice context"),
         (name = "gen", description = "Generation and takes"),
         (name = "exports", description = "Film export and the Final Cut handoff"),
         (name = "tools", description = "Keys for the Open WebUI tool server"),
@@ -45,6 +46,7 @@ struct ApiDoc;
 fn api_routes() -> OpenApiRouter<AppState> {
     api::router()
         .merge(cutroom_suite::router())
+        .merge(cutroom_suite::cues::router())
         .merge(cutroom_gen::routes::router())
         .merge(cutroom_engine::exports::router())
 }
