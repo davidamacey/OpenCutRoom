@@ -1,7 +1,20 @@
-// Which clips are one thing to the editor. Ported from OpenLTXUI (run_ltx2 frontend/src/lib/timeline/linked.ts).
-// Scarlet stores no link list, so the link is read from the clips: a picture and a sound of the same recording
-// that play it in sync over the same time. Removing a clip therefore leaves no reference to clean up.
-import { clipEnd, type MediaClip, type Timeline, type TrackKind } from '@scarlet/timeline';
+// Which clips are one thing to the editor, and the ops that link them. Two kinds of link: the engine's stored `link`
+// (clips that share one are one shot, which the engine's edits keep together: Scarlet links.ts), and, ported from
+// OpenLTXUI (run_ltx2 frontend/src/lib/timeline/linked.ts), a picture and a sound of the same recording that play it in
+// sync over the same time, which selection takes together.
+import {
+  clipEnd,
+  detachedAudioClip,
+  findClipLocation,
+  linkedPartners,
+  newId,
+  type MediaAsset,
+  type MediaClip,
+  type Timeline,
+  type TimelineOp,
+  type TrackKind,
+} from '@scarlet/timeline';
+import { newTrack } from './edits';
 
 interface Placed {
   clip: MediaClip;
@@ -46,7 +59,14 @@ export function expandWithLinkedClips(
   const expanded = new Set([...ids].filter((id) => all.has(id)));
   const queue = [...expanded];
   while (queue.length) {
-    const from = media.get(queue.pop()!);
+    const id = queue.pop()!;
+    const at = findClipLocation(timeline, id);
+    for (const partner of at ? linkedPartners(timeline, at.clip) : []) {
+      if (expanded.has(partner.clip.id)) continue;
+      expanded.add(partner.clip.id);
+      queue.push(partner.clip.id);
+    }
+    const from = media.get(id);
     if (!from) continue;
     for (const [id, to] of media) {
       if (expanded.has(id) || from.kind === to.kind || !inSync(from.clip, to.clip, fps)) continue;
@@ -62,4 +82,88 @@ export function linkedClipIds(clipId: string, timeline: Timeline, fps: number): 
   const all = expandWithLinkedClips([clipId], timeline, fps);
   all.delete(clipId);
   return [...all];
+}
+
+const relink = (clipId: string, link: string | null): TimelineOp => ({
+  op: 'updateClip',
+  clipId,
+  patch: { link },
+});
+
+/**
+ * Ctrl+L: unlink the selected clips when any has a link, else link them as one shot, which needs clips on two tracks
+ * or more. Unlinking takes only the selected clips out, so one side picked alone leaves the rest linked.
+ */
+export function toggleLinkOps(timeline: Timeline, ids: readonly string[]): TimelineOp[] {
+  const placed = ids.flatMap((id) => findClipLocation(timeline, id) ?? []);
+  if (placed.some((p) => p.clip.link)) {
+    return placed.filter((p) => p.clip.link).map((p) => relink(p.clip.id, null));
+  }
+  if (new Set(placed.map((p) => p.track.id)).size < 2) return [];
+  const link = newId('link');
+  return placed.map((p) => relink(p.clip.id, link));
+}
+
+/**
+ * `ops` made on the `selected` clips only. The engine moves, trims, slips and slides a linked clip with its partners,
+ * so a partner left out of the selection (picked alone with Alt, or with linked selection off) is unlinked for the
+ * edit and linked again after it: it stays where it is, still linked, as one side moved alone does in an NLE.
+ */
+export function apartFrom(
+  timeline: Timeline,
+  selected: readonly string[],
+  ops: TimelineOp[]
+): TimelineOp[] {
+  if (!ops.length) return ops;
+  const left = new Map<string, string>();
+  for (const id of selected) {
+    const at = findClipLocation(timeline, id);
+    for (const partner of at ? linkedPartners(timeline, at.clip) : []) {
+      const { id: other, link } = partner.clip;
+      if (link && !selected.includes(other)) left.set(other, link);
+    }
+  }
+  if (!left.size) return ops;
+  const ids = [...left.keys()];
+  return [
+    ...ids.map((id) => relink(id, null)),
+    ...ops,
+    ...ids.map((id) => relink(id, left.get(id)!)),
+  ];
+}
+
+/**
+ * Detach a picture's sound: a copy that plays it goes on an audio track free over the clip's time (else a new one),
+ * linked to the picture, which goes silent. Nothing for a clip with no sound to give, or one already linked.
+ */
+export function detachSoundOps(
+  timeline: Timeline,
+  clipId: string,
+  media: ReadonlyMap<string, MediaAsset>
+): TimelineOp[] {
+  const at = findClipLocation(timeline, clipId);
+  if (!at || at.track.kind !== 'video' || at.clip.kind !== 'media') return [];
+  const clip = at.clip;
+  if (!media.get(clip.mediaId)?.hasAudio || clip.volume <= 0) return [];
+  if (linkedPartners(timeline, clip).length) return [];
+  const start = clip.timelineIn;
+  const end = clipEnd(clip);
+  const free = timeline.tracks.find(
+    (t) =>
+      t.kind === 'audio' &&
+      !t.locked &&
+      !t.clips.some((c) => c.timelineIn < end && clipEnd(c) > start)
+  );
+  const audioTracks = timeline.tracks.filter((t) => t.kind === 'audio').length;
+  const track = free ?? newTrack('audio', `Audio ${audioTracks + 1}`);
+  const link = clip.link ?? newId('link');
+  return [
+    ...(free ? [] : [{ op: 'addTrack' as const, track }]),
+    {
+      op: 'addClip',
+      trackId: track.id,
+      clip: { ...detachedAudioClip(clip, newId('clip')), link },
+    },
+    { op: 'updateClip', clipId, patch: { volume: 0, link } },
+  ];
 }

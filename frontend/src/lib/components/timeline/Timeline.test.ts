@@ -81,9 +81,9 @@ describe('Timeline', () => {
     expect(el.querySelector('[data-clip="c"] b')).toBeNull();
   });
 
-  it('splits at the playhead on B', async () => {
+  it('splits at the playhead on C', async () => {
     mountUi(Timeline as never);
-    key('b');
+    key('c');
     await vi.waitFor(() => expect(fake.engine.proposeChangeSummary).toHaveBeenCalled());
     expect(fake.engine.proposeChangeSummary.mock.calls[0][1].ops[0]).toMatchObject({
       op: 'splitClip',

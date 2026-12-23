@@ -39,7 +39,7 @@
   <button
     type="button"
     class="btn-sm"
-    title="Split at the playhead (B)"
+    title="Split at the playhead (C)"
     disabled={busy}
     onclick={() => controller.run('blade')}
   >
@@ -90,7 +90,7 @@
   <button
     type="button"
     class="btn-sm"
-    title="Snap (N)"
+    title="Snap (S)"
     aria-pressed={controller.snapping}
     onclick={() => controller.run('toggleSnap')}
   >
@@ -99,11 +99,20 @@
   <button
     type="button"
     class="btn-sm"
-    title="Select a picture with its sound (Alt selects one)"
+    title="Select, move and trim a picture with its sound (Alt takes one side)"
     aria-pressed={controller.linking}
     onclick={() => (controller.linking = !controller.linking)}
   >
     <Icon name="link-2" /> Linked
+  </button>
+  <button
+    type="button"
+    class="btn-sm"
+    title="Place footage as its picture and, linked, its sound on an audio track"
+    aria-pressed={controller.soundApart}
+    onclick={() => (controller.soundApart = !controller.soundApart)}
+  >
+    <Icon name="audio-lines" /> Sound apart
   </button>
   <span class="ml-auto"></span>
   <button

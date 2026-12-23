@@ -27,6 +27,13 @@ describe('splitOps', () => {
     expect(splitOps(tl, ['a'], 2, FPS)).toHaveLength(1);
   });
 
+  it('leaves a locked track whole when no selected clip is under the playhead', () => {
+    const held = timeline([tl.tracks[0], { ...tl.tracks[1], locked: true }]);
+    expect(splitOps(held, [], 2, FPS).map((o) => (o.op === 'splitClip' ? o.clipId : ''))).toEqual([
+      'a',
+    ]);
+  });
+
   it('does not split at a clip edge', () => {
     expect(splitOps(tl, ['a'], 4, FPS).map((o) => (o.op === 'splitClip' ? o.clipId : ''))).toEqual([
       's',
@@ -76,6 +83,13 @@ describe('removeOps and rippleDeleteOps', () => {
       { op: 'rippleDelete', start: 1, end: 2 },
     ]);
     expect(rippleDeleteOps(tl, [], null)).toEqual([]);
+  });
+
+  it('closes the marked range up on every track but a locked one', () => {
+    const held = timeline([tl.tracks[0], { ...tl.tracks[1], locked: true }]);
+    expect(rippleDeleteOps(held, [], { start: 1, end: 2 })).toEqual([
+      { op: 'rippleDelete', start: 1, end: 2, trackIds: ['v1'] },
+    ]);
   });
 
   it('orders separate stretches last first, so earlier times stay true', () => {

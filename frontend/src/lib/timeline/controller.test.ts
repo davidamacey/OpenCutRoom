@@ -180,7 +180,7 @@ describe('importSrt', () => {
 
 describe('placing by hand', () => {
   const placed = (ops: { op: string; clip?: { mediaId?: string; timelineIn?: number } }[]) =>
-    ops.find((o) => o.op === 'addClip')?.clip;
+    ops.find((o) => o.op === 'overwriteClip' || o.op === 'insertClip')?.clip;
 
   it('overwrites the source marks at the playhead and moves the playhead after the clip', async () => {
     const { controller, session, saved } = setup();
@@ -237,6 +237,20 @@ describe('placing by hand', () => {
   });
 });
 
+describe('placing with the sound apart', () => {
+  it('lays the picture silent and its sound on an audio track free there, linked', async () => {
+    const { controller, session, saved } = setup();
+    controller.soundApart = true;
+    session.sourceMediaId = 'm1';
+    await controller.run('append');
+    await vi.waitFor(() => expect(saved()).toBeDefined());
+    const lay = saved().ops.filter((o: { op: string }) => o.op === 'overwriteClip');
+    expect(lay.map((o: { trackId: string }) => o.trackId)).toEqual(['v1', 'a1']);
+    expect(lay[0].clip.volume).toBe(0);
+    expect(lay[1].clip.link).toBe(lay[0].clip.link);
+  });
+});
+
 describe('a click while a save runs', () => {
   it('keeps the pending edit on screen when no drag was under way', async () => {
     const { controller, engine } = setup();
@@ -249,5 +263,80 @@ describe('a click while a save runs', () => {
     expect(controller.preview).not.toBeNull();
     answer({ change: { id: 'c' } });
     await saving;
+  });
+});
+
+describe('tools, tracks and links', () => {
+  it('picks the drag tool from its key', async () => {
+    const { controller } = setup();
+    await controller.run('toolRipple');
+    expect(controller.tool).toBe('ripple');
+    await controller.run('toolSlide');
+    expect(controller.tool).toBe('slide');
+    await controller.run('toolSelect');
+    expect(controller.tool).toBe('select');
+  });
+
+  it('ripple-trims the selected clip to the playhead', async () => {
+    const { controller, session, saved } = setup();
+    controller.select('b', { alone: true });
+    session.playhead = 5;
+    await controller.run('rippleTrimHead');
+    expect(saved().ops).toEqual([
+      { op: 'rippleTrim', clipId: 'b', edge: 'head', delta: 1, trackIds: ['v1', 'a1'] },
+    ]);
+  });
+
+  it('will not drag a clip on a locked track, and says why', async () => {
+    const { controller, session, engine } = setup();
+    session.timeline = timeline([
+      { ...track('v1', 'video', [media('a', 0, 10, 14)]), locked: true },
+    ]);
+    controller.startDrag('a', 'body', 500, 'v1');
+    controller.moveDrag(700, 'v1');
+    await controller.endDrag();
+    expect(engine.proposeChangeSummary).not.toHaveBeenCalled();
+    expect(toast.info).toHaveBeenCalledWith('v1 is locked: unlock it to edit its clips.');
+  });
+
+  it("shows the engine's refusal when an edit would reach a locked track anyway", async () => {
+    const { controller, session, engine } = setup();
+    session.timeline = timeline([
+      track('v1', 'video', [media('p', 0, 10, 14, { link: 'L' })]),
+      { ...track('a1', 'audio', [media('s', 0, 10, 14, { link: 'L' })]), locked: true },
+    ]);
+    controller.startDrag('p', 'body', 500, 'v1');
+    controller.moveDrag(700, 'v1');
+    expect(controller.preview).toBeNull();
+    await controller.endDrag();
+    expect(engine.proposeChangeSummary).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('track a1 is locked'));
+  });
+
+  it('locks, solos and sets the level and pan of a track', async () => {
+    const { controller, saved } = setup();
+    const v1 = tl.tracks[0];
+    await controller.toggleTrack(v1, 'locked');
+    expect(saved()).toMatchObject({
+      description: 'Lock v1',
+      ops: [{ op: 'updateTrack', trackId: 'v1', patch: { locked: true } }],
+    });
+    await controller.toggleTrack(v1, 'solo');
+    expect(saved().ops[0].patch).toEqual({ solo: true });
+    await controller.mixTrack(v1, { volume: 0.5 });
+    expect(saved()).toMatchObject({
+      description: 'Set the level of v1 to -6.0 dB',
+      ops: [{ op: 'updateTrack', trackId: 'v1', patch: { volume: 0.5 } }],
+    });
+    await controller.mixTrack(v1, { pan: -0.25 });
+    expect(saved()).toMatchObject({ description: 'Pan v1 L25' });
+  });
+
+  it('links the selection with Ctrl+L and selects both sides of a link', async () => {
+    const { controller, session, saved } = setup();
+    session.selectedClipIds = ['b', 's'];
+    await controller.run('toggleLink');
+    expect(saved().description).toBe('Link clips');
+    expect(saved().ops.map((o: { patch: { link: string } }) => o.patch.link)).toHaveLength(2);
   });
 });

@@ -1,16 +1,23 @@
-// Trim math (trim, ripple, roll, slip, slide) as engine ops. Times are timeline seconds.
+// Trim math (trim, ripple, roll, slip, slide): how far an edit may go, as the engine's own ops. The engine's trim family
+// (rippleTrim, rollEdit, slipClip, slideClip) makes the edit and takes linked clips along (Scarlet trimOps.ts, links.ts);
+// a plain trim is an updateClip, which changes one clip. Times are timeline seconds.
 import {
   clipDuration,
   clipEnd,
   findClipLocation,
-  trimHead,
-  trimTail,
+  linkedPartners,
+  playsInto,
+  replayOnCopy,
+  slideNeighbours,
+  withHeadAt,
+  withTailAt,
   type Clip,
   type MediaAsset,
   type Timeline,
   type TimelineOp,
   type Track,
 } from '@scarlet/timeline';
+import { apartFrom } from './linked';
 import { EPSILON, rippleTrackIds } from './overlap';
 import { updateOps } from './patch';
 
@@ -63,39 +70,19 @@ export function handles(clip: Clip, media: EditContext['media']): { head: number
   return clip.reverse ? { head: after, tail: before } : { head: before, tail: after };
 }
 
-/** `clip` with one edge at `time`, shorter or longer. Lengthening needs room (see `handles`). */
-export function withEdge(clip: Clip, edge: Edge, time: number, media: EditContext['media']): Clip {
-  const current = edge === 'head' ? clip.timelineIn : clipEnd(clip);
-  const grow = edge === 'head' ? current - time : time - current;
-  if (grow <= 0) return edge === 'head' ? trimHead(clip, time) : trimTail(clip, time);
-  if (clip.kind !== 'media') {
-    return edge === 'head' ? { ...clip, timelineIn: time } : { ...clip, timelineOut: time };
-  }
-  const source = grow * clip.speed;
-  // A still or a held frame only has a length, kept as its source out.
-  const lengthOnly = clip.freezeFrame || media.get(clip.mediaId)?.kind === 'image';
-  // Reversed footage plays its source out first.
-  const takesIn = !lengthOnly && (edge === 'head') !== !!clip.reverse;
-  const next = {
-    ...clip,
-    ...(takesIn
-      ? { sourceIn: Math.max(0, clip.sourceIn - source) }
-      : { sourceOut: clip.sourceOut + source }),
-  };
-  if (edge === 'tail') return next;
-  return {
-    ...next,
-    timelineIn: time,
-    // Keyframes count from the clip's start, which moved.
-    ...(clip.keyframes && {
-      keyframes: clip.keyframes.map((k) => ({ ...k, time: k.time + grow })),
-    }),
-    ...(clip.volumeKeyframes && {
-      volumeKeyframes: clip.volumeKeyframes.map((k) => ({ ...k, time: k.time + grow })),
-    }),
-  };
-}
+/** A picture that shows one frame for as long as it is asked to: its footage is only a length. */
+const isStill = (clip: Clip, media: EditContext['media']): boolean =>
+  clip.kind === 'media' && !clip.freezeFrame && media.get(clip.mediaId)?.kind === 'image';
 
+/**
+ * `clip` with one edge at `time`, as the engine's trims make it. Lengthening needs room (see `handles`); a still keeps
+ * starting at its first frame, since the footage window of a picture is only its length.
+ */
+export function withEdge(clip: Clip, edge: Edge, time: number, media: EditContext['media']): Clip {
+  const next = edge === 'head' ? withHeadAt(clip, time) : withTailAt(clip, time);
+  if (next.kind !== 'media' || next.sourceIn >= 0 || !isStill(next, media)) return next;
+  return { ...next, sourceIn: 0, sourceOut: next.sourceOut - next.sourceIn };
+}
 const edgeTime = (clip: Clip, edge: Edge) => (edge === 'head' ? clip.timelineIn : clipEnd(clip));
 
 function placed(ctx: EditContext, ids: Iterable<string>): Placed[] {
@@ -112,19 +99,29 @@ function sharing(ctx: EditContext, ids: string[], clipId: string, edge: Edge): P
   );
 }
 
-/** The clip that starts where `p` ends, or ends where it starts. */
-function neighbour(ctx: EditContext, p: Placed, edge: Edge): Clip | undefined {
-  const at = edgeTime(p.clip, edge);
-  const other: Edge = edge === 'head' ? 'tail' : 'head';
-  return p.track.clips.find(
-    (c) => c.id !== p.clip.id && Math.abs(edgeTime(c, other) - at) <= 0.5 / ctx.fps
-  );
+/**
+ * The clips of `group` the edit names, without those the engine takes along as linked partners of one named before
+ * them: naming both would make the edit twice.
+ */
+function leaders(ctx: EditContext, group: readonly Placed[]): Placed[] {
+  const along = new Set<string>();
+  return group.filter((p) => {
+    if (along.has(p.clip.id)) return false;
+    for (const partner of linkedPartners(ctx.timeline, p.clip)) along.add(partner.clip.id);
+    return true;
+  });
 }
 
-/** Offsets of a head or tail that keep the clip at least a frame long and inside its source. */
-function edgeBounds(ctx: EditContext, clip: Clip, edge: Edge): Bounds {
+/**
+ * Offsets of a head or tail that keep the clip at least a frame long and inside its source. In the engine's own edits
+ * a still's head reaches back only as far as its footage starts, which is all the engine lets it.
+ */
+function edgeBounds(ctx: EditContext, clip: Clip, edge: Edge, engineEdit = false): Bounds {
   const shortest = Math.max(0, clipDuration(clip) - 1 / ctx.fps);
-  const room = handles(clip, ctx.media)[edge];
+  let room = handles(clip, ctx.media)[edge];
+  if (engineEdit && edge === 'head' && clip.kind === 'media' && isStill(clip, ctx.media)) {
+    room = clip.sourceIn / clip.speed;
+  }
   return edge === 'head' ? { min: -room, max: shortest } : { min: -shortest, max: room };
 }
 
@@ -160,7 +157,10 @@ export function trimOps(
   );
 }
 
-/** Trim one edge and move everything after it, so no gap or overlap is left. */
+/**
+ * Trim one edge and move everything after it, so no gap or overlap is left: one `rippleTrim`, on the tracks with the
+ * clips trimmed and those with nothing playing across the edit (a music bed stays whole) that are not locked.
+ */
 export function rippleTrimOps(
   ctx: EditContext,
   ids: string[],
@@ -172,36 +172,62 @@ export function rippleTrimOps(
   if (!group.length) return [];
   const bounds = unbounded();
   for (const p of group) {
-    const own = edgeBounds(ctx, p.clip, edge);
+    const own = edgeBounds(ctx, p.clip, edge, true);
     narrow(bounds, own.min, own.max);
   }
   const at = edgeTime(group[0].clip, edge);
   const delta = held(time - at, bounds);
   if (Math.abs(delta) <= EPSILON) return [];
-  const grow = edge === 'head' ? -delta : delta;
+  const shorter = edge === 'head' ? delta > 0 : delta < 0;
+  const range = shorter
+    ? { start: Math.min(at, at + delta), end: Math.max(at, at + delta) }
+    : { start: at, end: at };
   const own = new Set(group.map((p) => p.clip.id));
-  if (grow < 0) {
-    const [start, end] = edge === 'head' ? [at, at + delta] : [at + delta, at];
-    const trackIds = rippleTrackIds(ctx.timeline.tracks, { start, end }, own);
-    return [{ op: 'rippleDelete', start, end, trackIds }];
-  }
-  const gap: TimelineOp = {
-    op: 'rippleInsertGap',
-    at,
-    duration: grow,
-    trackIds: rippleTrackIds(ctx.timeline.tracks, { start: at, end: at }, own),
+  const trim: TimelineOp = {
+    op: 'rippleTrim',
+    clipId: group[0].clip.id,
+    edge,
+    delta,
+    trackIds: rippleTrackIds(ctx.timeline.tracks, range, own),
   };
-  const grown = group.flatMap((p) => {
-    if (edge === 'tail') return updateOps(p.clip, withEdge(p.clip, 'tail', at + grow, ctx.media));
-    // The gap pushed the clip later; its head now reaches back to where it was.
-    const shifted = { ...p.clip, timelineIn: p.clip.timelineIn + grow } as Clip;
-    if (shifted.kind !== 'media') shifted.timelineOut += grow;
-    return updateOps(shifted, withEdge(shifted, 'head', at, ctx.media));
-  });
-  return [gap, ...grown];
+  return [trim, ...sameEdge(ctx, group, trim, edge)];
 }
 
-/** Move the cut between a clip and the one touching it: one gets longer by what the other loses. */
+/**
+ * The selected clips on other tracks whose edge was where the trimmed one's was, and that the engine does not link to
+ * it (sound in sync with a picture, never linked), given its new edge. A shorter ripple has cut theirs already.
+ */
+function sameEdge(ctx: EditContext, group: Placed[], trim: TimelineOp, edge: Edge): TimelineOp[] {
+  const linked = new Set(linkedPartners(ctx.timeline, group[0].clip).map((p) => p.clip.id));
+  const others = group.slice(1).filter((p) => !linked.has(p.clip.id));
+  if (!others.length) return [];
+  let after: Timeline;
+  try {
+    after = replayOnCopy(ctx.timeline, [trim]);
+  } catch {
+    // The engine refuses the trim (a locked track, footage it lacks); the save says why.
+    return [];
+  }
+  const anchor = findClipLocation(after, group[0].clip.id)?.clip;
+  if (!anchor) return [];
+  const target = edgeTime(anchor, edge);
+  return others.flatMap((p) => {
+    const now = findClipLocation(after, p.clip.id)?.clip;
+    if (!now || Math.abs(edgeTime(now, edge) - target) <= EPSILON) return [];
+    return updateOps(now, withEdge(now, edge, target, ctx.media));
+  });
+}
+
+/** The cut on `edge` of a clip: the clip that plays into it, or the one it plays into. */
+function cutAt(p: Placed, edge: Edge): { left: Clip; right: Clip } | null {
+  const other = p.track.clips.find(
+    (c) => c !== p.clip && (edge === 'tail' ? playsInto(p.clip, c) : playsInto(c, p.clip))
+  );
+  if (!other) return null;
+  return edge === 'tail' ? { left: p.clip, right: other } : { left: other, right: p.clip };
+}
+
+/** Move the cut between a clip and the one it plays into: one gets longer by what the other loses. */
 export function rollOps(
   ctx: EditContext,
   ids: string[],
@@ -211,23 +237,33 @@ export function rollOps(
 ): TimelineOp[] {
   const group = sharing(ctx, ids, clipId, edge);
   const cuts = group.flatMap((p) => {
-    const other = neighbour(ctx, p, edge);
-    if (!other) return [];
-    return [edge === 'tail' ? { left: p.clip, right: other } : { left: other, right: p.clip }];
+    const cut = cutAt(p, edge);
+    return cut ? [{ p, ...cut }] : [];
   });
   if (!cuts.length) return [];
   const bounds = unbounded();
   for (const { left, right } of cuts) {
-    const tail = edgeBounds(ctx, left, 'tail');
-    const head = edgeBounds(ctx, right, 'head');
+    const tail = edgeBounds(ctx, left, 'tail', true);
+    const head = edgeBounds(ctx, right, 'head', true);
     narrow(bounds, tail.min, tail.max);
     narrow(bounds, head.min, head.max);
   }
   const delta = held(time - edgeTime(group[0].clip, edge), bounds);
-  return cuts.flatMap(({ left, right }) => [
-    ...updateOps(left, withEdge(left, 'tail', clipEnd(left) + delta, ctx.media)),
-    ...updateOps(right, withEdge(right, 'head', right.timelineIn + delta, ctx.media)),
-  ]);
+  if (Math.abs(delta) <= EPSILON) return [];
+  const named = new Set(
+    leaders(
+      ctx,
+      cuts.map((c) => c.p)
+    ).map((p) => p.clip.id)
+  );
+  return cuts
+    .filter((c) => named.has(c.p.clip.id))
+    .map(({ left, right }) => ({
+      op: 'rollEdit' as const,
+      leftClipId: left.id,
+      rightClipId: right.id,
+      delta,
+    }));
 }
 
 /** Show a different part of the source in the same place. Dragging right brings earlier footage. */
@@ -237,28 +273,27 @@ export function slipOps(
   clipId: string,
   delta: number
 ): TimelineOp[] {
-  const footage = sharing(ctx, ids, clipId, 'head').flatMap((p) => {
+  const footage = sharing(ctx, ids, clipId, 'head').filter((p) => {
     const clip = p.clip;
-    if (clip.kind !== 'media' || clip.freezeFrame || clip.speedKeyframes?.length) return [];
-    const kind = ctx.media.get(clip.mediaId)?.kind;
-    return kind === 'image' ? [] : [clip];
+    if (clip.kind !== 'media' || clip.freezeFrame || clip.speedKeyframes?.length) return false;
+    return ctx.media.get(clip.mediaId)?.kind !== 'image';
   });
   if (!footage.length) return [];
-  // In source seconds, per timeline second dragged.
-  const direction = footage[0].reverse ? 1 : -1;
+  const first = footage[0].clip;
+  // In timeline seconds of footage, per timeline second dragged.
+  const direction = first.kind === 'media' && first.reverse ? 1 : -1;
   const bounds = unbounded();
-  for (const clip of footage) {
+  for (const { clip } of footage) {
+    if (clip.kind !== 'media') continue;
     const length = ctx.media.get(clip.mediaId)?.duration ?? clip.sourceOut;
-    const room = { min: -clip.sourceIn / clip.speed, max: (length - clip.sourceOut) / clip.speed };
-    narrow(bounds, room.min, room.max);
+    narrow(bounds, -clip.sourceIn / clip.speed, (length - clip.sourceOut) / clip.speed);
   }
   const shift = held(direction * delta, bounds);
-  return footage.flatMap((clip) =>
-    updateOps(clip, {
-      ...clip,
-      sourceIn: Math.max(0, clip.sourceIn + shift * clip.speed),
-      sourceOut: clip.sourceOut + shift * clip.speed,
-    })
+  if (Math.abs(shift) <= EPSILON) return [];
+  return leaders(ctx, footage).flatMap(({ clip }) =>
+    clip.kind === 'media'
+      ? [{ op: 'slipClip' as const, clipId: clip.id, delta: shift * clip.speed }]
+      : []
   );
 }
 
@@ -272,19 +307,18 @@ export function slideOps(
   const group = sharing(ctx, ids, clipId, 'head');
   if (!group.length) return [];
   const bounds = unbounded();
-  const moves = group.map((p) => {
-    const before = neighbour(ctx, p, 'head');
-    const after = neighbour(ctx, p, 'tail');
+  for (const p of group) {
+    const { before, after } = slideNeighbours(p.track, p.clip);
     const others = p.track.clips.filter((c) => c.id !== p.clip.id);
     if (before) {
-      const own = edgeBounds(ctx, before, 'tail');
+      const own = edgeBounds(ctx, before, 'tail', true);
       narrow(bounds, own.min, own.max);
     } else {
       const ends = others.filter((c) => c.timelineIn < p.clip.timelineIn).map(clipEnd);
       narrow(bounds, Math.min(0, Math.max(0, ...ends) - p.clip.timelineIn), Infinity);
     }
     if (after) {
-      const own = edgeBounds(ctx, after, 'head');
+      const own = edgeBounds(ctx, after, 'head', true);
       narrow(bounds, own.min, own.max);
     } else {
       const starts = others
@@ -292,17 +326,47 @@ export function slideOps(
         .map((c) => c.timelineIn);
       narrow(bounds, -Infinity, Math.max(0, Math.min(Infinity, ...starts) - clipEnd(p.clip)));
     }
-    return { clip: p.clip, before, after };
-  });
+  }
   const shift = held(delta, bounds);
   if (Math.abs(shift) <= EPSILON) return [];
-  return moves.flatMap(({ clip, before, after }) => [
-    ...(before
-      ? updateOps(before, withEdge(before, 'tail', clipEnd(before) + shift, ctx.media))
-      : []),
-    ...(after
-      ? updateOps(after, withEdge(after, 'head', after.timelineIn + shift, ctx.media))
-      : []),
-    { op: 'moveClip' as const, clipId: clip.id, timelineIn: clip.timelineIn + shift },
-  ]);
+  return leaders(ctx, group).map((p) => ({
+    op: 'slideClip' as const,
+    clipId: p.clip.id,
+    delta: shift,
+  }));
+}
+
+/** Clips the playhead is inside: the selected ones, else every one there, on tracks that are not locked. */
+function underPlayhead(ctx: EditContext, selected: readonly string[], time: number): Placed[] {
+  const margin = 0.5 / ctx.fps;
+  const under = ctx.timeline.tracks
+    .filter((t) => !t.locked)
+    .flatMap((track) =>
+      track.clips
+        .filter((c) => c.timelineIn + margin < time && clipEnd(c) - margin > time)
+        .map((clip) => ({ clip, track }))
+    );
+  const picked = under.filter((p) => selected.includes(p.clip.id));
+  return picked.length ? picked : under;
+}
+
+/**
+ * `[` and `]`: trim the start or end of each clip under the playhead to it; with `ripple` (Q and W), the first of them
+ * is ripple-trimmed, and the others whose edge was where its was go with it. A linked clip not under the playhead
+ * stays as it is.
+ */
+export function toPlayheadOps(
+  ctx: EditContext,
+  selected: readonly string[],
+  time: number,
+  edge: Edge,
+  ripple: boolean
+): TimelineOp[] {
+  const picked = underPlayhead(ctx, selected, time);
+  if (!picked.length) return [];
+  const ids = picked.map((p) => p.clip.id);
+  const ops = ripple
+    ? rippleTrimOps(ctx, ids, ids[0], edge, time)
+    : ids.flatMap((id) => trimOps(ctx, [id], id, edge, time));
+  return apartFrom(ctx.timeline, ids, ops);
 }
