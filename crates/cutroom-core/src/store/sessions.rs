@@ -1,4 +1,5 @@
-//! The `sessions` table: login sessions survive a restart. Only a hash of each session token is stored.
+//! The `sessions` table: login sessions survive a restart. Only a digest made from each session token is stored (the
+//! server mixes the password into it), never the token.
 
 use rusqlite::{OptionalExtension, params};
 

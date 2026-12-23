@@ -12,6 +12,8 @@ services:
     environment:
       CUTROOM_PUBLIC_URL: ${CUTROOM_PUBLIC_URL:?set it in .env to https://cutroom.home.<domain>}
       CUTROOM_GATE_SECRET_FILE: /run/secrets/cutroom_gate_secret
+      # Empty means Sign out ends the app's session only.
+      CUTROOM_GATE_LOGOUT_URL: ${CUTROOM_GATE_LOGOUT_URL:-}
     volumes:
       # The gate's secret for this app: a file of 32 characters or more, mode 600, owned by user 1000.
       - type: bind

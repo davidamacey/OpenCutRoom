@@ -8,7 +8,7 @@ use std::process::ExitCode;
 
 use cutroom_core::Config;
 use cutroom_engine::transcribe;
-use cutroom_server::auth::{GATE_SECRET_FILE_VAR, Gate};
+use cutroom_server::auth::{GATE_LOGOUT_URL_VAR, GATE_SECRET_FILE_VAR, Gate};
 use tokio::net::TcpListener;
 
 fn usage() -> ExitCode {
@@ -38,9 +38,15 @@ async fn shutdown_signal() {
     }
 }
 
-/// The web build's configuration: the environment, and the home gate when its secret file is named.
+/// The web build's configuration: the environment, and the home gate (with its sign-out page, if named) when its secret
+/// file is named.
 fn web_config() -> cutroom_core::Result<(Config, Option<Gate>)> {
-    let gate = std::env::var_os(GATE_SECRET_FILE_VAR).map(|file| Gate::from_file(file.into())).transpose()?;
+    let gate = std::env::var_os(GATE_SECRET_FILE_VAR)
+        .map(|file| -> cutroom_core::Result<Gate> {
+            let sign_out = std::env::var(GATE_LOGOUT_URL_VAR).ok();
+            Gate::from_file(file.into())?.with_logout_url(sign_out.as_deref())
+        })
+        .transpose()?;
     let config = Config::from_env()?;
     // The password is the way back in when the gate is down.
     if gate.is_some() && config.password.is_none() {

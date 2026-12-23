@@ -52,9 +52,16 @@ fn refused_start(mut command: Command) -> String {
 /// `GET /auth/session` from this computer, or nothing while the server is not listening.
 #[cfg(test)]
 fn session(port: u16, headers: &str) -> Option<String> {
+    call(port, "GET /auth/session", headers)
+}
+
+/// The answer to `request` (method and path), or nothing while the server is not listening.
+#[cfg(test)]
+fn call(port: u16, request: &str, headers: &str) -> Option<String> {
     let mut stream = TcpStream::connect(("127.0.0.1", port)).ok()?;
     stream.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
-    let request = format!("GET /auth/session HTTP/1.1\r\nHost: localhost\r\n{headers}Connection: close\r\n\r\n");
+    let request =
+        format!("{request} HTTP/1.1\r\nHost: localhost\r\n{headers}Content-Length: 0\r\nConnection: close\r\n\r\n");
     stream.write_all(request.as_bytes()).unwrap();
     let mut answer = String::new();
     stream.read_to_string(&mut answer).unwrap();
@@ -70,6 +77,7 @@ fn the_served_app_admits_the_gate_and_logs_the_peer_it_refuses() {
     let log_file = dir.path().join("log");
     let mut cutroom = serve(dir.path(), &file)
         .env("CUTROOM_BIND", format!("127.0.0.1:{port}"))
+        .env("CUTROOM_GATE_LOGOUT_URL", "https://auth.example.org/logout")
         .stdout(File::create(&log_file).unwrap())
         .stderr(Stdio::null())
         .spawn()
@@ -80,13 +88,16 @@ fn the_served_app_admits_the_gate_and_logs_the_peer_it_refuses() {
         std::thread::sleep(Duration::from_millis(50));
         unproven = session(port, "Remote-User: person\r\n");
     }
-    let admitted = session(port, &format!("Remote-User: person\r\nX-Gate-Secret: {SECRET}\r\n"));
+    let gate_headers = format!("Remote-User: person\r\nX-Gate-Secret: {SECRET}\r\n");
+    let admitted = session(port, &gate_headers);
+    let signed_out = call(port, "POST /auth/logout", &gate_headers);
     cutroom.kill().unwrap();
     cutroom.wait().unwrap();
     let log = std::fs::read_to_string(log_file).unwrap();
     assert!(unproven.is_some_and(|a| a.contains("\"signed_in\":false")), "{log}");
     assert!(admitted.is_some_and(|a| a.contains("\"signed_in\":true")), "{log}");
     assert!(log.contains("peer=Some(127.0.0.1)"), "{log}");
+    assert!(signed_out.is_some_and(|a| a.contains(r#"{"redirect":"https://auth.example.org/logout"}"#)), "{log}");
     assert!(!log.contains(SECRET), "{log}");
 }
 
@@ -110,6 +121,17 @@ fn a_missing_gate_secret_file_refuses_start() {
         let log = refused_start(serve(dir.path(), &unreadable));
         assert!(log.contains("CUTROOM_GATE_SECRET_FILE could not be read"), "{log}");
     }
+}
+
+#[test]
+fn a_sign_out_page_that_is_not_https_refuses_start() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("gate_secret");
+    std::fs::write(&file, SECRET).unwrap();
+    let mut command = serve(dir.path(), &file);
+    command.env("CUTROOM_GATE_LOGOUT_URL", "http://auth.example.org/logout");
+    let log = refused_start(command);
+    assert!(log.contains("CUTROOM_GATE_LOGOUT_URL must be an https address"), "{log}");
 }
 
 #[test]

@@ -149,6 +149,7 @@ export type {
   LogoutData,
   LogoutResponse,
   LogoutResponses,
+  LogoutView,
   MemoriesData,
   MemoriesErrors,
   MemoriesResponse,

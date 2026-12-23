@@ -134,7 +134,7 @@ async fn harness(desktop: bool) -> Harness {
         api_token: Secret::new(API_TOKEN),
         api_url: "http://127.0.0.1:5673".into(),
         gate: None,
-        login_gate: Arc::new(tokio::sync::Semaphore::new(1)),
+        login_slots: crate::login_slots::LoginSlots::default(),
         ws_slots: Arc::new(tokio::sync::Semaphore::new(crate::proxy::WS_MAX)),
         settings_changed: Arc::new(tokio::sync::Notify::new()),
     };
@@ -232,6 +232,47 @@ async fn login_logout_and_a_wrong_password() {
     let after =
         h.call(Request::get("/api/settings").header(header::COOKIE, &cookie).body(Body::empty()).unwrap()).await;
     assert_eq!(after.status(), StatusCode::UNAUTHORIZED);
+}
+
+/// A sign-in attempt from `192.0.2.<last>`.
+fn attempt(last: u8, password: &str) -> Request<Body> {
+    let mut request = Request::post("/auth/login")
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(serde_json::json!({ "password": password }).to_string()))
+        .unwrap();
+    request.extensions_mut().insert(ConnectInfo(SocketAddr::from(([192, 0, 2, last], 40_000))));
+    request
+}
+
+#[tokio::test]
+async fn a_flood_of_sign_ins_is_turned_away_and_another_computer_still_gets_in() {
+    let h = harness(false).await;
+    let app = crate::app::build(h.state.clone());
+    let flood: Vec<_> = (0..4).map(|_| tokio::spawn(app.clone().oneshot(attempt(1, "nope nope nope")))).collect();
+    tokio::task::yield_now().await;
+    assert_eq!(h.call(attempt(2, PASSWORD)).await.status(), StatusCode::NO_CONTENT);
+    let mut statuses = Vec::new();
+    for one in flood {
+        statuses.push(one.await.unwrap().unwrap().status().as_u16());
+    }
+    statuses.sort_unstable();
+    assert_eq!(statuses, [401, 429, 429, 429], "one attempt at a time from one address, and no queue");
+    assert_eq!(h.call(attempt(1, PASSWORD)).await.status(), StatusCode::NO_CONTENT, "the turn is given back");
+}
+
+#[tokio::test]
+async fn a_changed_password_ends_the_sessions_made_with_the_old_one() {
+    let mut h = harness(false).await;
+    let cookie = h.login().await;
+    let settings = || Request::get("/api/settings").header(header::COOKIE, &cookie).body(Body::empty()).unwrap();
+    assert_eq!(h.call(settings()).await.status(), StatusCode::OK);
+    // The server starts again on the same database, with another password.
+    let mut config = (*h.state.config).clone();
+    config.password = Some(Secret::new("another password entirely"));
+    h.state.config = Arc::new(config);
+    assert_eq!(h.call(settings()).await.status(), StatusCode::UNAUTHORIZED);
+    let session = Request::get("/auth/session").header(header::COOKIE, &cookie).body(Body::empty()).unwrap();
+    assert_eq!(json(h.call(session).await).await["signed_in"], false);
 }
 
 #[tokio::test]
@@ -652,6 +693,47 @@ async fn without_a_gate_the_headers_are_ignored() {
         assert_eq!(response.status(), StatusCode::UNAUTHORIZED, "{path}");
     }
     assert_eq!(json(h.call(from_gate("/auth/session", Some(GATE_SECRET))).await).await["signed_in"], false);
+}
+
+const GATE_SIGN_OUT: &str = "https://auth.example.org/logout";
+
+/// [`gated`], with the gate's own sign-out page named.
+async fn gated_with_sign_out() -> Harness {
+    let mut h = gated().await;
+    let gate = Gate::from_file(h.dir.path().join("gate_secret")).unwrap();
+    h.state.gate = Some(Arc::new(gate.with_logout_url(Some(GATE_SIGN_OUT)).unwrap()));
+    h
+}
+
+/// A sign-out sent on by the gate.
+fn gate_sign_out() -> Request<Body> {
+    let mut request = from_gate("/auth/logout", Some(GATE_SECRET));
+    *request.method_mut() = axum::http::Method::POST;
+    request
+}
+
+#[tokio::test]
+async fn signing_out_behind_the_gate_ends_the_session_and_names_the_gates_sign_out() {
+    let h = gated_with_sign_out().await;
+    let cookie = h.login().await;
+    let mut request = gate_sign_out();
+    request.headers_mut().insert(header::COOKIE, cookie.parse().unwrap());
+    let out = h.call(request).await;
+    assert_eq!(out.status(), StatusCode::OK);
+    assert!(out.headers()[header::SET_COOKIE].to_str().unwrap().contains("Max-Age=0"));
+    assert_eq!(json(out).await, serde_json::json!({ "redirect": GATE_SIGN_OUT }));
+    let after = Request::get("/api/settings").header(header::COOKIE, &cookie).body(Body::empty()).unwrap();
+    assert_eq!(h.call(after).await.status(), StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn a_sign_out_names_no_other_page_without_the_gate_or_the_setting() {
+    // With the password on this computer: the way back in when the gate is down.
+    let h = gated_with_sign_out().await;
+    let own = Request::post("/auth/logout").body(Body::empty()).unwrap();
+    assert_eq!(h.call(own).await.status(), StatusCode::NO_CONTENT);
+    let h = gated().await;
+    assert_eq!(h.call(gate_sign_out()).await.status(), StatusCode::NO_CONTENT);
 }
 
 #[tokio::test]

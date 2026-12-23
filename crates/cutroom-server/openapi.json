@@ -1599,6 +1599,16 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "Another attempt is being checked; try again in a moment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
           }
         }
       }
@@ -1611,6 +1621,16 @@
         "summary": "Signs out: ends this session.",
         "operationId": "logout",
         "responses": {
+          "200": {
+            "description": "Signed out; go on to the home gate's sign-out page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LogoutView"
+                }
+              }
+            }
+          },
           "204": {
             "description": "Signed out"
           }
@@ -3162,6 +3182,19 @@
               "null"
             ],
             "description": "The sign-in page Claude Code printed (https only)."
+          }
+        }
+      },
+      "LogoutView": {
+        "type": "object",
+        "description": "`POST /auth/logout` answer, when the browser is to go on to another page.",
+        "required": [
+          "redirect"
+        ],
+        "properties": {
+          "redirect": {
+            "type": "string",
+            "description": "The home gate's sign-out page."
           }
         }
       },

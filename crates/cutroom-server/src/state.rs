@@ -77,8 +77,8 @@ pub struct AppState {
     pub api_url: String,
     /// The home gate, when this is the web build behind one.
     pub gate: Option<Arc<crate::auth::Gate>>,
-    /// One login attempt at a time, so the failure delay also limits guessing.
-    pub login_gate: Arc<tokio::sync::Semaphore>,
+    /// One login attempt at a time from each address, so the failure delay also limits guessing.
+    pub login_slots: crate::login_slots::LoginSlots,
     /// Open proxied `WebSockets` (at most `proxy::WS_MAX`).
     pub ws_slots: Arc<tokio::sync::Semaphore>,
     /// Typed calls to the engine.
