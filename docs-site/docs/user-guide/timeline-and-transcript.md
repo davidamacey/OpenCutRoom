@@ -65,6 +65,11 @@ Picture and sound can be linked, so they move, split and trim together:
 
 On macOS, use Command in place of Ctrl.
 
+Click a file in **Media** to open it in the source monitor, over the player. While it is open, Space, J, K, L, the
+arrows, Home and End play and step the source file instead of the cut. I and O mark the stretch you want at the
+frame showing; then Insert (**,**), Overwrite (**.**) or Append (**E**) put it on the timeline, at the playhead or the
+timeline's in mark. The playhead then moves to the end of what you placed, so the next shot follows it.
+
 The keys work wherever the focus is, except in a text field, a dialog or a menu. With the focus in the media bin or
 the review, Delete and Enter act there and not on the timeline.
 

@@ -28,4 +28,13 @@ describe('SourceMonitorState', () => {
     expect(seek).toHaveBeenCalledTimes(1);
     expect(source.time).toBe(2);
   });
+
+  it("marks at the element's own time, not the last time it reported while playing", () => {
+    const source = new SourceMonitorState();
+    source.time = 4;
+    source.onSeek(vi.fn(), () => 4.2);
+    source.markIn('a');
+    expect(source.marksOf('a')).toEqual({ in: 4.2 });
+    expect(source.time).toBe(4.2);
+  });
 });

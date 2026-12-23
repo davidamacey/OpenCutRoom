@@ -10,18 +10,23 @@ export class SourceMonitorState {
 
   readonly #marks = new SvelteMap<string, SourceMarks>();
   #seekHandler: ((time: number) => void) | null = null;
+  /** The element's own clock: it reports its time only a few times a second while it plays. */
+  #clock: (() => number) | null = null;
   /** Where to start once the monitor shows the file (a deep link arrives before the monitor exists). */
   #cued: number | null = null;
 
-  onSeek(handler: (time: number) => void): () => void {
+  onSeek(handler: (time: number) => void, clock?: () => number): () => void {
     this.#seekHandler = handler;
+    this.#clock = clock ?? null;
     if (this.#cued !== null) {
       const time = this.#cued;
       this.#cued = null;
       this.seek(time);
     }
     return () => {
-      if (this.#seekHandler === handler) this.#seekHandler = null;
+      if (this.#seekHandler !== handler) return;
+      this.#seekHandler = null;
+      this.#clock = null;
     };
   }
 
@@ -42,6 +47,7 @@ export class SourceMonitorState {
 
   /** Mark in at the monitor's time; an out mark before it no longer holds. */
   markIn(mediaId: string): void {
+    this.#read();
     const { out } = this.marksOf(mediaId);
     this.#marks.set(mediaId, {
       in: this.time,
@@ -51,11 +57,16 @@ export class SourceMonitorState {
 
   /** Mark out at the monitor's time; an in mark after it no longer holds. */
   markOut(mediaId: string): void {
+    this.#read();
     const { in: start } = this.marksOf(mediaId);
     this.#marks.set(mediaId, {
       ...(start !== undefined && start < this.time && { in: start }),
       out: this.time,
     });
+  }
+
+  #read(): void {
+    if (this.#clock) this.time = this.#clock();
   }
 
   clearMarks(mediaId: string): void {
