@@ -1,0 +1,46 @@
+# cargo-deny, for the server workspace and the desktop crate's (apps/desktop/src-tauri); run by the cargo-deny hooks.
+# https://embarkstudios.github.io/cargo-deny/checks/{licenses,advisories,bans,sources}/cfg.html
+
+[licenses]
+# Licences whose code may ship in an AGPL-3.0-or-later program. Anything else, GPL-2.0-only included, is refused.
+allow = [
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "CC0-1.0",
+    "CDLA-Permissive-2.0",
+    "ISC",
+    "MIT",
+    "MIT-0",
+    "MPL-2.0",
+    "Unicode-3.0",
+    "Unlicense",
+    "Zlib",
+]
+# Our own unpublished crates are the AGPL program itself.
+private = { ignore = true }
+# One list serves two dependency trees, so an entry only the other one needs is not a warning.
+unused-allowed-license = "allow"
+
+[advisories]
+yanked = "deny"
+unused-ignored-advisory = "allow"
+# Desktop only: zbus 5's own crates, pulled in by tauri-plugin-opener and tauri-plugin-single-instance. They moved into
+# zbus 6 and have no fixed release; drop these when the plugins move to zbus 6.
+ignore = [
+    { id = "RUSTSEC-2026-0370", reason = "zvariant, through the Tauri plugins' zbus 5" },
+    { id = "RUSTSEC-2026-0371", reason = "zbus_names, through the Tauri plugins' zbus 5" },
+    { id = "RUSTSEC-2026-0372", reason = "zvariant_derive, through the Tauri plugins' zbus 5" },
+]
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+# The workspace's own crates depend on each other by path.
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
