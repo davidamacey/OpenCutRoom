@@ -1,0 +1,10 @@
+# Ubuntu 24.04 and later let only profiled programs create the user namespaces Chrome sandboxes its renderers in.
+# The same profile Ubuntu ships for Google Chrome, for the bundled headless browser that renders captions and graphics.
+abi <abi/4.0>,
+include <tunables/global>
+
+profile opencutroom-chrome-headless-shell /usr/lib/OpenCutRoom/chrome-headless-shell/chrome-headless-shell flags=(unconfined) {
+  userns,
+
+  include if exists <local/opencutroom-chrome-headless-shell>
+}

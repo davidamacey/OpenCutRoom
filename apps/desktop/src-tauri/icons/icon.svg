@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- OpenCutRoom: a strip of film cut in two. -->
+  <rect x="64" y="64" width="896" height="896" rx="200" fill="#17191f"/>
+  <path d="M192 352 H536 L440 672 H192 Z" fill="#e8eaf0"/>
+  <path d="M616 352 H832 V672 H520 Z" fill="#4f8cff"/>
+  <path d="M584 232 L440 792" stroke="#ffb03a" stroke-width="40" stroke-linecap="round"/>
+  <g fill="#17191f">
+    <rect x="240" y="392" width="64" height="56" rx="12"/>
+    <rect x="344" y="392" width="64" height="56" rx="12"/>
+    <rect x="240" y="576" width="64" height="56" rx="12"/>
+    <rect x="344" y="576" width="64" height="56" rx="12"/>
+    <rect x="624" y="392" width="64" height="56" rx="12"/>
+    <rect x="728" y="392" width="64" height="56" rx="12"/>
+    <rect x="624" y="576" width="64" height="56" rx="12"/>
+    <rect x="728" y="576" width="64" height="56" rx="12"/>
+  </g>
+</svg>
