@@ -1,6 +1,6 @@
 // From words chosen in the transcript to the stretches of the timeline to remove.
 import type { TimelineOp } from '@scarlet/timeline';
-import { selectionRange, type MappedWord } from './transcriptMap.js';
+import type { MappedWord } from './transcriptMap.js';
 
 export interface TimeRange {
   start: number;
@@ -14,8 +14,9 @@ const QUOTE_WORDS = 7;
 /**
  * The stretches to remove for the words from `a` to `b` (inclusive, either order).
  *
- * In the cut's own transcript the words are in playing order, so the passage is one stretch, pauses included. In a
- * recording's transcript the same words can play in several clips, so each clip's part is its own stretch.
+ * In the cut's own transcript the words are in playing order, so the passage is one stretch, pauses included; where
+ * overlapping voices are listed a track at a time the list steps back, and each side of the step is its own stretch.
+ * In a recording's transcript the same words can play in several clips, so each clip's part is its own stretch.
  */
 export function selectionCuts(
   words: readonly MappedWord[],
@@ -24,12 +25,26 @@ export function selectionCuts(
   view: 'cut' | 'source'
 ): TimeRange[] {
   const [from, to] = a <= b ? [a, b] : [b, a];
-  if (view === 'cut') {
-    const range = selectionRange([...words], from, to);
-    return range ? [range] : [];
+  const chosen = words.slice(from, to + 1);
+  return merged(view === 'cut' ? playingRuns(chosen) : clipStretches(chosen));
+}
+
+/** One stretch per run of words that only go forward in time. */
+function playingRuns(words: readonly MappedWord[]): TimeRange[] {
+  const runs: TimeRange[] = [];
+  let previous = Infinity;
+  for (const { start, end } of words.flatMap((w) => w.placements)) {
+    if (start < previous) runs.push({ start, end });
+    else runs.at(-1)!.end = Math.max(runs.at(-1)!.end, end);
+    previous = start;
   }
+  return runs;
+}
+
+/** One stretch per clip the words play in. */
+function clipStretches(words: readonly MappedWord[]): TimeRange[] {
   const clips = new Map<string | undefined, TimeRange>();
-  for (const word of words.slice(from, to + 1)) {
+  for (const word of words) {
     for (const { clipId, start, end } of word.placements) {
       const known = clips.get(clipId);
       clips.set(clipId, {
@@ -38,13 +53,18 @@ export function selectionCuts(
       });
     }
   }
-  const merged: TimeRange[] = [];
-  for (const range of [...clips.values()].sort((x, y) => x.start - y.start)) {
-    const last = merged.at(-1);
+  return [...clips.values()];
+}
+
+/** In timeline order, stretches that overlap or touch joined. */
+function merged(ranges: readonly TimeRange[]): TimeRange[] {
+  const out: TimeRange[] = [];
+  for (const range of [...ranges].sort((x, y) => x.start - y.start)) {
+    const last = out.at(-1);
     if (last && range.start <= last.end + TOUCHING_S) last.end = Math.max(last.end, range.end);
-    else merged.push({ ...range });
+    else out.push({ ...range });
   }
-  return merged;
+  return out;
 }
 
 /** Ripple removals, latest first, so each one's times still hold when it is applied. */

@@ -14,7 +14,8 @@ class ToastStore {
 
   #push(kind: ToastKind, text: string, action?: ToastAction): void {
     const id = ++nextId;
-    this.items = [...this.items, { id, kind, text, action }];
+    // The same words twice are one toast: the newest, which may be the louder kind.
+    this.items = [...this.items.filter((t) => t.text !== text), { id, kind, text, action }];
     announce(text);
     setTimeout(() => this.dismiss(id), kind === 'error' || action ? 8000 : 4000);
   }

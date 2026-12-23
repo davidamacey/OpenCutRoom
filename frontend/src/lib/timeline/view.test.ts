@@ -19,7 +19,7 @@ describe('lanes', () => {
       ['video', 'v2', true],
       ['video', 'v1', true],
       ['audio', 'a1', true],
-      ['audio', 'Audio 2', false],
+      ['audio', 'A2', false],
     ]);
   });
 
@@ -97,5 +97,17 @@ describe('thumbnailSlots', () => {
     expect(thumbnailSlots(media('a', 0, 10, 14), 100, 2.5, 100, 100).map((s) => s.x)).toEqual([
       200, 300,
     ]);
+  });
+
+  it('asks for few new pictures while a trim is dragged', () => {
+    const asked = new Set<number>();
+    // Two seconds of head trim, a pointer move at a time: the source in point slides under four slots.
+    for (let step = 0; step <= 200; step++) {
+      for (const slot of thumbnailSlots(media('a', 0, 10 + step / 100, 14), 100, 0, 100, 100)) {
+        asked.add(slot.time);
+      }
+    }
+    // Half a slot apart over the source the clip showed: 10 s to 14 s, both ends included.
+    expect(asked.size).toBeLessThanOrEqual(9);
   });
 });

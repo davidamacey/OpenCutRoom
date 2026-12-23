@@ -13,7 +13,7 @@ import {
 import type { MediaAsset } from '@scarlet/timeline';
 import type { ScarletClient } from '@scarlet/shared';
 import type { EditorSession } from '#lib/editor/session.svelte.js';
-import { engineError } from '#lib/engine/client.js';
+import { engineError, lockedMessage } from '#lib/engine/errors.js';
 import { toast } from '#lib/stores/toast.svelte.js';
 import { dragOps, type DragResult, type Gesture, type Tool, type Zone } from './drag';
 import {
@@ -285,7 +285,7 @@ export class TimelineController {
     try {
       result = applyOps(base, ops);
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : String(e));
+      toast.error(engineError(e, (id) => base.tracks.find((t) => t.id === id)?.name));
       return false;
     }
     this.preview = result;
@@ -339,7 +339,7 @@ export class TimelineController {
     if (this.busy || !this.session.selectedClipIds.includes(clipId)) return;
     const track = this.base && findClipLocation(this.base, clipId)?.track;
     if (track?.locked) {
-      toast.info(`${track.name} is locked: unlock it to edit its clips.`);
+      toast.info(lockedMessage(track.name));
       return;
     }
     this.#drag = {

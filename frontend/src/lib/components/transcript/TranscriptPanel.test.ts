@@ -2,6 +2,7 @@
 import { flushSync } from 'svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { mountUi } from '#lib/test/mountUi.js';
+import { HAND_EDIT } from '#lib/timeline/handEdit.js';
 import TranscriptPanel from './TranscriptPanel.svelte';
 
 const mocks = vi.hoisted(() => {
@@ -32,6 +33,7 @@ const mocks = vi.hoisted(() => {
       proposeChangeSummary: vi.fn(async () => ({ change: { id: 'chg_1' } })),
       transcribe: vi.fn(async () => ({ task: {} })),
     },
+    events: { send: (() => {}) as (event: unknown) => void },
     session: {
       projectId: 'prj_1',
       project: {
@@ -62,7 +64,13 @@ vi.mock('#lib/engine/client.js', () => ({
   engineError: (e: Error) => e.message,
 }));
 vi.mock('#lib/engine/events.svelte.js', () => ({
-  engineEvents: { subscribe: () => () => {}, on: () => () => {} },
+  engineEvents: {
+    subscribe: () => () => {},
+    on: (handler: (event: unknown) => void) => {
+      mocks.events.send = handler;
+      return () => {};
+    },
+  },
 }));
 
 const spans = (target: HTMLElement) => [...target.querySelectorAll<HTMLElement>('[data-w]')];
@@ -99,6 +107,7 @@ describe('TranscriptPanel', () => {
       ops: [{ op: 'rippleDelete', start: 2, end: 3.5 }],
       description: 'Cut “um world”',
       autoApprove: true,
+      reason: HAND_EDIT,
     });
   });
 
@@ -133,5 +142,56 @@ describe('TranscriptPanel', () => {
     expect(mocks.session.source.seek).toHaveBeenCalledWith(20);
     expect(mocks.session.seek).not.toHaveBeenCalled();
     mocks.session.source.time = 0;
+  });
+
+  it('says in plain words that transcription is not set up, and links to Settings', async () => {
+    const target = await open(3);
+    mocks.events.send({
+      type: 'task.updated',
+      projectId: 'prj_1',
+      task: {
+        kind: 'transcribe',
+        state: 'failed',
+        context: { mediaId: 'med_2' },
+        error: 'transcription provider "none" is not configured',
+      },
+    });
+    flushSync();
+    const alert = target.querySelector('[role="alert"]')!;
+    expect(alert.textContent).toContain('Transcription is not set up.');
+    expect(alert.textContent).not.toContain('provider');
+    expect(alert.querySelector('a')?.getAttribute('href')).toBe('/settings');
+  });
+
+  it('keeps two voices that overlap apart, under their tracks, and cuts only the chosen words', async () => {
+    const { tracks } = mocks.session.timeline;
+    const before = tracks.slice();
+    // The same recording again on a track above, its "later" playing over "hello um world".
+    tracks.push({
+      id: 'trk_2',
+      name: 'V2',
+      kind: 'video',
+      muted: false,
+      clips: [{ ...before[0].clips[0], id: 'clp_2', timelineIn: 1.2, sourceIn: 20, sourceOut: 22 }],
+    } as never);
+    (before[0] as { name?: string }).name = 'V1';
+    try {
+      const target = await open(4);
+      expect(said(target)).toEqual(['hello', 'um', 'world', 'later']);
+      const headings = [...target.querySelectorAll('[data-track]')].map((h) => h.textContent);
+      expect(headings).toEqual(['V1', 'V2']);
+      // The last word of one voice and the first of the other: the stretch of each, not all that lies between.
+      press(spans(target)[2]);
+      press(spans(target)[3], { shiftKey: true });
+      [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Cut')!.click();
+      await vi.waitFor(() => expect(mocks.engine.proposeChangeSummary).toHaveBeenCalled());
+      const sent = mocks.engine.proposeChangeSummary.mock.calls[0] as unknown[];
+      expect((sent[1] as { ops: unknown[] }).ops).toEqual([
+        { op: 'rippleDelete', start: 3, end: 3.5 },
+        { op: 'rippleDelete', start: 1.2, end: 2.2 },
+      ]);
+    } finally {
+      tracks.splice(1);
+    }
   });
 });

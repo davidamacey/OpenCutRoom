@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { HAND_EDIT } from '#lib/timeline/handEdit.js';
 import { applyCut } from './cut.js';
 
 // The engine client module, reached through the shared save, reads the page's address on load.
@@ -15,6 +16,7 @@ describe('applyCut', () => {
       ops: [{ op: 'rippleDelete', start: 1, end: 2 }],
       description: 'Cut “um”',
       autoApprove: true,
+      reason: HAND_EDIT,
     });
   });
 

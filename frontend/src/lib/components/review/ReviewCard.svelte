@@ -11,7 +11,14 @@
   import { actionsFor, itemKey, statusLabel } from '#lib/review/items.js';
   import { reviewState } from '#lib/review/review.svelte.js';
 
-  let { item }: { item: WorkspaceEditItem } = $props();
+  let {
+    item,
+    request,
+  }: {
+    item: WorkspaceEditItem;
+    /** The message that asked for this, where it is known. */
+    request?: string;
+  } = $props();
 
   const session = editorSession();
   const review = reviewState();
@@ -26,6 +33,9 @@
       ? review.comparison.side
       : null
   );
+
+  // A waiting question's row is labelled with the chat's title, so it is headed by what was asked instead.
+  const asked = $derived(item.itemType === 'question' && request !== undefined);
 
   let revising = $state(false);
   let words = $state('');
@@ -48,7 +58,9 @@
 
 <article class="surface p-3" aria-labelledby="{uid}-label" aria-busy={sending}>
   <div class="flex items-start justify-between gap-2">
-    <h3 id="{uid}-label" class="min-w-0 text-body font-medium break-words">{item.label}</h3>
+    <h3 id="{uid}-label" class="min-w-0 text-body font-medium break-words">
+      {asked ? request : item.label}
+    </h3>
     <span class="chip {item.section === 'needs_review' ? 'chip-warn' : ''}">
       {statusLabel(item.status)}
     </span>
@@ -69,7 +81,9 @@
     {#if item.removed}
       <span>Removes {(item.removed.end - item.removed.start).toFixed(1)} s</span>
     {/if}
-    <span class="min-w-0 truncate text-fg-3">{item.threadTitle}</span>
+    {#if request !== undefined && !asked}
+      <span class="min-w-0 truncate text-fg-3" title={request}>{request}</span>
+    {/if}
   </p>
   {#if item.reason ?? item.summary}
     <p class="mt-1 text-meta break-words text-fg-2">{item.reason ?? item.summary}</p>

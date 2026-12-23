@@ -1,5 +1,6 @@
 // The review list: Scarlet's edit rows (`workspaceState`) sorted into its three tabs, and what each row offers.
-import type { WorkspaceEditItem } from '@scarlet/shared';
+import { requestText, type Task, type WorkspaceEditItem } from '@scarlet/shared';
+import type { Change } from '@scarlet/timeline';
 
 export const REVIEW_TABS = [
   { id: 'needs_review', label: 'Needs review' },
@@ -111,4 +112,19 @@ const OUTCOME: Record<string, string> = {
 export function outcomeMessage(outcome: string, reason?: string): string {
   const text = OUTCOME[outcome] ?? 'Saved.';
   return reason ? `${text} ${reason}` : text;
+}
+
+/**
+ * The words of the message that asked for what a row shows: those of the task that made its change, else of the row's
+ * own task (a waiting question). Never the row's `threadTitle`, which is the chat's first message and can ask for
+ * something else.
+ */
+export function requestOf(
+  item: WorkspaceEditItem,
+  { tasks, changes }: { tasks: readonly Task[]; changes: readonly Change[] }
+): string | undefined {
+  const taskId = changes.find((c) => c.id === item.changeId)?.taskId ?? item.taskId;
+  const task = tasks.find((t) => t.id === taskId);
+  // A task the engine started on its own carries its instructions, which are nobody's message.
+  return task && task.createdBy.type !== 'scarlet' ? requestText(task) : undefined;
 }

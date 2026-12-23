@@ -107,7 +107,7 @@
     />
   {:else}
     <div class="flex min-h-0 flex-1 overflow-y-auto">
-      <div class="h-max w-60 shrink-0 border-r">
+      <div class="h-max w-60 shrink-0 border-r max-md:w-32 md:pointer-coarse:w-72">
         <div class="h-6 border-b bg-surface-2"></div>
         {#each controller.lanes as lane (lane.id)}
           <TrackHeader {lane} {controller} />

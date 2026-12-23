@@ -16,11 +16,15 @@ the project's version history.
 On a wide screen the editor fills the window and each panel scrolls on its own. Drag the bar above the timeline, or
 focus it and press Up or Down, to give the timeline more or less room.
 
-Each track header has these controls:
+What you do yourself is saved straight to the timeline. It starts no chat and asks for no review: undo takes it back.
+
+Each track header has these controls. On a phone they are behind the header's one button, beside the track's name:
 
 - **Lock:** a locked track's clips can't be edited, and edits that would change them are refused.
 - **Solo, mute and hide.**
 - **Mix:** a level from silent to +24 dB, and pan.
+
+Lock, solo, mute and hide are the track's settings, not edits: undo and redo leave them as they are.
 
 Picture and sound can be linked, so they move, split and trim together:
 
@@ -64,6 +68,9 @@ the review, Delete and Enter act there and not on the timeline.
 ## Transcript
 
 The **Transcript** tab shows the words of the cut or of one media file. Click a word to go there, search the text, or select words and choose **Cut** to remove them from the video. Word times need [transcription](../integrations/suite.md#opentranscribe).
+
+Where two tracks speak at once, each track's words are kept together under its name. **Cut** removes the time of the
+chosen words from every track, as it does elsewhere.
 
 ## Clip inspector
 

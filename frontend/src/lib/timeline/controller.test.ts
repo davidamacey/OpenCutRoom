@@ -310,7 +310,7 @@ describe('tools, tracks and links', () => {
     expect(controller.preview).toBeNull();
     await controller.endDrag();
     expect(engine.proposeChangeSummary).not.toHaveBeenCalled();
-    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('track a1 is locked'));
+    expect(toast.error).toHaveBeenCalledWith('a1 is locked: unlock it to edit its clips.');
   });
 
   it('locks, solos and sets the level and pan of a track', async () => {

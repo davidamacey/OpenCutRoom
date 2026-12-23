@@ -7,10 +7,12 @@
   import type { Task, WsEvent } from '@scarlet/shared';
   import { carriesAudio } from '@scarlet/timeline';
   import { editorSession } from '#lib/editor/session.svelte.js';
-  import { engine, engineError } from '#lib/engine/client.js';
+  import { engine } from '#lib/engine/client.js';
+  import { engineError, TRANSCRIPTION_NOT_SET_UP } from '#lib/engine/errors.js';
   import { engineEvents } from '#lib/engine/events.svelte.js';
   import { plural } from '#lib/format.js';
   import { applyCut } from '#lib/transcript/cut.js';
+  import { groupByTrack } from '#lib/transcript/heard.js';
   import { paragraphs } from '#lib/transcript/paragraphs.js';
   import { findMatches, type WordSpan } from '#lib/transcript/search.js';
   import {
@@ -54,11 +56,14 @@
       return timeline ? mapWords(transcript, timeline, source.id) : sourceWords(transcript);
     }
     if (!timeline) return [];
-    return cutWords(
-      timeline,
-      assets.flatMap((asset) => store.byMedia.get(asset.id) ?? [])
+    return groupByTrack(
+      cutWords(
+        timeline,
+        assets.flatMap((asset) => store.byMedia.get(asset.id) ?? [])
+      )
     );
   });
+  const trackNames = $derived(new Map(session.timeline?.tracks.map((t) => [t.id, t.name])));
   const reading = $derived(paragraphs(words));
   /** The recording's words follow the source monitor while it shows that recording; the cut's follow the playhead. */
   const monitored = $derived(!!source && session.sourceMediaId === source.id);
@@ -103,7 +108,8 @@
     if (!mediaId) return;
     const running = !['done', 'failed', 'cancelled'].includes(task.state);
     transcribing = [...transcribing.filter((id) => id !== mediaId), ...(running ? [mediaId] : [])];
-    if (task.state === 'failed') error = task.error ?? 'Transcription failed.';
+    if (task.state === 'failed')
+      error = task.error ? engineError(task.error) : 'Transcription failed.';
     // The file now names its transcript: read it once, in case the engine sent no file update.
     if (task.state === 'done') void session.refresh();
   }
@@ -215,7 +221,14 @@
     </div>
   </header>
 
-  {#if error}<p class="text-meta text-danger-text" role="alert">{error}</p>{/if}
+  {#if error}
+    <p class="text-meta text-danger-text" role="alert">
+      {error}
+      {#if error === TRANSCRIPTION_NOT_SET_UP}
+        <a class="underline" href="/settings">Open Settings</a>
+      {/if}
+    </p>
+  {/if}
   {#each [...store.errors].filter(([id]) => names.has(id)) as [id, message] (id)}
     <p class="text-meta text-danger-text" role="alert">{names.get(id)}: {message}</p>
   {/each}
@@ -225,6 +238,7 @@
       <TranscriptWords
         paragraphs={reading}
         {names}
+        tracks={trackNames}
         {selection}
         {current}
         follow={session.playing}

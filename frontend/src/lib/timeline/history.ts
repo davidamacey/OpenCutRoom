@@ -6,7 +6,14 @@ export interface VersionNode {
   version: string;
   parent: string | null;
   revertsVersion?: string;
+  /** The change that saved it. */
+  changeId?: string | null;
 }
+
+/** Whether undo and redo leave a version alone: it set something that is no edit. */
+export type Passes = (version: VersionNode) => Promise<boolean>;
+
+const none: Passes = () => Promise.resolve(false);
 
 /** The versions from `head` back to the first, newest first. */
 function chain(versions: readonly VersionNode[], head: string): VersionNode[] {
@@ -23,20 +30,32 @@ function chain(versions: readonly VersionNode[], head: string): VersionNode[] {
 }
 
 /** The newest edit that still stands. The first version is not one. */
-export function undoTarget(versions: readonly VersionNode[], head: string): string | null {
+export async function undoTarget(
+  versions: readonly VersionNode[],
+  head: string,
+  passes: Passes = none
+): Promise<string | null> {
   const { undone } = historyLineage([...versions], head);
-  const found = chain(versions, head).find(
-    (v) => v.parent && !v.revertsVersion && !undone.has(v.version)
-  );
-  return found?.version ?? null;
+  for (const v of chain(versions, head)) {
+    if (!v.parent || v.revertsVersion || undone.has(v.version)) continue;
+    if (!(await passes(v))) return v.version;
+  }
+  return null;
 }
 
 /** The newest undo not yet redone. A new edit after an undo ends what can be redone. */
-export function redoTarget(versions: readonly VersionNode[], head: string): string | null {
+export async function redoTarget(
+  versions: readonly VersionNode[],
+  head: string,
+  passes: Passes = none
+): Promise<string | null> {
   const byVersion = new Map(versions.map((v) => [v.version, v]));
   const { undone } = historyLineage([...versions], head);
   for (const entry of chain(versions, head)) {
-    if (!entry.revertsVersion) return null;
+    if (!entry.revertsVersion) {
+      if (await passes(entry)) continue;
+      return null;
+    }
     // Reverting an edit is an undo, reverting that a redo, and so on.
     let hops = 0;
     for (let v: VersionNode | undefined = entry; v?.revertsVersion; hops++) {

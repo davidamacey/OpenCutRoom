@@ -72,9 +72,7 @@ export function destination(
     return asked && asked.kind === kind ? { trackId } : null;
   }
   const first = timeline.tracks.find((t) => t.kind === kind && !t.locked);
-  return first
-    ? { trackId: first.id }
-    : { create: newTrack(kind, kind === 'audio' ? 'Audio 1' : 'Video 1') };
+  return first ? { trackId: first.id } : { create: newTrack(kind, kind === 'audio' ? 'A1' : 'V1') };
 }
 
 /** Where detached sound goes: the first unlocked audio track with nothing playing over `range`, else a new one. */
@@ -87,7 +85,7 @@ export function soundDestination(timeline: Timeline, range: TimeRange): TrackTar
   );
   if (free) return { trackId: free.id };
   const count = timeline.tracks.filter((t) => t.kind === 'audio').length;
-  return { create: newTrack('audio', `Audio ${count + 1}`) };
+  return { create: newTrack('audio', `A${count + 1}`) };
 }
 
 const targetTrack = (timeline: Timeline, target: TrackTarget): Track | undefined =>
