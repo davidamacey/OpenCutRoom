@@ -39,7 +39,7 @@ Each caption track downloads as SRT or VTT.
 
 ## Other editors
 
-**EDL** downloads an edit decision list (CMX 3600) and **OTIO** an OpenTimelineIO file of the open mix. Neither holds the footage. The title inside each file is the project's name and the timeline's name, and a new mix keeps the main cut's timeline name (Main).
+**EDL** downloads an edit decision list (CMX 3600) and **OTIO** an OpenTimelineIO file of the open mix. Neither holds the footage. Both are titled after the open mix, and for a mix other than the main one the download's name includes it too.
 
 **Import OTIO** (here, or in the editor under **Media**, **Add**) reads a timeline edited elsewhere. It arrives as a change under **Needs review**, so you see it before and after and then keep or reject it. The footage it names must already be in the project; if some is missing, the page lists it.
 

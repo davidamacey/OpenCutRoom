@@ -25,5 +25,6 @@ const versionFile = (projectId: string, version: string, file: string) =>
 export const stillUrl = (projectId: string, version: string, frame: number) =>
   engine.fileUrl(versionFile(projectId, version, 'frame'), { frame, w: 'full' });
 
-export const edlUrl = (projectId: string, version: string) =>
-  engine.fileUrl(versionFile(projectId, version, 'export.edl'));
+/** The cut as an edit decision list, titled and named after `mix`: mixes can share a version. */
+export const edlUrl = (projectId: string, version: string, mix: string) =>
+  engine.fileUrl(versionFile(projectId, version, 'export.edl'), { branch: mix });
