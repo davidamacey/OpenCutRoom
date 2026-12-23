@@ -31,11 +31,12 @@ unused-allowed-license = "allow"
 yanked = "deny"
 unused-ignored-advisory = "allow"
 # Desktop only: zbus 5's own crates, pulled in by tauri-plugin-opener and tauri-plugin-single-instance. They moved into
-# zbus 6 and have no fixed release; drop these when the plugins move to zbus 6.
+# zbus 6 and have no fixed release. Each advisory is an "unmaintained" notice, not a vulnerability: it reports no flaw,
+# so no code of ours can reach one. Review by 2027-03-23, and drop them once the plugins use zbus 6.
 ignore = [
-    { id = "RUSTSEC-2026-0370", reason = "zvariant, through the Tauri plugins' zbus 5" },
-    { id = "RUSTSEC-2026-0371", reason = "zbus_names, through the Tauri plugins' zbus 5" },
-    { id = "RUSTSEC-2026-0372", reason = "zvariant_derive, through the Tauri plugins' zbus 5" },
+    { id = "RUSTSEC-2026-0370", reason = "unmaintained, no flaw reported; zvariant, Linux desktop only, through the Tauri plugins' zbus 5; review by 2027-03-23" },
+    { id = "RUSTSEC-2026-0371", reason = "unmaintained, no flaw reported; zbus_names, Linux desktop only, through the Tauri plugins' zbus 5; review by 2027-03-23" },
+    { id = "RUSTSEC-2026-0372", reason = "unmaintained, no flaw reported; zvariant_derive, Linux desktop only, through the Tauri plugins' zbus 5; review by 2027-03-23" },
 ]
 
 [bans]
