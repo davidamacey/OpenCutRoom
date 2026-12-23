@@ -1,0 +1,282 @@
+#!/bin/bash
+# OpenCutRoom setup: writes .env (with a new password), makes the data and media folders, checks Docker, the GPU, the
+# disk and the suite network, then builds or pulls the image. Run it from a clone. The flow follows the sibling apps'
+# setup-openaudio.sh. Options: ./setup-opencutroom.sh --help
+set -euo pipefail
+
+cd "$(dirname "${BASH_SOURCE[0]}")"
+[[ -f docker-compose.yml && -f .env.example && -f scripts/common.sh ]] \
+    || {
+        echo "run this from a clone of https://github.com/davidamacey/OpenCutRoom" >&2
+        exit 1
+    }
+# shellcheck source=scripts/common.sh
+source scripts/common.sh
+
+# The containers run as this user.
+APP_UID=1000
+# Below this many free gigabytes where the data folder is, setup warns: renders and generated takes grow there.
+MIN_FREE_GB="${MIN_FREE_GB:-20}"
+PLACEHOLDER=/path/to/
+
+export ASSUME_YES=false
+ENV_ONLY=false
+NEW_PASSWORD=false
+MODE="" # empty (keep .env's; a new .env builds from the checkout), build, prod or dev
+
+usage() {
+    cat << 'EOF'
+Usage: ./setup-opencutroom.sh [options]
+
+Without a mode a new .env builds the image from this checkout, and an existing .env keeps its mode.
+  --build          build the image from this checkout
+  --prod           use the published image of this checkout's VERSION
+  --dev            development: debug logs, the page and skills served from this checkout
+
+  --yes            answer yes to every question (no prompts)
+  --env-only       write .env and the folders, then stop (no Docker needed)
+  --new-password   replace CUTROOM_PASSWORD
+
+Any setting of .env.example that is set in the environment is written to .env, for example:
+  CUTROOM_DATA_DIR=/srv/opencutroom CUTROOM_MEDIA_DIR=/srv/footage ./setup-opencutroom.sh --yes
+
+.env is created once. Running setup again keeps it and only fills what is still missing. The password is never
+printed: it is CUTROOM_PASSWORD in .env.
+EOF
+}
+
+set_mode() {
+    if [[ -n "$MODE" && "$MODE" != "$1" ]]; then
+        echo "--build, --prod and --dev exclude each other" >&2
+        exit 1
+    fi
+    MODE="$1"
+}
+
+parse_args() {
+    local arg
+    for arg in "$@"; do
+        case "$arg" in
+            --yes | -y) ASSUME_YES=true ;;
+            --env-only) ENV_ONLY=true ;;
+            --new-password) NEW_PASSWORD=true ;;
+            --build) set_mode build ;;
+            --prod) set_mode prod ;;
+            --dev) set_mode dev ;;
+            --help | -h)
+                usage
+                exit 0
+                ;;
+            *)
+                echo "unknown option: $arg" >&2
+                exit 1
+                ;;
+        esac
+    done
+}
+
+# Every setting .env.example names, also the commented-out optional ones.
+example_keys() {
+    sed -n 's/^\(# \)\{0,1\}\([A-Z][A-Z0-9_]*\)=.*/\2/p' .env.example
+}
+
+# Settings of .env.example given in the environment win over the file.
+apply_environment() {
+    local key
+    while read -r key; do
+        if [[ -n "${!key:-}" ]]; then
+            set_env_value "$key" "${!key}"
+        fi
+    done < <(example_keys)
+}
+
+# compose_files: COMPOSE_FILE of .env, one file a line.
+compose_files() {
+    local value
+    value="$(get_env_value COMPOSE_FILE)"
+    tr ':' '\n' <<< "${value:-docker-compose.yml}" | awk 'NF'
+}
+
+has_overlay() {
+    grep -qxF "$1" <<< "$(compose_files)"
+}
+
+# add_overlay FILE: append FILE to COMPOSE_FILE unless it is there.
+add_overlay() {
+    has_overlay "$1" && return 0
+    local files
+    files="$(compose_files | paste -sd: -)"
+    set_env_value COMPOSE_FILE "$files:$1"
+}
+
+# The mode file follows the base file and replaces the other mode's; the optional files keep their order.
+apply_mode() {
+    local mode_file="" files
+    case "$MODE" in
+        build) ;;
+        prod) mode_file=docker-compose.prod.yml ;;
+        dev) mode_file=docker-compose.override.yml ;;
+        *) return 0 ;;
+    esac
+    files="$(
+        echo docker-compose.yml
+        [[ -z "$mode_file" ]] || echo "$mode_file"
+        compose_files | grep -vxE 'docker-compose\.(yml|prod\.yml|override\.yml)' || true
+    )"
+    set_env_value COMPOSE_FILE "$(paste -sd: - <<< "$files")"
+    log_success "COMPOSE_FILE=$(get_env_value COMPOSE_FILE)"
+}
+
+fill_password() {
+    if [[ "$NEW_PASSWORD" != true ]]; then
+        [[ -z "$(get_env_value CUTROOM_PASSWORD)" ]] || return 0
+        if [[ -n "$(get_env_value CUTROOM_PASSWORD_FILE)" ]]; then
+            log_info "The password comes from CUTROOM_PASSWORD_FILE"
+            return 0
+        fi
+    fi
+    set_env_value CUTROOM_PASSWORD "$(generate_password)"
+    log_success "Generated CUTROOM_PASSWORD: sign in with the value in $PWD/.env"
+}
+
+# ask_folder KEY DEFAULT WHAT: while KEY is unset or still the .env.example placeholder, ask for it (DEFAULT when
+# nobody answers) and write it as an absolute path.
+ask_folder() {
+    local key="$1" default="$2" what="$3" value
+    value="$(get_env_value "$key")"
+    [[ -z "$value" || "$value" == "$PLACEHOLDER"* ]] || return 0
+    value="$(prompt_user "$what [$default]: " "$default")"
+    [[ "$value" == /* ]] || value="$PWD/${value#./}"
+    set_env_value "$key" "$value"
+    log_success "$key=$value"
+}
+
+report_unused() {
+    local unused
+    unused="$(comm -23 \
+        <(sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p' .env | sort -u) \
+        <(example_keys | sort -u) | tr '\n' ' ')"
+    [[ -z "${unused// /}" ]] || log_warn "Settings in .env that .env.example does not name: $unused"
+}
+
+setup_env() {
+    log_header "Settings"
+    if [[ ! -f .env ]]; then
+        (
+            umask 077
+            cp .env.example .env
+        )
+        log_success "Created .env"
+    else
+        log_info "Keeping the existing .env"
+    fi
+    chmod 600 .env
+    apply_environment
+    apply_mode
+    fill_password
+    ask_folder CUTROOM_DATA_DIR ./data "Data folder (projects, renders, films)"
+    ask_folder CUTROOM_MEDIA_DIR ./media "Footage folder (read-only)"
+    report_unused
+}
+
+setup_folders() {
+    log_header "Folders"
+    local data media
+    data="$(get_env_value CUTROOM_DATA_DIR)"
+    media="$(get_env_value CUTROOM_MEDIA_DIR)"
+    if [[ ! -d "$data" ]]; then
+        (
+            umask 077
+            mkdir -p "$data"
+        )
+    fi
+    # The store in it holds the suite keys and the assistant's sign-in.
+    chmod 700 "$data" 2> /dev/null || log_warn "Could not make $data private (chmod 700)"
+    if [[ "$(id -u)" == 0 ]]; then
+        chown "$APP_UID:$APP_UID" "$data"
+    fi
+    if [[ "$(stat -c %u "$data")" != "$APP_UID" ]]; then
+        log_warn "$data is not owned by user $APP_UID, which the app runs as. Run:"
+        log_warn "  sudo install -d -o $APP_UID -g $APP_UID -m 700 \"$data\""
+    else
+        log_success "Data folder: $data"
+    fi
+    [[ -d "$media" ]] || mkdir -p "$media"
+    log_success "Footage folder: $media (mounted read-only)"
+}
+
+check_disk() {
+    local data free_kb
+    data="$(get_env_value CUTROOM_DATA_DIR)"
+    free_kb="$(df -Pk "$data" | awk 'NR == 2 { print $4 }')"
+    if [[ -n "$free_kb" ]] && ((free_kb < MIN_FREE_GB * 1024 * 1024)); then
+        log_warn "Only $((free_kb / 1024 / 1024)) GB free where $data is; renders and generated takes need room."
+    else
+        log_success "Disk: $((free_kb / 1024 / 1024)) GB free for the data folder"
+    fi
+}
+
+check_gpu() {
+    if has_gpu; then
+        if has_overlay docker-compose.gpu.yml; then
+            log_success "NVIDIA GPU: renders use NVENC (CUTROOM_GPU picks the card)"
+        elif confirm "An NVIDIA GPU is available to Docker. Use it for renders (docker-compose.gpu.yml)?"; then
+            add_overlay docker-compose.gpu.yml
+            log_success "Added docker-compose.gpu.yml (CUTROOM_GPU in .env picks the card)"
+        fi
+    else
+        log_info "No NVIDIA GPU available to Docker: renders use the CPU."
+    fi
+}
+
+check_suite() {
+    local network
+    network="$(get_env_value CUTROOM_SUITE_NETWORK)"
+    network="${network:-open-suite}"
+    if ! docker network inspect "$network" > /dev/null 2>&1; then
+        log_info "No Docker network $network: the suite services (library, generation, transcription) are set up"
+        log_info "later in Settings, or with docker-compose.suite.yml once that network exists."
+        return 0
+    fi
+    if has_overlay docker-compose.suite.yml; then
+        log_success "Joins the suite network $network"
+    elif confirm "The suite network $network exists. Join it (docker-compose.suite.yml)?"; then
+        add_overlay docker-compose.suite.yml
+        log_success "Added docker-compose.suite.yml"
+    fi
+}
+
+setup_image() {
+    log_header "Image"
+    if uses_published_images; then
+        if confirm "Pull the image of release $(cat VERSION) now?"; then
+            VERSION="$(cat VERSION)" docker compose pull
+        else
+            log_info "./opencutroom.sh start pulls it."
+        fi
+    elif confirm "Build the image now? It fetches and builds the editing engine and takes a while."; then
+        VERSION="$(cat VERSION)" docker compose build
+    else
+        log_info "Later: ./opencutroom.sh start --build"
+    fi
+}
+
+main() {
+    parse_args "$@"
+    setup_env
+    setup_folders
+    check_disk
+    if [[ "$ENV_ONLY" == true ]]; then
+        return 0
+    fi
+    log_header "Docker"
+    require_docker
+    log_success "Docker and the compose plugin"
+    check_gpu
+    check_suite
+    setup_image
+    log_header "Done"
+    log_info "Start with ./opencutroom.sh start (in $PWD), then sign in with CUTROOM_PASSWORD from .env."
+}
+
+main "$@"
