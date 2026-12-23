@@ -35,6 +35,13 @@ What you do with it:
 
 It is not Final Cut or Resolve: finishing still happens in Final Cut.
 
+**Two builds from one codebase, both in 0.1 (owner, 2026-12-22):**
+
+- a **Docker web app** on the home server
+- a **Tauri desktop app**: Linux first, then macOS for the Mac with Final Cut
+
+Same Svelte build, same Rust crates, same Scarlet engine. Only the shell and the transport module differ (§4.7).
+
 ## 2. Why this shape
 
 - **Scarlet's engine is TypeScript on Node.js, not Python.** About 160k lines in `apps/server`, plus the render,
@@ -43,7 +50,7 @@ It is not Final Cut or Resolve: finishing still happens in Final Cut.
   speed. **We run it unchanged, pinned to one release tag.**
 - **Rust only for what is new:** login and the proxy in front of the engine, starting and watching the engine, suite
   connectors, generation, library ingest and the Final Cut handoff. That is about 4–7k lines. The same crates go into
-  a Tauri app later, the way Scarlet's own desktop app runs this engine as a sidecar of a Rust host.
+  the Tauri desktop build (§4.7), the way Scarlet's own desktop app runs this engine as a sidecar of a Rust host.
 - **Transcription goes to OpenTranscribe's Rust engine** (`transcribe-app/engine`, branch `release/v0.7.0`):
   - `POST /v1/audio/transcriptions` with `timestamp_granularities[]=word` and `diarize`
     (`crates/ot-engine-server/src/http/openai/transcriptions.rs`, read 2026-12-22)
@@ -199,7 +206,38 @@ Choose the OpenAPI crate (`utoipa`, or `aide` on `schemars`) and the migration c
 - **GPU:** NVENC only, which is a small slice. Transcription and generation use OpenTranscribe's and Hearth's GPUs
   through their own queues.
 
-### 4.6 Scarlet updates
+### 4.7 Desktop build (Tauri 2, `apps/desktop/`)
+
+**Same as the web app:**
+
+- the frontend build (only `$lib/api/transport.ts` differs: loopback URL and token from the Tauri side, no login page)
+- the `cutroom` crates: `cutroom-server::serve` runs inside the Tauri process on loopback with a random port and token
+
+**Sidecars, built with Scarlet's own desktop scripts:**
+
+- Scarlet's engine as one program (`binaries/scarlet-engine`, as in Scarlet's `apps/desktop/src-tauri/tauri.*.conf.json`
+  `externalBin`)
+- ffmpeg and ffprobe
+- Chrome headless shell
+
+The scripts live in Scarlet's `apps/desktop/scripts/`: `fetch-ffmpeg.mjs`, `fetch-chrome.mjs`, `build-whisper.mjs`. We
+call them from the pinned Scarlet tree; we don't copy them.
+
+**What changes on a laptop, all chosen in Settings and greyed out when unreachable:**
+
+- **Transcription:** the OpenTranscribe engine when it's reachable on the home network; otherwise Scarlet's built-in
+  whisper.cpp, its desktop default.
+- **Generation:** Hearth over the home network.
+- **Suite connections:** the same as the web app.
+
+**Builds:**
+
+- Linux on superserver.
+- macOS on the Mac Studio (`ssh macstudio`). Building is light; no model work runs on the Macs.
+- Windows later, if wanted.
+- Packages are unsigned for home use until publishing (signing and notarising are an owner step).
+
+### 4.8 Scarlet updates
 
 - Pinned in `engine/scarlet_pin.md` (tag, date).
 - To update: bump the tag, rebuild, and run the **engine contract tests**:
@@ -239,10 +277,11 @@ Choose the OpenAPI crate (`utoipa`, or `aide` on `schemars`) and the migration c
 - generate image and video by chat or button; takes; gap fill
 - export MP4 → OpenProcessor library ingest; Final Cut handoff; SRT/VTT
 - Scarlet's MCP tools usable from Hearth or Claude Code through `cutroom-mcp`
+- both builds: the Docker web app and the Tauri desktop app (Linux and macOS)
 
 **After 0.1, if used:**
 
-- Tauri desktop app
+- Windows desktop build
 - keyframes, retake, extend (when a provider has them)
 - OpenAudio clean and OpenSpeakers narration as tools
 - text overlays
@@ -280,6 +319,7 @@ the repo and are cleaned after each merge (`/mnt/nvm` was at 85% on 2026-12-22).
 | S4 | Words from OpenTranscribe's engine | `cutroom transcribe` adapter | one talking clip transcribed by the OT engine, cut by words in Scarlet |
 | S5 | Final Cut handoff | handoff folder plus URL rewrite, opened on the Mac | Final Cut 13.0.1 imports it with cuts and captions |
 | S6 | OpenProcessor ingest of a video | films folder as a source root, `ingest/bulk` | the MP4 appears in the library with its thumbnail and plays |
+| S7 | Tauri shell | S1's page in a Tauri 2 window on Linux; `cutroom-server` in-process; engine sidecar built by Scarlet's scripts | the same cut plays in the desktop window |
 
 **Exit:** `docs/design/01_spikes.md` with the results and the crate choices.
 
@@ -337,14 +377,13 @@ Final Cut.
 
 **Exit:** chat "add a 4 second beach shot before the title" becomes a reviewable change with a new take.
 
-### Phase 5: release 0.1
+### Phase 5: desktop build and release 0.1
 
-- `release-round`, Trivy, the Final Cut round trip.
+- Desktop lane: `apps/desktop/` (§4.7). Linux package on superserver, then macOS on the Mac Studio, with the
+  fallback transcriber and the Settings that grey out unreachable services.
+- `release-round` for both builds, Trivy on the image, the Final Cut round trip from the Mac desktop app.
 - Annotated tag `v0.1.0`.
 - GitHub only after the owner's go-ahead and a scrub of local paths, LAN IPs and names.
-
-**Then:** the Tauri app: our Svelte build in a Tauri window, the `cutroom` crates in its Rust process, and the engine
-as a sidecar, the way Scarlet ships.
 
 ## 8. Size estimate (first cut)
 
@@ -367,13 +406,14 @@ Reused unchanged from Scarlet: about 215k lines without tests.
 ## 10. Owner decisions
 
 1. **[D]** Name OpenCutRoom (2026-12-22).
-2. **[D]** Reuse Scarlet's code as-is where it works; Rust for new server code; no Python; Svelte frontend; Tauri
-   later (2026-12-22).
+2. **[D]** Reuse Scarlet's code as-is where it works; Rust for new server code; no Python; Svelte frontend; Tauri-ready
+   (2026-12-22).
 3. **[D]** Generation by tool calling against the local model, as in Hearth (2026-12-22).
 4. **[D]** Finished films go to OpenProcessor by library ingest; Final Cut gets the handoff export (2026-12-22).
-5. Licence: MIT (matches Scarlet) or AGPL (matches the copied Cropwright kit, which is your code). **[R]** MIT.
-6. OpenProcessor write access for the ingest: a person's key with `library.write` for now, or a write scope on the
+5. **[D]** Two builds in 0.1: the Docker web app and the Tauri desktop app (2026-12-22).
+6. Licence: MIT (matches Scarlet) or AGPL (matches the copied Cropwright kit, which is your code). **[R]** MIT.
+7. OpenProcessor write access for the ingest: a person's key with `library.write` for now, or a write scope on the
    household service token.
-7. Chat model for 0.1: decided by G2 (Glimmer or Claude).
-8. Before publishing generation features: the LTX-2 weights licence, clause 20 (products competing with Lightricks).
+8. Chat model for 0.1: decided by G2 (Glimmer or Claude).
+9. Before publishing generation features: the LTX-2 weights licence, clause 20 (products competing with Lightricks).
    Home use isn't affected.
