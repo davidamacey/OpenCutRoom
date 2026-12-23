@@ -13,7 +13,8 @@ Editing cues are **off** until you turn them on.
    scope (OpenTranscribe's "Service tokens" page).
 2. In **Settings → Editing cues**, turn on **Show editing cues**, give the OpenTranscribe **backend** address (the
    web app's API, not the transcription engine's address in Suite connections) and paste the token. The token is
-   write-only: the page only shows that one is saved.
+   write-only: the page only shows that one is saved, and saving a new address without typing the token again removes
+   it.
 3. Leave **Include emotion** off unless you want it. Emotion is a guess about a person. OpenTranscribe can also hold
    it back on its side; then it is never shown here, whatever this switch says.
 

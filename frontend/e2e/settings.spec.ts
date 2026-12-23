@@ -24,6 +24,7 @@ test('every section and card renders', async ({ page }) => {
     'OpenProcessor',
     'Hearth',
     'OpenTranscribe',
+    'OpenSpeakers',
   ]) {
     await expect(card(page, name)).toBeVisible();
   }
@@ -38,6 +39,7 @@ test('Test is offered once something is typed, without saving it', async ({ page
     ['OpenProcessor', 'Address'],
     ['Hearth', 'Address'],
     ['OpenTranscribe', 'Address'],
+    ['OpenSpeakers', 'Address'],
   ]) {
     const form = card(page, name);
     const button = form.getByRole('button', { name: 'Test', exact: true });

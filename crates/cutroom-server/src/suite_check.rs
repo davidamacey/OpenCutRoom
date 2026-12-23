@@ -4,6 +4,7 @@
 //! - `OpenProcessor`: `GET /curation/projects` (needs `library.read`).
 //! - Hearth: `GET /v1/hearth/status`.
 //! - `OpenTranscribe` engine: `GET /v1/models`, which refuses a request without its secret.
+//! - `OpenSpeakers`: `GET /api/models`, then its voices. It has no keys of its own; one is sent for a proxy in front.
 
 use std::time::Duration;
 
@@ -13,6 +14,7 @@ use cutroom_gen::error::GenError;
 use cutroom_gen::hearth::{HearthConfig, HearthProvider};
 use cutroom_gen::provider::GenerationProvider;
 use cutroom_suite::op::Page;
+use cutroom_suite::voice::{self, OpenSpeakers, SpeakersConfig};
 use cutroom_suite::{OpClient, OpConfig, SuiteError};
 use serde::Serialize;
 
@@ -56,6 +58,7 @@ pub async fn check(http: &reqwest::Client, service: SuiteService, connection: Su
             SuiteService::Openprocessor => openprocessor(url, key).await,
             SuiteService::Hearth => hearth(url, key).await,
             SuiteService::Transcribe => transcribe_engine(http, AdapterConfig { url, key, model: None }).await,
+            SuiteService::Openspeakers => openspeakers(url, key).await,
         }
     };
     tokio::time::timeout(DEADLINE, test).await.unwrap_or_else(|_| ServiceCheck::failed("It did not answer in time."))
@@ -104,6 +107,31 @@ async fn transcribe_engine(http: &reqwest::Client, config: AdapterConfig) -> Ser
     }
 }
 
+async fn openspeakers(url: String, key: Option<String>) -> ServiceCheck {
+    let sent_one = key.is_some();
+    let key = key.and_then(voice::Secret::new);
+    let client = match OpenSpeakers::new(SpeakersConfig { url, key }) {
+        Ok(client) => client,
+        Err(error) => return ServiceCheck::failed(error.to_string()),
+    };
+    match client.models_status().await {
+        Ok(status) if matches!(status.as_u16(), 401 | 403) => return ServiceCheck::refused(sent_one),
+        Ok(status) if !status.is_success() => {
+            return ServiceCheck::failed(format!("It answered {}, so it is not OpenSpeakers.", status.as_u16()));
+        }
+        Ok(_) => {}
+        Err(error) => return ServiceCheck::failed(error.to_string()),
+    }
+    match client.voices().await {
+        Ok(voices) => {
+            let count = voices.len();
+            let noun = if count == 1 { "voice" } else { "voices" };
+            ServiceCheck::passed(format!("Connected: {count} {noun}."))
+        }
+        Err(error) => ServiceCheck::failed(error.to_string()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use axum::Router;
@@ -115,7 +143,7 @@ mod tests {
 
     use super::*;
 
-    /// All three services on one address, each taking the key `good`.
+    /// Every service on one address, each taking the key `good`.
     async fn services() -> String {
         fn guarded(headers: &HeaderMap, body: serde_json::Value) -> axum::response::Response {
             if headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()) != Some("Bearer good") {
@@ -126,7 +154,18 @@ mod tests {
         let app = Router::new()
             .route("/curation/projects", get(|h: HeaderMap| async move { guarded(&h, json!({"projects": []})) }))
             .route("/v1/hearth/status", get(|h: HeaderMap| async move { guarded(&h, json!({"models": []})) }))
-            .route("/v1/models", get(|h: HeaderMap| async move { guarded(&h, json!({"data": []})) }));
+            .route("/v1/models", get(|h: HeaderMap| async move { guarded(&h, json!({"data": []})) }))
+            .route(
+                "/api/models",
+                get(|h: HeaderMap| async move {
+                    guarded(&h, json!([{"id": "kokoro", "name": "Kokoro", "enabled": true, "status": "available"}]))
+                }),
+            )
+            .route(
+                "/api/voices/builtin/kokoro",
+                get(|h: HeaderMap| async move { guarded(&h, json!([{"id": "a", "name": "A"}])) }),
+            )
+            .route("/api/voices", get(|h: HeaderMap| async move { guarded(&h, json!({"voices": []})) }));
         let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         tokio::spawn(async move { axum::serve(listener, app).await });
@@ -139,7 +178,8 @@ mod tests {
         check(&http, service, connection).await
     }
 
-    const ALL: [SuiteService; 3] = [SuiteService::Openprocessor, SuiteService::Hearth, SuiteService::Transcribe];
+    const ALL: [SuiteService; 4] =
+        [SuiteService::Openprocessor, SuiteService::Hearth, SuiteService::Transcribe, SuiteService::Openspeakers];
 
     #[tokio::test]
     async fn each_service_says_whether_it_answers_and_takes_the_key() {
@@ -159,6 +199,13 @@ mod tests {
             let unset = run(service, None, None).await;
             assert_eq!(unset, ServiceCheck { ok: false, message: "Add the address first.".into() });
         }
+    }
+
+    #[tokio::test]
+    async fn openspeakers_says_how_many_voices_can_speak() {
+        let url = services().await;
+        let found = run(SuiteService::Openspeakers, Some(&url), Some("good")).await;
+        assert_eq!(found, ServiceCheck { ok: true, message: "Connected: 1 voice.".into() });
     }
 
     #[tokio::test]

@@ -68,6 +68,24 @@ describe('provider card', () => {
     expect(ontest).toHaveBeenCalled();
   });
 
+  it('says a saved key is removed with a new address, until the key is typed again', () => {
+    const el = mountUi(ProviderCard, {
+      spec: spec('custom'),
+      view: { ...view, custom: { url: 'https://a.example', key_set: true, enabled: true } },
+      check: undefined,
+      testing: false,
+      onchange: vi.fn(),
+      ontest: vi.fn(),
+    });
+    const url = el.querySelector<HTMLInputElement>('input[type="url"]')!;
+    const warned = () => el.textContent!.includes('removes the saved key');
+    expect(warned()).toBe(false);
+    type(url, 'https://b.example');
+    expect(warned()).toBe(true);
+    type(el.querySelector<HTMLInputElement>('input[type="password"]')!, 'k2');
+    expect(warned()).toBe(false);
+  });
+
   it('refuses an address with a password in it before sending', () => {
     vi.stubGlobal('fetch', vi.fn());
     const el = mountUi(ProviderCard, {

@@ -1802,7 +1802,7 @@ export type SuiteCheckRequest = {
 /**
  * A suite service whose connection the settings page can test.
  */
-export type SuiteService = 'openprocessor' | 'hearth' | 'transcribe';
+export type SuiteService = 'openprocessor' | 'hearth' | 'transcribe' | 'openspeakers';
 
 /**
  * The suite services.
@@ -1816,6 +1816,10 @@ export type SuiteStatus = {
    * `OpenProcessor`.
    */
   openprocessor: ServiceStatus;
+  /**
+   * `OpenSpeakers`.
+   */
+  openspeakers: ServiceStatus;
   /**
    * The `OpenTranscribe` engine.
    */

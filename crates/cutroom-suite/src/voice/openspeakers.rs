@@ -4,7 +4,7 @@
 use std::path::Path;
 use std::time::Duration;
 
-use reqwest::{Method, RequestBuilder};
+use reqwest::{Method, RequestBuilder, StatusCode};
 use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 
@@ -142,6 +142,16 @@ impl OpenSpeakers {
             Some(key) => request.bearer_auth(key.expose()),
             None => request,
         }
+    }
+
+    /// The status `GET /api/models` answers, for the settings page's test. `OpenSpeakers` has no keys of its own, so
+    /// only a proxy in front of it refuses one.
+    ///
+    /// # Errors
+    /// [`VoiceError::Transport`] when nothing answers.
+    pub async fn models_status(&self) -> Result<StatusCode, VoiceError> {
+        let reply = self.request(Method::GET, "/api/models", http::REQUEST).send().await;
+        Ok(reply.map_err(|e| VoiceError::transport(SERVICE, e))?.status())
     }
 
     /// Every voice that can speak now, sorted by model and voice id.

@@ -7,7 +7,7 @@
   import { untrack } from 'svelte';
   import { toast } from '#lib/stores/toast.svelte.js';
   import { settingsApi, type Settings } from './api.js';
-  import { cuesDraft, cuesPatch, urlError } from './forms.js';
+  import { cuesDraft, cuesPatch, losesKey, urlError } from './forms.js';
 
   let { settings, onsaved }: { settings: Settings; onsaved: (settings: Settings) => void } =
     $props();
@@ -20,6 +20,13 @@
   const invalid = $derived(urlError(draft.url));
   const patch = $derived(cuesPatch(settings, draft));
   const dirty = $derived(Object.keys(patch).length > 0);
+  const tokenGoes = $derived(
+    losesKey(settings.transcribe_backend_token_set, settings.transcribe_backend_url ?? '', {
+      url: draft.url,
+      key: draft.token,
+      removeKey: draft.removeToken,
+    })
+  );
 
   async function save(event: SubmitEvent) {
     event.preventDefault();
@@ -68,6 +75,11 @@
       placeholder={settings.transcribe_backend_token_set ? 'Saved' : ''}
       bind:value={draft.token}
     />
+    {#if tokenGoes}
+      <p class="mt-1 text-meta text-warn-text">
+        Saving a new address removes the saved token. Type the token again to keep using one.
+      </p>
+    {/if}
     {#if settings.transcribe_backend_token_set}
       <label class="mt-1 flex items-center gap-2 text-meta text-fg-2">
         <input type="checkbox" bind:checked={draft.removeToken} /> Remove the saved token

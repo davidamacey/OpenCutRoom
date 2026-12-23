@@ -570,6 +570,17 @@ async fn a_connection_test_needs_a_session_and_saves_nothing() {
 }
 
 #[tokio::test]
+async fn status_covers_every_suite_service() {
+    let h = harness(false).await;
+    let cookie = h.login().await;
+    let request = Request::get("/api/status").header(header::COOKIE, cookie).body(Body::empty()).unwrap();
+    let status = json(h.call(request).await).await;
+    for service in ["openprocessor", "hearth", "transcribe", "openspeakers"] {
+        assert_eq!(status["suite"][service]["configured"], false, "{service}: {status}");
+    }
+}
+
+#[tokio::test]
 async fn licences_are_served_read_only_as_text_without_a_session() {
     let h = harness(false).await;
     let dir = h.state.config.licenses_dir();
