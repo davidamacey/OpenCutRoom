@@ -55,6 +55,9 @@ mod tests {
     #[test]
     fn writes_use_the_key_index() {
         let conn = test_support::connection();
+        // An upsert has no plan lines of its own: preparing it fails unless a unique index backs `ON CONFLICT (key)`.
+        let plan = query_plan(&conn, UPSERT);
+        assert!(!plan.iter().any(|l| l.starts_with("SCAN")), "{plan:?}");
         let plan = query_plan(&conn, "UPDATE settings SET value = ?2 WHERE key = ?1");
         assert!(plan.iter().any(|l| l.contains("sqlite_autoindex_settings_1")), "{plan:?}");
         // ALL reads every row on purpose: the table holds one row per settings field (a few dozen at most).
