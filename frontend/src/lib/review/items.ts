@@ -28,7 +28,7 @@ export function groupItems(
 
 export function itemKey(item: WorkspaceEditItem): string {
   const part = item.spot ?? (item.cutIndex === undefined ? item.taskId : `call${item.cutIndex}`);
-  return `${item.threadId}/${item.changeId ?? ''}/${part ?? ''}`;
+  return `${item.itemType}/${item.threadId}/${item.changeId ?? ''}/${part ?? ''}`;
 }
 
 export interface ItemActions {
