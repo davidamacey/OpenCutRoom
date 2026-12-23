@@ -92,14 +92,28 @@ pub struct JobFilter {
     pub project: Option<String>,
 }
 
-const COLUMNS: &str = "public_id, kind, project, state, progress, message, result, error, created_at, updated_at";
-pub(crate) const LIST_ALL: &str = "SELECT public_id, kind, project, state, progress, message, result, error, \
-     created_at, updated_at FROM jobs WHERE id < ?1 ORDER BY id DESC LIMIT ?2";
-pub(crate) const LIST_PROJECT: &str = "SELECT public_id, kind, project, state, progress, message, result, error, \
-     created_at, updated_at FROM jobs WHERE project = ?3 AND id < ?1 ORDER BY id DESC LIMIT ?2";
+/// A `SELECT` of the columns [`job_from_row`] reads, followed by `$tail`.
+macro_rules! select_jobs {
+    ($tail:literal) => {
+        concat!(
+            "SELECT public_id, kind, project, state, progress, message, result, error, created_at, updated_at \
+             FROM jobs ",
+            $tail
+        )
+    };
+}
+pub(crate) const LIST_ALL: &str = select_jobs!("WHERE id < ?1 ORDER BY id DESC LIMIT ?2");
+pub(crate) const LIST_PROJECT: &str = select_jobs!("WHERE project = ?3 AND id < ?1 ORDER BY id DESC LIMIT ?2");
+pub(crate) const BY_KEY: &str = select_jobs!("WHERE id = ?1");
 pub(crate) const KEY_OF: &str = "SELECT id FROM jobs WHERE public_id = ?1";
 pub(crate) const FAIL_UNFINISHED: &str =
     "UPDATE jobs SET state = 'failed', error = ?1, updated_at = ?2 WHERE state IN ('queued', 'running')";
+pub(crate) const SET_RUNNING: &str =
+    "UPDATE jobs SET state = 'running', updated_at = ?2 WHERE id = ?1 AND state = 'queued'";
+pub(crate) const SET_PROGRESS: &str = "UPDATE jobs SET progress = ?2, message = coalesce(?3, message), \
+     updated_at = ?4 WHERE id = ?1 AND state = 'running'";
+pub(crate) const FINISH: &str = "UPDATE jobs SET state = ?2, result = ?3, error = ?4, \
+     progress = coalesce(?5, progress), updated_at = ?6 WHERE id = ?1";
 
 fn job_from_row(row: &Row<'_>) -> rusqlite::Result<Job> {
     let id: String = row.get(0)?;
@@ -120,8 +134,7 @@ fn job_from_row(row: &Row<'_>) -> rusqlite::Result<Job> {
 }
 
 fn job_by_key(conn: &rusqlite::Connection, key: i64) -> Result<Job> {
-    let sql = format!("SELECT {COLUMNS} FROM jobs WHERE id = ?1");
-    Ok(conn.query_row(&sql, [key], job_from_row)?)
+    Ok(conn.query_row(BY_KEY, [key], job_from_row)?)
 }
 
 /// What [`Store::finish_job`] records.
@@ -179,10 +192,7 @@ impl Store {
     /// [`Error::Db`].
     pub async fn set_job_running(&self, key: i64) -> Result<()> {
         self.run(move |c| {
-            c.execute(
-                "UPDATE jobs SET state = 'running', updated_at = ?2 WHERE id = ?1 AND state = 'queued'",
-                params![key, now_ms()],
-            )?;
+            c.execute(SET_RUNNING, params![key, now_ms()])?;
             Ok(())
         })
         .await
@@ -195,11 +205,7 @@ impl Store {
     pub async fn set_job_progress(&self, key: i64, progress: f64, message: Option<String>) -> Result<()> {
         let progress = if progress.is_finite() { progress.clamp(0.0, 1.0) } else { 0.0 };
         self.run(move |c| {
-            c.execute(
-                "UPDATE jobs SET progress = ?2, message = coalesce(?3, message), updated_at = ?4 \
-                 WHERE id = ?1 AND state = 'running'",
-                params![key, progress, message, now_ms()],
-            )?;
+            c.execute(SET_PROGRESS, params![key, progress, message, now_ms()])?;
             Ok(())
         })
         .await
@@ -213,11 +219,7 @@ impl Store {
         let result = outcome.result.map(|v| serde_json::to_string(&v)).transpose()?;
         self.run(move |c| {
             let progress = if outcome.state == JobState::Succeeded { Some(1.0) } else { None };
-            c.execute(
-                "UPDATE jobs SET state = ?2, result = ?3, error = ?4, progress = coalesce(?5, progress), \
-                 updated_at = ?6 WHERE id = ?1",
-                params![key, outcome.state.as_str(), result, outcome.error, progress, now_ms()],
-            )?;
+            c.execute(FINISH, params![key, outcome.state.as_str(), result, outcome.error, progress, now_ms()])?;
             job_by_key(c, key)
         })
         .await
@@ -281,6 +283,9 @@ mod tests {
         plan_uses(LIST_PROJECT, "USING INDEX jobs_project_id");
         plan_uses(KEY_OF, "INDEX sqlite_autoindex_jobs_1");
         plan_uses(FAIL_UNFINISHED, "USING INDEX jobs_unfinished");
+        for sql in [BY_KEY, SET_RUNNING, SET_PROGRESS, FINISH] {
+            plan_uses(sql, "USING INTEGER PRIMARY KEY");
+        }
     }
 
     #[tokio::test]

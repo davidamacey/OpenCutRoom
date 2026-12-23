@@ -108,6 +108,8 @@ mod tests {
     #[test]
     fn link_queries_use_their_index() {
         let conn = test_support::connection();
+        // Preparing an upsert fails unless a unique index backs its conflict target.
+        assert!(!query_plan(&conn, UPSERT).iter().any(|l| l.starts_with("SCAN")));
         assert!(query_plan(&conn, FIND).iter().any(|l| l.contains("sqlite_autoindex_suite_links_1")));
         let plan = query_plan(&conn, LIST);
         assert!(plan.iter().any(|l| l.contains("suite_links_project_id")), "{plan:?}");
