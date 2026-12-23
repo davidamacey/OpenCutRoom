@@ -119,8 +119,8 @@ and films in it. See [uninstall](docs-site/docs/operations/uninstall.md).
 
 ## A second instance
 
-Use another clone with its own `COMPOSE_PROJECT_NAME`, data folder and `CUTROOM_BIND_ADDR`. Port 5673 is fixed, so
-the second one needs another address. See [a second instance](docs-site/docs/operations/second-instance.md).
+Use another clone with its own `COMPOSE_PROJECT_NAME`, data folder, and `CUTROOM_BIND_ADDR` or `CUTROOM_PORT` (the
+host port, 5673 unless set). See [a second instance](docs-site/docs/operations/second-instance.md).
 
 ## Security
 

@@ -47,13 +47,16 @@ require_env() {
 }
 
 access_info() {
-    local bind
+    local bind port
     bind="$(get_env_value CUTROOM_BIND_ADDR)"
     bind="${bind:-127.0.0.1}"
+    # Compose's order, so this names the port it published: the shell's setting, then .env's.
+    port="${CUTROOM_PORT-$(get_env_value CUTROOM_PORT)}"
+    port="${port:-5673}"
     if [[ "$bind" == 127.0.0.1 ]]; then
-        log_info "OpenCutRoom: http://127.0.0.1:5673 (this computer only; CUTROOM_BIND_ADDR in .env)"
+        log_info "OpenCutRoom: http://127.0.0.1:$port (this computer only; CUTROOM_BIND_ADDR in .env)"
     else
-        log_info "OpenCutRoom: port 5673 on $bind"
+        log_info "OpenCutRoom: port $port on $bind"
     fi
 }
 
