@@ -1,4 +1,4 @@
-import type { Project, Timeline } from '@scarlet/timeline';
+import { applyOps, type Project, type Timeline } from '@scarlet/timeline';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EditorSession } from '#lib/editor/session.svelte.js';
 import { SourceMonitorState } from '#lib/editor/source.svelte.js';
@@ -52,8 +52,14 @@ function setup() {
 beforeEach(() => vi.clearAllMocks());
 
 describe('selection', () => {
+  const linkedTl = timeline([
+    track('v1', 'video', [media('a', 0, 10, 14, { link: 'L' }), media('b', 4, 20, 24)]),
+    track('a1', 'audio', [media('s', 0, 10, 14, { link: 'L' })]),
+  ]);
+
   it('takes the linked sound with its picture, unless asked for one clip', () => {
     const { controller, session } = setup();
+    session.timeline = linkedTl;
     controller.select('a');
     expect(session.selectedClipIds.sort()).toEqual(['a', 's']);
     controller.select('a', { alone: true });
@@ -62,11 +68,33 @@ describe('selection', () => {
 
   it('adds and removes with the additive modifier', () => {
     const { controller, session } = setup();
+    session.timeline = linkedTl;
     controller.select('b');
     controller.select('a', { additive: true });
     expect(session.selectedClipIds.sort()).toEqual(['a', 'b', 's']);
     controller.select('a', { additive: true });
     expect(session.selectedClipIds).toEqual(['b']);
+  });
+
+  it('selects only the clip clicked once its picture and sound are unlinked, though still in sync', async () => {
+    const { controller, session, saved } = setup();
+    session.timeline = linkedTl;
+    controller.select('a');
+    await controller.run('toggleLink');
+    expect(saved().description).toBe('Unlink clips');
+    session.timeline = applyOps(linkedTl, saved().ops);
+    controller.select('a');
+    expect(session.selectedClipIds).toEqual(['a']);
+    controller.select('s');
+    expect(session.selectedClipIds).toEqual(['s']);
+  });
+
+  it('selects one clip at a time with linked selection off', () => {
+    const { controller, session } = setup();
+    session.timeline = linkedTl;
+    controller.linking = false;
+    controller.select('a');
+    expect(session.selectedClipIds).toEqual(['a']);
   });
 });
 
@@ -109,7 +137,7 @@ describe('commands', () => {
     expect(controller.busy).toBe(false);
   });
 
-  it('saves one edit at a time', async () => {
+  it('builds a second press on the first: the clip is gone, so nothing is left to delete', async () => {
     const { controller, engine } = setup();
     controller.select('b');
     await Promise.all([controller.run('lift'), controller.run('lift')]);
@@ -257,10 +285,11 @@ describe('a click while a save runs', () => {
     let answer: (value: unknown) => void = () => {};
     engine.proposeChangeSummary.mockReturnValue(new Promise((resolve) => (answer = resolve)));
     const saving = controller.commit([{ op: 'removeClip', clipId: 'b' }], 'Delete clips');
-    expect(controller.preview).not.toBeNull();
+    const shown = () => controller.shown?.tracks[0].clips.map((c) => c.id);
+    expect(shown()).toEqual(['a']);
     await controller.endDrag();
     controller.cancelDrag();
-    expect(controller.preview).not.toBeNull();
+    expect(shown()).toEqual(['a']);
     answer({ change: { id: 'c' } });
     await saving;
   });

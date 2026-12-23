@@ -168,7 +168,7 @@
           type="button"
           class="btn-sm"
           title={place.title}
-          disabled={!span || timeline.busy}
+          disabled={!span}
           onclick={() => void timeline.run(place.command)}
         >
           {place.label}

@@ -77,6 +77,16 @@ export function expandWithLinkedClips(
   return expanded;
 }
 
+/**
+ * What a click selects with Linked selection on: `clipId` and the clips that share its stored link, as Final Cut
+ * selects a clip with its linked items only. A picture and sound merely in sync are separate clips to a click, so one
+ * unlinked with Ctrl+L is selected alone.
+ */
+export function linkGroup(clipId: string, timeline: Timeline): string[] {
+  const at = findClipLocation(timeline, clipId);
+  return at ? [clipId, ...linkedPartners(timeline, at.clip).map((p) => p.clip.id)] : [clipId];
+}
+
 /** The clips linked to `clipId`, without itself. */
 export function linkedClipIds(clipId: string, timeline: Timeline, fps: number): string[] {
   const all = expandWithLinkedClips([clipId], timeline, fps);

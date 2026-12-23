@@ -38,9 +38,7 @@
       <span class="label">Text</span>
       <input class="input" bind:value={text} />
     </label>
-    <button type="submit" class="btn btn-primary" disabled={controller.busy}>
-      Add marker here
-    </button>
+    <button type="submit" class="btn btn-primary"> Add marker here </button>
   </form>
   <p class="mt-2 text-meta text-fg-2">Chapter markers become chapters in an exported file.</p>
 

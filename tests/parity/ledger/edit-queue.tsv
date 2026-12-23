@@ -1,0 +1,1 @@
+frontend/src/lib/timeline/controller.test.ts::saves one edit at a time	frontend/src/lib/timeline/controller.test.ts::builds a second press on the first: the clip is gone, so nothing is left to delete (edits now queue instead of being refused while one saves; ordering is covered by controller.queue.test.ts)

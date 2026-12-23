@@ -37,7 +37,7 @@ import {
   type Placement,
   type PlaceMode,
 } from './placement';
-import { detachSoundOps, expandWithLinkedClips, toggleLinkOps } from './linked';
+import { detachSoundOps, linkGroup, toggleLinkOps } from './linked';
 import { addMarkerOps, markerAt, markerBeside, type MarkerKind } from './markers';
 import { formatDb, formatPan } from './mix';
 import { historyStep, saveOps, type SaveResult, type TimelineEngine } from './save';
@@ -79,6 +79,11 @@ const SWITCH_WORDS: Record<TrackSwitch, [string, string]> = {
   solo: ['Unsolo', 'Solo'],
 };
 
+/** An edit shown and queued, not yet saved. */
+interface Pending {
+  ops: TimelineOp[];
+}
+
 interface Drag {
   gesture: Gesture;
   x: number;
@@ -102,7 +107,7 @@ export class TimelineController {
   selectedGap = $state.raw<(TimeRange & { trackId: string }) | null>(null);
   scrollLeft = $state(0);
   viewWidth = $state(800);
-  /** The timeline as it will be once the drag or save in hand is done. */
+  /** The timeline as it will be once the drag in hand is let go. */
   preview = $state.raw<Timeline | null>(null);
   /** The file being dragged from the media bin, and where it would land. */
   mediaDrag = $state<string | null>(null);
@@ -112,6 +117,11 @@ export class TimelineController {
   /** The clip menu open at a point of the page. */
   menu = $state.raw<{ clipId: string; x: number; y: number } | null>(null);
   #drag: Drag | null = null;
+  /** Edits queued or saving, oldest first, and the saved timeline with them applied. */
+  #pending: Pending[] = [];
+  #optimistic = $state.raw<Timeline | null>(null);
+  #tail: Promise<void> = Promise.resolve();
+  #jobs = 0;
 
   readonly session: EditorSession;
   readonly #engine: ControllerEngine;
@@ -121,8 +131,13 @@ export class TimelineController {
     this.#engine = engine;
   }
 
-  /** A plain copy: Scarlet's helpers clone timelines, which a state proxy does not survive. */
-  base = $derived.by(() => ($state.snapshot(this.session.timeline) ?? null) as Timeline | null);
+  /**
+   * The timeline edits are made on: the saved one with every edit still on its way, so an edit made while another
+   * saves builds on it. A plain copy: Scarlet's helpers clone timelines, which a state proxy does not survive.
+   */
+  base = $derived.by(
+    () => this.#optimistic ?? (($state.snapshot(this.session.timeline) ?? null) as Timeline | null)
+  );
   shown = $derived(this.preview ?? this.base);
   fps = $derived.by(() => this.session.project?.settings.fps ?? 30);
   media = $derived.by(() => mediaById(this.session.project?.media ?? []));
@@ -140,10 +155,7 @@ export class TimelineController {
 
   select(clipId: string, how: { additive?: boolean; alone?: boolean } = {}): void {
     if (!this.base) return;
-    const group =
-      this.linking && !how.alone
-        ? [...expandWithLinkedClips([clipId], this.base, this.fps)]
-        : [clipId];
+    const group = this.linking && !how.alone ? linkGroup(clipId, this.base) : [clipId];
     const current = this.session.selectedClipIds;
     this.selectedGap = null;
     if (!how.additive) this.session.selectedClipIds = group;
@@ -195,7 +207,8 @@ export class TimelineController {
       case 'blade':
         if (base) {
           const ops = splitOps(base, session.selectedClipIds, session.playhead, this.fps);
-          await this.commit(ops, 'Split clips');
+          if (!ops.length) toast.info('No clip under the playhead to split.');
+          else await this.commit(ops, 'Split clips');
         }
         return;
       case 'lift':
@@ -203,9 +216,11 @@ export class TimelineController {
       case 'rippleDelete':
         if (base) {
           const ops = rippleDeleteOps(base, session.selectedClipIds, session.range);
-          if (await this.commit(ops, 'Ripple delete')) {
+          const saved = this.#edit(ops, 'Ripple delete');
+          if (saved) {
             this.clearSelection();
             session.range = null;
+            await saved;
           }
         }
         return;
@@ -258,7 +273,8 @@ export class TimelineController {
         return;
       case 'undo':
       case 'redo':
-        await this.#saving(() =>
+        // After the edits queued before it, on the head they left.
+        await this.#enqueue(null, () =>
           historyStep(this.#engine, session.project, command, async () => {
             await session.refresh();
             return session.project;
@@ -295,11 +311,14 @@ export class TimelineController {
     if (selectedGap) {
       const { start, end, trackId } = selectedGap;
       const close: TimelineOp = { op: 'rippleDelete', start, end, trackIds: [trackId] };
-      if (await this.commit([close], 'Close a gap')) this.selectedGap = null;
+      const saved = this.#edit([close], 'Close a gap');
+      if (saved) this.selectedGap = null;
+      await saved;
       return;
     }
-    const ops = removeOps(base, session.selectedClipIds);
-    if (await this.commit(ops, 'Delete clips')) this.clearSelection();
+    const saved = this.#edit(removeOps(base, session.selectedClipIds), 'Delete clips');
+    if (saved) this.clearSelection();
+    await saved;
   }
 
   /** Zoom about `x` pixels from the left of the view; the view follows `scrollLeft`. */
@@ -315,52 +334,113 @@ export class TimelineController {
     this.scrollLeft = 0;
   }
 
-  /** Check the ops here, show their result, and have the engine save them. One save runs at a time. */
-  async commit(ops: TimelineOp[], description: string): Promise<boolean> {
+  /**
+   * Check the ops here, show their result at once, and queue them for the engine. Resolves when the engine has saved
+   * them, false when it refused (the user is told why). An edit made while another saves waits its turn.
+   */
+  commit(ops: TimelineOp[], description: string): Promise<boolean> {
+    return this.#edit(ops, description) ?? Promise.resolve(false);
+  }
+
+  /**
+   * Queue an edit made on the timeline shown (`base`, which holds every edit still on its way). Returns the save, or
+   * null when the ops are empty or do not apply, which is said here.
+   */
+  #edit(ops: TimelineOp[], description: string): Promise<boolean> | null {
     const base = this.base;
-    if (this.busy || !base || !ops.length) return false;
+    if (!base || !ops.length) return null;
     let result: Timeline;
     try {
       result = applyOps(base, ops);
     } catch (e) {
       toast.error(engineError(e, (id) => base.tracks.find((t) => t.id === id)?.name));
-      return false;
+      return null;
     }
-    this.preview = result;
-    return this.#saving(() =>
-      saveOps(this.#engine, this.session.projectId, base.version, ops, description)
-    );
+    const entry: Pending = { ops };
+    this.#pending = [...this.#pending, entry];
+    this.#optimistic = result;
+    const saved = this.#enqueue(entry, () => {
+      const head = this.#current();
+      if (!head)
+        return Promise.resolve({
+          ok: false,
+          message: `${description}: not saved, the timeline is gone.`,
+        });
+      // Made on the edits before it; when one of those was refused, check it still fits the video as saved.
+      try {
+        applyOps(head, ops);
+      } catch (e) {
+        return Promise.resolve({
+          ok: false,
+          message: `${description}: not saved. ${engineError(e)}`,
+        });
+      }
+      return saveOps(this.#engine, this.session.projectId, head.version, ops, description);
+    });
+    return saved.then((r) => r.ok);
   }
 
   /**
-   * Save steps the engine works out itself (`duckUnderSpeech`, `splitJoin`): nothing is shown before the answer, as
-   * this page cannot apply them.
+   * Save steps the engine works out itself (`duckUnderSpeech`, `splitJoin`), after the edits before them: nothing is
+   * shown before the answer, as this page cannot apply them.
    */
-  async propose(steps: ProposedOp[], description: string): Promise<SaveResult> {
-    const base = this.base;
-    if (this.busy || !base || !steps.length)
-      return { ok: false, message: 'Another edit is being saved.' };
-    return this.#saved(() =>
-      saveOps(this.#engine, this.session.projectId, base.version, steps, description)
-    );
+  propose(steps: ProposedOp[], description: string): Promise<SaveResult> {
+    if (!steps.length) return Promise.resolve({ ok: false, message: 'Nothing to save.' });
+    return this.#enqueue(null, () => {
+      const head = this.#current();
+      return head
+        ? saveOps(this.#engine, this.session.projectId, head.version, steps, description)
+        : Promise.resolve({
+            ok: false,
+            message: `${description}: not saved, the timeline is gone.`,
+          });
+    });
   }
 
-  async #saving(write: () => Promise<SaveResult>): Promise<boolean> {
-    return (await this.#saved(write)).ok;
-  }
-
-  async #saved(write: () => Promise<SaveResult>): Promise<SaveResult> {
-    if (this.busy) return { ok: false, message: 'Another edit is being saved.' };
+  /**
+   * Run `write` after every save queued before it (as Scarlet's web app chains its saves: apps/web/src/lib/
+   * pendingSaves.ts). Each runs on the video as the one before it left it, reads the result back and is its own undo
+   * step. A refusal is said, never dropped.
+   */
+  #enqueue(entry: Pending | null, write: () => Promise<SaveResult>): Promise<SaveResult> {
+    this.#jobs += 1;
     this.busy = true;
-    try {
-      const result = await write();
+    const run = this.#tail.then(async () => {
+      let result: SaveResult;
+      try {
+        result = await write();
+      } catch (e) {
+        result = { ok: false, message: engineError(e) };
+      }
       if (!result.ok) toast.error(result.message);
       await this.session.refresh();
+      if (entry) this.#pending = this.#pending.filter((p) => p !== entry);
+      this.#optimistic = this.#replay();
       return result;
-    } finally {
-      this.preview = null;
-      this.busy = false;
-    }
+    });
+    this.#tail = run.then(
+      () => this.#settle(),
+      () => this.#settle()
+    );
+    return run;
+  }
+
+  #settle(): void {
+    this.#jobs -= 1;
+    if (!this.#jobs) this.busy = false;
+  }
+
+  /** The saved timeline with the edits still on their way; one that no longer fits is left to its own turn to say so. */
+  #replay(): Timeline | null {
+    const head = this.#current();
+    if (!head || !this.#pending.length) return null;
+    return this.#pending.reduce((tl, { ops }) => {
+      try {
+        return applyOps(tl, ops);
+      } catch {
+        return tl;
+      }
+    }, head);
   }
 
   startDrag(
@@ -374,7 +454,7 @@ export class TimelineController {
     if (how.additive || how.alone || !this.session.selectedClipIds.includes(clipId)) {
       this.select(clipId, how);
     }
-    if (this.busy || !this.session.selectedClipIds.includes(clipId)) return;
+    if (!this.session.selectedClipIds.includes(clipId)) return;
     const track = this.base && findClipLocation(this.base, clipId)?.track;
     if (track?.locked) {
       toast.info(lockedMessage(track.name));
@@ -516,7 +596,7 @@ export class TimelineController {
    * workspace is read again. Reads made while one runs share it.
    */
   ensureTimeline(): Promise<Timeline | null> {
-    if (this.session.timeline) return Promise.resolve(this.#current());
+    if (this.session.timeline) return Promise.resolve(this.#optimistic ?? this.#current());
     this.#starting ??= this.#startTimeline().finally(() => (this.#starting = null));
     return this.#starting;
   }
@@ -554,11 +634,12 @@ export class TimelineController {
     if (!base) return false;
     const { ops, clipId } = placeOps(base, placement);
     const said = verb ?? (placement.mode === 'insert' ? 'Insert' : 'Overwrite with');
-    if (!(await this.commit(ops, `${said} ${placement.asset.name}`))) return false;
+    const saved = this.#edit(ops, `${said} ${placement.asset.name}`);
+    if (!saved) return false;
     this.select(clipId);
     const { span, at } = placement;
     this.session.seek(at + span.sourceOut - span.sourceIn);
-    return true;
+    return saved;
   }
 
   beginMediaDrag(mediaId: string): void {
@@ -663,7 +744,9 @@ export class TimelineController {
       toast.info('This clip has no sound of its own to detach.');
       return;
     }
-    if (await this.commit(ops, 'Detach sound')) this.select(clipId);
+    const saved = this.#edit(ops, 'Detach sound');
+    if (saved) this.select(clipId);
+    await saved;
   }
 
   /** Open the clip menu at a point; the clip pressed joins the selection unless it is in it already. */

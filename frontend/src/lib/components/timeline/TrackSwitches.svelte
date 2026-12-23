@@ -22,7 +22,6 @@
   aria-pressed={!!track.locked}
   aria-label="Lock {track.name}"
   title={track.locked ? 'Locked: no edit changes its clips' : 'Lock the track'}
-  disabled={controller.busy}
   onclick={() => controller.toggleTrack(track, 'locked')}
 >
   {#if track.locked}<Lock size={16} class="shrink-0" />{:else}<LockOpen
@@ -38,7 +37,6 @@
     aria-pressed={!!track.solo}
     aria-label="Solo {track.name}"
     title="Solo: hear only the soloed tracks"
-    disabled={controller.busy}
     onclick={() => controller.toggleTrack(track, 'solo')}
   >
     <Headphones size={16} class="shrink-0" />
@@ -49,7 +47,6 @@
     class={shape}
     aria-pressed={track.muted}
     aria-label="Mute {track.name}"
-    disabled={controller.busy}
     onclick={() => controller.toggleTrack(track, 'muted')}
   >
     <Icon name={track.muted ? 'volume-x' : 'volume-2'} />
@@ -63,7 +60,6 @@
     aria-pressed={track.hidden}
     aria-label="Hide {track.name}"
     title={track.hidden ? 'Hidden: the picture does not show it' : 'Hide the track'}
-    disabled={controller.busy}
     onclick={() => controller.toggleTrack(track, 'hidden')}
   >
     {#if track.hidden}<EyeOff size={16} class="shrink-0" />{:else}<Eye

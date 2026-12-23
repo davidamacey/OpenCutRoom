@@ -166,20 +166,10 @@
           onchange={(v) => (splitBy = v)}
         />
         <div class="flex gap-2">
-          <button
-            type="button"
-            class="btn-sm"
-            disabled={inspector.timeline.busy}
-            onclick={() => setSplit(splitBy)}
-          >
+          <button type="button" class="btn-sm" onclick={() => setSplit(splitBy)}>
             Split the sound
           </button>
-          <button
-            type="button"
-            class="btn-sm"
-            disabled={inspector.timeline.busy}
-            onclick={() => setSplit(0)}
-          >
+          <button type="button" class="btn-sm" onclick={() => setSplit(0)}>
             Sound back on the cut
           </button>
         </div>

@@ -18,7 +18,6 @@
   ];
   const selection = $derived(controller.session.selectedClipIds.length > 0);
   const range = $derived(controller.session.range);
-  const busy = $derived(controller.busy);
   let narrating = $state(false);
 </script>
 
@@ -33,17 +32,14 @@
     label="Drag tool"
     onchange={(value) => (controller.tool = value as Tool)}
   />
-  <button type="button" class="btn-sm" disabled={busy} onclick={() => controller.run('undo')}>
+  <button type="button" class="btn-sm" onclick={() => controller.run('undo')}>
     <Icon name="undo-2" /> Undo
   </button>
-  <button type="button" class="btn-sm" disabled={busy} onclick={() => controller.run('redo')}>
-    Redo
-  </button>
+  <button type="button" class="btn-sm" onclick={() => controller.run('redo')}> Redo </button>
   <button
     type="button"
     class="btn-sm"
     title="Split at the playhead (C)"
-    disabled={busy}
     onclick={() => controller.run('blade')}
   >
     <Icon name="scissors" /> Split
@@ -52,7 +48,7 @@
     type="button"
     class="btn-sm"
     title="Delete, leaving the gap (Delete)"
-    disabled={busy || (!selection && !controller.selectedGap)}
+    disabled={!selection && !controller.selectedGap}
     onclick={() => controller.run('lift')}
   >
     <Icon name="trash-2" /> Delete
@@ -63,7 +59,7 @@
     title={selection
       ? 'Delete the selected clips and close up their tracks; a music bed or title across them stays (Shift+Delete)'
       : 'Delete the marked range from every track and close up (Shift+Delete)'}
-    disabled={busy || (!selection && !range)}
+    disabled={!selection && !range}
     onclick={() => controller.run('rippleDelete')}
   >
     Ripple delete
@@ -133,7 +129,6 @@
       type="file"
       accept=".srt"
       class="sr-only"
-      disabled={busy}
       onchange={(e) => {
         const input = e.currentTarget;
         const file = input.files?.[0];
