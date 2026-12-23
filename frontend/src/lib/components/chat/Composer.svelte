@@ -1,0 +1,160 @@
+<!--
+  The message box, with the `/` skill menu: the ARIA combobox-with-listbox pattern on a textarea.
+-->
+<script lang="ts">
+  import { tick } from 'svelte';
+  import type { Skill } from '@scarlet/shared';
+  import { filterSkills, insertCommand, skillEntries, skillTokenAt } from '#lib/chat/skillMenu.js';
+  import { engineError } from '#lib/engine/client.js';
+
+  let {
+    skills,
+    placeholder,
+    sendLabel,
+    disabled,
+    onsend,
+  }: {
+    skills: Skill[];
+    placeholder: string;
+    sendLabel: string;
+    /** Why nothing can be sent now, if so. */
+    disabled: boolean;
+    /** Resolves once the message is taken; a rejection keeps the draft. */
+    onsend: (text: string) => Promise<void>;
+  } = $props();
+
+  const id = $props.id();
+  let draft = $state('');
+  let caret = $state(0);
+  let index = $state(0);
+  let dismissed = $state(false);
+  let focused = $state(false);
+  let sending = $state(false);
+  let error = $state<string | null>(null);
+  let box = $state<HTMLTextAreaElement>();
+
+  const entries = $derived(skillEntries(skills));
+  const token = $derived(skillTokenAt(draft, caret));
+  const matches = $derived(token ? filterSkills(entries, draft.slice(token.start + 1, caret)) : []);
+  const open = $derived(focused && !dismissed && matches.length > 0);
+  const active = $derived(Math.min(index, matches.length - 1));
+
+  const track = () => {
+    caret = box?.selectionStart ?? 0;
+  };
+
+  async function choose(name: string) {
+    if (!token) return;
+    const next = insertCommand(draft, token, name);
+    draft = next.text;
+    caret = next.caret;
+    await tick();
+    box?.focus();
+    box?.setSelectionRange(next.caret, next.caret);
+  }
+
+  async function send() {
+    const text = draft.trim();
+    if (!text || sending || disabled) return;
+    sending = true;
+    error = null;
+    try {
+      await onsend(text);
+      draft = '';
+      caret = 0;
+    } catch (e) {
+      error = engineError(e);
+    } finally {
+      sending = false;
+    }
+  }
+
+  function onkeydown(e: KeyboardEvent) {
+    if (e.isComposing) return;
+    if (open) {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        const step = e.key === 'ArrowDown' ? 1 : -1;
+        index = (active + step + matches.length) % matches.length;
+        return;
+      }
+      if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey)) {
+        e.preventDefault();
+        void choose(matches[active].name);
+        return;
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        dismissed = true;
+        return;
+      }
+    }
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      void send();
+    }
+  }
+</script>
+
+<div class="relative flex flex-col gap-2">
+  {#if open}
+    <ul
+      id="{id}-skills"
+      role="listbox"
+      aria-label="Skills"
+      class="absolute bottom-full left-0 z-30 mb-1 max-h-64 w-full overflow-y-auto rounded-card border border-line bg-surface-3 py-1 shadow-e3"
+    >
+      {#each matches as entry, i (entry.name)}
+        <li
+          id="{id}-skill-{entry.name}"
+          role="option"
+          aria-selected={i === active}
+          class="cursor-pointer px-3 py-1.5 {i === active ? 'bg-accent-soft' : ''}"
+          onpointerdown={(e) => {
+            e.preventDefault();
+            void choose(entry.name);
+          }}
+        >
+          <span class="text-body">/{entry.name}</span>
+          <span class="block truncate text-meta text-fg-2">{entry.description}</span>
+        </li>
+      {/each}
+    </ul>
+  {/if}
+  <textarea
+    bind:this={box}
+    bind:value={draft}
+    class="input resize-none"
+    rows="3"
+    {placeholder}
+    aria-label={placeholder}
+    role="combobox"
+    aria-expanded={open}
+    aria-controls="{id}-skills"
+    aria-autocomplete="list"
+    aria-activedescendant={open ? `${id}-skill-${matches[active].name}` : undefined}
+    oninput={() => {
+      dismissed = false;
+      index = 0;
+      error = null;
+      track();
+    }}
+    onkeyup={track}
+    onclick={track}
+    onfocus={() => (focused = true)}
+    onblur={() => (focused = false)}
+    {onkeydown}></textarea>
+  {#if error}<p class="text-meta text-danger-text" role="alert">{error}</p>{/if}
+  <div class="flex items-center justify-between gap-2">
+    <span class="text-caption text-fg-3">Type / for skills</span>
+    <button
+      type="button"
+      class="btn-sm btn-primary"
+      disabled={disabled || sending || !draft.trim()}
+      onclick={() => void send()}
+    >
+      {sending ? 'Sending' : sendLabel}
+    </button>
+  </div>
+</div>

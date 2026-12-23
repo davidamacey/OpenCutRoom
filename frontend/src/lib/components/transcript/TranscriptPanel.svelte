@@ -1,10 +1,297 @@
+<!--
+  What is said in the cut, or in the recording shown in the source monitor: click a word to go there, search,
+  and choose words to cut them out. A recording's words the video leaves out are struck through.
+-->
 <script lang="ts">
-  // Contract stub: the chat-transcript lane replaces this. Reads the session from context; no props.
+  import { onMount, untrack } from 'svelte';
+  import type { Task, WsEvent } from '@scarlet/shared';
+  import { carriesAudio } from '@scarlet/timeline';
   import { editorSession } from '#lib/editor/session.svelte.js';
+  import { engine, engineError } from '#lib/engine/client.js';
+  import { engineEvents } from '#lib/engine/events.svelte.js';
+  import { plural } from '#lib/format.js';
+  import { applyCut } from '#lib/transcript/cut.js';
+  import { paragraphs } from '#lib/transcript/paragraphs.js';
+  import { findMatches, type WordSpan } from '#lib/transcript/search.js';
+  import {
+    cutWords,
+    indexWordTimes,
+    mapWords,
+    sourceWords,
+    speechAssets,
+  } from '#lib/transcript/transcriptMap.js';
+  import { TranscriptStore } from '#lib/transcript/transcriptStore.svelte.js';
+  import { cutDescription, selectionCuts } from '#lib/transcript/wordRanges.js';
+  import EmptyState from '#lib/components/ui/EmptyState.svelte';
+  import Icon from '#lib/components/ui/Icon.svelte';
+  import TranscriptWords from './TranscriptWords.svelte';
+
+  /** Engine events come in bursts while files are read; the project is fetched once they pause. */
+  const REFRESH_AFTER_MS = 500;
 
   const session = editorSession();
+  const store = new TranscriptStore();
+
+  /** The recording shown, or '' for the cut. Follows the source monitor until picked here. */
+  let view = $derived(session.sourceMediaId ?? '');
+  let query = $state('');
+  let step = $state(0);
+  let selection = $state<WordSpan | null>(null);
+  let extending = $state(false);
+  let busy = $state(false);
+  let error = $state<string | null>(null);
+  let transcribing = $state<string[]>([]);
+
+  const media = $derived(session.project?.media ?? []);
+  const recordings = $derived(media.filter(carriesAudio));
+  const source = $derived(recordings.find((asset) => asset.id === view));
+  const assets = $derived(source ? [source] : speechAssets(session.timeline, media));
+  const untranscribed = $derived(assets.filter((asset) => !asset.transcriptId));
+  const names = $derived(new Map(assets.map((asset) => [asset.id, asset.name])));
+
+  const words = $derived.by(() => {
+    const timeline = session.timeline;
+    if (source) {
+      const transcript = store.byMedia.get(source.id);
+      if (!transcript) return [];
+      return timeline ? mapWords(transcript, timeline, source.id) : sourceWords(transcript);
+    }
+    if (!timeline) return [];
+    return cutWords(
+      timeline,
+      assets.flatMap((asset) => store.byMedia.get(asset.id) ?? [])
+    );
+  });
+  const reading = $derived(paragraphs(words));
+  const wordAtTime = $derived(indexWordTimes(words));
+  const current = $derived(wordAtTime(session.playhead));
+  const matches = $derived(findMatches(words, query));
+  const hit = $derived(matches.length ? step % matches.length : -1);
+  const chosen = $derived(selection ? Math.abs(selection.to - selection.from) + 1 : 0);
+  const cuts = $derived(
+    selection ? selectionCuts(words, selection.from, selection.to, source ? 'source' : 'cut') : []
+  );
+
+  $effect(() => {
+    const wanted = assets;
+    untrack(() => void store.load(wanted));
+  });
+  // Places chosen in one list of words mean nothing in another: a different recording, edit or count.
+  const listed = $derived([source?.id, session.timeline?.version, words.length].join(':'));
+  $effect(() => {
+    void listed;
+    selection = null;
+  });
+
+  onMount(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const release = engineEvents.subscribe(session.projectId);
+    const off = engineEvents.on((raw) => {
+      const event = raw as unknown as WsEvent;
+      if (!('projectId' in event) || event.projectId !== session.projectId) return;
+      if (event.type === 'task.updated' && event.task.kind === 'transcribe') {
+        transcriptionChanged(event.task);
+      } else if (event.type !== 'media.updated' && event.type !== 'media.removed') return;
+      clearTimeout(timer);
+      timer = setTimeout(() => void session.refresh(), REFRESH_AFTER_MS);
+    });
+    return () => {
+      clearTimeout(timer);
+      off();
+      release();
+    };
+  });
+
+  function transcriptionChanged(task: Task) {
+    const mediaId = task.context.mediaId;
+    if (!mediaId) return;
+    const running = !['done', 'failed', 'cancelled'].includes(task.state);
+    transcribing = [...transcribing.filter((id) => id !== mediaId), ...(running ? [mediaId] : [])];
+    if (task.state === 'failed') error = task.error ?? 'Transcription failed.';
+  }
+
+  async function transcribe(mediaId: string) {
+    error = null;
+    transcribing = [...transcribing, mediaId];
+    try {
+      await engine.transcribe(mediaId);
+    } catch (e) {
+      transcribing = transcribing.filter((id) => id !== mediaId);
+      error = engineError(e);
+    }
+  }
+
+  function seekWord(index: number) {
+    const placement = words[index]?.placements[0];
+    if (placement) session.seek(placement.start);
+  }
+
+  function goToMatch(by: number) {
+    if (!matches.length) return;
+    step = (step + by + matches.length) % matches.length;
+    seekWord(matches[step].from);
+  }
+
+  function markRange() {
+    if (!cuts.length) return;
+    session.range = { start: cuts[0].start, end: cuts.at(-1)!.end };
+    session.seek(cuts[0].start);
+  }
+
+  async function cut() {
+    const version = session.timeline?.version;
+    if (!selection || !cuts.length || !version || busy) return;
+    busy = true;
+    error = null;
+    const description = cutDescription(words, selection.from, selection.to);
+    try {
+      await applyCut(engine, session.projectId, version, cuts, description);
+      selection = null;
+      session.range = null;
+    } catch (e) {
+      error = engineError(e);
+    } finally {
+      await session.refresh();
+      busy = false;
+    }
+  }
 </script>
 
-<section aria-label="Transcript" class="h-full p-2 text-meta text-fg-3">
-  Transcript of {session.sourceMediaId ?? 'the cut'}
+<section aria-label="Transcript" class="flex h-full min-h-0 flex-col gap-2 p-2">
+  <header class="flex flex-wrap items-center gap-2">
+    <select
+      class="select min-w-0 flex-1"
+      aria-label="Words of"
+      value={source?.id ?? ''}
+      onchange={(e) => {
+        view = e.currentTarget.value;
+        step = 0;
+      }}
+    >
+      <option value="">The video</option>
+      {#each recordings as asset (asset.id)}
+        <option value={asset.id}>{asset.name}</option>
+      {/each}
+    </select>
+    <div class="flex min-w-0 flex-1 items-center gap-1">
+      <input
+        type="search"
+        class="input"
+        aria-label="Search the transcript"
+        placeholder="Search"
+        bind:value={query}
+        oninput={() => (step = 0)}
+        onkeydown={(e) => {
+          if (e.key !== 'Enter' || e.isComposing) return;
+          e.preventDefault();
+          goToMatch(e.shiftKey ? -1 : 1);
+        }}
+      />
+      {#if query.trim()}
+        <span class="text-caption whitespace-nowrap text-fg-3 tabular-nums" role="status">
+          {matches.length ? `${hit + 1} of ${matches.length}` : 'No matches'}
+        </span>
+        <button
+          type="button"
+          class="btn-sm btn-icon btn-ghost"
+          aria-label="Previous match"
+          disabled={!matches.length}
+          onclick={() => goToMatch(-1)}
+        >
+          <Icon name="chevron-left" size={14} />
+        </button>
+        <button
+          type="button"
+          class="btn-sm btn-icon btn-ghost"
+          aria-label="Next match"
+          disabled={!matches.length}
+          onclick={() => goToMatch(1)}
+        >
+          <Icon name="chevron-right" size={14} />
+        </button>
+      {/if}
+    </div>
+  </header>
+
+  {#if error}<p class="text-meta text-danger-text" role="alert">{error}</p>{/if}
+  {#each [...store.errors].filter(([id]) => names.has(id)) as [id, message] (id)}
+    <p class="text-meta text-danger-text" role="alert">{names.get(id)}: {message}</p>
+  {/each}
+
+  <div class="min-h-0 flex-1 overflow-y-auto">
+    {#if words.length}
+      <TranscriptWords
+        paragraphs={reading}
+        {names}
+        {selection}
+        {current}
+        follow={session.playing}
+        {matches}
+        {hit}
+        {extending}
+        onselect={(next) => (selection = next)}
+        onseek={seekWord}
+        oncut={() => void cut()}
+      />
+    {:else if store.loading}
+      <p class="text-meta text-fg-3" role="status">Loading the transcript</p>
+    {:else if !untranscribed.length}
+      <EmptyState
+        icon="audio-lines"
+        title="No words to show"
+        description="Add footage with speech and its words appear here."
+      />
+    {/if}
+
+    {#if untranscribed.length}
+      <ul class="mt-2 flex flex-col gap-1">
+        {#each untranscribed as asset (asset.id)}
+          <li class="flex items-center gap-2">
+            <span class="min-w-0 flex-1 truncate text-meta text-fg-2">{asset.name}</span>
+            {#if transcribing.includes(asset.id)}
+              <span class="chip chip-accent">Transcribing</span>
+            {:else}
+              <button type="button" class="btn-sm" onclick={() => void transcribe(asset.id)}>
+                <Icon name="audio-lines" size={14} /> Transcribe
+              </button>
+            {/if}
+          </li>
+        {/each}
+      </ul>
+    {/if}
+  </div>
+
+  {#if selection}
+    <div class="flex flex-wrap items-center gap-2" role="toolbar" aria-label="Chosen words">
+      <span class="text-meta text-fg-2">{plural(chosen, 'word')}</span>
+      <button
+        type="button"
+        class="btn-sm btn-primary"
+        disabled={busy || !cuts.length}
+        onclick={() => void cut()}
+      >
+        <Icon name="scissors" size={14} />
+        {busy ? 'Cutting' : 'Cut'}
+      </button>
+      <button type="button" class="btn-sm" disabled={!cuts.length} onclick={markRange}>
+        <Icon name="crosshair" size={14} /> Mark range
+      </button>
+      <button
+        type="button"
+        class="btn-sm"
+        aria-pressed={extending}
+        onclick={() => (extending = !extending)}
+      >
+        Extend
+      </button>
+      <button
+        type="button"
+        class="btn-sm btn-ghost btn-icon"
+        aria-label="Clear the chosen words"
+        onclick={() => (selection = null)}
+      >
+        <Icon name="x" size={14} />
+      </button>
+    </div>
+  {/if}
 </section>

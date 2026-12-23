@@ -1,0 +1,138 @@
+// @vitest-environment jsdom
+import { flushSync } from 'svelte';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { mountUi } from '#lib/test/mountUi.js';
+import ChatPanel from './ChatPanel.svelte';
+
+const mocks = vi.hoisted(() => {
+  const human = { type: 'human', id: 'usr_1', name: 'Sam' };
+  const task = {
+    id: 'tsk_1',
+    projectId: 'prj_1',
+    kind: 'edit',
+    agent: 'claude',
+    instruction: 'Cut the <b>intro</b>',
+    context: {},
+    state: 'waiting_for_user',
+    createdBy: human,
+    changeIds: [],
+    question: 'Which take?',
+    questionChoices: ['First', 'Second'],
+    createdAt: '2026-12-22T10:00:00.000Z',
+  };
+  return {
+    task,
+    engine: {
+      tasks: vi.fn(async () => ({ tasks: [task], conversation: {} })),
+      changes: vi.fn(async () => ({ changes: [] })),
+      hosts: vi.fn(async () => ({
+        hosts: [
+          {
+            id: 'hst_1',
+            online: true,
+            agents: [{ id: 'claude', installed: true, loggedIn: true, models: ['opus'] }],
+          },
+        ],
+      })),
+      skills: vi.fn(async () => ({
+        skills: [
+          {
+            id: 'skl_1',
+            name: 'captions',
+            description: 'Add captions',
+            enabled: true,
+            content: '',
+          },
+        ],
+      })),
+      answerTask: vi.fn(async () => ({ task: { ...task, state: 'queued', question: null } })),
+      createTask: vi.fn(async () => ({
+        task: { ...task, id: 'tsk_2', state: 'queued', question: null, instruction: 'new' },
+      })),
+    },
+    session: {
+      projectId: 'prj_1',
+      project: { id: 'prj_1', branch: 'main', media: [] },
+      timeline: { version: 'ver_1', tracks: [] },
+      playhead: 4,
+      range: null,
+      selectedClipIds: [],
+    },
+  };
+});
+
+vi.mock('#lib/editor/session.svelte.js', () => ({ editorSession: () => mocks.session }));
+vi.mock('#lib/engine/client.js', () => ({
+  engine: mocks.engine,
+  engineError: (e: Error) => e.message,
+}));
+vi.mock('#lib/engine/events.svelte.js', () => ({
+  engineEvents: { subscribe: () => () => {}, on: () => () => {} },
+}));
+
+async function open() {
+  const target = mountUi(ChatPanel as never);
+  await vi.waitFor(() => expect(target.textContent).toContain('Which take?'));
+  return target;
+}
+
+function type(target: HTMLElement, text: string) {
+  const box = target.querySelector('textarea')!;
+  box.dispatchEvent(new FocusEvent('focus'));
+  box.value = text;
+  box.setSelectionRange(text.length, text.length);
+  box.dispatchEvent(new Event('input', { bubbles: true }));
+  flushSync();
+  return box;
+}
+
+const button = (target: HTMLElement, label: string) =>
+  [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === label)!;
+
+describe('ChatPanel', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('shows the thread, its words as text, and answers with a choice', async () => {
+    const target = await open();
+    expect(target.textContent).toContain('Cut the <b>intro</b>');
+    expect(target.querySelector('li b')).toBeNull();
+    button(target, 'Second').click();
+    await vi.waitFor(() => expect(mocks.engine.answerTask).toHaveBeenCalled());
+    expect(mocks.engine.answerTask).toHaveBeenCalledWith('tsk_1', 'Second', undefined, undefined, {
+      expectedQuestion: { question: 'Which take?', questionAt: undefined },
+    });
+  });
+
+  it('completes a skill and sends it with its id, the playhead and the version', async () => {
+    const target = await open();
+    button(target, 'New').click();
+    await vi.waitFor(() => expect(target.textContent).toContain('Ask for an edit'));
+    const box = type(target, '/cap');
+    expect(target.querySelector('[role="option"]')?.textContent).toContain('/captions');
+    box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await vi.waitFor(() => expect(box.value).toBe('/captions '));
+    box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await vi.waitFor(() => expect(mocks.engine.createTask).toHaveBeenCalled());
+    expect(mocks.engine.createTask).toHaveBeenCalledWith('prj_1', {
+      kind: 'edit',
+      agent: 'claude',
+      model: 'opus',
+      instruction: '/captions',
+      context: { skillIds: ['skl_1'], version: 'ver_1', time: 4 },
+    });
+    await vi.waitFor(() => expect(box.value).toBe(''));
+  });
+
+  it('keeps the draft and says why a command cannot be sent', async () => {
+    const target = await open();
+    button(target, 'New').click();
+    flushSync();
+    const box = type(target, '/nothing here');
+    box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await vi.waitFor(() =>
+      expect(target.textContent).toContain('No enabled skill named /nothing.')
+    );
+    expect(box.value).toBe('/nothing here');
+    expect(mocks.engine.createTask).not.toHaveBeenCalled();
+  });
+});

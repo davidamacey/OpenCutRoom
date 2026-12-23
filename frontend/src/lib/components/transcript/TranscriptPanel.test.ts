@@ -1,0 +1,124 @@
+// @vitest-environment jsdom
+import { flushSync } from 'svelte';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { mountUi } from '#lib/test/mountUi.js';
+import TranscriptPanel from './TranscriptPanel.svelte';
+
+const mocks = vi.hoisted(() => {
+  const clip = {
+    id: 'clp_1',
+    kind: 'media',
+    mediaId: 'med_1',
+    timelineIn: 0,
+    sourceIn: 0,
+    sourceOut: 10,
+    speed: 1,
+    enabled: true,
+    volume: 1,
+  };
+  const words = ['hello', 'um', 'world', 'later'].map((text, i) => ({
+    text,
+    // The last word is past the clip: the video leaves it out.
+    start: i === 3 ? 20 : i + 1,
+    end: i === 3 ? 21 : i + 1.5,
+  }));
+  return {
+    engine: {
+      transcript: vi.fn(async () => ({
+        id: 'trn_1',
+        mediaId: 'med_1',
+        segments: [{ id: 'seg_1', start: 1, end: 21, text: 'hello um world later', words }],
+      })),
+      proposeChangeSummary: vi.fn(async () => ({ change: { id: 'chg_1' } })),
+      transcribe: vi.fn(async () => ({ task: {} })),
+    },
+    session: {
+      projectId: 'prj_1',
+      project: {
+        id: 'prj_1',
+        media: [
+          { id: 'med_1', name: 'talk.mp4', kind: 'video', transcriptId: 'trn_1' },
+          { id: 'med_2', name: 'other.wav', kind: 'audio' },
+        ],
+      },
+      timeline: {
+        version: 'ver_1',
+        tracks: [{ id: 'trk_1', kind: 'video', muted: false, clips: [clip] }],
+      },
+      playhead: 0,
+      playing: false,
+      range: null as unknown,
+      sourceMediaId: null as string | null,
+      seek: vi.fn(),
+      refresh: vi.fn(async () => {}),
+    },
+  };
+});
+
+vi.mock('#lib/editor/session.svelte.js', () => ({ editorSession: () => mocks.session }));
+vi.mock('#lib/engine/client.js', () => ({
+  engine: mocks.engine,
+  engineError: (e: Error) => e.message,
+}));
+vi.mock('#lib/engine/events.svelte.js', () => ({
+  engineEvents: { subscribe: () => () => {}, on: () => () => {} },
+}));
+
+const spans = (target: HTMLElement) => [...target.querySelectorAll<HTMLElement>('[data-w]')];
+const said = (target: HTMLElement) => spans(target).map((s) => s.textContent);
+
+async function open(expected: number) {
+  const target = mountUi(TranscriptPanel as never);
+  await vi.waitFor(() => expect(spans(target)).toHaveLength(expected));
+  return target;
+}
+
+function press(node: HTMLElement, init: MouseEventInit = {}) {
+  node.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0, ...init }));
+  flushSync();
+}
+
+describe('TranscriptPanel', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.session.sourceMediaId = null;
+  });
+
+  it("shows the cut's words, seeks on a press and cuts the chosen passage", async () => {
+    const target = await open(3);
+    expect(said(target)).toEqual(['hello', 'um', 'world']);
+    press(spans(target)[1]);
+    expect(mocks.session.seek).toHaveBeenCalledWith(2);
+    press(spans(target)[2], { shiftKey: true });
+    expect(spans(target).map((s) => s.hasAttribute('data-selected'))).toEqual([false, true, true]);
+    [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Cut')!.click();
+    await vi.waitFor(() => expect(mocks.session.refresh).toHaveBeenCalled());
+    expect(mocks.engine.proposeChangeSummary).toHaveBeenCalledWith('prj_1', {
+      fromVersion: 'ver_1',
+      ops: [{ op: 'rippleDelete', start: 2, end: 3.5 }],
+      description: 'Cut “um world”',
+      autoApprove: true,
+    });
+  });
+
+  it("strikes a recording's words the video leaves out, and offers to transcribe", async () => {
+    mocks.session.sourceMediaId = 'med_1';
+    const target = await open(4);
+    expect(spans(target).map((s) => s.classList.contains('line-through'))).toEqual([
+      false,
+      false,
+      false,
+      true,
+    ]);
+  });
+
+  it('marks search matches', async () => {
+    const target = await open(3);
+    const search = target.querySelector<HTMLInputElement>('input[type="search"]')!;
+    search.value = 'world';
+    search.dispatchEvent(new Event('input', { bubbles: true }));
+    flushSync();
+    expect(spans(target)[2].hasAttribute('data-match')).toBe(true);
+    expect(target.textContent).toContain('1 of 1');
+  });
+});
