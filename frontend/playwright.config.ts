@@ -1,44 +1,42 @@
 /**
- * End-to-end tests against a running stack: `BASE_URL=http://localhost:5473 npm run test:e2e`.
- * Screenshots, traces and the report go to e2e/.artifacts/ (git-ignored).
- * `E2E_CHANNEL=chrome` uses an installed Chrome instead of `npx playwright install chromium`.
+ * End-to-end tests against a running stack. `scripts/e2e.sh` starts a throwaway one, runs these and removes it;
+ * against a stack of your own: `BASE_URL=... E2E_PASSWORD=... npm run test:e2e` (it needs e2e/fixtures in its media
+ * folder). Screenshots, traces and the report go to e2e/.artifacts/ (git-ignored).
+ * The specs that need a language model or Hearth run only when E2E_ASSISTANT=1 or E2E_HEARTH=1.
  * https://playwright.dev/docs/test-configuration
  */
 import { defineConfig, devices } from '@playwright/test';
+import { AUTH_FILE, stack } from './e2e/support/env';
 
 export default defineConfig({
   testDir: 'e2e',
   outputDir: 'e2e/.artifacts/results',
   reporter: [['list'], ['html', { outputFolder: 'e2e/.artifacts/report', open: 'never' }]],
-  // One GPU worker runs one job at a time, so the tests run one at a time too.
+  // One stack, one render at a time, and specs that change its settings: the tests run one at a time.
   workers: 1,
-  // A cold model load is part of a job.
-  timeout: 15 * 60_000,
+  timeout: 3 * 60_000,
   expect: { timeout: 20_000 },
   use: {
-    baseURL: process.env.BASE_URL ?? 'http://localhost:5473',
+    baseURL: process.env.BASE_URL ?? 'http://localhost:5673',
+    // `E2E_CHANNEL=chrome` uses an installed Chrome instead of `npx playwright install chromium`.
     channel: process.env.E2E_CHANNEL,
     trace: 'retain-on-failure',
+    screenshot: 'only-on-failure',
   },
   projects: [
+    { name: 'setup', testMatch: /auth\.setup\.ts/ },
     {
       name: 'desktop',
-      testIgnore: /safari\.spec\.ts/,
+      dependencies: ['setup'],
+      testIgnore: [
+        ...(stack.assistant ? [] : [/live-assistant\.spec\.ts/]),
+        ...(stack.hearth ? [] : [/live-hearth\.spec\.ts/]),
+      ],
       use: {
         ...devices['Desktop Chrome'],
         viewport: { width: 1440, height: 900 },
-        permissions: ['microphone'],
-        // A synthetic microphone for the recording flow.
-        launchOptions: {
-          args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'],
-        },
+        storageState: AUTH_FILE,
       },
-    },
-    {
-      // `npx playwright install webkit`
-      name: 'safari',
-      testMatch: /safari\.spec\.ts/,
-      use: { ...devices['Desktop Safari'], channel: undefined },
     },
   ],
 });

@@ -1,0 +1,6 @@
+[
+  {
+    "pattern": "^requestfailed (fetch|xhr|image|media) GET \\S+ net::ERR_ABORTED$",
+    "reason": "The page cancels reads it no longer needs: a redrawn timeline drops its thumbnail requests, the player drops a range on a seek, and leaving a page drops what was loading. A save (any other method) that is aborted still fails the test."
+  }
+]

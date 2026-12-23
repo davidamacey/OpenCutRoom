@@ -1,0 +1,5 @@
+# The one e2e spec was split into one file per area.
+frontend/e2e/editor.spec.ts::plays the sample cut and steps through it	frontend/e2e/projects.spec.ts::the sample project plays and steps through its cut
+frontend/e2e/editor.spec.ts::stacks the panels without scrolling sideways	frontend/e2e/layout.spec.ts::no page scrolls sideways at a phone width of 430 px
+frontend/e2e/editor.spec.ts::fills the window: the picture and the timeline get real room, and the page does not scroll	frontend/e2e/layout.spec.ts::at 1440x900 the picture and the timeline get real room, and the page does not scroll
+frontend/e2e/editor.spec.ts::a new project gets a timeline with tracks to place the first clip on	frontend/e2e/projects.spec.ts::a new project gets a timeline, takes files from this computer and the server, and is deleted

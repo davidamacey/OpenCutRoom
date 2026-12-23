@@ -1,0 +1,13 @@
+/** Signs in once for every test, and says which live specs this run leaves out. */
+import { test as setup } from '@playwright/test';
+import { signIn } from './support/auth';
+import { AUTH_FILE, stack } from './support/env';
+
+setup('sign in once for every test', async ({ page }) => {
+  await signIn(page);
+  await page.context().storageState({ path: AUTH_FILE });
+  if (!stack.assistant) {
+    console.log('not run: live-assistant.spec.ts needs a language model (E2E_ASSISTANT=1)');
+  }
+  if (!stack.hearth) console.log('not run: live-hearth.spec.ts needs Hearth (E2E_HEARTH=1)');
+});
