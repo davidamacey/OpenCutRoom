@@ -191,8 +191,6 @@ Invoke-Native 'node.exe' @("$repo\apps\desktop\scripts\bundle-node.mjs", $resour
 Copy-Folder "$scarlet\skills" "$resources\scarlet\skills"
 Copy-Folder "$scarlet\samples\first-project" "$resources\scarlet\samples\first-project"
 Copy-Folder "$repo\skills" "$resources\skills"
-Copy-Item -LiteralPath "$repo\NOTICE" -Destination "$resources\licenses\NOTICE"
-Copy-Item -LiteralPath "$scarlet\LICENSE" -Destination "$resources\licenses\scarlet.txt"
 # The engine looks for these two beside itself.
 Copy-Folder "$scarlet\build\uhm-runtime" "$resources\bin\uhm-runtime"
 Copy-Folder "$scarlet\build\speaker-runtime" "$resources\bin\speaker-runtime"
@@ -245,8 +243,16 @@ if ($SpeakerGpu) {
     Copy-Item -Path "$scarletBin\speaker-gpu\*" -Destination "$resources\bin\speaker-gpu" -Recurse
 }
 
+Write-Step 'licences: LICENSE, NOTICE and the notices of everything the package carries, checked against deny.toml'
+# The same script as on Linux and macOS, run by Git for Windows' bash (git is required above), with forward slashes.
+$bash = Join-Path (Split-Path -Parent (Split-Path -Parent (Get-Command git.exe).Source)) 'bin\bash.exe'
+if (-not (Test-Path -LiteralPath $bash)) { throw "no bash.exe beside git.exe (expected $bash)" }
+Invoke-Native $bash @("$repo\scripts\licenses\third_party.sh".Replace('\', '/'), 'desktop',
+    "$resources\licenses".Replace('\', '/'), $triple, "$sidecars\cutroom-node-$triple.exe".Replace('\', '/'))
+
 foreach ($file in @('page\index.html', 'mcp\dist\index.js', 'mcp\dist\scarlet-artifacts.exe',
-        'scarlet\apps\agent\dist\cli.js', 'chrome-headless-shell\chrome-headless-shell.exe')) {
+        'scarlet\apps\agent\dist\cli.js', 'chrome-headless-shell\chrome-headless-shell.exe', 'licenses\LICENSE',
+        'licenses\NOTICE', 'licenses\index.json')) {
     Assert-Filled "$resources\$file"
 }
 if ($Stage) {
