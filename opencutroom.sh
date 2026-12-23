@@ -16,6 +16,8 @@ SERVICE=app
 BACKUP_EXCLUDES=(--exclude=./tmp --exclude=./home/.cache '--exclude=./.restore-*')
 # The app was running before stop_app and has not been started again.
 RESUME_APP=false
+# A half-written file, removed on the way out.
+PARTIAL_FILE=""
 
 usage() {
     cat << 'END'
@@ -118,7 +120,7 @@ stop_app() {
     local state
     state="$(app_state)"
     [[ "$state" != running* ]] || RESUME_APP=true
-    trap resume_app EXIT
+    trap on_exit EXIT
     trap 'exit 130' INT
     trap 'exit 143' TERM
     trap 'exit 129' HUP
@@ -129,6 +131,11 @@ resume_app() {
     [[ "$RESUME_APP" == true ]] || return 0
     RESUME_APP=false
     start
+}
+
+on_exit() {
+    [[ -z "$PARTIAL_FILE" ]] || rm -f "$PARTIAL_FILE"
+    resume_app
 }
 
 # data_dir: CUTROOM_DATA_DIR from .env, which must name an existing folder.
@@ -148,24 +155,21 @@ in_container() {
 backup() {
     require_env
     data_dir > /dev/null
-    local was_running=false file
-    [[ "$(app_state)" != running* ]] || was_running=true
+    local file
     mkdir -p backups
     chmod 700 backups
     file="backups/opencutroom_$(date +%Y%m%d_%H%M%S)"
-    docker compose stop "$SERVICE"
-    if ! in_container tar -C /data "${BACKUP_EXCLUDES[@]}" -czf - . > "$file.tar.gz.part"; then
-        rm -f "$file.tar.gz.part"
-        [[ "$was_running" != true ]] || start
-        die "the backup failed; nothing was written"
-    fi
-    mv "$file.tar.gz.part" "$file.tar.gz"
+    PARTIAL_FILE="$file.tar.gz.part"
+    stop_app
+    in_container tar -C /data "${BACKUP_EXCLUDES[@]}" -czf - . > "$PARTIAL_FILE" \
+        || die "the backup failed; nothing was written"
+    mv "$PARTIAL_FILE" "$file.tar.gz"
     (
         umask 077
         cp .env "$file.env"
     )
     log_success "Backup written to $file.tar.gz, with .env as $file.env (it holds the password: keep both private)"
-    [[ "$was_running" != true ]] || start
+    resume_app
 }
 
 # replace_data DIR: never runs on the host; restore sends its text into the container. The archive on stdin is unpacked

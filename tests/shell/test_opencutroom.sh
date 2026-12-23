@@ -152,6 +152,24 @@ run DOCKER_PS="app running healthy" DOCKER_RUN_FAIL=1 -- backup
 check "a failed backup fails" 1 "$status"
 check "and leaves no archive" "" "$(ls "$project"/backups/ 2> /dev/null || true)"
 check "and starts the app again" "compose up -d --wait --wait-timeout 300" "$(tail -n1 <<< "$calls")"
+
+# Whatever ends a backup after the stop, the app is started again and no half archive stays.
+mkdir -p "$tmp/host-bin"
+printf '#!/bin/bash\n[[ -z "${CP_FAIL:-}" ]] || exit 1\nexec %q "$@"\n' "$(command -v cp)" > "$tmp/host-bin/cp"
+chmod +x "$tmp/host-bin/cp"
+rm -rf "$project/backups"
+run DOCKER_PS="app running healthy" CP_FAIL=1 PATH="$tmp/host-bin:$PATH" -- backup
+check "a backup that cannot copy .env fails" 1 "$status"
+check "and starts the app again" "compose up -d --wait --wait-timeout 300" "$(tail -n1 <<< "$calls")"
+rm -rf "$project/backups" "$tmp/data"
+mkdir -p "$tmp/data"
+run DOCKER_PS="app running healthy" FAKE_DATA="$tmp/data" INTERRUPT=1 -- backup
+check "an interrupted backup fails" 143 "$status"
+check "and starts the app again" "compose up -d --wait --wait-timeout 300" "$(tail -n1 <<< "$calls")"
+check "and leaves no half archive" "" "$(ls "$project"/backups/)"
+rm -rf "$project/backups"
+run DOCKER_PS="app exited" FAKE_DATA="$tmp/data" INTERRUPT=1 -- backup
+check "an interrupted backup leaves a stopped app stopped" "" "$(grep 'compose up' <<< "$calls" || true)"
 run CUTROOM_DATA_DIR="$tmp/none" -- backup
 check "a missing data folder is refused" 1 "$status"
 
