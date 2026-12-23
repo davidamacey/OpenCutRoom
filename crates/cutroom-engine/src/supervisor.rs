@@ -250,8 +250,9 @@ async fn run_once(launch: &EngineLaunch, status: &watch::Sender<EngineStatus>, s
             process::stop(&mut child, stdin, launch.stop_grace, "engine").await;
             return RunEnd::Failed(format!("the ready line did not parse: {e}"));
         }
+        // Its output closed with no ready line. It has usually exited; one still running will never be ready.
         Ok(Err(_)) => {
-            let exit = child.wait().await.ok();
+            let exit = process::stop(&mut child, stdin, launch.stop_grace, "engine").await;
             return exited(exit, " before it was ready");
         }
         Err(_) => {
@@ -384,5 +385,39 @@ echo stdin > "$MARK"
         let (engine, task) = spawn(launch(dir.path(), "exit 78\n"), CancellationToken::new());
         tokio::time::timeout(Duration::from_secs(10), task).await.unwrap().unwrap();
         assert!(matches!(engine.status(), EngineStatus::Stopped { reason } if reason.contains("78")));
+    }
+
+    /// Prints one 64 KiB line before the ready line. Like Node, it ignores SIGPIPE.
+    const LOUD_ENGINE: &str = r#"
+trap '' PIPE
+head -c 65536 /dev/zero | tr '\0' x
+echo
+echo 'SCARLET_READY {"port":4567,"editorToken":"t"}'
+cat > /dev/null
+"#;
+
+    #[tokio::test]
+    async fn an_overlong_line_does_not_hide_the_ready_line() {
+        let dir = tempfile::tempdir().unwrap();
+        let shutdown = CancellationToken::new();
+        let (engine, task) = spawn(launch(dir.path(), LOUD_ENGINE), shutdown.clone());
+        let ready = engine.wait_ready(Duration::from_secs(5)).await;
+        assert_eq!(ready.map(|r| r.port), Some(4567), "{:?}", engine.status());
+        shutdown.cancel();
+        task.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn an_engine_that_closes_its_output_before_ready_is_not_waited_on() {
+        let dir = tempfile::tempdir().unwrap();
+        let shutdown = CancellationToken::new();
+        let mut launch = launch(dir.path(), "exec >&-\nexec sleep 30\n");
+        launch.stop_grace = Duration::from_millis(300);
+        let (engine, task) = spawn(launch, shutdown.clone());
+        let mut rx = engine.subscribe();
+        let restarting = rx.wait_for(|s| matches!(s, EngineStatus::Restarting { .. }));
+        assert!(tokio::time::timeout(Duration::from_secs(5), restarting).await.is_ok(), "{:?}", engine.status());
+        shutdown.cancel();
+        task.await.unwrap();
     }
 }
