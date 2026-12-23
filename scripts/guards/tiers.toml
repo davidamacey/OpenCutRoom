@@ -15,3 +15,10 @@ runs = "scripts/e2e.sh"
 needs = ["Docker", "frontend npm install", "Playwright Chromium (npx playwright install chromium)", "ffprobe (optional: MP4 length)", "a model key and Hearth for the live specs"]
 paths = ["frontend/e2e/**"]
 markers = []
+
+[tier.release]
+description = "The release round: the hooks of both stages, the builds, the image checks, the stack, e2e and a fresh install, on one pinned commit. Pending its first wave run."
+runs = "scripts/test/round.sh --expect-head <sha> (ROUND_DESKTOP=1 adds the desktop packages)"
+needs = ["docker", "trivy", "engine/prepare.sh run once", ".venv", "ports 5673, 5674 and 6673 free"]
+paths = ["scripts/test/**"]
+markers = []
