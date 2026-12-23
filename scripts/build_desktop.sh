@@ -13,6 +13,7 @@
 # macOS signing is ad hoc unless these are set (https://v2.tauri.app/distribute/sign/macos/):
 #   APPLE_SIGNING_IDENTITY                     a "Developer ID Application" identity: sign with it
 #   APPLE_ID, APPLE_PASSWORD, APPLE_TEAM_ID    and notarise the app and the dmg
+# Both are tried before the long build: a throwaway program is signed, and Apple is asked for the notary history.
 # Run a signed build from a terminal at the Mac: over SSH the login keychain is locked.
 # The Rust build folder is CARGO_TARGET_DIR (default .claude/tmp/cargo-target/desktop); CARGO_BUILD_JOBS defaults to 4.
 set -euo pipefail
@@ -52,7 +53,7 @@ esac
 
 tools=(node npm npx cargo rustc cmake unzip curl)
 [[ $platform == linux ]] && tools+=(docker ffmpeg ffprobe sha256sum)
-[[ $platform == macos ]] && tools+=(otool xcrun codesign shasum)
+[[ $platform == macos ]] && tools+=(otool xcrun codesign spctl shasum)
 for tool in "${tools[@]}"; do
     command -v "$tool" > /dev/null 2>&1 || die "$tool is not installed"
 done
@@ -64,8 +65,10 @@ if [[ $stage_only == 0 && $allow_dirty == 0 && -n $(git -C "$repo" status --porc
     die "tracked files have uncommitted changes; commit them or pass --allow-dirty"
 fi
 
-# macOS: signing is all or nothing, and is tried on a throwaway program before the long build.
+# macOS: signing is all or nothing. It is tried on a throwaway program, and the notary credentials against Apple,
+# before the long build.
 signing=0
+notarise=0
 if [[ $platform == macos ]]; then
     if [[ ${APPLE_SIGNING_IDENTITY:--} == - ]]; then
         # A half-set shell must not sign or notarise part of an ad hoc build.
@@ -75,9 +78,17 @@ if [[ $platform == macos ]]; then
         signing=1
         preflight="$(mktemp -d)"
         cp /usr/bin/true "$preflight/true"
-        codesign --force --timestamp --options runtime --sign "$APPLE_SIGNING_IDENTITY" "$preflight/true" \
-            || die "cannot sign with APPLE_SIGNING_IDENTITY (a locked keychain, over SSH?)"
+        if ! codesign --force --timestamp --options runtime --sign "$APPLE_SIGNING_IDENTITY" "$preflight/true"; then
+            rm -rf "$preflight"
+            die "cannot sign with APPLE_SIGNING_IDENTITY. errSecInternalComponent means the login keychain is locked," \
+                "as it is over SSH: build from a terminal at the Mac"
+        fi
         rm -rf "$preflight"
+        if [[ -n ${APPLE_ID:-} && -n ${APPLE_PASSWORD:-} && -n ${APPLE_TEAM_ID:-} ]]; then
+            notarise=1
+            xcrun notarytool history --apple-id "$APPLE_ID" --password "$APPLE_PASSWORD" --team-id "$APPLE_TEAM_ID" \
+                > /dev/null || die "cannot reach the notary service with APPLE_ID, APPLE_PASSWORD and APPLE_TEAM_ID"
+        fi
     fi
 fi
 
@@ -250,13 +261,15 @@ else
     program="$bundle/macos/OpenCutRoom.app"
     codesign --verify --deep --strict "$program"
     # Tauri notarises the app itself when these are set; it does not notarise the dmg.
-    if [[ $signing == 1 && -n ${APPLE_ID:-} && -n ${APPLE_PASSWORD:-} && -n ${APPLE_TEAM_ID:-} ]]; then
+    if [[ $notarise == 1 ]]; then
         step "notarise the dmg and check both"
         xcrun notarytool submit "${dmgs[0]}" --wait \
             --apple-id "$APPLE_ID" --password "$APPLE_PASSWORD" --team-id "$APPLE_TEAM_ID"
         xcrun stapler staple "${dmgs[0]}"
         xcrun stapler validate "${dmgs[0]}"
         xcrun stapler validate "$program"
+        codesign --verify --deep --strict "${dmgs[0]}"
+        spctl -a -vv -t install "${dmgs[0]}"
         spctl --assess --type execute --verbose=2 "$program"
     else
         echo "NOT notarised: a downloaded copy of this dmg is blocked by macOS. For testing only."
