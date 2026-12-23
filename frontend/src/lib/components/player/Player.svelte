@@ -1,0 +1,150 @@
+<!--
+  The programme monitor: the working cut played by Scarlet's stream player, with the transport. Before/After and the
+  source monitor lie over it.
+-->
+<script lang="ts">
+  import { untrack } from 'svelte';
+  import ErrorState from '#lib/components/ui/ErrorState.svelte';
+  import Icon from '#lib/components/ui/Icon.svelte';
+  import CompareMonitor from '#lib/components/review/CompareMonitor.svelte';
+  import { editorSession } from '#lib/editor/session.svelte.js';
+  import { typingTarget } from '#lib/keys.js';
+  import { PlayerController } from '#lib/player/controller.svelte.js';
+  import { spaceIsTaken } from '#lib/player/space.js';
+  import { timecode } from '#lib/player/timecode.js';
+  import { reviewState } from '#lib/review/review.svelte.js';
+  import SourceMonitor from './SourceMonitor.svelte';
+
+  const session = editorSession();
+  const review = reviewState();
+  const player = new PlayerController(session);
+  let video = $state<HTMLVideoElement>();
+
+  /** Changes when the picture does: a new version or a new format. */
+  const streamKey = $derived.by(() => {
+    const { project, timeline, playbackWindows } = session;
+    if (!project || !timeline) return '';
+    const { fps, width, height } = project.settings;
+    return `${timeline.version}/${fps}/${width}x${height}/${playbackWindows}`;
+  });
+  const covered = $derived(review.comparison !== null || session.sourceMediaId !== null);
+
+  $effect(() => {
+    if (video) return player.attach(video);
+  });
+  $effect(() => {
+    if (video && streamKey) untrack(() => player.load());
+  });
+  $effect(() => {
+    if (covered) untrack(() => player.pause());
+  });
+
+  function onkeydown(e: KeyboardEvent) {
+    if (covered || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (typingTarget(e.target)) return;
+    const key = e.key.toLowerCase();
+    if (key === ' ') {
+      if (spaceIsTaken(e.target)) return;
+      if (!e.repeat) player.toggle();
+    } else if (key === 'j' || key === 'k' || key === 'l') {
+      if (!e.repeat) player.press(key);
+    } else if (key === 'arrowleft' || key === 'arrowright') {
+      const direction = key === 'arrowleft' ? -1 : 1;
+      if (e.shiftKey) player.seek(session.playhead + direction);
+      else player.step(direction);
+    } else if (key === 'home') player.seek(0);
+    else if (key === 'end') player.seek(player.duration);
+    else return;
+    e.preventDefault();
+  }
+</script>
+
+<svelte:window {onkeydown} />
+
+<section aria-label="Player" class="flex min-h-0 flex-col">
+  <div class="relative aspect-video min-h-0 bg-black lg:aspect-auto lg:flex-1">
+    <video
+      bind:this={video}
+      class="absolute inset-0 size-full object-contain"
+      playsinline
+      preload="auto"
+      aria-label="The cut"
+      onclick={() => player.toggle()}
+    >
+      <track kind="captions" />
+    </video>
+    {#if player.error}
+      <div class="absolute inset-0 flex items-center justify-center bg-black/75 p-4">
+        <ErrorState message={player.error} onretry={() => player.load()} />
+      </div>
+    {:else if session.timeline && !player.duration}
+      <p
+        class="absolute inset-0 flex items-center justify-center p-4 text-center text-body text-fg-2"
+      >
+        Nothing in the cut yet. Add media, then ask the assistant for a first cut.
+      </p>
+    {/if}
+    {#if review.comparison}
+      <CompareMonitor />
+    {:else if session.sourceMediaId}
+      <SourceMonitor mediaId={session.sourceMediaId} />
+    {/if}
+  </div>
+
+  <div class="flex flex-wrap items-center justify-center gap-1 border-b border-line px-2 py-1">
+    <button
+      type="button"
+      class="btn-sm btn-ghost btn-icon"
+      aria-label="Go to start"
+      disabled={covered}
+      onclick={() => player.seek(0)}
+    >
+      <Icon name="skip-back" />
+    </button>
+    <button
+      type="button"
+      class="btn-sm btn-ghost btn-icon"
+      aria-label="Back one frame"
+      disabled={covered}
+      onclick={() => player.step(-1)}
+    >
+      <Icon name="chevron-left" />
+    </button>
+    <button
+      type="button"
+      class="btn-sm btn-icon"
+      aria-label={player.playing ? 'Pause' : 'Play'}
+      disabled={covered || !player.duration}
+      onclick={() => player.toggle()}
+    >
+      <Icon name={player.playing ? 'pause' : 'play'} />
+    </button>
+    <button
+      type="button"
+      class="btn-sm btn-ghost btn-icon"
+      aria-label="Forward one frame"
+      disabled={covered}
+      onclick={() => player.step(1)}
+    >
+      <Icon name="chevron-right" />
+    </button>
+    <button
+      type="button"
+      class="btn-sm btn-ghost btn-icon"
+      aria-label="Go to end"
+      disabled={covered}
+      onclick={() => player.seek(player.duration)}
+    >
+      <Icon name="skip-forward" />
+    </button>
+    <p class="ml-2 font-mono text-meta tabular-nums">
+      <span>{timecode(session.playhead, player.fps)}</span>
+      <span class="text-fg-3">/ {timecode(player.duration, player.fps)}</span>
+    </p>
+    {#if player.shuttle.direction < 0 || player.shuttle.rate > 1}
+      <span class="chip chip-accent">
+        {player.shuttle.direction < 0 ? 'Reverse ' : ''}{player.shuttle.rate}x
+      </span>
+    {/if}
+  </div>
+</section>

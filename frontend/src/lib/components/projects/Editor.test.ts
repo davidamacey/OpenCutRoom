@@ -1,0 +1,100 @@
+// @vitest-environment jsdom
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { flushSync } from 'svelte';
+import { applyOps, emptyTimeline, makeMediaClip } from '@scarlet/timeline';
+import { engine } from '#lib/engine/client.js';
+import { openVersionStream } from '#lib/player/stream.js';
+import { item } from '#lib/review/itemFixture.js';
+import { mountUi } from '#lib/test/mountUi.js';
+import Editor from './Editor.svelte';
+
+// The other panels have their own tests.
+vi.mock('#lib/components/chat/ChatPanel.svelte', () => ({ default: () => {} }));
+vi.mock('#lib/components/timeline/Timeline.svelte', () => ({ default: () => {} }));
+vi.mock('#lib/components/transcript/TranscriptPanel.svelte', () => ({ default: () => {} }));
+vi.mock('#lib/player/stream.js', () => ({ openVersionStream: vi.fn() }));
+vi.mock('#lib/engine/client.js', () => ({
+  engine: {
+    workspace: vi.fn(),
+    workspaceState: vi.fn(),
+    media: vi.fn(),
+    timeline: vi.fn(),
+    keepEdits: vi.fn(),
+    frameUrl: () => '/frame',
+    mediaFileUrl: () => '/source',
+  },
+  engineError: (e: unknown) => (e as Error).message,
+}));
+
+const api = vi.mocked(engine, true);
+const stream = { seek: vi.fn(), sourceTime: () => 0, dispose: vi.fn() };
+
+const before = emptyTimeline('p');
+before.tracks[0]!.clips = [makeMediaClip('m', 0, 60, 0)];
+const head = { ...applyOps(before, [{ op: 'rippleDelete', start: 10, end: 20 }]), version: 'v2' };
+const edit = item({ removed: { start: 10, end: 20 }, at: 10, beforeVersion: 'v1' });
+const media = { id: 'm', kind: 'video', name: 'beach.mp4', path: 'beach.mp4', duration: 60 };
+
+beforeEach(() => {
+  // A socket that never opens.
+  vi.stubGlobal(
+    'WebSocket',
+    class {
+      static OPEN = 1;
+      readyState = 0;
+      send() {}
+      close() {}
+    }
+  );
+  HTMLMediaElement.prototype.play = () => Promise.resolve();
+  HTMLMediaElement.prototype.pause = () => {};
+  vi.mocked(openVersionStream).mockReturnValue(
+    stream as unknown as ReturnType<typeof openVersionStream>
+  );
+  api.workspace.mockResolvedValue({
+    project: {
+      id: 'p',
+      name: 'Holiday',
+      settings: { fps: 30, width: 1920, height: 1080 },
+      media: [media],
+    },
+    timeline: head,
+  } as never);
+  api.workspaceState.mockResolvedValue({ edits: { items: [edit], total: 1 } } as never);
+  api.media.mockResolvedValue({ media: [media] } as never);
+  api.timeline.mockImplementation(((_: string, version: string) =>
+    Promise.resolve({ timeline: version === 'v1' ? before : head })) as never);
+});
+
+const button = (root: HTMLElement, text: string) => {
+  const found = [...root.querySelectorAll('button')].find((b) => b.textContent?.trim() === text);
+  if (!found) throw new Error(`no button ${text}`);
+  return found;
+};
+
+describe('Editor', () => {
+  it('opens the cut, lists the media and the edits, plays Before and keeps', async () => {
+    const root = mountUi(Editor as never, { projectId: 'p' });
+    await vi.waitFor(() => {
+      expect(root.querySelector('h1')?.textContent).toBe('Holiday');
+      expect(root.textContent).toContain('beach.mp4');
+      expect(root.textContent).toContain(edit.label);
+      expect(openVersionStream).toHaveBeenCalledTimes(1);
+    });
+
+    button(root, 'Before').click();
+    await vi.waitFor(() => expect(openVersionStream).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(openVersionStream).mock.calls[1]![1]).toMatchObject({
+      timeline: before,
+      range: { start: 8, end: 23 },
+    });
+    flushSync();
+    expect(root.querySelector('video[aria-label="Before the edit"]')).not.toBeNull();
+
+    button(root, 'Keep').click();
+    await vi.waitFor(() => expect(api.keepEdits).toHaveBeenCalled());
+    await vi.waitFor(() =>
+      expect(root.querySelector('video[aria-label="Before the edit"]')).toBeNull()
+    );
+  });
+});

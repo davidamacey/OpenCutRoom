@@ -2,10 +2,12 @@
 // The page creates one session and puts it in context; panels take it with `editorSession()`.
 import { getContext, setContext } from 'svelte';
 import type { Project, Timeline } from '@scarlet/timeline';
-import { engine } from '#lib/engine/client.js';
+import { coalesce } from '#lib/editor/coalesce.js';
+import { engine, engineError } from '#lib/engine/client.js';
 import { engineEvents } from '#lib/engine/events.svelte.js';
 
 const KEY = Symbol('editor-session');
+const RELOAD_ON = new Set(['project.updated', 'media.updated', 'media.removed']);
 
 export interface TimeRange {
   start: number;
@@ -34,12 +36,13 @@ export class EditorSession {
     this.projectId = projectId;
   }
 
-  /** Load the workspace now and again whenever the engine says the project changed. Returns the stop function. */
+  /** Load the workspace now and again whenever the project or its media changes. Returns the stop function. */
   start(): () => void {
     void this.refresh();
     const release = engineEvents.subscribe(this.projectId);
     const off = engineEvents.on((event) => {
-      if (event.type === 'project.updated' && this.#mine(event)) void this.refresh();
+      // Media events too: a clip's length and sound come from its file, which is still being read after an import.
+      if (RELOAD_ON.has(event.type) && this.#mine(event)) void this.refresh();
     });
     return () => {
       off();
@@ -47,17 +50,18 @@ export class EditorSession {
     };
   }
 
-  async refresh(): Promise<void> {
+  /** Read the workspace again. Calls made while a read runs share one follow-up read. */
+  readonly refresh = coalesce(async () => {
     try {
       const workspace = await engine.workspace(this.projectId);
       this.project = workspace.project as Project;
-      this.timeline = workspace.timeline as Timeline;
+      this.timeline = (workspace.timeline as Timeline | null) ?? null;
       this.playbackWindows = workspace.playbackWindows === true;
       this.error = null;
     } catch (e) {
-      this.error = e instanceof Error ? e.message : String(e);
+      this.error = engineError(e);
     }
-  }
+  });
 
   /** The player registers how to seek; everyone else calls `seek`. */
   onSeek(handler: (time: number) => void): () => void {
