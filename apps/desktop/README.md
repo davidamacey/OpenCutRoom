@@ -2,61 +2,93 @@
 
 The same editor as the web app, in one window on your own computer. `cutroom`'s server runs inside the app on 127.0.0.1 behind a random access token, so there is no login page. Scarlet's engine, Node, the assistant host, `cutroom-mcp`, a headless browser for captions and graphics, and whisper.cpp ship with the app.
 
-Linux (x86_64) is built as a `.deb` and an AppImage. macOS is built as a `.app` and a dmg, on a Mac.
+| System | Packages | Built on |
+| --- | --- | --- |
+| Linux x86_64 | `.deb`, AppImage | Linux |
+| Windows x64 | NSIS installer | Windows |
+| macOS, Apple Silicon or Intel | `.app`, dmg | a Mac of the same kind |
 
 ## Build
 
+Linux and macOS:
+
 ```sh
-scripts/build_desktop.sh           # the whole build
-scripts/build_desktop.sh --stage   # only build and stage the bundled files, for `cargo check` or `tauri dev`
+scripts/build_desktop.sh                # the whole build
+scripts/build_desktop.sh --stage        # only build and stage the bundled files, for `cargo check` or `tauri dev`
 ```
 
-The script builds Scarlet's engine from the pinned tag, builds the page and `cutroom-mcp`, stages everything under `src-tauri/resources/` (and `src-tauri/binaries/` on macOS), then runs `tauri build`. The Rust output goes to `CARGO_TARGET_DIR`, by default `.claude/tmp/cargo-target/desktop` in the repo.
+Windows, in PowerShell 5.1 or later:
 
-Needed on both systems: Rust, Node with npm, cmake, unzip and curl.
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\build_desktop.ps1
+powershell -ExecutionPolicy Bypass -File scripts\build_desktop.ps1 -Stage
+```
 
-- Linux: Docker (the engine is built in `engine/prepare.sh`'s container), ffmpeg, and the [Tauri system libraries](https://v2.tauri.app/start/prerequisites/). A Vulkan SDK (`glslc`) or CUDA toolkit on the build machine adds GPU builds of whisper.cpp.
-- macOS: the Xcode command line tools, pnpm, and Node 24 from nodejs.org. A Homebrew Node can't be turned into the engine's single file.
+Both scripts build Scarlet's engine from the pinned tag, build the page and `cutroom-mcp`, stage everything under `src-tauri/resources/` and `src-tauri/binaries/`, run this crate's tests, then run `tauri build`. The packages are collected in `apps/desktop/dist/`; nothing is published. A build with uncommitted changes needs `--allow-dirty` (`-AllowDirty`). The Rust output goes to `CARGO_TARGET_DIR`, by default `.claude/tmp/cargo-target/desktop` in the repo.
 
-The packages are unsigned (ad hoc on macOS). Signing and notarising are a later step.
+Linux packages need the glibc of the machine that built them, or newer: build on the oldest system you ship to. The script prints the version they need.
+
+Needed on every system: Rust, Node with npm and cmake, plus:
+
+- Linux: unzip, curl, Docker (the engine is built in `engine/prepare.sh`'s container), ffmpeg, and the [Tauri system libraries](https://v2.tauri.app/start/prerequisites/). A Vulkan SDK (`glslc`) or CUDA toolkit on the build machine adds GPU builds of whisper.cpp.
+- Windows: the Visual Studio "Desktop development with C++" workload, git and Node 24. The Vulkan SDK adds a GPU build of whisper.cpp; `-SpeakerGpu` adds a DirectML build of speaker detection.
+- macOS: unzip, curl, the Xcode command line tools and Node 24 from nodejs.org. A Homebrew Node can't be turned into the engine's single file.
+
+## Signing
+
+Linux and Windows packages are unsigned; Windows shows a SmartScreen warning for the installer ("More info", "Run anyway"), and Smart App Control on Windows 11 can block it. macOS packages are signed ad hoc unless these are set when `build_desktop.sh` runs:
+
+| Variable | Effect |
+| --- | --- |
+| `APPLE_SIGNING_IDENTITY` | a "Developer ID Application" identity to sign the app and everything in it with |
+| `APPLE_ID`, `APPLE_PASSWORD`, `APPLE_TEAM_ID` | with the identity, notarise the app and the dmg |
+
+Without all four, the script says the dmg is not notarised: macOS blocks a downloaded copy, so hand it out for testing only. Sign from a terminal at the Mac; over SSH the login keychain is locked. `Entitlements.plist` lets Node and the engine compile JavaScript and use loopback under the hardened runtime. `ChromeEntitlements.plist` is for the headless browser.
 
 ## Install and run
+
+Linux:
 
 ```sh
 sudo apt install ./OpenCutRoom_*_amd64.deb
 ```
 
-The `.deb` pulls in ffmpeg, GStreamer and the other libraries it needs, and installs an AppArmor profile that lets the bundled headless browser use its sandbox on Ubuntu 24.04 and later.
+The `.deb` pulls in ffmpeg, GStreamer and the other libraries it needs, and installs an AppArmor profile that lets the bundled headless browser use its sandbox on Ubuntu 24.04 and later. The AppImage can't install that profile and uses the system's ffmpeg. On a system that restricts user namespaces, captions and motion graphics fail to render in the AppImage; use the `.deb` there.
 
-The AppImage can't install that profile and uses the system's ffmpeg. On a system that restricts user namespaces, captions and motion graphics fail to render in the AppImage; use the `.deb` there.
+Windows: run the installer. It installs for the current user and downloads Microsoft's WebView2 runtime if the computer lacks it. ffmpeg is included.
+
+macOS 13.5 or later: open the dmg and drag the app to Applications. With an ad hoc signature, macOS blocks the first start until you allow the app under System Settings, Privacy & Security.
 
 The assistant needs a sign-in, an API key or a local model, set in Settings. A Claude sign-in made in the app is kept in the app's data folder, apart from the one in your terminal. Claude Code itself is not bundled: install it, and the app finds it on your `PATH` or in the usual user folders.
 
 ## Where things are
 
-| What | Linux | macOS |
-| --- | --- | --- |
-| Database, projects, renders, assistant home | `~/.local/share/org.opencutroom.desktop/` | `~/Library/Application Support/org.opencutroom.desktop/` |
-| Finished films | `~/Videos/OpenCutRoom/` | `~/Movies/OpenCutRoom/` |
-| Final Cut handoff folders | `handoff/` under the films folder | the same |
+| What | Linux | Windows | macOS |
+| --- | --- | --- | --- |
+| Database, projects, renders, assistant home | `~/.local/share/org.opencutroom.desktop/` | `%APPDATA%\org.opencutroom.desktop\` | `~/Library/Application Support/org.opencutroom.desktop/` |
+| Logs (one file a day, seven kept) | `logs/` in the data folder | `%LOCALAPPDATA%\org.opencutroom.desktop\logs\` | `~/Library/Logs/org.opencutroom.desktop/` |
+| Finished films | `~/Videos/OpenCutRoom/` | `%USERPROFILE%\Videos\OpenCutRoom\` | `~/Movies/OpenCutRoom/` |
 
-The file browser shows your home folder and removable drives, read-only.
+Final Cut handoff folders go in `handoff` under the data folder.
+
+The file browser shows your Videos (macOS: Movies), Pictures, Desktop and Downloads folders, read-only, not your whole home folder. To change that, choose "Edit media folders" in the menu, edit the list (one folder a line, for example an external drive) and start the app again.
 
 ## Settings from the environment
 
-Suite addresses and keys are set in the app's Settings. The variables of the web build also work as first values, for example `CUTROOM_OPENPROCESSOR_URL`, `CUTROOM_HEARTH_URL` and `CUTROOM_TRANSCRIBE_URL`. `CUTROOM_DATA`, `CUTROOM_FILMS_DIR`, `CUTROOM_EXPORTS_DIR` and `CUTROOM_MEDIA_ROOTS` move the folders above. `RUST_LOG` sets the log level; the log goes to standard error.
+Suite addresses and keys are set in the app's Settings. The variables of the web build also work as first values, for example `CUTROOM_OPENPROCESSOR_URL`, `CUTROOM_HEARTH_URL` and `CUTROOM_TRANSCRIBE_URL`. `CUTROOM_DATA`, `CUTROOM_FILMS_DIR`, `CUTROOM_EXPORTS_DIR` and `CUTROOM_MEDIA_ROOTS` move the folders above. `RUST_LOG` sets the log level.
 
-Quit from the menu (or close the window): the app stops the engine and the assistant host before it exits.
+Quit from the menu (or close the window): the app stops the engine and the assistant host before it exits. They also end with it if it crashes: on Windows through a job object, on Linux and macOS through a small watcher on the app's process group (not when the app is started from a terminal, where Ctrl+C reaches them anyway).
 
 ## How it fits together
 
 | File in `src-tauri/src/` | Does |
 | --- | --- |
-| `main.rs` | finds the bundled files, restarts itself once with the environment its children need |
+| `main.rs` | finds the bundled files, restarts itself once with the environment its children need, passes transcription calls to `cutroom` |
+| `platform.rs` | everything that differs between Linux, macOS and Windows |
 | `app.rs`, `lifecycle.rs` | the Tauri app; an exit waits for the server to stop |
 | `server.rs`, `net.rs` | `cutroom_server::serve` on loopback with a random token |
 | `window.rs`, `navigation.rs`, `downloads.rs`, `menu.rs` | the window: only the app's own pages, other links in the system browser, saves into Downloads |
-| `settings.rs`, `layout.rs`, `env.rs` | configuration, bundled paths, child environment |
+| `settings.rs`, `layout.rs`, `env.rs`, `logging.rs` | configuration and media folders, bundled paths, child environment, log files and panics |
 
 The window loads the server's page like any browser would and gets no Tauri API.
 
