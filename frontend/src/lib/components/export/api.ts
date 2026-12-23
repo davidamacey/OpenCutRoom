@@ -15,7 +15,7 @@ export const startFilm = (
 
 export const startHandoff = (
   projectId: string,
-  body: { version: string; processed_audio: boolean }
+  body: { version: string; branch?: string; processed_audio: boolean }
 ) => startJob(`${exportsPath(projectId)}/handoff`, body);
 
 const versionFile = (projectId: string, version: string, file: string) =>

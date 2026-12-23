@@ -205,11 +205,13 @@ pub trait ExportEngine: Send + Sync {
     /// Streams `GET /renders/:id/file` into the new file `dest`.
     fn download_render(&self, render_id: &str, dest: &Path) -> impl Future<Output = Result<(), ExportError>> + Send;
 
-    /// `POST /projects/:id/versions/:v/handoff`; `folder` is the path as the Mac will see it.
+    /// `POST /projects/:id/versions/:v/handoff[?branch=]`; `folder` is the path as the Mac will see it, and
+    /// `branch` the mix the timeline files are titled after.
     fn handoff(
         &self,
         project_id: &str,
         version: &str,
+        branch: Option<&str>,
         folder: &str,
         processed_audio: bool,
     ) -> impl Future<Output = Result<HandoffBundle, ExportError>> + Send;

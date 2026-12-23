@@ -87,6 +87,7 @@ impl ExportEngine for EngineClient {
         &self,
         project_id: &str,
         version: &str,
+        branch: Option<&str>,
         folder: &str,
         processed_audio: bool,
     ) -> Result<HandoffBundle, ExportError> {
@@ -94,7 +95,10 @@ impl ExportEngine for EngineClient {
         if processed_audio {
             body["includeProcessedAudio"] = json!(true);
         }
-        let path = format!("/projects/{}/versions/{}/handoff", segment(project_id), segment(version));
+        let mut path = format!("/projects/{}/versions/{}/handoff", segment(project_id), segment(version));
+        if let Some(branch) = branch {
+            path = format!("{path}?branch={}", segment(branch));
+        }
         self.call(Method::POST, &path, Some(&body), HANDOFF).await.map_err(engine)
     }
 
@@ -113,6 +117,8 @@ mod tests {
     use axum::routing::{delete, get, post};
     use cutroom_core::Secret;
     use tokio::sync::watch;
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
 
     use super::*;
     use crate::exports::Quality;
@@ -146,9 +152,31 @@ mod tests {
         let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.expect("bind");
         let port = listener.local_addr().expect("addr").port();
         tokio::spawn(async move { axum::serve(listener, app).await });
+        client_on(port)
+    }
+
+    fn client_on(port: u16) -> EngineClient {
         let ready = EngineReady { port, editor_token: Secret::new("ed"), version: None };
         let (_, rx) = watch::channel(EngineStatus::Ready(ready));
         EngineClient::new(EngineHandle::from_receiver(rx), reqwest::Client::new())
+    }
+
+    #[tokio::test]
+    async fn a_handoff_names_its_mix_in_the_query_and_sends_none_without_one() {
+        let engine = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/api/projects/p1/versions/v7/handoff"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"files": []})))
+            .mount(&engine)
+            .await;
+        let client = client_on(engine.address().port());
+
+        client.handoff("p1", "v7", Some("Teaser & 9:16"), "/out", false).await.expect("with a mix");
+        client.handoff("p1", "v7", None, "/out", false).await.expect("without");
+
+        let sent = engine.received_requests().await.expect("recorded");
+        let queries: Vec<_> = sent.iter().map(|request| request.url.query()).collect();
+        assert_eq!(queries, [Some("branch=Teaser%20%26%209%3A16"), None]);
     }
 
     #[tokio::test]

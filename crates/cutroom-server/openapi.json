@@ -2396,6 +2396,15 @@
           "version"
         ],
         "properties": {
+          "branch": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The mix being exported. The timeline files are titled after it; without one they read \"Main\".",
+            "maxLength": 80,
+            "minLength": 1
+          },
           "processed_audio": {
             "type": "boolean"
           },
