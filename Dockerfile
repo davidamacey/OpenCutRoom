@@ -4,12 +4,19 @@
 # Base images are pinned by multi-arch index digest; keep the tag so Dependabot can bump both (standard 08).
 # Builds for linux/amd64: Chrome for Testing has no arm64 Linux build.
 
-# Node, git and a compiler for Scarlet's native modules. prepare.sh also builds this stage as
+# Go for scarlet-artifacts, the engine's confined file helper (Scarlet's packages/mcp, built by
+# apps/desktop/scripts/build-net.mjs). That script would fetch its own pinned Go, whose standard library has HIGH CVEs
+# fixed in a later patch release; SCARLET_GO points it at this one. Only the build uses it.
+FROM golang:1.27.5-trixie@sha256:9e90ede802d84ae4c908cea5ebd9751386bd5c925d94e51c45b38844341e4e50 AS go
+
+# Node, git, Go and a compiler for Scarlet's native modules. prepare.sh also builds this stage as
 # `opencutroom-engine-builder` to build on a host, and the desktop build takes its Node from that image.
 FROM node:24.24.0-trixie-slim@sha256:fc3d17e5f2086c620cceb5410af6a7b1e44e6e3079865fbd991101784c896fe6 AS engine-builder
 RUN apt-get update \
   && apt-get install -y --no-install-recommends ca-certificates curl git python3 build-essential unzip \
   && rm -rf /var/lib/apt/lists/*
+COPY --from=go /usr/local/go /usr/local/go
+ENV SCARLET_GO=/usr/local/go/bin/go
 
 # The pinned source with the patches, nothing built. .dockerignore lets only scarlet.pin, prepare.sh and patches/
 # through from engine/, so only a pin, script or patch change fetches again.
