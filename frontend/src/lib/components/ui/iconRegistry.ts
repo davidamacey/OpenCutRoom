@@ -22,6 +22,7 @@ import ExternalLink from '@lucide/svelte/icons/external-link';
 import Fingerprint from '@lucide/svelte/icons/fingerprint-pattern';
 import FolderOpen from '@lucide/svelte/icons/folder-open';
 import Gauge from '@lucide/svelte/icons/gauge';
+import Info from '@lucide/svelte/icons/info';
 import Keyboard from '@lucide/svelte/icons/keyboard';
 import Languages from '@lucide/svelte/icons/languages';
 import Library from '@lucide/svelte/icons/library';
@@ -85,6 +86,7 @@ export const ICONS = {
   'fingerprint-pattern': Fingerprint,
   'folder-open': FolderOpen,
   gauge: Gauge,
+  info: Info,
   keyboard: Keyboard,
   languages: Languages,
   library: Library,

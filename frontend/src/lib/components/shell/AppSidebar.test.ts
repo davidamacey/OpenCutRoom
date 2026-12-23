@@ -27,4 +27,12 @@ describe('AppSidebar', () => {
     const el = mountUi(AppSidebar as never, { session: { signed_in: true, mode: 'desktop' } });
     expect(signOut(el)).toBeUndefined();
   });
+
+  it('links About, with the licence and the source, in every kind of session', () => {
+    for (const session of [null, { signed_in: true, mode: 'desktop' }]) {
+      const el = mountUi(AppSidebar as never, { session });
+      const about = el.querySelector<HTMLAnchorElement>("a[href='/settings#about']");
+      expect(about?.textContent?.trim()).toBe('About');
+    }
+  });
 });

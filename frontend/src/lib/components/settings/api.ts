@@ -30,6 +30,8 @@ export interface ServiceStatus {
 }
 
 export interface Status {
+  /** cutroom's version. */
+  version?: string;
   suite?: Partial<Record<SuiteId, ServiceStatus>>;
 }
 
