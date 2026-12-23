@@ -257,6 +257,41 @@ urls="$(cd "$ROOT" \
 check "the documented installer URLs name the tag" \
     "raw.githubusercontent.com/davidamacey/OpenCutRoom/v$version/" "$urls"
 
+# The process budget of one install (claude-setup standards/10): every external program setup may run is counted, and
+# one that is not named here is not found, so the run fails. A ceiling only goes down.
+declare -A ceiling=(
+    [awk]=15 [chmod]=6 [comm]=1 [cp]=1 [df]=1 [grep]=1 [id]=1 [mkdir]=2 [mktemp]=4 [mv]=4 [openssl]=1 [paste]=1
+    [sed]=3 [sort]=2 [stat]=1 [touch]=4 [tr]=2
+    # Root also gives the data folder to the app's user; without openssl, od makes the password.
+    [chown]=1 [od]=0 [cat]=0 [dirname]=0
+)
+total_ceiling=50
+[[ "$(id -u)" != 0 ]] || total_ceiling=51
+mkdir -p "$tmp/count"
+for tool in "${!ceiling[@]}"; do
+    real="$(command -v "$tool")"
+    printf '#!/bin/bash\necho %q >> "$COUNT_LOG"\nexec %q "$@"\n' "$tool" "$real" > "$tmp/count/$tool"
+    chmod +x "$tmp/count/$tool"
+done
+rm -rf "$env_file" "${project:?}/data" "${project:?}/media"
+: > "$tmp/count.log"
+status=0
+COUNT_LOG="$tmp/count.log" PATH="$tmp/count" "$BASH" "$project/setup-opencutroom.sh" --yes --env-only \
+    > "$tmp/count.out" 2>&1 < /dev/null || status=$?
+check "a counted install succeeds" 0 "$status"
+check "no program outside the budget is run" "" "$(grep 'command not found' "$tmp/count.out" || true)"
+check "and it is the copy that is set up" yes "$([[ -f "$env_file" ]] && echo yes)"
+total=0
+for tool in "${!ceiling[@]}"; do
+    count="$(grep -cx "$tool" "$tmp/count.log" || true)"
+    total=$((total + count))
+    ((count <= ceiling[$tool])) \
+        || check "processes: $tool stays at or below ${ceiling[$tool]}" "${ceiling[$tool]}" "$count"
+done
+check "processes: the install starts some" yes "$( ((total > 0)) && echo yes || echo no)"
+check "processes: at most $total_ceiling in one install" yes \
+    "$( ((total <= total_ceiling)) && echo yes || echo "$total")"
+
 # The disk check.
 setup NO_GPU=1 MIN_FREE_GB=100000000 -- --env-only
 check_contains "little free space is a warning" "GB free where" "$output"
