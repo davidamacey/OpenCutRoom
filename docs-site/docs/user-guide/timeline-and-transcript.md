@@ -10,8 +10,17 @@ The timeline has video, caption and audio tracks. Pick a tool, then drag:
 - **Slip:** show other footage in the same place.
 - **Slide:** move a clip between its neighbours.
 
+Click anywhere in the timeline to move the playhead there, as in Final Cut: on the ruler, on an empty part of a
+track, or below the tracks; drag there to scrub. A click on empty space also clears the selection, a click on a gap
+selects the gap, and a click on a clip selects it and puts the playhead where you clicked. Dragging a clip or its
+edge leaves the playhead where it was.
+
 The preview shows the result as you drag. Split, delete, snap and zoom from the toolbar. Undo and redo step through
 the project's version history.
+
+The player plays a preview the engine renders a few seconds at a time, just ahead of the playhead. Where none is
+ready yet, the monitor shows a still of the cut at the playhead, and while playback waits for the engine it says
+**Rendering the preview** in the corner. With a GPU in the server a stretch renders much faster than it plays.
 
 On a wide screen the editor fills the window and each panel scrolls on its own. Drag the bar above the timeline, or
 focus it and press Up or Down, to give the timeline more or less room.
@@ -60,6 +69,11 @@ Picture and sound can be linked, so they move, split and trim together:
 | ?                    | all keys                                                  |
 
 On macOS, use Command in place of Ctrl.
+
+Click a file in **Media** to open it in the source monitor, over the player. While it is open, Space, J, K, L, the
+arrows, Home and End play and step the source file instead of the cut. I and O mark the stretch you want at the
+frame showing; then Insert (**,**), Overwrite (**.**) or Append (**E**) put it on the timeline, at the playhead or the
+timeline's in mark. The playhead then moves to the end of what you placed, so the next shot follows it.
 
 The keys work wherever the focus is, except in a text field, a dialog or a menu. With the focus in the media bin or
 the review, Delete and Enter act there and not on the timeline.

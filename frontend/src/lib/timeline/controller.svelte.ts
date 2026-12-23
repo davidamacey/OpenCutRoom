@@ -49,7 +49,8 @@ import { lanes, zoomAround, type Lane } from './view';
 export type ControllerEngine = TimelineEngine & Pick<ScarletClient, 'timeline'>;
 
 /** A press that travels less than this is a click. */
-const DRAG_SLOP_PX = 3;
+/** Pointer travel under which a press is a click, not a drag. */
+export const DRAG_SLOP_PX = 3;
 /** Drawn past both sides of the view, so a short scroll shows no blank clips. */
 const OVERSCAN_PX = 300;
 
@@ -161,6 +162,12 @@ export class TimelineController {
   clearSelection(): void {
     this.session.selectedClipIds = [];
     this.selectedGap = null;
+  }
+
+  /** Move the playhead to the frame `x` pixels from the timeline's zero, as a click on the ruler or a lane does. */
+  seekToX(x: number): void {
+    const time = Math.min(Math.max(0, x / this.pps), this.duration);
+    this.session.seek(snapToFrame(time, this.fps));
   }
 
   async run(command: Command): Promise<void> {

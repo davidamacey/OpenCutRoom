@@ -78,7 +78,35 @@
     void controller.run(command);
   }
 
+  /** The timeline's zero on screen: the content box scrolls with the clips. */
+  let content = $state<HTMLElement>();
+  const timelineX = (e: PointerEvent) => e.clientX - (content?.getBoundingClientRect().left ?? 0);
+  let scrubbing = false;
+
+  /**
+   * A press on empty space (a lane, a gap, below the tracks) moves the playhead there and clears the selection, and a
+   * drag scrubs, as in Final Cut and Resolve. A gap keeps its click, which selects it.
+   */
+  function onEmptyDown(e: PointerEvent & { currentTarget: HTMLElement }) {
+    if (e.button !== 0 || !(e.target instanceof HTMLElement)) return;
+    const gap = e.target.closest('[data-gap]');
+    if (e.target !== e.currentTarget && !e.target.matches('[data-lane]') && !gap) return;
+    controller.seekToX(timelineX(e));
+    if (gap) return;
+    controller.clearSelection();
+    scrubbing = true;
+  }
+
+  /** Pointer only: the ruler, a slider, is the keyboard's way to move the playhead. */
+  function emptyPresses(node: HTMLElement) {
+    const down = (e: PointerEvent) =>
+      onEmptyDown(e as PointerEvent & { currentTarget: HTMLElement });
+    node.addEventListener('pointerdown', down);
+    return () => node.removeEventListener('pointerdown', down);
+  }
+
   function onpointermove(e: PointerEvent) {
+    if (scrubbing && e.buttons & 1) controller.seekToX(timelineX(e));
     if (!controller.dragging) return;
     const over = document.elementFromPoint?.(e.clientX, e.clientY);
     const lane = over?.closest<HTMLElement>('[data-lane]')?.dataset.lane;
@@ -89,8 +117,14 @@
 <svelte:window
   {onkeydown}
   {onpointermove}
-  onpointerup={() => void controller.endDrag()}
-  onpointercancel={() => controller.cancelDrag()}
+  onpointerup={() => {
+    scrubbing = false;
+    void controller.endDrag();
+  }}
+  onpointercancel={() => {
+    scrubbing = false;
+    controller.cancelDrag();
+  }}
 />
 
 <section
@@ -107,20 +141,25 @@
     />
   {:else}
     <div class="flex min-h-0 flex-1 overflow-y-auto">
-      <div class="h-max w-60 shrink-0 border-r max-md:w-32 md:pointer-coarse:w-72">
+      <div class="w-60 shrink-0 border-r max-md:w-32 md:pointer-coarse:w-72">
         <div class="h-6 border-b bg-surface-2"></div>
         {#each controller.lanes as lane (lane.id)}
           <TrackHeader {lane} {controller} />
         {/each}
       </div>
       <div
-        class="h-max min-w-0 flex-1 overflow-x-auto"
+        class="min-w-0 flex-1 overflow-x-auto"
         bind:this={scroller}
         bind:clientWidth={controller.viewWidth}
         onscroll={(e) => (controller.scrollLeft = e.currentTarget.scrollLeft)}
         {@attach zoomWheel}
       >
-        <div class="relative" style:width="{width}px">
+        <div
+          class="relative min-h-full"
+          style:width="{width}px"
+          bind:this={content}
+          {@attach emptyPresses}
+        >
           <Ruler {controller} />
           <MarkerFlags {controller} />
           {#each controller.lanes as lane (lane.id)}

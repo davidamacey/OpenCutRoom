@@ -86,4 +86,40 @@ describe('PlayerController', () => {
     expect(player.playing).toBe(false);
     vi.useRealTimers();
   });
+
+  it('knows when the monitor has no frame of its own to show, so a still stands in', () => {
+    const { video, player } = setup(20);
+    player.load();
+    let ready = 0;
+    Object.defineProperty(video, 'readyState', { get: () => ready });
+    expect(player.picture).toBe(false);
+    ready = 2;
+    video.dispatchEvent(new Event('loadeddata'));
+    expect(player.picture).toBe(true);
+    ready = 1;
+    video.dispatchEvent(new Event('seeking'));
+    expect(player.picture).toBe(false);
+    ready = 4;
+    video.dispatchEvent(new Event('seeked'));
+    expect(player.picture).toBe(true);
+  });
+
+  it('says it is waiting from Play until the picture moves, and again on a stall', () => {
+    const { video, player } = setup(20);
+    player.load();
+    let ready = 0;
+    Object.defineProperty(video, 'readyState', { get: () => ready });
+    // The mocked play() leaves jsdom's element paused; a real one is playing while it waits.
+    Object.defineProperty(video, 'paused', { get: () => false });
+    player.play();
+    expect(player.waiting).toBe(true);
+    ready = 4;
+    video.dispatchEvent(new Event('playing'));
+    expect(player.waiting).toBe(false);
+    ready = 2;
+    video.dispatchEvent(new Event('waiting'));
+    expect(player.waiting).toBe(true);
+    player.pause();
+    expect(player.waiting).toBe(false);
+  });
 });

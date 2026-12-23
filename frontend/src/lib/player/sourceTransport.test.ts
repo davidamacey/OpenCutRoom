@@ -1,0 +1,70 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { SourceTransport } from './sourceTransport.svelte.js';
+
+function setup(duration = 10) {
+  const media = document.createElement('video');
+  let paused = true;
+  Object.defineProperty(media, 'duration', { get: () => duration });
+  Object.defineProperty(media, 'paused', { get: () => paused });
+  media.play = vi.fn(() => {
+    paused = false;
+    return Promise.resolve();
+  });
+  media.pause = vi.fn(() => {
+    paused = true;
+  });
+  const transport = new SourceTransport(media, 25);
+  return { media, transport };
+}
+
+afterEach(() => vi.useRealTimers());
+
+describe('SourceTransport', () => {
+  it('plays and pauses on Space', () => {
+    const { media, transport } = setup();
+    transport.command('toggle');
+    expect(media.play).toHaveBeenCalled();
+    transport.command('toggle');
+    expect(media.pause).toHaveBeenCalled();
+  });
+
+  it('shuttles forward faster on each L and stops on K', () => {
+    const { media, transport } = setup();
+    transport.command('l');
+    transport.command('l');
+    expect(media.playbackRate).toBe(2);
+    expect(transport.rateLabel).toBe('2x');
+    transport.command('k');
+    expect(media.pause).toHaveBeenCalled();
+    expect(transport.rateLabel).toBe('');
+  });
+
+  it('plays backwards on J by stepping, and stops at the start', () => {
+    vi.useFakeTimers();
+    const { media, transport } = setup();
+    media.currentTime = 0.5;
+    transport.command('j');
+    expect(transport.rateLabel).toBe('Reverse 1x');
+    vi.advanceTimersByTime(200);
+    expect(media.currentTime).toBeCloseTo(0.3);
+    vi.advanceTimersByTime(600);
+    expect(media.currentTime).toBe(0);
+    expect(transport.rateLabel).toBe('');
+  });
+
+  it('steps by frames and seconds, and goes to either end, inside the file', () => {
+    const { media, transport } = setup(10);
+    media.currentTime = 1;
+    transport.command('frameForward');
+    expect(media.currentTime).toBeCloseTo(1.04);
+    transport.command('secondBack');
+    expect(media.currentTime).toBeCloseTo(0.04);
+    transport.command('secondBack');
+    expect(media.currentTime).toBe(0);
+    transport.command('end');
+    expect(media.currentTime).toBe(10);
+    transport.command('start');
+    expect(media.currentTime).toBe(0);
+  });
+});

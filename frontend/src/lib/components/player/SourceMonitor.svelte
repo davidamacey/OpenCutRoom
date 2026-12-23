@@ -9,6 +9,10 @@
   import { timelineController } from '#lib/editor/shared.js';
   import { engine } from '#lib/engine/client.js';
   import { formatTimestamp } from '#lib/format.js';
+  import { typingTarget } from '#lib/keys.js';
+  import { playerCommand } from '#lib/player/keys.js';
+  import { SourceTransport } from '#lib/player/sourceTransport.svelte.js';
+  import { spaceIsTaken } from '#lib/player/space.js';
   import type { Command } from '#lib/timeline/keyboard.js';
   import { sourceSpan } from '#lib/timeline/placement.js';
 
@@ -27,6 +31,27 @@
   const span = $derived(asset ? sourceSpan(asset, marks) : null);
   const length = $derived(asset?.duration ?? 0);
   const marked = $derived(marks.in !== undefined || marks.out !== undefined);
+  /** The player's keys drive the source while it is open, as in a source/record editor. */
+  const transport = $derived(
+    element && asset?.kind !== 'image'
+      ? new SourceTransport(element, asset?.fps ?? session.project?.settings.fps ?? 30)
+      : null
+  );
+  $effect(() => {
+    const current = transport;
+    return () => current?.stop();
+  });
+
+  function onkeydown(e: KeyboardEvent) {
+    if (!transport || e.defaultPrevented || typingTarget(e.target)) return;
+    const command = playerCommand(e);
+    if (!command || (command === 'toggle' && spaceIsTaken(e.target))) return;
+    if (e.repeat && (command === 'toggle' || command === 'j' || command === 'k' || command === 'l'))
+      return;
+    // Also keeps the native controls of a focused element from acting on the same key.
+    e.preventDefault();
+    transport.command(command);
+  }
 
   const MARKS: { command: Command; label: string; key: string }[] = [
     { command: 'markIn', label: 'In', key: 'i' },
@@ -51,9 +76,14 @@
   $effect(() => {
     const media = element;
     if (!media) return;
-    return session.source.onSeek((time) => (media.currentTime = time));
+    return session.source.onSeek(
+      (time) => (media.currentTime = time),
+      () => media.currentTime
+    );
   });
 </script>
+
+<svelte:window {onkeydown} />
 
 <div class="absolute inset-0 bg-black">
   {#if asset?.kind === 'image'}
@@ -92,54 +122,59 @@
       ></div>
     </div>
   {/if}
-  <div
-    role="toolbar"
-    aria-label="Source marks and placing"
-    class="absolute top-2 right-2 flex max-w-[calc(100%-1rem)] flex-wrap justify-end gap-1"
-  >
-    {#each MARKS as mark (mark.command)}
+  <div class="absolute inset-x-2 top-2 flex flex-wrap items-start justify-between gap-1">
+    <div class="flex min-w-0 items-center gap-2">
+      <span class="chip min-w-0"><span class="truncate">{asset?.name ?? 'Source'}</span></span>
+      {#if span && marked}
+        <span class="chip tabular-nums" role="status">
+          {formatTimestamp(span.sourceIn)} to {formatTimestamp(span.sourceOut)}
+        </span>
+      {/if}
+      {#if transport?.rateLabel}
+        <span class="chip chip-accent">{transport.rateLabel}</span>
+      {/if}
       <button
         type="button"
-        class="btn-sm"
-        disabled={asset?.kind === 'image'}
-        onclick={() => void timeline.run(mark.command)}
+        class="btn-sm btn-icon"
+        aria-label="Close the source monitor"
+        onclick={() => (session.sourceMediaId = null)}
       >
-        {mark.label}
-        <Kbd combo={mark.key} />
+        <Icon name="x" />
       </button>
-    {/each}
-    {#if marked}
-      <button type="button" class="btn-sm" onclick={() => void timeline.run('clearRange')}>
-        Clear <Kbd combo="x" />
-      </button>
-    {/if}
-    {#each PLACE as place (place.command)}
-      <button
-        type="button"
-        class="btn-sm"
-        title={place.title}
-        disabled={!span || timeline.busy}
-        onclick={() => void timeline.run(place.command)}
-      >
-        {place.label}
-        <Kbd combo={place.key} />
-      </button>
-    {/each}
-  </div>
-  <div class="absolute top-2 left-2 flex max-w-[calc(50%-1rem)] items-center gap-2">
-    <span class="chip min-w-0"><span class="truncate">{asset?.name ?? 'Source'}</span></span>
-    {#if span && marked}
-      <span class="chip tabular-nums" role="status">
-        {formatTimestamp(span.sourceIn)} to {formatTimestamp(span.sourceOut)}
-      </span>
-    {/if}
-    <button
-      type="button"
-      class="btn-sm btn-icon"
-      aria-label="Close the source monitor"
-      onclick={() => (session.sourceMediaId = null)}
+    </div>
+    <div
+      role="toolbar"
+      aria-label="Source marks and placing"
+      class="flex flex-wrap justify-end gap-1"
     >
-      <Icon name="x" />
-    </button>
+      {#each MARKS as mark (mark.command)}
+        <button
+          type="button"
+          class="btn-sm"
+          disabled={asset?.kind === 'image'}
+          onclick={() => void timeline.run(mark.command)}
+        >
+          {mark.label}
+          <Kbd combo={mark.key} />
+        </button>
+      {/each}
+      {#if marked}
+        <button type="button" class="btn-sm" onclick={() => void timeline.run('clearRange')}>
+          Clear <Kbd combo="x" />
+        </button>
+      {/if}
+      {#each PLACE as place (place.command)}
+        <button
+          type="button"
+          class="btn-sm"
+          title={place.title}
+          disabled={!span || timeline.busy}
+          onclick={() => void timeline.run(place.command)}
+        >
+          {place.label}
+          <Kbd combo={place.key} />
+        </button>
+      {/each}
+    </div>
   </div>
 </div>

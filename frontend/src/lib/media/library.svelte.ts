@@ -72,7 +72,9 @@ export class MediaLibrary {
   async #add(name: string, send: () => Promise<{ media: MediaAsset }>): Promise<void> {
     this.pending = [...this.pending, name];
     try {
-      this.items = upsertMedia(this.items, (await send()).media);
+      const { media } = await send();
+      // The answer is the file as it was when the engine took it; its events (ready, failed) can come first.
+      if (!this.items.some((m) => m.id === media.id)) this.items = [...this.items, media];
     } catch (e) {
       toast.error(`${name}: ${engineError(e)}`);
     } finally {

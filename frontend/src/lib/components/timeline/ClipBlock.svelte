@@ -3,7 +3,7 @@
   import { clipDuration, type Clip, type TrackKind } from '@scarlet/timeline';
   import Icon from '#lib/components/ui/Icon.svelte';
   import { plural } from '#lib/format.js';
-  import type { TimelineController } from '#lib/timeline/controller.svelte.js';
+  import { DRAG_SLOP_PX, type TimelineController } from '#lib/timeline/controller.svelte.js';
   import type { Zone } from '#lib/timeline/drag.js';
   import type { WaveformLoader } from '#lib/timeline/waveforms.js';
   import Filmstrip from './Filmstrip.svelte';
@@ -49,15 +49,29 @@
         : 'border-accent-line bg-accent-soft'
   );
 
+  /** Where the body was pressed: a release there without a drag moves the playhead to it, as Final Cut does. */
+  let pressed: { x: number; time: number } | null = null;
+
   function onpointerdown(e: PointerEvent) {
     if (e.button !== 0) return;
     e.preventDefault();
     const edge = e.target instanceof HTMLElement ? e.target.dataset.edge : undefined;
+    const left = (e.currentTarget as HTMLElement).getBoundingClientRect().left;
+    pressed = edge
+      ? null
+      : { x: e.clientX, time: clip.timelineIn + (e.clientX - left) / controller.pps };
     (e.currentTarget as HTMLElement).focus({ preventScroll: true });
     controller.startDrag(clip.id, (edge ?? 'body') as Zone, e.clientX, laneId, {
       additive: e.shiftKey || e.ctrlKey || e.metaKey,
       alone: e.altKey,
     });
+  }
+
+  function onpointerup(e: PointerEvent) {
+    if (pressed && Math.abs(e.clientX - pressed.x) < DRAG_SLOP_PX) {
+      controller.seekToX(pressed.time * controller.pps);
+    }
+    pressed = null;
   }
 
   function oncontextmenu(e: MouseEvent) {
@@ -92,6 +106,7 @@
   style:width="{Math.max(2, clipDuration(clip) * controller.pps)}px"
   style:background-color={clip.kind === 'color' ? clip.color : undefined}
   {onpointerdown}
+  {onpointerup}
   {oncontextmenu}
   onclick={(e) => {
     // A pointer press selected already; this is the keyboard.
