@@ -26,6 +26,8 @@ On a wide screen the editor fills the window and each panel scrolls on its own. 
 focus it and press Up or Down, to give the timeline more or less room.
 
 What you do yourself is saved straight to the timeline. It starts no chat and asks for no review: undo takes it back.
+Work as fast as you like: an edit made while the one before it is still saving shows at once and is saved after it,
+in order, each its own undo step. If one can't be saved, a message says why.
 
 Each track header has these controls. On a phone they are behind the header's one button, beside the track's name:
 

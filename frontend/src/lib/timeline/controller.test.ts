@@ -109,7 +109,7 @@ describe('commands', () => {
     expect(controller.busy).toBe(false);
   });
 
-  it('saves one edit at a time', async () => {
+  it('builds a second press on the first: the clip is gone, so nothing is left to delete', async () => {
     const { controller, engine } = setup();
     controller.select('b');
     await Promise.all([controller.run('lift'), controller.run('lift')]);
@@ -257,10 +257,11 @@ describe('a click while a save runs', () => {
     let answer: (value: unknown) => void = () => {};
     engine.proposeChangeSummary.mockReturnValue(new Promise((resolve) => (answer = resolve)));
     const saving = controller.commit([{ op: 'removeClip', clipId: 'b' }], 'Delete clips');
-    expect(controller.preview).not.toBeNull();
+    const shown = () => controller.shown?.tracks[0].clips.map((c) => c.id);
+    expect(shown()).toEqual(['a']);
     await controller.endDrag();
     controller.cancelDrag();
-    expect(controller.preview).not.toBeNull();
+    expect(shown()).toEqual(['a']);
     answer({ change: { id: 'c' } });
     await saving;
   });
