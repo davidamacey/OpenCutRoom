@@ -4,7 +4,7 @@
  * into the app's API types. Keys and tokens are write-only: sent to set, `""` to remove, never returned.
  */
 import type { CheckRequest } from '#lib/api/generated/index.js';
-import { request } from '../api.js';
+import { apiRequest } from '#lib/api/http.js';
 
 export type ModelInput = 'text' | 'image';
 export type AgentId =
@@ -87,9 +87,10 @@ export type LoginAction =
 
 export const aiApi = {
   assistant: (refresh = false) =>
-    request<AssistantView>('GET', refresh ? '/assistant?refresh=true' : '/assistant'),
-  save: (patch: AssistantPatch) => request<AssistantView>('PATCH', '/assistant', patch),
+    apiRequest<AssistantView>('GET', refresh ? '/assistant?refresh=true' : '/assistant'),
+  save: (patch: AssistantPatch) => apiRequest<AssistantView>('PATCH', '/assistant', patch),
   /** Test a provider: with the typed address and key when given, else what is saved. */
-  check: (body: CheckRequest) => request<ProviderCheck>('POST', '/assistant/check', body),
-  login: (body: LoginAction) => request<LoginView | null>('POST', '/assistant/claude-login', body),
+  check: (body: CheckRequest) => apiRequest<ProviderCheck>('POST', '/assistant/check', body),
+  login: (body: LoginAction) =>
+    apiRequest<LoginView | null>('POST', '/assistant/claude-login', body),
 };

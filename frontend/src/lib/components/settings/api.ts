@@ -1,9 +1,6 @@
-/**
- * The cutroom routes the settings page calls. The shapes are written here until the server's `openapi.json` is
- * generated into the app's API types.
- */
+/** The cutroom routes the settings page calls. */
 import type { ServiceCheck, SuiteCheckRequest } from '#lib/api/generated/index.js';
-import { API_BASE } from '#lib/api/transport.js';
+import { apiRequest } from '#lib/api/http.js';
 
 export type SuiteId = 'openprocessor' | 'hearth' | 'transcribe';
 
@@ -41,28 +38,10 @@ export interface Status {
   suite?: Partial<Record<SuiteId, ServiceStatus>>;
 }
 
-const TIMEOUT_MS = 20_000;
-
-/** One call to cutroom's `/api`: JSON in and out, a deadline, and the server's error message on failure. */
-export async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const response = await fetch(`${API_BASE}${path}`, {
-    method,
-    headers: body === undefined ? undefined : { 'content-type': 'application/json' },
-    body: body === undefined ? undefined : JSON.stringify(body),
-    signal: AbortSignal.timeout(TIMEOUT_MS),
-  });
-  const data: unknown = await response.json().catch(() => undefined);
-  if (!response.ok) {
-    const message = (data as { error?: { message?: string } } | undefined)?.error?.message;
-    throw new Error(message ?? `The server answered ${response.status}.`);
-  }
-  return data as T;
-}
-
 export const settingsApi = {
-  status: () => request<Status>('GET', '/status'),
-  settings: () => request<Settings>('GET', '/settings'),
-  saveSettings: (patch: SettingsPatch) => request<Settings>('PATCH', '/settings', patch),
+  status: () => apiRequest<Status>('GET', '/status'),
+  settings: () => apiRequest<Settings>('GET', '/settings'),
+  saveSettings: (patch: SettingsPatch) => apiRequest<Settings>('PATCH', '/settings', patch),
   /** Test a suite connection with the typed values, else what is saved. */
-  check: (body: SuiteCheckRequest) => request<ServiceCheck>('POST', '/settings/check', body),
+  check: (body: SuiteCheckRequest) => apiRequest<ServiceCheck>('POST', '/settings/check', body),
 };
