@@ -1,0 +1,60 @@
+# Narration and sound clean-up
+
+OpenCutRoom can speak a text onto the timeline, take the noise out of a clip's sound, and keep or take out one sound
+that you describe. Every one of them is **proposed as a change**: nothing is final until you keep it, and your media
+files are not altered.
+
+## Set up
+
+Narration and the sound tools need different services.
+
+- **Narration** uses OpenSpeakers. Give its address in
+  **Settings > OpenSpeakers**. The first value can come from `CUTROOM_OPENSPEAKERS_URL`, and
+  `CUTROOM_OPENSPEAKERS_KEY` if something in front of it asks for a key.
+- **Clean-up and separation** use the OpenTranscribe audio engine, the one that transcribes. Give its address and
+  secret on the OpenTranscribe card under **Settings > Suite connections**. The engine reads the sound from a folder that it and OpenCutRoom
+  both mount: see [sound clean-up and separation](../configuration/environment-variables.md#sound-clean-up-and-separation).
+  The engine has to offer these two calls; one that does not is reported in the app.
+
+## Narrate
+
+1. Put the playhead where the narration starts.
+2. Press **Narration** in the timeline toolbar.
+3. Write the text and pick a voice. Voices are grouped by model; one marked **saved** is a voice you cloned in
+   OpenSpeakers. Each model has its own limit on the length of the text, 4096 characters at most.
+4. Set the speed (0.5 to 2) if you want to.
+5. **Preview** speaks the first 200 characters so you can hear the voice.
+6. **Add at** the playhead's time makes the narration and lays it on a **Narration** audio track. A new track is made
+   when that one has no room there.
+
+Keep each narration to a few sentences: short lines are easier to time against the picture.
+
+## Clean a clip's sound
+
+Select one video or sound clip, open the **Sound** tab of the inspector and press **Clean with OpenAudio**.
+
+## Keep or take out one sound
+
+In the same place, describe the sound in English (for example `wind` or `a dog barking`), then press **Remove it** or
+**Keep only it**. These controls show only when the audio engine offers separation.
+
+## What changes
+
+- Only the part of the file that the clip plays is processed. The result is a new file in the media bin.
+- A sound clip is pointed at the new file.
+- A picture clip is silenced, and the new sound is laid under it on a **Cleaned audio** or **Separated audio** track,
+  with the clip's timing, speed, level, fades and effects.
+- A clip that cannot be heard is refused: one that is switched off, has its volume at zero, holds a freeze frame or
+  sits on a muted track.
+- If you trim, replace or delete the clip while the sound is being made, no change is proposed. The new sound stays in the media bin.
+
+A progress bar shows while the work runs, with **Cancel**. One job of each kind runs at a time.
+
+## The assistant
+
+The assistant has the same tools: `list_voices`, `narrate`, `clean_audio` and `separate_audio`. What it makes is also
+a change for you to review.
+
+## API
+
+The routes are listed under [sound and narration](../api-reference/routes.md#sound-and-narration).

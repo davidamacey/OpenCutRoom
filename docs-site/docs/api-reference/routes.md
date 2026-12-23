@@ -68,6 +68,20 @@ The routes of `/auth`, `/healthz` and `/api`, from `crates/cutroom-server/openap
 | `PUT /api/projects/{pid}/media/{mid}/cues/link` | Links the OpenTranscribe file that holds this media item's voice context. |
 | `DELETE /api/projects/{pid}/media/{mid}/cues/link` | Forgets the link; the file stays in OpenTranscribe. |
 
+## Sound and narration
+
+Each route that starts work answers `202` with the job. See [narration and sound clean-up](../user-guide/narration.md).
+
+| Route | What |
+| --- | --- |
+| `GET /api/voice/capabilities` | Which of clean, separate and narrate can run now, and why not. |
+| `GET /api/voice/voices` | One page of the voices that can speak now, by model and voice. |
+| `POST /api/voice/previews` | Speaks a short text to hear a voice; starts a job. |
+| `GET /api/voice/previews/{id}` | A preview's audio. |
+| `POST /api/projects/{pid}/audio/clean` | Takes the noise out of a clip's sound; starts a job. |
+| `POST /api/projects/{pid}/audio/separate` | Keeps or takes out one described sound of a clip; starts a job. |
+| `POST /api/projects/{pid}/audio/narrate` | Speaks a text onto the timeline; starts a job. |
+
 ## Library (OpenProcessor)
 
 | Route | What |
