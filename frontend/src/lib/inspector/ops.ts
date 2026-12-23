@@ -1,0 +1,210 @@
+// The inspector's edits as timeline ops. Each takes the timeline it applies to and returns nothing to do when the clip
+// is gone or nothing changes.
+import {
+  BUILTIN_TRANSITIONS,
+  clipEnd,
+  eased,
+  Transform,
+  volumeDbAt,
+  type Effect,
+  type MediaClip,
+  type Timeline,
+  type TimelineOp,
+  type Transition,
+  type TransformKeyframe,
+  type TransitionType,
+} from '@scarlet/timeline';
+import { updateOps } from '#lib/timeline/patch.js';
+import { withEffect } from './effects';
+import { clamp, gainFromDb, RANGES } from './numbers';
+import { mediaClip } from './targets';
+
+/** Change one media clip: `change` gives the fields that differ, `undefined` taking a field off. */
+export function clipOps(
+  timeline: Timeline,
+  clipId: string,
+  change: (clip: MediaClip) => Partial<MediaClip>
+): TimelineOp[] {
+  const found = mediaClip(timeline, clipId);
+  if (!found) return [];
+  return updateOps(found.clip, { ...found.clip, ...change(found.clip) });
+}
+
+export const volumeOps = (timeline: Timeline, clipId: string, db: number): TimelineOp[] =>
+  clipOps(timeline, clipId, () => ({ volume: gainFromDb(db) }));
+
+export const muteOps = (timeline: Timeline, clipId: string, muted: boolean): TimelineOp[] =>
+  clipOps(timeline, clipId, () => ({ volume: muted ? 0 : 1 }));
+
+export type FadeField = 'audioFadeIn' | 'audioFadeOut' | 'videoFadeIn' | 'videoFadeOut';
+
+/** A fade is no longer than its clip. */
+export function fadeOps(
+  timeline: Timeline,
+  clipId: string,
+  field: FadeField,
+  seconds: number
+): TimelineOp[] {
+  return clipOps(timeline, clipId, (clip) => ({
+    [field]: Math.min(clamp(seconds, RANGES.fade), clipEnd(clip) - clip.timelineIn),
+  }));
+}
+
+export const effectOps = (
+  timeline: Timeline,
+  clipId: string,
+  type: string,
+  change: Record<string, unknown> | null
+): TimelineOp[] =>
+  clipOps(timeline, clipId, (clip) => ({ effects: withEffect(clip.effects, type, change) }));
+
+/** The whole mix's loudness target in LUFS; null leaves the mix as it is. */
+export function mixLoudnessOps(timeline: Timeline, lufs: number | null): TimelineOp[] {
+  const audioEffects: Effect[] = withEffect(
+    timeline.audioEffects ?? [],
+    'loudnorm',
+    lufs === null ? null : { i: clamp(lufs, RANGES.loudness) }
+  );
+  return [{ op: 'setTimeline', patch: { audioEffects } }];
+}
+
+/** Two key times this close are one key. */
+const SAME_KEY = 0.02;
+
+/** `keys` without the one at `time`, with `key` in its place when given. */
+function placed<K extends { time: number }>(keys: readonly K[], time: number, key?: K): K[] {
+  const rest = keys.filter((k) => Math.abs(k.time - time) > SAME_KEY);
+  return (key ? [...rest, key] : rest).sort((a, b) => a.time - b.time);
+}
+
+/** `time` is seconds from the clip's start. */
+export function levelKeyOps(
+  timeline: Timeline,
+  clipId: string,
+  time: number,
+  db: number | null
+): TimelineOp[] {
+  return clipOps(timeline, clipId, (clip) => {
+    const key =
+      db === null ? undefined : { time, db: clamp(db, RANGES.levelDb), ease: 'linear' as const };
+    // The engine reads an empty list as no keys; it takes no null here.
+    return { volumeKeyframes: placed(clip.volumeKeyframes ?? [], time, key) };
+  });
+}
+
+export const levelAt = (clip: MediaClip, time: number): number =>
+  volumeDbAt(clip.volumeKeyframes, time);
+
+export const clearLevelKeyOps = (timeline: Timeline, clipId: string): TimelineOp[] =>
+  clipOps(timeline, clipId, () => ({ volumeKeyframes: [] }));
+
+export const transformOf = (clip: MediaClip): Transform => Transform.parse(clip.transform ?? {});
+
+export type Motion = 'x' | 'y' | 'scale' | 'rotation';
+export type Pose = Record<Motion, number>;
+const MOTIONS: readonly Motion[] = ['x', 'y', 'scale', 'rotation'];
+
+/** Where the clip's picture is `time` seconds in: its transform with its keyframes moving it. */
+export function poseAt(clip: MediaClip, time: number): Pose {
+  const still = transformOf(clip);
+  const pose = { x: still.x, y: still.y, scale: still.scale, rotation: still.rotation };
+  for (const key of MOTIONS) {
+    const keys = (clip.keyframes ?? []).filter((k) => k.transform[key] !== undefined);
+    if (!keys.length) continue;
+    const next = keys.findIndex((k) => k.time >= time);
+    if (next <= 0) {
+      pose[key] = keys[next === 0 ? 0 : keys.length - 1]!.transform[key]!;
+      continue;
+    }
+    const a = keys[next - 1]!;
+    const b = keys[next]!;
+    const from = a.transform[key]!;
+    pose[key] =
+      from + (b.transform[key]! - from) * eased(a.ease, (time - a.time) / (b.time - a.time));
+  }
+  return pose;
+}
+
+/** Keep the picture's place at `time` as a keyframe, `change` applied to it. */
+export function motionKeyOps(
+  timeline: Timeline,
+  clipId: string,
+  time: number,
+  change: Partial<Pose> = {}
+): TimelineOp[] {
+  return clipOps(timeline, clipId, (clip) => {
+    const existing = clip.keyframes?.find((k) => Math.abs(k.time - time) <= SAME_KEY);
+    const key: TransformKeyframe = {
+      ...existing,
+      time,
+      transform: { ...existing?.transform, ...poseAt(clip, time), ...change },
+      ease: existing?.ease ?? 'easeInOut',
+    };
+    return { keyframes: placed(clip.keyframes ?? [], time, key) };
+  });
+}
+
+export function removeMotionKeyOps(timeline: Timeline, clipId: string, time: number): TimelineOp[] {
+  return clipOps(timeline, clipId, (clip) => {
+    const keys = placed(clip.keyframes ?? [], time);
+    return { keyframes: keys.length ? keys : undefined };
+  });
+}
+
+export function keyEaseOps(
+  timeline: Timeline,
+  clipId: string,
+  time: number,
+  ease: TransformKeyframe['ease']
+): TimelineOp[] {
+  return clipOps(timeline, clipId, (clip) => ({
+    keyframes: clip.keyframes?.map((k) => (k.time === time ? { ...k, ease } : k)),
+  }));
+}
+
+/**
+ * Change the clip's transform. A clip that moves by keyframes takes a change of place, size or angle as a keyframe at
+ * `time`, since its keyframes would hide a change to the still transform.
+ */
+export function transformOps(
+  timeline: Timeline,
+  clipId: string,
+  change: Partial<Transform>,
+  time: number
+): TimelineOp[] {
+  const moving = mediaClip(timeline, clipId)?.clip.keyframes?.length;
+  if (moving && MOTIONS.some((m) => m in change)) {
+    return motionKeyOps(timeline, clipId, time, change as Partial<Pose>);
+  }
+  return clipOps(timeline, clipId, (clip) => ({ transform: { ...transformOf(clip), ...change } }));
+}
+
+/** The transition into a clip, as the editor picks it. */
+export interface TransitionChoice {
+  type: TransitionType;
+  duration?: number;
+  direction?: Transition['direction'];
+  color?: string;
+  pack?: { id: string; name: string; mode: Transition['packMode'] };
+}
+
+export function transitionOps(
+  timeline: Timeline,
+  clipId: string,
+  choice: TransitionChoice | null
+): TimelineOp[] {
+  return clipOps(timeline, clipId, () => {
+    if (!choice) return { transitionIn: undefined };
+    const info = BUILTIN_TRANSITIONS.find((t) => t.id === choice.type);
+    const { pack } = choice;
+    return {
+      transitionIn: {
+        type: choice.type,
+        duration: clamp(choice.duration ?? info?.defaultDuration ?? 0.5, RANGES.transition),
+        direction: choice.direction ?? info?.defaultDirection ?? 'left',
+        ...(choice.type === 'dip' && choice.color && { color: choice.color }),
+        ...(pack && { packId: pack.id, packName: pack.name, packMode: pack.mode }),
+      },
+    };
+  });
+}
