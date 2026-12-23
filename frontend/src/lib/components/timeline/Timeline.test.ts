@@ -206,6 +206,30 @@ describe('Timeline', () => {
     ]);
   });
 
+  it('adds a marker on M, and opens the list on a second M', async () => {
+    mountUi(Timeline as never);
+    key('m');
+    await vi.waitFor(() => expect(fake.engine.proposeChangeSummary).toHaveBeenCalled());
+    expect(fake.engine.proposeChangeSummary.mock.calls[0][1].ops).toMatchObject([
+      { op: 'addMarker', marker: { time: 2, kind: 'note' } },
+    ]);
+  });
+
+  it('lists the marker keys in the shortcuts sheet and names the marker kinds', () => {
+    fake.session.timeline = { ...tl, markers: [{ id: 'k', time: 2, kind: 'todo', text: 'Fix' }] };
+    fake.controller = new TimelineController(fake.session as never, fake.engine as never);
+    const el = mountUi(Timeline as never);
+    key('?');
+    flushSync();
+    expect(el.querySelector('dialog')?.textContent).toContain('Go to the next marker');
+    (fake.controller as TimelineController).shortcutsOpen = false;
+    flushSync();
+    key('m');
+    flushSync();
+    const kind = el.querySelector<HTMLSelectElement>('dialog select')!;
+    expect([...kind.options].map((o) => o.textContent)).toEqual(['Note', 'Chapter', 'To-do']);
+  });
+
   it('sets a track level typed in dB', async () => {
     const el = mountUi(Timeline as never);
     const field = el.querySelector<HTMLInputElement>(

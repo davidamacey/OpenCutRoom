@@ -340,3 +340,66 @@ describe('tools, tracks and links', () => {
     expect(saved().ops.map((o: { patch: { link: string } }) => o.patch.link)).toHaveLength(2);
   });
 });
+
+describe('markers from the keyboard', () => {
+  const flagged = (...times: number[]) => ({
+    ...tl,
+    markers: times.map((time, i) => ({ id: `mk_${i}`, time, kind: 'note' as const, text: '' })),
+  });
+
+  it('adds a note at the playhead, on a whole frame', async () => {
+    const { controller, session, saved } = setup();
+    session.playhead = 2.01;
+    await controller.run('addMarker');
+    expect(saved().ops).toMatchObject([
+      { op: 'addMarker', marker: { time: 2, kind: 'note', text: '' } },
+    ]);
+    expect(controller.markersOpen).toBe(false);
+  });
+
+  it('opens the list instead of stacking a second marker on one frame', async () => {
+    const { controller, session, engine } = setup();
+    session.timeline = flagged(2);
+    await controller.run('addMarker');
+    expect(engine.proposeChangeSummary).not.toHaveBeenCalled();
+    expect(controller.markersOpen).toBe(true);
+  });
+
+  it('goes to the next and the previous marker, past the one under the playhead', async () => {
+    const { controller, session } = setup();
+    session.timeline = flagged(5, 2, 1);
+    await controller.run('nextMarker');
+    expect(session.seek).toHaveBeenLastCalledWith(5);
+    await controller.run('previousMarker');
+    expect(session.seek).toHaveBeenLastCalledWith(1);
+  });
+
+  it('says so when there is no marker that way', async () => {
+    const { controller, session } = setup();
+    session.timeline = flagged(1);
+    await controller.run('nextMarker');
+    expect(toast.info).toHaveBeenCalledWith('No marker after the playhead.');
+    session.timeline = flagged(3);
+    await controller.run('previousMarker');
+    expect(toast.info).toHaveBeenCalledWith('No marker before the playhead.');
+    expect(session.seek).not.toHaveBeenCalled();
+  });
+
+  it('brings a marker out of view into the middle of the view', async () => {
+    const { controller, session } = setup();
+    session.timeline = flagged(30);
+    controller.viewWidth = 800;
+    await controller.run('nextMarker');
+    expect(controller.scrollLeft).toBe(30 * 100 - 400);
+  });
+
+  it('snaps a dragged clip to a marker', () => {
+    const { controller, session } = setup();
+    session.timeline = flagged(9);
+    controller.snapping = true;
+    controller.startDrag('b', 'body', 0, 'v1');
+    // 4 s + 4.96 s is within 8 pixels of the marker at 9 s.
+    controller.moveDrag(496, 'v1');
+    expect(controller.snapLine).toBe(9);
+  });
+});

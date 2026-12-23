@@ -20,7 +20,6 @@
   const range = $derived(controller.session.range);
   const busy = $derived(controller.busy);
   let narrating = $state(false);
-  let marking = $state(false);
 </script>
 
 <div
@@ -163,15 +162,20 @@
     <Icon name="zoom-in" />
   </button>
   <button type="button" class="btn-sm" onclick={() => controller.fit()}>Fit</button>
-  <button type="button" class="btn-sm" onclick={() => (marking = true)}>
+  <button
+    type="button"
+    class="btn-sm"
+    title="Markers (M adds one at the playhead)"
+    onclick={() => (controller.markersOpen = true)}
+  >
     <Icon name="tag" /> Markers
   </button>
   <button type="button" class="btn-sm" onclick={() => (narrating = true)}>
     <Icon name="mic" /> Narration
   </button>
 </div>
-{#if marking}
-  <MarkersDialog {controller} onclose={() => (marking = false)} />
+{#if controller.markersOpen}
+  <MarkersDialog {controller} onclose={() => (controller.markersOpen = false)} />
 {/if}
 {#if narrating}
   <NarrationDialog onclose={() => (narrating = false)} />

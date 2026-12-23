@@ -45,6 +45,9 @@ Picture and sound can be linked, so they move, split and trim together:
 | Q, W                 | ripple trim the start or end to the playhead              |
 | I, O                 | mark in and out                                           |
 | X                    | clear the marks                                           |
+| M                    | add a marker at the playhead                              |
+| Shift+M              | go to the next marker                                     |
+| Ctrl+Shift+M         | go to the previous marker                                 |
 | ,                    | insert the source at the playhead, pushing the rest later |
 | .                    | overwrite at the playhead                                 |
 | E                    | append the source to the end of its track                 |
@@ -63,7 +66,9 @@ the review, Delete and Enter act there and not on the timeline.
 
 ## Markers
 
-**Markers** in the toolbar adds a note, to-do or chapter marker at the playhead, and lists the markers there are so you can rename, retype or remove them. Press a marker on the ruler to jump to it. Clips snap to markers. Chapter markers become chapters in an [exported file](exports.md#download-a-file).
+Press **M** to add a note marker at the playhead. Press it again on a marker to open the list. **Markers** in the toolbar opens the same list: it adds a note, to-do or chapter marker at the playhead, and lets you rename, retype or remove the ones there are.
+
+**Shift+M** goes to the next marker and **Ctrl+Shift+M** to the previous one. You can also press a marker on the ruler. With snapping on, clips snap to markers as you drag them. Chapter markers become chapters in an [exported file](exports.md#download-a-file).
 
 ## Transcript
 
