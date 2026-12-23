@@ -59,7 +59,7 @@ git push origin main vX.Y.Z
 `./opencutroom.sh push` runs `scripts/build-push.sh`, which builds the image as `davidamacey/opencutroom:X.Y.Z` and
 `:latest`, checks its contents (`scripts/release/check_image_contents.sh`) and scans it with Trivy, and pushes nothing
 unless both pass. `scripts/release/trivy_gate.sh` fails on HIGH and CRITICAL findings unless
-`scripts/release/trivy-allowlist.txt` names them with a reason. The `image` workflow runs the same gate weekly and on
+`scripts/release/trivy-allowlist.txt` names them with an expiry date and a reason. The `image` workflow runs the same gate weekly and on
 every change to what goes into the image. A new `.env` from `./setup-opencutroom.sh` uses the published image.
 
 ### Desktop packages
