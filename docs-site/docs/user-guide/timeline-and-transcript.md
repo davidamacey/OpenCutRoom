@@ -13,6 +13,9 @@ The timeline has video, caption and audio tracks. Pick a tool, then drag:
 The preview shows the result as you drag. Split, delete, snap and zoom from the toolbar. Undo and redo step through
 the project's version history.
 
+On a wide screen the editor fills the window and each panel scrolls on its own. Drag the bar above the timeline, or
+focus it and press Up or Down, to give the timeline more or less room.
+
 Each track header has these controls:
 
 - **Lock:** a locked track's clips can't be edited, and edits that would change them are refused.
@@ -51,6 +54,9 @@ Picture and sound can be linked, so they move, split and trim together:
 
 On macOS, use Command in place of Ctrl.
 
+The keys work wherever the focus is, except in a text field, a dialog or a menu. With the focus in the media bin or
+the review, Delete and Enter act there and not on the timeline.
+
 ## Markers
 
 **Markers** in the toolbar adds a note, to-do or chapter marker at the playhead, and lists the markers there are so you can rename, retype or remove them. Press a marker on the ruler to jump to it. Clips snap to markers. Chapter markers become chapters in an [exported file](exports.md#download-a-file).
@@ -77,4 +83,4 @@ In the key list you can change a key's curve, move it to the playhead, or remove
 
 ## Mixes
 
-A mix is a version of the cut with its own shape, such as vertical or square. The bar above the timeline makes one from the main cut and switches between them.
+A mix is a version of the cut with its own shape, such as vertical or square. The bar above the timeline makes one from the main cut, opens it and says so, and switches between them. Edits and exports apply to the open mix.

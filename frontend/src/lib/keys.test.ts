@@ -36,13 +36,36 @@ describe('typingTarget with every editable contenteditable value', () => {
 });
 
 describe('timelineKeyTarget', () => {
-  it('takes keys on the page and in the timeline or player, not in the media bin, review or a field', () => {
+  it('takes keys anywhere on the page but in a field, a dialog or a menu', () => {
     document.body.innerHTML =
       '<section data-timeline-keys><button id="clip">a</button><input id="name" /></section>' +
+      '<section aria-label="Media"><button id="file">interview.mp4</button></section>' +
+      '<section aria-label="Review"><button id="card">Keep</button></section>' +
+      '<div role="menu"><button id="item">Split</button></div>';
+    const at = (id: string, key = 'e') => timelineKeyTarget(document.getElementById(id), key);
+    expect([at('clip'), at('name'), at('file'), at('card'), at('item')]).toEqual([
+      true,
+      false,
+      true,
+      true,
+      false,
+    ]);
+    expect(at('file', '?')).toBe(true);
+    expect(timelineKeyTarget(document.body, 'c')).toBe(true);
+    expect(timelineKeyTarget(window, 'c')).toBe(true);
+  });
+
+  it('leaves Delete, Backspace and Enter to the control that has focus outside the timeline and player', () => {
+    document.body.innerHTML =
+      '<section data-timeline-keys><button id="clip">a</button></section>' +
       '<section aria-label="Media"><button id="file">interview.mp4</button></section>';
-    const at = (id: string) => timelineKeyTarget(document.getElementById(id));
-    expect([at('clip'), at('name'), at('file')]).toEqual([true, false, false]);
-    expect(timelineKeyTarget(document.body)).toBe(true);
-    expect(timelineKeyTarget(window)).toBe(true);
+    const at = (id: string, key: string) => timelineKeyTarget(document.getElementById(id), key);
+    expect([at('file', 'Delete'), at('file', 'Backspace'), at('file', 'Enter')]).toEqual([
+      false,
+      false,
+      false,
+    ]);
+    expect([at('clip', 'Delete'), at('clip', 'Backspace')]).toEqual([true, true]);
+    expect(timelineKeyTarget(document.body, 'Delete')).toBe(true);
   });
 });

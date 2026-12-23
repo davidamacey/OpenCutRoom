@@ -69,7 +69,7 @@
   }
 
   function onkeydown(e: KeyboardEvent) {
-    if (e.defaultPrevented || !timelineKeyTarget(e.target)) return;
+    if (e.defaultPrevented || !timelineKeyTarget(e.target, e.key)) return;
     // Before/After covers the player: an edit now would land on a cut the editor cannot see.
     if (review?.comparison) return;
     const command = commandFor(e);

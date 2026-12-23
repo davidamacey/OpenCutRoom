@@ -1,0 +1,1 @@
+frontend/src/lib/keys.test.ts::takes keys on the page and in the timeline or player, not in the media bin, review or a field	frontend/src/lib/keys.test.ts::takes keys anywhere on the page but in a field, a dialog or a menu (B5: timeline keys work after a click in the media bin or review; Delete, Backspace and Enter stay with the focused control there)
