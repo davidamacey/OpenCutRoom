@@ -59,6 +59,12 @@ describe('logout', () => {
     expect(assign).toHaveBeenCalledWith('/login');
   });
 
+  it("goes on to the gate's sign-out when the server names it", async () => {
+    stub(reply(200, { redirect: 'https://auth.example.org/logout' }));
+    await logout();
+    expect(assign).toHaveBeenCalledExactlyOnceWith('https://auth.example.org/logout');
+  });
+
   it('stays put and says why when the server refuses', async () => {
     stub(reply(500, { error: { code: 'internal', message: 'Try again.' } }));
     await expect(logout()).rejects.toMatchObject({ message: 'Try again.' });
