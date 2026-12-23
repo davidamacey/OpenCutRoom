@@ -1,0 +1,149 @@
+<!-- Where the picture sits on the canvas: place, size, angle, flips, crop and the keyframes that move it. -->
+<script lang="ts">
+  import { EASE_PRESETS, type KeyframeEase } from '@scarlet/timeline';
+  import type { Inspector } from '#lib/inspector/inspector.svelte.js';
+  import { RANGES } from '#lib/inspector/numbers.js';
+  import {
+    clipOps,
+    keyEaseOps,
+    motionKeyOps,
+    poseAt,
+    removeMotionKeyOps,
+    transformOf,
+    transformOps,
+    type Motion,
+  } from '#lib/inspector/ops.js';
+  import type { Placed } from '#lib/inspector/targets.js';
+  import { fillScale } from '#lib/inspector/frame.js';
+  import Group from './Group.svelte';
+  import KeyList from './KeyList.svelte';
+  import NumberField from './NumberField.svelte';
+  import Toggle from './Toggle.svelte';
+
+  let { inspector, placed }: { inspector: Inspector; placed: Placed } = $props();
+
+  const clip = $derived(placed.clip);
+  const time = $derived(inspector.localTime(clip.id));
+  const still = $derived(transformOf(clip));
+  const pose = $derived(poseAt(clip, time ?? 0));
+  const fill = $derived(
+    fillScale(
+      inspector.session.project?.settings,
+      inspector.timeline.media.get(clip.mediaId),
+      still
+    )
+  );
+  // With keyframes, a change of place lands on the playhead, so it needs the playhead on the clip.
+  const locked = $derived(!!clip.keyframes?.length && time === null);
+
+  const set = (change: Parameters<typeof transformOps>[2], description: string) =>
+    void inspector.apply((t) => transformOps(t, clip.id, change, time ?? 0), description);
+
+  const motions: { key: Motion; label: string; range: typeof RANGES.scale }[] = [
+    { key: 'x', label: 'Across (canvas widths)', range: RANGES.position },
+    { key: 'y', label: 'Down (canvas heights)', range: RANGES.position },
+    { key: 'scale', label: 'Size', range: RANGES.scale },
+    { key: 'rotation', label: 'Angle (degrees)', range: RANGES.rotation },
+  ];
+  const crops = [
+    { key: 'cropLeft', label: 'Crop left' },
+    { key: 'cropRight', label: 'Crop right' },
+    { key: 'cropTop', label: 'Crop top' },
+    { key: 'cropBottom', label: 'Crop bottom' },
+  ] as const;
+</script>
+
+<Group title="Position and crop" open>
+  {#each motions as motion (motion.key)}
+    <NumberField
+      label={motion.label}
+      range={motion.range}
+      value={pose[motion.key]}
+      disabled={locked}
+      onchange={(v) => set({ [motion.key]: v }, `Set ${motion.key}`)}
+    />
+  {/each}
+  {#if locked}
+    <p class="text-meta text-fg-2">
+      This clip moves by keyframes. Put the playhead on it to change them.
+    </p>
+  {/if}
+  <div class="flex flex-wrap gap-2">
+    <button
+      type="button"
+      class="btn-sm"
+      disabled={!fill || locked}
+      onclick={() => fill && set({ scale: fill, x: 0, y: 0 }, 'Fill the frame')}
+    >
+      Fill the frame
+    </button>
+    <button
+      type="button"
+      class="btn-sm"
+      disabled={!clip.transform && !clip.keyframes}
+      onclick={() =>
+        void inspector.apply(
+          (t) =>
+            clipOps(t, clip.id, () => ({
+              transform: transformOf({ ...clip, transform: undefined }),
+              keyframes: undefined,
+            })),
+          'Reset the position'
+        )}
+    >
+      Reset
+    </button>
+  </div>
+  <div class="flex flex-wrap gap-x-4">
+    <Toggle label="Mirror" checked={!!still.flipX} onchange={(flipX) => set({ flipX }, 'Mirror')} />
+    <Toggle
+      label="Upside down"
+      checked={!!still.flipY}
+      onchange={(flipY) => set({ flipY }, 'Flip')}
+    />
+  </div>
+  <div class="grid grid-cols-2 gap-2">
+    {#each crops as crop (crop.key)}
+      <NumberField
+        label={crop.label}
+        range={RANGES.crop}
+        slider={false}
+        value={still[crop.key]}
+        onchange={(v) => set({ [crop.key]: v }, 'Crop')}
+      />
+    {/each}
+  </div>
+  <NumberField
+    label="Rounded corners"
+    range={RANGES.corner}
+    value={still.cornerRadius ?? 0}
+    onchange={(cornerRadius) => set({ cornerRadius }, 'Round the corners')}
+  />
+
+  <button
+    type="button"
+    class="btn-sm self-start"
+    disabled={time === null}
+    onclick={() =>
+      time !== null &&
+      void inspector.apply((t) => motionKeyOps(t, clip.id, time), 'Add a keyframe')}
+  >
+    Add a keyframe here
+  </button>
+  <KeyList
+    label="Position keys"
+    keys={(clip.keyframes ?? []).map((k) => ({
+      time: k.time,
+      ease: k.ease,
+      text: `size ${k.transform.scale ?? still.scale}`,
+    }))}
+    eases={EASE_PRESETS}
+    onremove={(at) =>
+      void inspector.apply((t) => removeMotionKeyOps(t, clip.id, at), 'Remove a keyframe')}
+    onease={(at, ease) =>
+      void inspector.apply(
+        (t) => keyEaseOps(t, clip.id, at, ease as KeyframeEase),
+        'Change a curve'
+      )}
+  />
+</Group>

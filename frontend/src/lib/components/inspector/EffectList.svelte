@@ -1,0 +1,67 @@
+<!--
+  The switchable effects of one kind, sound or picture. Effects the inspector does not set here, such as a grade the
+  assistant made, are listed so they can be taken off.
+-->
+<script lang="ts">
+  import { SOUND_EFFECTS, type Effect } from '@scarlet/timeline';
+  import { defaults, findEffect, paramValue, type EffectDef } from '#lib/inspector/effects.js';
+  import NumberField from './NumberField.svelte';
+  import Toggle from './Toggle.svelte';
+
+  let {
+    effects,
+    defs,
+    sound,
+    setElsewhere,
+    onset,
+  }: {
+    effects: readonly Effect[];
+    defs: readonly EffectDef[];
+    sound: boolean;
+    /** Types that have a control of their own. */
+    setElsewhere: readonly string[];
+    onset: (type: string, change: Record<string, unknown> | null) => void;
+  } = $props();
+
+  const others = $derived([
+    ...new Set(
+      effects
+        .map((e) => e.type)
+        .filter(
+          (type) =>
+            SOUND_EFFECTS.has(type) === sound &&
+            !setElsewhere.includes(type) &&
+            !defs.some((d) => d.type === type)
+        )
+    ),
+  ]);
+
+  // Switching an effect back on keeps the settings it had.
+  const switched = (def: EffectDef, on: boolean) =>
+    onset(def.type, on ? (effects.some((e) => e.type === def.type) ? {} : defaults(def)) : null);
+</script>
+
+{#each defs as def (def.type)}
+  {const effect = $derived(findEffect(effects, def.type))}
+  <div class="flex flex-col gap-1" data-effect={def.type}>
+    <Toggle label={def.label} checked={!!effect} onchange={(on) => switched(def, on)} />
+    {#if effect}
+      <div class="flex flex-col gap-2 pl-6">
+        {#each def.params as param (param.key)}
+          <NumberField
+            label={param.label}
+            range={param}
+            value={paramValue(effect, param)}
+            onchange={(v) => onset(def.type, { [param.key]: v })}
+          />
+        {/each}
+      </div>
+    {/if}
+  </div>
+{/each}
+{#each others as type (type)}
+  <div class="flex items-center justify-between gap-2 text-control">
+    <span class="min-w-0 truncate">{type}</span>
+    <button type="button" class="btn-sm" onclick={() => onset(type, null)}>Remove</button>
+  </div>
+{/each}
