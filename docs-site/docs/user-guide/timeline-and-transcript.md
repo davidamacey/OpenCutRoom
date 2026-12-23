@@ -13,6 +13,10 @@ The timeline has video, caption and audio tracks. Pick a tool, then drag:
 The preview shows the result as you drag. Split, delete, snap and zoom from the toolbar. Undo and redo step through
 the project's version history.
 
+The player plays a preview the engine renders a few seconds at a time, just ahead of the playhead. Where none is
+ready yet, the monitor shows a still of the cut at the playhead, and while playback waits for the engine it says
+**Rendering the preview** in the corner. With a GPU in the server a stretch renders much faster than it plays.
+
 On a wide screen the editor fills the window and each panel scrolls on its own. Drag the bar above the timeline, or
 focus it and press Up or Down, to give the timeline more or less room.
 

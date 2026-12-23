@@ -16,6 +16,10 @@ export class PlayerController {
   shuttle = $state<Shuttle>(STOPPED);
   error = $state<string | null>(null);
   duration = $state(0);
+  /** The element holds a decoded frame at the playhead; without one the monitor shows the engine's still. */
+  picture = $state(false);
+  /** Play was asked for and the picture isn't moving yet: the engine is still rendering that stretch. */
+  waiting = $state(false);
 
   readonly #session: EditorSession;
   #video: HTMLVideoElement | null = null;
@@ -44,14 +48,31 @@ export class PlayerController {
       if (this.shuttle.direction > 0) this.shuttle = STOPPED;
     };
     const moved = () => this.#sync();
+    // HAVE_CURRENT_DATA: a frame at the current position. A seek into an unbuffered stretch drops below it.
+    const framed = () => (this.picture = video.readyState >= 2);
+    const moving = () => {
+      framed();
+      this.waiting = false;
+    };
+    const stalled = () => {
+      framed();
+      if (!video.paused) this.waiting = true;
+    };
+    const framing = ['loadeddata', 'seeking', 'seeked', 'canplay', 'emptied'] as const;
     video.addEventListener('play', started);
     video.addEventListener('pause', stopped);
     video.addEventListener('timeupdate', moved);
+    video.addEventListener('playing', moving);
+    video.addEventListener('waiting', stalled);
+    for (const name of framing) video.addEventListener(name, framed);
     const unseek = this.#session.onSeek((time) => this.#stream?.seek(time));
     return () => {
       video.removeEventListener('play', started);
       video.removeEventListener('pause', stopped);
       video.removeEventListener('timeupdate', moved);
+      video.removeEventListener('playing', moving);
+      video.removeEventListener('waiting', stalled);
+      for (const name of framing) video.removeEventListener(name, framed);
       unseek();
       this.dispose();
       this.#video = null;
@@ -97,12 +118,17 @@ export class PlayerController {
     if (this.shuttle.direction !== 1) this.shuttle = { direction: 1, rate: 1 };
     video.playbackRate = this.shuttle.rate;
     if (this.#session.playhead >= this.duration - 1 / this.fps) this.seek(0);
+    if (video.readyState < 3) this.waiting = true;
     // A refused play (no gesture yet, or a newer load) leaves the element paused; the button still says Play.
-    video.play().catch(() => (this.shuttle = STOPPED));
+    video.play().catch(() => {
+      this.shuttle = STOPPED;
+      this.waiting = false;
+    });
   }
 
   pause(): void {
     this.#stopReverse();
+    this.waiting = false;
     this.shuttle = STOPPED;
     this.#playing(false);
     this.#video?.pause();
@@ -147,6 +173,7 @@ export class PlayerController {
 
   #close(): void {
     cancelAnimationFrame(this.#frame);
+    this.picture = false;
     this.#stream?.dispose();
     this.#stream = null;
   }

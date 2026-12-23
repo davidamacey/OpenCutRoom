@@ -8,10 +8,12 @@
   import Icon from '#lib/components/ui/Icon.svelte';
   import CompareMonitor from '#lib/components/review/CompareMonitor.svelte';
   import { editorSession } from '#lib/editor/session.svelte.js';
+  import { engine } from '#lib/engine/client.js';
   import { typingTarget } from '#lib/keys.js';
   import { PlayerController } from '#lib/player/controller.svelte.js';
   import { playerCommand } from '#lib/player/keys.js';
   import { spaceIsTaken } from '#lib/player/space.js';
+  import { cutStillUrl } from '#lib/player/still.js';
   import { timecode } from '#lib/player/timecode.js';
   import { reviewState } from '#lib/review/review.svelte.js';
   import SourceMonitor from './SourceMonitor.svelte';
@@ -27,6 +29,18 @@
     if (!project || !timeline) return '';
     const { fps, width, height } = project.settings;
     return `${timeline.version}/${fps}/${width}x${height}/${playbackWindows}`;
+  });
+  /** The engine's still of the frame under the playhead, while the stream has none decoded there. */
+  const still = $derived.by(() => {
+    const { project, timeline } = session;
+    if (player.picture || player.error || !project || !timeline || !player.duration) return null;
+    return cutStillUrl(
+      (path) => engine.fileUrl(path),
+      project,
+      timeline.version,
+      session.playhead,
+      player.duration
+    );
   });
   const covered = $derived(review.comparison !== null || session.sourceMediaId !== null);
 
@@ -73,6 +87,23 @@
     >
       <track kind="captions" />
     </video>
+    {#if still}
+      <img
+        src={still}
+        alt=""
+        class="pointer-events-none absolute inset-0 size-full object-contain"
+        data-testid="monitor-still"
+      />
+    {/if}
+    {#if player.waiting && !player.error}
+      <p
+        role="status"
+        class="pointer-events-none absolute top-2 left-2 flex items-center gap-2 rounded-control bg-black/75 px-2 py-1 text-meta text-fg-1"
+      >
+        <Icon name="loader-circle" class="animate-spin" />
+        Rendering the preview
+      </p>
+    {/if}
     {#if player.error}
       <div class="absolute inset-0 flex items-center justify-center bg-black/75 p-4">
         <ErrorState message={player.error} onretry={() => player.load()} />
