@@ -1,6 +1,6 @@
 # Generating pictures and video
 
-Generation uses models on your own hardware through [Hearth](../integrations/suite.md#hearth). It is off until a Hearth address is set.
+Generation uses models on your own hardware through [Hearth](../integrations/suite.md#hearth). It is off until a Hearth address is set, and the page says so with a link to **Settings**.
 
 Choose **Generate** at the top of a project, or ask the assistant for a shot.
 

@@ -22,6 +22,8 @@ export interface GenModel {
 
 export interface ModelsResponse {
   available: boolean;
+  /** A generation server is set up. */
+  configured: boolean;
   reason: string | null;
   items: GenModel[];
   next_cursor: string | null;
