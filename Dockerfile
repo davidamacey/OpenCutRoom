@@ -79,7 +79,7 @@ RUN --mount=type=cache,id=ocr-npm,target=/root/.npm \
 # cargo-about, built once in its own stage so a source change does not build it again. Only the build uses it.
 FROM rust:1.100.1-slim-trixie@sha256:bdf548b9314415469f081d13981d641e7720fb716ca288af2006993cdf8fd819 AS cargo-about
 RUN --mount=type=cache,id=ocr-cargo-reg,target=/usr/local/cargo/registry \
-    cargo install cargo-about --version 0.9.3 --locked --root /opt/cargo-about
+    cargo install cargo-about --version 0.9.3 --locked --features cli --root /opt/cargo-about
 
 FROM rust:1.100.1-slim-trixie@sha256:bdf548b9314415469f081d13981d641e7720fb716ca288af2006993cdf8fd819 AS rust
 WORKDIR /src

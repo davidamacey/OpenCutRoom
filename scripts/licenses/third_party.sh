@@ -13,7 +13,7 @@
 #   third_party.sh desktop <licences dir> <target> <node>  everything the desktop package ships, then the index
 #                                                          (build_desktop.sh and, through Git Bash, build_desktop.ps1)
 #
-# Needs cargo-about 0.9.3 on PATH for `rust` (cargo install cargo-about --version 0.9.3 --locked; `desktop` installs
+# Needs cargo-about 0.9.3 on PATH for `rust` (cargo install cargo-about --version 0.9.3 --locked --features cli; `desktop` installs
 # it under CARGO_TARGET_DIR when missing) and npx for `npm`.
 # Docs: https://embarkstudios.github.io/cargo-about/ and https://github.com/RSeidelsohn/license-checker-rseidelsohn
 set -euo pipefail
@@ -139,7 +139,7 @@ desktop() {
     sources="$scarlet/apps/desktop/scripts/runtime-notice-sources"
     if [[ "$(cargo-about --version 2> /dev/null)" != "cargo-about $about_version" ]]; then
         local root="${CARGO_TARGET_DIR:-$repo/.claude/tmp/cargo-target/desktop}/cargo-about"
-        cargo install cargo-about --version "$about_version" --locked --root "$root"
+        cargo install cargo-about --version "$about_version" --locked --features cli --root "$root"
         PATH="$root/bin:$PATH"
     fi
     mkdir -p "$out/scarlet-runtime"
