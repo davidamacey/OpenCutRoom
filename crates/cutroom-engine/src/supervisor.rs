@@ -264,7 +264,7 @@ async fn run_once(launch: &EngineLaunch, status: &watch::Sender<EngineStatus>, s
     status.send_replace(EngineStatus::Ready(ready));
 
     tokio::select! {
-        exit = child.wait() => {
+        exit = process::wait_and_sweep(&mut child, "engine") => {
             drop(stdin);
             exited(exit.ok(), "")
         }
@@ -385,6 +385,31 @@ echo stdin > "$MARK"
         let (engine, task) = spawn(launch(dir.path(), "exit 78\n"), CancellationToken::new());
         tokio::time::timeout(Duration::from_secs(10), task).await.unwrap().unwrap();
         assert!(matches!(engine.status(), EngineStatus::Stopped { reason } if reason.contains("78")));
+    }
+
+    /// Leaves a process of its own behind (as the engine can a render or a browser), then dies.
+    const MESSY_ENGINE: &str = r#"
+echo 'SCARLET_READY {"port":4567,"editorToken":"t"}'
+sleep 30 > /dev/null 2>&1 &
+echo $! >> "$MARK"
+exit 1
+"#;
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn what_a_crashed_engine_left_running_is_killed() {
+        let dir = tempfile::tempdir().unwrap();
+        let shutdown = CancellationToken::new();
+        let (engine, task) = spawn(launch(dir.path(), MESSY_ENGINE), shutdown.clone());
+        let mut rx = engine.subscribe();
+        tokio::time::timeout(Duration::from_secs(10), rx.wait_for(|s| matches!(s, EngineStatus::Restarting { .. })))
+            .await
+            .unwrap()
+            .unwrap();
+        let gone = process::tests::first_pid_ends(&dir.path().join("mark")).await;
+        shutdown.cancel();
+        task.await.unwrap();
+        assert!(gone, "a process of the crashed engine is still running");
     }
 
     /// Prints one 64 KiB line before the ready line. Like Node, it ignores SIGPIPE.

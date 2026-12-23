@@ -114,6 +114,20 @@ fn signal_group(group: Option<u32>, signal: nix::sys::signal::Signal, name: &'st
     }
 }
 
+/// Waits for a child that is meant to stay up, then kills whatever it left in its process group (see [`isolate`]).
+/// Cancel safe. Windows has no process groups: it only waits.
+pub async fn wait_and_sweep(child: &mut Child, name: &'static str) -> std::io::Result<ExitStatus> {
+    // Read now: once the child is reaped its id is gone.
+    #[cfg(unix)]
+    let group = child.id();
+    let status = child.wait().await;
+    #[cfg(unix)]
+    signal_group(group, nix::sys::signal::Signal::SIGKILL, name);
+    #[cfg(not(unix))]
+    let _ = name;
+    status
+}
+
 /// Stops a child: closes its stdin first when given (Scarlet's `--solo` engine and the assistant host stop on that),
 /// then SIGTERM to its process group, then SIGKILL to the group, waiting up to `grace` after each of the first two.
 /// Whatever is left in the group once the child is gone is killed too. Windows has no SIGTERM: after the stdin close
@@ -150,10 +164,24 @@ pub async fn stop(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::sync::{Arc, Mutex};
 
     use super::*;
+
+    /// Whether the process whose id is the first line of `file` is gone within a few seconds.
+    #[cfg(unix)]
+    pub(crate) async fn first_pid_ends(file: &std::path::Path) -> bool {
+        let text = std::fs::read_to_string(file).unwrap();
+        let pid = nix::unistd::Pid::from_raw(text.lines().next().unwrap().parse().unwrap());
+        for _ in 0..150 {
+            if nix::sys::signal::kill(pid, None).is_err() {
+                return true;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        false
+    }
 
     /// Every line `read_lines` hands on for `input`.
     async fn read(input: Vec<u8>) -> Vec<String> {

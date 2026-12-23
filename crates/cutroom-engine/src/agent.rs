@@ -273,7 +273,7 @@ async fn run_once(
     let server = server.to_owned();
     let engine_moved = engine_rx.wait_for(|s| !matches!(s, EngineStatus::Ready(r) if r.base_url() == server));
     let end = tokio::select! {
-        exit = child.wait() => return RunEnd::Failed(format!("the assistant host exited ({})", exit.map_or_else(|e| e.to_string(), |s| s.to_string()))),
+        exit = process::wait_and_sweep(&mut child, "agent") => return RunEnd::Failed(format!("the assistant host exited ({})", exit.map_or_else(|e| e.to_string(), |s| s.to_string()))),
         _ = wanted.changed() => RunEnd::Changed,
         _ = engine_moved => RunEnd::Changed,
         () = shutdown.cancelled() => RunEnd::Stopped,
@@ -359,6 +359,50 @@ exit 0
         task.await.unwrap();
         assert!(lines[0].contains(" connect ") && !lines[0].contains("--require"), "{lines:?}");
         assert!(lines[1].ends_with(" start") && lines[1].starts_with("--require "), "{lines:?}");
+    }
+
+    fn launch(dir: &std::path::Path, script: &str) -> AgentLaunch {
+        let node = dir.join("node");
+        cutroom_core::fixtures::write_program(&node, script).unwrap();
+        AgentLaunch {
+            node,
+            cli: "cli.js".into(),
+            work_dir: dir.to_path_buf(),
+            home: dir.join("home"),
+            token_file: dir.join("access-token"),
+            mcp_cli: None,
+            env_remove: Vec::new(),
+            exit_on_eof: None,
+        }
+    }
+
+    /// `start` leaves a process of its own behind (Claude Code, a browser), then dies.
+    const MESSY_NODE: &str = r#"#!/bin/sh
+for arg; do
+  if [ "$arg" = start ]; then
+    sleep 30 > /dev/null 2>&1 &
+    echo $! >> "$SCARLET_HOME/pids"
+    exit 1
+  fi
+done
+exit 0
+"#;
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn what_a_crashed_host_left_running_is_killed() {
+        let dir = tempfile::tempdir().unwrap();
+        let (_engine_tx, engine_rx) = watch::channel(ready(4000));
+        let shutdown = CancellationToken::new();
+        let engine = EngineHandle::from_receiver(engine_rx);
+        let (agent, task) = spawn(launch(dir.path(), MESSY_NODE), engine, Vec::new(), shutdown.clone());
+        let mut status = agent.status.clone();
+        let restarting = status.wait_for(|s| matches!(s, AgentStatus::Restarting { .. }));
+        tokio::time::timeout(Duration::from_secs(10), restarting).await.unwrap().unwrap();
+        let gone = process::tests::first_pid_ends(&dir.path().join("home/pids")).await;
+        shutdown.cancel();
+        task.await.unwrap();
+        assert!(gone, "a process of the crashed host is still running");
     }
 
     #[tokio::test]
