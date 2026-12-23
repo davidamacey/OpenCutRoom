@@ -7,6 +7,7 @@
   import { onMount, untrack } from 'svelte';
   import { page } from '$app/state';
   import ChatPanel from '#lib/components/chat/ChatPanel.svelte';
+  import { exportQuery } from '#lib/components/export/options.js';
   import MediaBin from '#lib/components/media/MediaBin.svelte';
   import Player from '#lib/components/player/Player.svelte';
   import QuickActions from '#lib/components/quick/QuickActions.svelte';
@@ -73,7 +74,12 @@
     </a>
     <h1 class="min-w-0 flex-1 truncate text-title font-semibold">{session.project?.name ?? ''}</h1>
     <a href="/p/{projectId}/generate" class="btn-sm btn-ghost">Generate</a>
-    <a href="/p/{projectId}/export" class="btn-sm btn-ghost">Export</a>
+    <a
+      href="/p/{projectId}/export?{exportQuery(session.playhead, session.range)}"
+      class="btn-sm btn-ghost"
+    >
+      Export
+    </a>
     {#if session.project && !engineEvents.connected}
       <span class="chip chip-warn" role="status">Reconnecting</span>
     {/if}
