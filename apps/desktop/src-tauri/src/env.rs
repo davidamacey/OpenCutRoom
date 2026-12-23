@@ -4,12 +4,16 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
-/// Set on the restarted program to its process id, which `exec` keeps.
-pub const MARK: &str = "OPENCUTROOM_ENV_PID";
+use crate::platform::Os;
+
+/// The hidden argument of the restarted program.
+pub const READY: &str = "--environment-ready";
 
 /// What the changes are computed from.
 #[derive(Debug, Clone, Copy)]
 pub struct Host<'a> {
+    /// The system the app runs on.
+    pub os: Os,
     /// The user's home.
     pub home: &'a Path,
     /// The app's data folder.
@@ -20,8 +24,6 @@ pub struct Host<'a> {
     pub chrome: Option<&'a Path>,
     /// `bin` folders of the Node versions nvm installed, newest first.
     pub node_bins: &'a [PathBuf],
-    /// This process.
-    pub pid: u32,
 }
 
 /// Variables to set and to remove.
@@ -38,10 +40,9 @@ pub struct Changes {
 pub fn changes(host: Host<'_>, get: impl Fn(&str) -> Option<OsString>) -> Changes {
     let mut changes = Changes {
         set: vec![
-            ("PATH", search_path(host, get("PATH"))),
+            ("PATH", search_path(host, &get)),
             ("DISABLE_TELEMETRY", "1".into()),
             ("DISABLE_ERROR_REPORTING", "1".into()),
-            (MARK, host.pid.to_string().into()),
         ],
         // A Claude Code session's markers, and variables that would point the engine or host somewhere else.
         remove: vec![
@@ -69,23 +70,11 @@ pub fn changes(host: Host<'_>, get: impl Fn(&str) -> Option<OsString>) -> Change
 }
 
 /// The user's `PATH`, then where assistant programs are commonly installed, then the bundled programs.
-fn search_path(host: Host<'_>, current: Option<OsString>) -> OsString {
-    let current = current.unwrap_or_default();
-    let in_home = [
-        ".local/bin",
-        ".claude/local",
-        ".npm-global/bin",
-        ".volta/bin",
-        ".bun/bin",
-        ".local/share/pnpm",
-        ".opencode/bin",
-    ];
-    let system = ["/usr/local/bin", "/opt/homebrew/bin", "/usr/bin", "/bin"];
+fn search_path(host: Host<'_>, get: &impl Fn(&str) -> Option<OsString>) -> OsString {
+    let current = get("PATH").unwrap_or_default();
     let mut dirs: Vec<PathBuf> = Vec::new();
     for dir in std::env::split_paths(&current)
-        .chain(in_home.iter().map(|d| host.home.join(d)))
-        .chain(host.node_bins.iter().cloned())
-        .chain(system.iter().map(PathBuf::from))
+        .chain(host.os.tool_dirs(host.home, host.node_bins, get))
         .chain([host.bin_dir.to_path_buf()])
     {
         if !dir.as_os_str().is_empty() && !dirs.contains(&dir) {
@@ -123,12 +112,12 @@ mod tests {
         let env: HashMap<&str, OsString> = env.iter().map(|(k, v)| (*k, (*v).into())).collect();
         let node_bins = [PathBuf::from("/h/.nvm/versions/node/v24.0.0/bin")];
         let host = Host {
+            os: Os::Linux,
             home: Path::new("/h"),
             data: Path::new("/d"),
             bin_dir: Path::new("/res/bin"),
             chrome,
             node_bins: &node_bins,
-            pid: 42,
         };
         changes(host, |k| env.get(k).cloned())
     }
@@ -159,7 +148,6 @@ mod tests {
         assert_eq!(set(&c, "CLAUDE_CONFIG_DIR"), Some("/d/claude"));
         assert_eq!(set(&c, "DISABLE_TELEMETRY"), Some("1"));
         assert_eq!(set(&c, "DISABLE_ERROR_REPORTING"), Some("1"));
-        assert_eq!(set(&c, MARK), Some("42"));
         for name in ["CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "SCARLET_SERVER", "SCARLET_TOKEN", "SCARLET_DATA"] {
             assert!(c.remove.contains(&name), "{name}");
         }
@@ -181,7 +169,7 @@ mod tests {
         }
         let names: Vec<PathBuf> = ["v24.10.1", "v24.2.0", "v9.9.0"].iter().map(|v| root.join(v).join("bin")).collect();
         assert_eq!(newest_node_bins(&root), names);
-        assert!(newest_node_bins(&root.join("nothing")).is_empty());
+        assert_eq!(newest_node_bins(&root.join("nothing")), Vec::<PathBuf>::new());
         std::fs::remove_dir_all(&root).unwrap();
     }
 }

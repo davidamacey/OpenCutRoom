@@ -1,9 +1,14 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "bundle": {
-    "targets": ["app", "dmg"],
+    "targets": [
+      "app",
+      "dmg"
+    ],
     "externalBin": [
       "binaries/scarlet-engine",
+      "binaries/scarlet-net",
+      "binaries/scarlet-frames",
       "binaries/cutroom-node",
       "binaries/cutroom",
       "binaries/ffmpeg",
@@ -21,9 +26,10 @@
       "resources/chrome-headless-shell": "browser"
     },
     "macOS": {
-      "minimumSystemVersion": "13.3",
+      "minimumSystemVersion": "13.5",
       "signingIdentity": "-",
-      "hardenedRuntime": false
+      "hardenedRuntime": true,
+      "entitlements": "Entitlements.plist"
     }
   }
 }

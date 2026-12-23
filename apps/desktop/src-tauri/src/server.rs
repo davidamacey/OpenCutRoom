@@ -52,6 +52,10 @@ impl Server {
         })?;
         let listener = net::bind_loopback(PREFERRED_PORT)?;
         let port = listener.local_addr()?.port();
+        if port != PREFERRED_PORT {
+            // Another origin for the page, so what it kept in browser storage is not seen on this start.
+            tracing::warn!(port, "port {PREFERRED_PORT} is taken; the page's saved preferences will not load");
+        }
         let (stop, stopped) = oneshot::channel::<()>();
         let app = app.clone();
         let task = tauri::async_runtime::spawn(async move {

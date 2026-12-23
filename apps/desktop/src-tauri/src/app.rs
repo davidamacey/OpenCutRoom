@@ -1,27 +1,38 @@
 //! The Tauri application: one window over the server, and an exit that waits for the server to stop.
 
 use std::error::Error;
+use std::path::PathBuf;
 
 use tauri::{AppHandle, Context, Manager, RunEvent, Wry};
 
 use crate::layout::Layout;
 use crate::lifecycle::{Exit, Lifecycle};
+use crate::platform::Os;
 use crate::server::Server;
-use crate::settings::Folders;
-use crate::{menu, window};
+use crate::settings::{Folders, MEDIA_LIST};
+use crate::{menu, platform, window};
 
-/// Runs the app until it exits.
-pub fn run(context: Context<Wry>, layout: Layout, folders: Folders) -> Result<(), Box<dyn Error>> {
-    let app = tauri::Builder::default()
-        // First, so a second launch never starts a second server on the same library.
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| window::focus(app)))
+/// Runs the app until it exits. `logs` is the log folder.
+pub fn run(
+    context: Context<Wry>,
+    layout: Layout,
+    folders: Folders,
+    logs: Option<PathBuf>,
+) -> Result<(), Box<dyn Error>> {
+    let mut builder = tauri::Builder::default();
+    // First, so a second launch never starts a second server on the same library. macOS keeps one instance of an
+    // app by itself, and the plugin has crashed an app at launch there (standards/18-tauri-desktop.md).
+    if Os::CURRENT.single_instance_plugin() {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| window::focus(app)));
+    }
+    let app = builder
         .setup(move |app| {
             let handle = app.handle().clone();
             let (server, address) = Server::start(&handle, &layout, &folders)?;
             app.manage(Lifecycle::new(server));
-            menu::install(&handle, address.port)?;
+            menu::install(&handle, address.port, folders.data.join(MEDIA_LIST), logs)?;
             window::open(&handle, &address)?;
-            exit_on_signals(&handle)?;
+            exit_on_signals(&handle);
             Ok(())
         })
         .on_menu_event(|app, event| menu::on_event(app, &event))
@@ -53,21 +64,12 @@ fn stop_then_exit(app: AppHandle, server: Server, code: i32) {
     });
 }
 
-/// Without this a logout or Ctrl+C ends the process at once and leaves the assistant host running.
-fn exit_on_signals(app: &AppHandle) -> std::io::Result<()> {
-    use tokio::signal::unix::{SignalKind, signal};
-
-    // `signal` needs a runtime context, which `setup` is outside of.
-    let runtime = tauri::async_runtime::handle();
-    let _context = runtime.inner().enter();
-    for kind in [SignalKind::interrupt(), SignalKind::terminate(), SignalKind::hangup()] {
-        let mut stream = signal(kind)?;
-        let app = app.clone();
-        tauri::async_runtime::spawn(async move {
-            if stream.recv().await.is_some() {
-                app.exit(0);
-            }
-        });
-    }
-    Ok(())
+fn exit_on_signals(app: &AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        match platform::exit_signal().await {
+            Ok(()) => app.exit(0),
+            Err(error) => tracing::warn!(%error, "cannot watch for a logout or Ctrl+C"),
+        }
+    });
 }

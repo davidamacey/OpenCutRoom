@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main",
+  "description": "The window shows the server's page, which gets no Tauri command.",
+  "windows": ["main"],
+  "permissions": []
+}

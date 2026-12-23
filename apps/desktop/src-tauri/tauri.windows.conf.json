@@ -1,0 +1,39 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "targets": [
+      "nsis"
+    ],
+    "externalBin": [
+      "binaries/scarlet-engine",
+      "binaries/scarlet-net",
+      "binaries/scarlet-frames",
+      "binaries/cutroom-node",
+      "binaries/cutroom",
+      "binaries/ffmpeg",
+      "binaries/ffprobe",
+      "binaries/whisper-cli"
+    ],
+    "resources": {
+      "resources/bin/uhm-runtime": "uhm-runtime",
+      "resources/bin/speaker-runtime": "speaker-runtime",
+      "resources/bin/whisper-gpu": "whisper-gpu",
+      "resources/bin/speaker-gpu": "speaker-gpu",
+      "resources/page": "page",
+      "resources/scarlet": "scarlet",
+      "resources/mcp": "mcp",
+      "resources/skills": "skills",
+      "resources/licenses": "licenses",
+      "resources/chrome-headless-shell": "chrome-headless-shell"
+    },
+    "windows": {
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper"
+      },
+      "nsis": {
+        "installMode": "currentUser",
+        "installerHooks": "windows/hooks.nsh"
+      }
+    }
+  }
+}

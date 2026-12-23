@@ -1,16 +1,8 @@
-//! Where the bundled programs and files are. Linux keeps every program in the resource folder, as Scarlet's `.deb`
-//! does, so nothing generic lands in `/usr/bin`; macOS has them beside the app's program, where Tauri signs them.
+//! Where the bundled programs and files are.
 
 use std::path::{Path, PathBuf};
 
-/// The two systems the app is built for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Os {
-    /// Linux (deb, AppImage).
-    Linux,
-    /// macOS (.app, dmg).
-    Mac,
-}
+use crate::platform::Os;
 
 /// The bundled files.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -35,45 +27,55 @@ pub struct Layout {
     pub sample: PathBuf,
     /// The headless browser that renders captions and motion graphics.
     pub chrome: PathBuf,
+    /// The files the app cannot start without.
+    required: Vec<PathBuf>,
 }
 
 impl Layout {
     /// The layout for a program in `exe_dir` whose resources are in `resources`.
     #[must_use]
     pub fn new(exe_dir: &Path, resources: &Path, os: Os) -> Self {
-        let (bin_dir, browser) = match os {
-            Os::Linux => (resources.join("bin"), "chrome-headless-shell"),
-            // Signing treats a folder named after its program as a bundle of its own, hence the other name.
-            Os::Mac => (exe_dir.to_path_buf(), "browser"),
-        };
+        let bin_dir = if os.programs_beside_app() { exe_dir.to_path_buf() } else { resources.join("bin") };
+        let page = resources.join("page");
         let scarlet = resources.join("scarlet");
+        let mcp = resources.join("mcp").join("dist").join("index.js");
+        let chrome = resources.join(os.browser_folder()).join(os.program("chrome-headless-shell"));
+        let required = os
+            .programs()
+            .iter()
+            .map(|name| bin_dir.join(os.program(name)))
+            .chain([
+                chrome.clone(),
+                mcp.clone(),
+                // The helper the MCP server writes the assistant's files through.
+                mcp.with_file_name(os.program("scarlet-artifacts")),
+                page.join("index.html"),
+                scarlet.join("apps").join("agent").join("dist").join("cli.js"),
+            ])
+            .collect();
         Self {
-            engine: bin_dir.join("scarlet-engine"),
-            node: bin_dir.join("cutroom-node"),
-            cutroom: bin_dir.join("cutroom"),
-            page: resources.join("page"),
-            mcp: resources.join("mcp/dist/index.js"),
+            engine: bin_dir.join(os.program("scarlet-engine")),
+            node: bin_dir.join(os.program("cutroom-node")),
+            cutroom: bin_dir.join(os.program("cutroom")),
             skills: resources.join("skills"),
-            sample: scarlet.join("samples/first-project"),
-            chrome: resources.join(browser).join("chrome-headless-shell"),
+            sample: scarlet.join("samples").join("first-project"),
+            page,
+            mcp,
+            chrome,
             scarlet,
             bin_dir,
+            required,
         }
     }
 
-    /// Files the app cannot start without that are absent or empty (a placeholder from a build without sidecars).
+    /// Required files that are absent or empty (a placeholder from a build without them).
     #[must_use]
     pub fn missing(&self) -> Vec<PathBuf> {
-        [
-            self.engine.clone(),
-            self.node.clone(),
-            self.mcp.clone(),
-            self.page.join("index.html"),
-            self.scarlet.join("apps/agent/dist/cli.js"),
-        ]
-        .into_iter()
-        .filter(|path| !path.metadata().is_ok_and(|m| m.is_file() && m.len() > 0))
-        .collect()
+        self.required
+            .iter()
+            .filter(|path| !path.metadata().is_ok_and(|m| m.is_file() && m.len() > 0))
+            .cloned()
+            .collect()
     }
 }
 
@@ -97,18 +99,40 @@ mod tests {
     }
 
     #[test]
+    fn windows_keeps_exe_programs_and_resources_in_the_install_folder() {
+        let dir = Path::new("app");
+        let windows = Layout::new(dir, dir, Os::Windows);
+        assert_eq!(windows.engine, dir.join("scarlet-engine.exe"));
+        assert_eq!(windows.node, dir.join("cutroom-node.exe"));
+        assert_eq!(windows.cutroom, dir.join("cutroom.exe"));
+        assert_eq!(windows.chrome, dir.join("chrome-headless-shell").join("chrome-headless-shell.exe"));
+        assert_eq!(windows.page, dir.join("page"));
+    }
+
+    #[test]
     fn placeholders_and_absent_files_count_as_missing() {
-        let root = std::env::temp_dir().join(format!("opencutroom-layout-{}", std::process::id()));
-        let layout = Layout::new(&root, &root, Os::Linux);
-        let required = [&layout.engine, &layout.node, &layout.mcp, &layout.page.join("index.html")];
-        assert_eq!(layout.missing().len(), required.len() + 1);
-        for file in required.iter().copied().chain([&layout.scarlet.join("apps/agent/dist/cli.js")]) {
-            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
-            std::fs::write(file, b"x").unwrap();
+        for os in [Os::Linux, Os::Mac, Os::Windows] {
+            let root = std::env::temp_dir().join(format!("opencutroom-layout-{os:?}-{}", std::process::id()));
+            let layout = Layout::new(&root.join("app"), &root, os);
+            let programs: Vec<PathBuf> =
+                os.programs().iter().map(|name| layout.bin_dir.join(os.program(name))).collect();
+            let files = [
+                layout.chrome.clone(),
+                layout.mcp.clone(),
+                root.join("mcp").join("dist").join(os.program("scarlet-artifacts")),
+                layout.page.join("index.html"),
+                layout.scarlet.join("apps").join("agent").join("dist").join("cli.js"),
+            ];
+            let all: Vec<&PathBuf> = programs.iter().chain(&files).collect();
+            assert_eq!(layout.missing().len(), all.len(), "{os:?} {:?}", layout.missing());
+            for file in &all {
+                std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+                std::fs::write(file, b"x").unwrap();
+            }
+            assert!(layout.missing().is_empty(), "{:?}", layout.missing());
+            std::fs::write(&layout.engine, b"").unwrap();
+            assert_eq!(layout.missing(), vec![layout.engine.clone()]);
+            std::fs::remove_dir_all(&root).unwrap();
         }
-        assert!(layout.missing().is_empty(), "{:?}", layout.missing());
-        std::fs::write(&layout.engine, b"").unwrap();
-        assert_eq!(layout.missing(), vec![layout.engine.clone()]);
-        std::fs::remove_dir_all(&root).unwrap();
     }
 }

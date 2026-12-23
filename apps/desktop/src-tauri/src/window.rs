@@ -7,6 +7,7 @@ use tauri::{AppHandle, Manager, Url, WebviewUrl, WebviewWindowBuilder};
 
 use crate::downloads::free_path;
 use crate::navigation::{Route, route};
+use crate::platform;
 use crate::server::Address;
 
 /// The window's label.
@@ -16,9 +17,16 @@ fn route_url(url: &Url, port: u16) -> Route {
     route(url.scheme(), url.host_str(), url.port_or_known_default(), port)
 }
 
-fn open_outside(url: &Url) {
-    if let Err(error) = tauri_plugin_opener::open_url(url.as_str(), None::<&str>) {
-        tracing::warn!(%error, "could not open the system browser");
+/// Opens a link, file or folder in the user's own program.
+pub fn open_outside(target: &str) {
+    // Where a program started the ordinary way would close with the app, the platform has its own command; when that
+    // fails too (a launcher that forbids leaving its job), the ordinary way still opens it.
+    let detached = platform::opener_command(target).and_then(|mut opener| opener.spawn().ok());
+    if let Some(mut opener) = detached {
+        // Collects its exit status, so no defunct process stays behind.
+        std::thread::spawn(move || opener.wait());
+    } else if let Err(error) = tauri_plugin_opener::open_url(target, None::<&str>) {
+        tracing::warn!(%error, "could not open it outside the app");
     }
 }
 
@@ -37,7 +45,7 @@ pub fn open(app: &AppHandle, address: &Address) -> Result<(), Box<dyn std::error
         .on_navigation(move |url| match route_url(url, port) {
             Route::Stay => true,
             Route::External => {
-                open_outside(url);
+                open_outside(url.as_str());
                 false
             }
             Route::Block => false,
@@ -45,7 +53,7 @@ pub fn open(app: &AppHandle, address: &Address) -> Result<(), Box<dyn std::error
         // Links with target="_blank", such as the assistant's sign-in page.
         .on_new_window(move |url, _features| {
             match route_url(&url, port) {
-                Route::External => open_outside(&url),
+                Route::External => open_outside(url.as_str()),
                 Route::Stay => navigate(&handle, url),
                 Route::Block => {}
             }
