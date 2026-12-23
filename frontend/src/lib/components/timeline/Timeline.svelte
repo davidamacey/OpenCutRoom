@@ -87,7 +87,7 @@
    * A press on empty space (a lane, a gap, below the tracks) moves the playhead there and clears the selection, and a
    * drag scrubs, as in Final Cut and Resolve. A gap keeps its click, which selects it.
    */
-  function onEmptyDown(e: PointerEvent) {
+  function onEmptyDown(e: PointerEvent & { currentTarget: HTMLElement }) {
     if (e.button !== 0 || !(e.target instanceof HTMLElement)) return;
     const gap = e.target.closest('[data-gap]');
     if (e.target !== e.currentTarget && !e.target.matches('[data-lane]') && !gap) return;
@@ -95,6 +95,14 @@
     if (gap) return;
     controller.clearSelection();
     scrubbing = true;
+  }
+
+  /** Pointer only: the ruler, a slider, is the keyboard's way to move the playhead. */
+  function emptyPresses(node: HTMLElement) {
+    const down = (e: PointerEvent) =>
+      onEmptyDown(e as PointerEvent & { currentTarget: HTMLElement });
+    node.addEventListener('pointerdown', down);
+    return () => node.removeEventListener('pointerdown', down);
   }
 
   function onpointermove(e: PointerEvent) {
@@ -150,7 +158,7 @@
           class="relative min-h-full"
           style:width="{width}px"
           bind:this={content}
-          onpointerdown={onEmptyDown}
+          {@attach emptyPresses}
         >
           <Ruler {controller} />
           <MarkerFlags {controller} />
