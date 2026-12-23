@@ -35,10 +35,22 @@
     clip.kind === 'caption' ? clip.text : (clip.label ?? asset?.name ?? 'Colour')
   );
   // Keys a trim left outside the clip still shape it, but have no place on it.
+  const onClip = (time: number) => time >= 0 && time <= clipDuration(clip);
   const opacityKeys = $derived(
-    clip.kind === 'caption'
+    clip.kind === 'caption' ? [] : (clip.opacityKeyframes ?? []).filter((k) => onClip(k.time))
+  );
+  // One mark per moment, however many settings are keyed there.
+  const effectKeyTimes = $derived(
+    clip.kind !== 'media'
       ? []
-      : (clip.opacityKeyframes ?? []).filter((k) => k.time >= 0 && k.time <= clipDuration(clip))
+      : [
+          ...new Set(
+            clip.effects
+              .filter((e) => e.enabled)
+              .flatMap((e) => Object.values(e.keyframes ?? {}).flat())
+              .map((k) => k.time)
+          ),
+        ].filter(onClip)
   );
   const speed = $derived(clip.kind === 'media' && clip.speed !== 1 ? `${clip.speed}x` : null);
   const tone = $derived(
@@ -93,7 +105,9 @@
   aria-pressed={selected}
   aria-label="{name}, {clipDuration(clip).toFixed(2)} seconds{clip.link ? ', linked' : ''}{locked
     ? ', locked'
-    : ''}{opacityKeys.length ? `, ${plural(opacityKeys.length, 'opacity key')}` : ''}"
+    : ''}{opacityKeys.length
+    ? `, ${plural(opacityKeys.length, 'opacity key')}`
+    : ''}{effectKeyTimes.length ? `, ${plural(effectKeyTimes.length, 'effect key')}` : ''}"
   title={name}
   class={[
     'absolute inset-y-0.5 touch-none overflow-hidden rounded-chip border text-left',
@@ -147,6 +161,13 @@
       data-opacity-key
       class="pointer-events-none absolute bottom-0.5 size-1.5 -translate-x-1/2 rotate-45 bg-fg-1"
       style:left="{key.time * controller.pps}px"
+    ></span>
+  {/each}
+  {#each effectKeyTimes as time (time)}
+    <span
+      data-effect-key
+      class="pointer-events-none absolute bottom-2.5 size-1.5 -translate-x-1/2 rotate-45 bg-accent-text"
+      style:left="{time * controller.pps}px"
     ></span>
   {/each}
   {#if !locked}
