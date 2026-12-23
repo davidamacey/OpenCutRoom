@@ -61,7 +61,7 @@
 
 <svelte:window {onkeydown} />
 
-<section aria-label="Player" data-timeline-keys class="flex min-h-0 flex-col">
+<section aria-label="Player" data-timeline-keys class="flex min-h-0 flex-1 flex-col">
   <div class="relative aspect-video min-h-0 bg-black lg:aspect-auto lg:flex-1">
     <video
       bind:this={video}
@@ -81,7 +81,8 @@
       <p
         class="absolute inset-0 flex items-center justify-center p-4 text-center text-body text-fg-2"
       >
-        Nothing in the cut yet. Add media, then ask the assistant for a first cut.
+        Nothing in the cut yet. Drag a file from Media onto a track, or open it here and press
+        Append.
       </p>
     {/if}
     {#if review.comparison}

@@ -109,4 +109,28 @@ describe('Editor', () => {
     flushSync();
     expect(root.querySelector('video[aria-label="Before the edit"]')).toBeNull();
   });
+
+  it('starts the first timeline of a project nobody has edited, once', async () => {
+    const first = { ...emptyTimeline('p'), version: 'first' };
+    let started = false;
+    api.workspace.mockImplementation((async () => ({
+      project: {
+        id: 'p',
+        name: 'New',
+        head: started ? 'first' : null,
+        settings: { fps: 30, width: 1920, height: 1080 },
+        media: [],
+      },
+      timeline: started ? first : null,
+    })) as never);
+    api.timeline.mockImplementation((async () => {
+      started = true;
+      return { timeline: first };
+    }) as never);
+    const root = mountUi(Editor as never, { projectId: 'p' });
+    await vi.waitFor(() => expect(root.querySelector('h1')?.textContent).toBe('New'));
+    await vi.waitFor(() => expect(api.timeline).toHaveBeenCalledWith('p'));
+    await vi.waitFor(() => expect(api.workspace.mock.calls.length).toBeGreaterThanOrEqual(2));
+    expect(api.timeline).toHaveBeenCalledTimes(1);
+  });
 });
