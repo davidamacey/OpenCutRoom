@@ -1,4 +1,6 @@
 // Opens Scarlet's cut stream on one version of a project: the whole cut, or one stretch of it for a comparison.
+// First: the copied stream player needs crypto.randomUUID, which plain HTTP hides.
+import './secureContext.js';
 import {
   planPlaybackSegments,
   type Project,
