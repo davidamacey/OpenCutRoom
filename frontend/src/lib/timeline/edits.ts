@@ -3,6 +3,7 @@ import {
   clipEnd,
   clipRange,
   findClipLocation,
+  linkedPartners,
   mergeRanges,
   newId,
   replayOnCopy,
@@ -20,6 +21,19 @@ export type TrackTarget = { trackId: string } | { create: Track };
 
 const allClips = (timeline: Timeline): Clip[] => timeline.tracks.flatMap((t) => t.clips);
 
+/**
+ * The clips of `group` an engine edit names, without those the engine takes along as linked partners of one named
+ * before them: naming both would make the edit twice.
+ */
+export function leaders<T extends { clip: Clip }>(timeline: Timeline, group: readonly T[]): T[] {
+  const along = new Set<string>();
+  return group.filter((p) => {
+    if (along.has(p.clip.id)) return false;
+    for (const partner of linkedPartners(timeline, p.clip)) along.add(partner.clip.id);
+    return true;
+  });
+}
+
 /** Cut at `time`: the selected clips playing there or, when none is, every clip playing there on an unlocked track. */
 export function splitOps(
   timeline: Timeline,
@@ -33,9 +47,10 @@ export function splitOps(
   const picked = allClips(timeline).filter(
     (c) => selected.includes(c.id) && c.timelineIn + margin < time && clipEnd(c) - margin > time
   );
-  return (picked.length ? picked : under).map((c) => ({
+  const cut = (picked.length ? picked : under).map((clip) => ({ clip }));
+  return leaders(timeline, cut).map(({ clip }) => ({
     op: 'splitClip',
-    clipId: c.id,
+    clipId: clip.id,
     at: time,
     newClipId: newId('clip'),
   }));
