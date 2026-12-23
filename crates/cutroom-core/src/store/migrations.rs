@@ -103,8 +103,14 @@ CREATE INDEX jobs_kind_id ON jobs (kind, id);
 CREATE INDEX jobs_project_kind_id ON jobs (project, kind, id);
 ";
 
+/// Finished jobs are removed once they are old.
+const V6: &str = "
+-- jobs::insert removes them: WHERE state IN ('succeeded', 'failed', 'cancelled') AND updated_at < ?
+CREATE INDEX jobs_finished_updated ON jobs (updated_at) WHERE state IN ('succeeded', 'failed', 'cancelled');
+";
+
 fn migrations() -> Migrations<'static> {
-    Migrations::new(vec![M::up(V1), M::up(V2), M::up(V3), M::up(V4), M::up(V5)])
+    Migrations::new(vec![M::up(V1), M::up(V2), M::up(V3), M::up(V4), M::up(V5), M::up(V6)])
 }
 
 /// Brings `conn`'s schema to the latest version.

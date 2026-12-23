@@ -60,6 +60,9 @@ impl JobState {
     }
 }
 
+/// How long a finished job stays listed. Adding a job removes the older ones, which bounds the table.
+pub const JOB_RETENTION_MS: i64 = 90 * 24 * 60 * 60 * 1000;
+
 /// A job as the API shows it. Times are Unix milliseconds.
 #[derive(Clone, Debug, PartialEq, Serialize, utoipa::ToSchema)]
 pub struct Job {
@@ -111,6 +114,8 @@ pub(crate) const RECENT_OF_KIND_IN_PROJECT: &str =
 pub(crate) const KEY_OF: &str = "SELECT id FROM jobs WHERE public_id = ?1";
 pub(crate) const FAIL_UNFINISHED: &str =
     "UPDATE jobs SET state = 'failed', error = ?1, updated_at = ?2 WHERE state IN ('queued', 'running')";
+pub(crate) const PRUNE: &str =
+    "DELETE FROM jobs WHERE state IN ('succeeded', 'failed', 'cancelled') AND updated_at < ?1";
 pub(crate) const SET_RUNNING: &str =
     "UPDATE jobs SET state = 'running', updated_at = ?2 WHERE id = ?1 AND state = 'queued'";
 pub(crate) const SET_PROGRESS: &str = "UPDATE jobs SET progress = ?2, message = coalesce(?3, message), \
@@ -157,7 +162,8 @@ pub struct JobOutcome {
 }
 
 impl Store {
-    /// Adds a queued job and returns its internal key and its wire form.
+    /// Adds a queued job and returns its internal key and its wire form. In the same transaction it removes finished
+    /// jobs older than [`JOB_RETENTION_MS`]; a take made by one of them stays, without its job.
     ///
     /// # Errors
     /// [`Error::Db`] on a failed insert.
@@ -170,13 +176,17 @@ impl Store {
         let input = serde_json::to_string(&input)?;
         self.run(move |c| {
             let now = now_ms();
-            c.execute(
+            let tx = c.transaction()?;
+            tx.execute(PRUNE, [now - JOB_RETENTION_MS])?;
+            tx.execute(
                 "INSERT INTO jobs (public_id, kind, project, state, input, created_at, updated_at) \
                  VALUES (?1, ?2, ?3, 'queued', ?4, ?5, ?5)",
                 params![Uuid::new_v4().to_string(), kind, project, input, now],
             )?;
-            let key = c.last_insert_rowid();
-            Ok((key, job_by_key(c, key)?))
+            let key = tx.last_insert_rowid();
+            let job = job_by_key(&tx, key)?;
+            tx.commit()?;
+            Ok((key, job))
         })
         .await
     }
@@ -310,6 +320,7 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::store::takes::NewTake;
     use crate::store::{query_plan, test_support};
 
     fn plan_uses(sql: &str, needle: &str) {
@@ -370,6 +381,48 @@ mod tests {
         let p1 = store.list_jobs(JobFilter { project: Some("p1".into()) }, PageRequest::first()).await.unwrap();
         assert_eq!(p1.items.len(), 3);
         assert!(p1.next_cursor.is_none());
+    }
+
+    #[test]
+    fn old_finished_jobs_are_found_by_their_index() {
+        plan_uses(PRUNE, "jobs_finished_updated");
+    }
+
+    #[tokio::test]
+    async fn a_new_job_removes_only_finished_jobs_past_retention() {
+        let (store, _dir) = test_support::store().await;
+        let add = || store.insert_job("k".into(), Some("p".into()), serde_json::Value::Null);
+        let done = |key| store.finish_job(key, JobOutcome { state: JobState::Succeeded, result: None, error: None });
+        let (old_key, old) = add().await.unwrap();
+        done(old_key).await.unwrap();
+        let (recent_key, recent) = add().await.unwrap();
+        done(recent_key).await.unwrap();
+        let (queued_key, queued) = add().await.unwrap();
+        let take = store
+            .insert_take(NewTake {
+                project: "p".into(),
+                clip: None,
+                media_id: "m".into(),
+                job: Some(old.id),
+                provider: "hearth".into(),
+                model: None,
+                prompt: "a boat".into(),
+            })
+            .await
+            .unwrap();
+        let past = now_ms() - JOB_RETENTION_MS - 1;
+        store
+            .run(move |c| {
+                c.execute("UPDATE jobs SET updated_at = ?1 WHERE id IN (?2, ?3)", params![past, old_key, queued_key])?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+        add().await.unwrap();
+        assert!(matches!(store.job(old.id).await, Err(Error::NotFound(_))));
+        assert_eq!(store.job(recent.id).await.unwrap().1.state, JobState::Succeeded);
+        assert_eq!(store.job(queued.id).await.unwrap().1.state, JobState::Queued);
+        assert_eq!(store.take(take.id).await.unwrap().job, None);
     }
 
     #[tokio::test]
