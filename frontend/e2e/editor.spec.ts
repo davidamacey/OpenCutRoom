@@ -42,9 +42,9 @@ test('plays the sample cut and steps through it', async ({ page }) => {
   await expect(player.getByRole('button', { name: 'Play' })).toBeVisible();
 
   await page.keyboard.press('Home');
-  await expect(player.getByText('0:00:00', { exact: true })).toBeVisible();
+  await expect(player.getByText('0:00.00', { exact: true })).toBeVisible();
   await page.keyboard.press('ArrowRight');
-  await expect(player.getByText('0:00:01', { exact: true })).toBeVisible();
+  await expect(player.getByText('0:00.01', { exact: true })).toBeVisible();
 
   await expect(page.getByRole('tab', { name: /Needs review/ })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Media' }).getByRole('listitem')).not.toHaveCount(
