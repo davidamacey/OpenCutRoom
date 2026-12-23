@@ -236,3 +236,18 @@ describe('placing by hand', () => {
     expect(controller.dropGhost).toBeNull();
   });
 });
+
+describe('a click while a save runs', () => {
+  it('keeps the pending edit on screen when no drag was under way', async () => {
+    const { controller, engine } = setup();
+    let answer: (value: unknown) => void = () => {};
+    engine.proposeChangeSummary.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    const saving = controller.commit([{ op: 'removeClip', clipId: 'b' }], 'Delete clips');
+    expect(controller.preview).not.toBeNull();
+    await controller.endDrag();
+    controller.cancelDrag();
+    expect(controller.preview).not.toBeNull();
+    answer({ change: { id: 'c' } });
+    await saving;
+  });
+});

@@ -316,11 +316,14 @@ export class TimelineController {
 
   async endDrag(): Promise<void> {
     const drag = this.#drag;
+    // Every pointer release on the page comes here; with no drag, a save's preview must stay.
+    if (!drag) return;
     this.cancelDrag();
-    if (drag?.moved) await this.commit(drag.result.ops, drag.result.label);
+    if (drag.moved) await this.commit(drag.result.ops, drag.result.label);
   }
 
   cancelDrag(): void {
+    if (!this.#drag) return;
     this.#drag = null;
     this.dragging = false;
     this.snapLine = null;
