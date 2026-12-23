@@ -259,4 +259,29 @@ describe('Timeline', () => {
     await vi.waitFor(() => expect(fake.engine.proposeChangeSummary).toHaveBeenCalled());
     expect(fake.engine.proposeChangeSummary.mock.calls[0][1].description).toBe('Detach sound');
   });
+
+  it('shows whether a track is hidden with an eye, not the words On and Off', () => {
+    const el = mountUi(Timeline as never);
+    const hide = el.querySelector('[aria-label="Hide v1"]')!;
+    expect(hide.querySelector('svg')).not.toBeNull();
+    expect(hide.textContent?.trim()).toBe('');
+  });
+
+  it('on a phone, keeps the track name and moves the switches into the track’s popover', () => {
+    const el = mountUi(Timeline as never);
+    for (const [track, names] of [
+      ['v1', ['Lock', 'Solo', 'Mute', 'Hide']],
+      ['c1', ['Lock', 'Hide']],
+    ] as const) {
+      for (const name of names) {
+        const [inline, popped] = el.querySelectorAll(`[aria-label="${name} ${track}"]`);
+        expect(inline.closest('.max-md\\:hidden')).not.toBeNull();
+        expect(popped.closest('[popover]')).not.toBeNull();
+        expect(popped.closest('.md\\:hidden')).not.toBeNull();
+      }
+    }
+    // A caption track has nothing to mix, so its popover is only the phone's.
+    const captions = el.querySelector('button[popovertarget][aria-label="Settings of c1"]')!;
+    expect(captions.classList.contains('md:hidden')).toBe(true);
+  });
 });

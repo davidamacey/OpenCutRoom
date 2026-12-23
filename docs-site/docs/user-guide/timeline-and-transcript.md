@@ -15,7 +15,7 @@ the project's version history.
 
 What you do yourself is saved straight to the timeline. It starts no chat and asks for no review: undo takes it back.
 
-Each track header has these controls:
+Each track header has these controls. On a phone they are behind the header's one button, beside the track's name:
 
 - **Lock:** a locked track's clips can't be edited, and edits that would change them are refused.
 - **Solo, mute and hide.**
