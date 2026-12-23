@@ -97,6 +97,8 @@ export class Project {
 
   /** To the engine's Trash. The page is left first, so it does not ask for a project that has gone. */
   async remove(): Promise<void> {
+    // Leaving while an edit is still being saved would cut its request off.
+    await expect(this.page.locator('[aria-label="Timeline"][aria-busy="true"]')).toHaveCount(0);
     await this.page.goto('about:blank');
     await expect(await this.page.request.delete(`${API}/projects/${this.id}`)).toBeOK();
   }
