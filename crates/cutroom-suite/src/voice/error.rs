@@ -51,13 +51,13 @@ pub enum VoiceError {
 }
 
 /// The longest message kept from a service's error answer.
-const MESSAGE_CHARS: usize = 300;
+pub(super) const MESSAGE_CHARS: usize = 300;
 
 impl VoiceError {
-    /// An error answered by `service`, shortened.
+    /// An error answered by `service`, cut to one short line.
     #[must_use]
     pub fn upstream(service: &'static str, message: &str) -> Self {
-        Self::Upstream { service, message: message.chars().take(MESSAGE_CHARS).collect() }
+        Self::Upstream { service, message: crate::net::remote_text(message, MESSAGE_CHARS) }
     }
 
     /// A connection that failed.
@@ -92,5 +92,19 @@ impl IntoResponse for VoiceError {
         }
         let body = serde_json::json!({ "error": { "code": code, "message": self.to_string() } });
         (status, Json(body)).into_response()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_services_message_is_one_short_line() {
+        let message = format!("no\u{1b}[31m\r\nsuch\u{0}voice {}", "x".repeat(1000));
+        let text = VoiceError::upstream("OpenSpeakers", &message).to_string();
+        assert!(text.starts_with("OpenSpeakers: no [31m such voice xxx"), "{text:?}");
+        assert!(!text.chars().any(char::is_control), "{text:?}");
+        assert_eq!(text.chars().count(), "OpenSpeakers: ".len() + 300);
     }
 }

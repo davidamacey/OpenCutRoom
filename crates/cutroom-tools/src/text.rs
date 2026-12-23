@@ -5,15 +5,20 @@
 pub(crate) const EXCERPT: usize = 140;
 /// Longest name of a project, file or skill.
 pub(crate) const NAME: usize = 80;
+/// The shortest word taken for a key or a token.
+const TOKEN: usize = 16;
 
 /// One line of at most `max` characters, scrubbed.
 pub(crate) fn excerpt(text: &str, max: usize) -> String {
     let mut out = String::new();
+    // `Bearer <token>` is two words: the token is known by the one before it.
+    let mut after_bearer = false;
     for word in text.split(|c: char| c.is_whitespace() || c.is_control()).filter(|w| !w.is_empty()) {
         if !out.is_empty() {
             out.push(' ');
         }
-        out.push_str(scrub(word));
+        out.push_str(if after_bearer && bare(word).len() >= TOKEN { "[secret]" } else { scrub(word) });
+        after_bearer = bare(word).eq_ignore_ascii_case("bearer");
         if out.chars().count() > max {
             let mut short: String = out.chars().take(max.saturating_sub(3)).collect();
             short.push_str("...");
@@ -23,8 +28,13 @@ pub(crate) fn excerpt(text: &str, max: usize) -> String {
     out
 }
 
+/// The word without the punctuation around it.
+fn bare(word: &str) -> &str {
+    word.trim_matches(|c: char| !c.is_ascii_alphanumeric() && !matches!(c, '/' | '\\' | '-' | '_' | '.'))
+}
+
 fn scrub(word: &str) -> &str {
-    let bare = word.trim_matches(|c: char| !c.is_ascii_alphanumeric() && !matches!(c, '/' | '\\' | '-' | '_' | '.'));
+    let bare = bare(word);
     if is_secret(bare) {
         "[secret]"
     } else if is_path(bare) {
@@ -37,7 +47,7 @@ fn scrub(word: &str) -> &str {
 }
 
 fn is_secret(word: &str) -> bool {
-    word.len() >= 16 && ["sct_", "cutk_", "sk-", "op_", "Bearer "].iter().any(|p| word.starts_with(p))
+    word.len() >= TOKEN && ["sct_", "cutk_", "sk-", "op_", "otst_"].iter().any(|p| word.starts_with(p))
 }
 
 /// An absolute path with at least two parts, or a Windows one. A `/skill` command has one part.
@@ -73,6 +83,14 @@ mod tests {
     fn paths_keys_and_coordinates_are_taken_out() {
         let text = "Use /srv/media/a.mp4 (sct_0123456789abcdef0123) at 48.858370,2.294481 near -33.8568 C:\\x\\y";
         assert_eq!(excerpt(text, 200), "Use [path] [secret] at [location] near [location] [path]");
+    }
+
+    #[test]
+    fn a_bearer_token_and_a_service_token_are_taken_out() {
+        let text =
+            "Authorization: Bearer abcdefghij0123456789 then otst_0123456789abcdef and \"bearer 0123456789abcdefXY\"";
+        assert_eq!(excerpt(text, 200), "Authorization: Bearer [secret] then [secret] and \"bearer [secret]");
+        assert_eq!(excerpt("the bearer of bad news", 200), "the bearer of bad news");
     }
 
     #[test]

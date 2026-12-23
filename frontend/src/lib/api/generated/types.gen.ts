@@ -97,6 +97,24 @@ export type AssistantView = {
 export type AuthMode = 'password' | 'desktop';
 
 /**
+ * What can run now.
+ */
+export type Capabilities = {
+  /**
+   * Remove noise.
+   */
+  clean: VoiceCapability;
+  /**
+   * List voices and speak.
+   */
+  narrate: VoiceCapability;
+  /**
+   * Pull one sound out by describing it.
+   */
+  separate: VoiceCapability;
+};
+
+/**
  * One thing a model (and its provider) can do.
  */
 export type Capability = 't2v' | 'i2v' | 'image' | 'image_edit';
@@ -167,6 +185,17 @@ export type ClaudeView = {
    * Its version.
    */
   version?: string | null;
+};
+
+export type CleanBody = {
+  /**
+   * The clip.
+   */
+  clip_id: string;
+  /**
+   * 0 to 1; all of it when absent.
+   */
+  strength?: number | null;
 };
 
 /**
@@ -706,6 +735,11 @@ export type JobList = {
 export type JobState = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
 
 /**
+ * Which part of a separation replaces the clip's sound.
+ */
+export type Keep = 'sound' | 'rest';
+
+/**
  * A change to a key.
  */
 export type KeyPatch = {
@@ -943,6 +977,13 @@ export type MomentRange = {
    * Start in the video, seconds.
    */
   start_s: number;
+};
+
+export type NarrateBody = Words & {
+  /**
+   * Timeline seconds where it starts.
+   */
+  at: number;
 };
 
 /**
@@ -1481,6 +1522,21 @@ export type Quality = 'compressed' | 'high' | 'original';
  */
 export type Scope = 'read' | 'read+run';
 
+export type SeparateBody = {
+  /**
+   * The clip.
+   */
+  clip_id: string;
+  /**
+   * Which part replaces the clip's sound.
+   */
+  keep?: Keep;
+  /**
+   * The sound, in English.
+   */
+  prompt: string;
+};
+
 /**
  * What a test found.
  */
@@ -1756,7 +1812,7 @@ export type SuiteCheckRequest = {
 /**
  * A suite service whose connection the settings page can test.
  */
-export type SuiteService = 'openprocessor' | 'hearth' | 'transcribe';
+export type SuiteService = 'openprocessor' | 'hearth' | 'transcribe' | 'openspeakers';
 
 /**
  * The suite services.
@@ -1770,6 +1826,10 @@ export type SuiteStatus = {
    * `OpenProcessor`.
    */
   openprocessor: ServiceStatus;
+  /**
+   * `OpenSpeakers`.
+   */
+  openspeakers: ServiceStatus;
   /**
    * The `OpenTranscribe` engine.
    */
@@ -1918,15 +1978,113 @@ export type UseResponse = {
   take: Take;
 };
 
+/**
+ * A voice of one model.
+ */
+export type Voice = {
+  /**
+   * The voice id to send back.
+   */
+  id: string;
+  /**
+   * BCP-47 code, when known.
+   */
+  language?: string | null;
+  /**
+   * Longest text the model speaks in one request.
+   */
+  max_chars: number;
+  /**
+   * The model that speaks it.
+   */
+  model: string;
+  /**
+   * The model's name.
+   */
+  model_name: string;
+  /**
+   * The voice's name.
+   */
+  name: string;
+  /**
+   * Cloned and saved by the owner, not built into the model.
+   */
+  saved: boolean;
+};
+
+/**
+ * The answer of a route that starts a voice job.
+ */
+export type VoiceAccepted = {
+  /**
+   * The queued job, as `GET /api/jobs/{id}` shows it.
+   */
+  job: unknown;
+};
+
+/**
+ * Whether one tool can run, and why not.
+ */
+export type VoiceCapability = {
+  /**
+   * It can run now.
+   */
+  ready: boolean;
+  /**
+   * Why it cannot, as a sentence for the user.
+   */
+  reason?: string | null;
+};
+
+/**
+ * One page of a list.
+ */
+export type VoicePage = {
+  /**
+   * The voices.
+   */
+  items: Array<Voice>;
+  /**
+   * Send back as `cursor` for the next page.
+   */
+  next_cursor?: string | null;
+};
+
+/**
+ * Words to speak and in which voice.
+ */
+export type Words = {
+  /**
+   * BCP-47 code; the model's default when absent.
+   */
+  language?: string | null;
+  /**
+   * The model that speaks.
+   */
+  model: string;
+  /**
+   * 0.5 to 2.
+   */
+  speed?: number | null;
+  /**
+   * The words.
+   */
+  text: string;
+  /**
+   * The voice.
+   */
+  voice: string;
+};
+
 export type GetData = {
   body?: never;
-  path: {
+  path?: never;
+  query?: {
     /**
      * Look for programs and Claude's sign-in again instead of using the last answer.
      */
-    refresh: boolean;
+    refresh?: boolean;
   };
-  query?: never;
   url: '/api/assistant';
 };
 
@@ -1996,21 +2154,21 @@ export type ClaudeLoginResponse = ClaudeLoginResponses[keyof ClaudeLoginResponse
 
 export type ListData = {
   body?: never;
-  path: {
+  path?: never;
+  query?: {
     /**
      * Absolute folder path; default the first media root.
      */
-    dir: string | null;
+    dir?: string;
     /**
      * From the previous page's `next_cursor`.
      */
-    cursor: string | null;
+    cursor?: string;
     /**
      * 1–200, default 50.
      */
-    limit: number | null;
+    limit?: number;
   };
-  query?: never;
   url: '/api/files';
 };
 
@@ -2045,21 +2203,21 @@ export type ModelsResponse2 = ModelsResponses[keyof ModelsResponses];
 
 export type List2Data = {
   body?: never;
-  path: {
+  path?: never;
+  query?: {
     /**
      * Only this engine project's jobs.
      */
-    project: string | null;
+    project?: string;
     /**
      * From the previous page's `next_cursor`.
      */
-    cursor: string | null;
+    cursor?: string;
     /**
      * 1–200, default 50.
      */
-    limit: number | null;
+    limit?: number;
   };
-  query?: never;
   url: '/api/jobs';
 };
 
@@ -2335,6 +2493,66 @@ export type ThumbnailResponses = {
 
 export type ThumbnailResponse = ThumbnailResponses[keyof ThumbnailResponses];
 
+export type CleanData = {
+  body: CleanBody;
+  path: {
+    pid: string;
+  };
+  query?: never;
+  url: '/api/projects/{pid}/audio/clean';
+};
+
+export type CleanErrors = {
+  400: unknown;
+  409: unknown;
+};
+
+export type CleanResponses = {
+  202: VoiceAccepted;
+};
+
+export type CleanResponse = CleanResponses[keyof CleanResponses];
+
+export type NarrateData = {
+  body: NarrateBody;
+  path: {
+    pid: string;
+  };
+  query?: never;
+  url: '/api/projects/{pid}/audio/narrate';
+};
+
+export type NarrateErrors = {
+  400: unknown;
+  409: unknown;
+};
+
+export type NarrateResponses = {
+  202: VoiceAccepted;
+};
+
+export type NarrateResponse = NarrateResponses[keyof NarrateResponses];
+
+export type SeparateData = {
+  body: SeparateBody;
+  path: {
+    pid: string;
+  };
+  query?: never;
+  url: '/api/projects/{pid}/audio/separate';
+};
+
+export type SeparateErrors = {
+  400: unknown;
+  409: unknown;
+};
+
+export type SeparateResponses = {
+  202: VoiceAccepted;
+};
+
+export type SeparateResponse = SeparateResponses[keyof SeparateResponses];
+
 export type ExportFilmData = {
   body: FilmBody;
   path: {
@@ -2456,16 +2674,17 @@ export type List3Data = {
   path: {
     pid: string;
     mid: string;
+  };
+  query?: {
     /**
      * From, seconds of the media.
      */
-    from: number | null;
+    from?: number;
     /**
      * To, seconds of the media.
      */
-    to: number | null;
+    to?: number;
   };
-  query?: never;
   url: '/api/projects/{pid}/media/{mid}/cues';
 };
 
@@ -2716,6 +2935,88 @@ export type RevokeToolKeyResponses = {
 };
 
 export type RevokeToolKeyResponse = RevokeToolKeyResponses[keyof RevokeToolKeyResponses];
+
+export type CapabilitiesData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: '/api/voice/capabilities';
+};
+
+export type CapabilitiesErrors = {
+  502: unknown;
+};
+
+export type CapabilitiesResponses = {
+  200: Capabilities;
+};
+
+export type CapabilitiesResponse = CapabilitiesResponses[keyof CapabilitiesResponses];
+
+export type PreviewData = {
+  body: Words;
+  path?: never;
+  query?: never;
+  url: '/api/voice/previews';
+};
+
+export type PreviewErrors = {
+  400: unknown;
+  409: unknown;
+};
+
+export type PreviewResponses = {
+  202: VoiceAccepted;
+};
+
+export type PreviewResponse = PreviewResponses[keyof PreviewResponses];
+
+export type PreviewAudioData = {
+  body?: never;
+  path: {
+    id: string;
+  };
+  query?: never;
+  url: '/api/voice/previews/{id}';
+};
+
+export type PreviewAudioErrors = {
+  404: unknown;
+};
+
+export type PreviewAudioResponses = {
+  200: Array<number>;
+};
+
+export type PreviewAudioResponse = PreviewAudioResponses[keyof PreviewAudioResponses];
+
+export type VoicesData = {
+  body?: never;
+  path?: never;
+  query?: {
+    /**
+     * From the previous page's `next_cursor`.
+     */
+    cursor?: string;
+    /**
+     * 1–200, default 50.
+     */
+    limit?: number;
+  };
+  url: '/api/voice/voices';
+};
+
+export type VoicesErrors = {
+  400: unknown;
+  409: unknown;
+  502: unknown;
+};
+
+export type VoicesResponses = {
+  200: VoicePage;
+};
+
+export type VoicesResponse = VoicesResponses[keyof VoicesResponses];
 
 export type LoginData = {
   body: LoginRequest;

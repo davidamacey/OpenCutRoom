@@ -4,7 +4,8 @@
 //! Address rules follow Scarlet's `normalizeHost` (`apps/agent/src/providers.ts` at v0.1.1538): no scheme means http
 //! on the provider's default port, `0.0.0.0` is reached on `127.0.0.1`, a trailing `/v1` is dropped (Claude Code adds
 //! it), and a user, password, query or fragment is refused (the address ends up on a command line). A custom key goes
-//! only over https or to this computer (`canSendCustomKey`), and a model id has Scarlet's `MODEL_ID` form.
+//! only over https or to this computer (`canSendCustomKey`), and a model id has Scarlet's `MODEL_ID` form. The custom
+//! endpoint's key stays with its address: a change of address without the key removes it.
 
 use std::net::IpAddr;
 
@@ -252,6 +253,10 @@ impl AiConfig {
             if let Some(url) = custom.url {
                 next.custom.url = clean_url(&url, None)?;
                 next.custom.enabled = next.custom.url.is_some();
+                // A saved key must not follow a new address: it has to come again with it.
+                if next.custom.url != self.custom.url {
+                    next.custom.key = None;
+                }
             }
             if let Some(key) = custom.key {
                 next.custom.key = clean_key(&key)?;
@@ -516,6 +521,28 @@ mod tests {
             })
             .unwrap();
         assert!(!off.local.enabled && !off.openrouter.enabled && off.ollama.enabled);
+    }
+
+    #[test]
+    fn a_saved_custom_key_does_not_follow_a_new_address() {
+        let custom = |url: Option<&str>, key: Option<&str>| AssistantPatch {
+            custom: Some(CustomPatch { url: url.map(Into::into), key: key.map(Into::into), enabled: None }),
+            ..AssistantPatch::default()
+        };
+        let key = |config: &AiConfig| config.custom.key.as_ref().map(|k| k.expose().to_owned());
+        let saved = AiConfig::default().patched(custom(Some("https://a.example"), Some("k"))).unwrap();
+        let moved = |url| key(&saved.patched(custom(Some(url), None)).unwrap());
+        // The same address, however it is typed, keeps the key.
+        assert_eq!(moved("https://a.example/v1/").as_deref(), Some("k"));
+        assert_eq!(moved("https://b.example"), None);
+        assert_eq!(moved(""), None);
+        // Also to a plain http address, which a kept key would have refused.
+        assert_eq!(moved("http://gpu:8000"), None);
+        let with_key = saved.patched(custom(Some("https://b.example"), Some("k2"))).unwrap();
+        assert_eq!(key(&with_key).as_deref(), Some("k2"));
+        // A key saved before any address was not saved with the first one.
+        let loose = AiConfig::default().patched(custom(None, Some("k"))).unwrap();
+        assert_eq!(key(&loose.patched(custom(Some("https://b.example"), None)).unwrap()), None);
     }
 
     #[test]

@@ -23,7 +23,7 @@ const PREVIEW_AGE: Duration = Duration::from_secs(3600);
 const EDITOR: &str = "The editing engine";
 
 /// Which part of a separation replaces the clip's sound.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Keep {
     /// The described sound.
@@ -34,7 +34,7 @@ pub enum Keep {
 }
 
 /// Words to speak and in which voice.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct Words {
     /// The model that speaks.
     pub model: String,

@@ -12,14 +12,16 @@
 
 use std::future::Future;
 
+use axum::Json;
 use axum::extract::rejection::{JsonRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use axum::http::{StatusCode, header};
 use axum::response::IntoResponse;
 use axum::routing::{get, post};
-use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::Value;
+use utoipa::{IntoParams, OpenApi, ToSchema};
+use utoipa_axum::router::OpenApiRouter;
 use uuid::Uuid;
 
 use super::jobs::{Words, preview_path};
@@ -39,9 +41,14 @@ pub trait VoiceState: Clone + Send + Sync + 'static {
     fn submit_voice_job(&self, job: VoiceJob) -> impl Future<Output = Result<Value, VoiceError>> + Send;
 }
 
+/// The `OpenAPI` paths and schemas of these routes.
+#[derive(OpenApi)]
+#[openapi(paths(capabilities, voices, preview, preview_audio, clean, separate, narrate))]
+struct VoiceApi;
+
 /// The voice routes, with their full `/api` paths, ready to merge into the server's router.
-pub fn router<S: VoiceState>() -> Router<S> {
-    Router::new()
+pub fn router<S: VoiceState>() -> OpenApiRouter<S> {
+    OpenApiRouter::with_openapi(VoiceApi::openapi())
         .route("/api/voice/capabilities", get(capabilities::<S>))
         .route("/api/voice/voices", get(voices::<S>))
         .route("/api/voice/previews", post(preview::<S>))
@@ -52,7 +59,7 @@ pub fn router<S: VoiceState>() -> Router<S> {
 }
 
 /// One page of a list.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ToSchema)]
 pub struct VoicePage {
     /// The voices.
     pub items: Vec<Voice>,
@@ -60,10 +67,21 @@ pub struct VoicePage {
     pub next_cursor: Option<String>,
 }
 
-#[derive(Debug, Deserialize)]
+/// The query of `GET /api/voice/voices`.
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
 struct PageQuery {
+    /// From the previous page's `next_cursor`.
     cursor: Option<String>,
+    /// 1–200, default 50.
     limit: Option<usize>,
+}
+
+/// The answer of a route that starts a voice job.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct VoiceAccepted {
+    /// The queued job, as `GET /api/jobs/{id}` shows it.
+    pub job: Value,
 }
 
 /// The voices after `cursor` (`model|voice`) in a list sorted by model and voice.
@@ -83,11 +101,17 @@ fn page(voices: Vec<Voice>, cursor: Option<&str>, limit: usize) -> Result<VoiceP
     Ok(VoicePage { items, next_cursor })
 }
 
+/// Which of clean, separate and narrate can run now, and why not.
+#[utoipa::path(get, path = "/api/voice/capabilities", tag = "voice",
+    responses((status = 200, body = Capabilities), (status = 502)))]
 async fn capabilities<S: VoiceState>(State(state): State<S>) -> Result<Json<Capabilities>, VoiceError> {
     let provider = SuiteAudio::new(&state.voice_config().await?)?;
     Ok(Json(provider.capabilities().await))
 }
 
+/// One page of the voices that can speak now, by model and voice.
+#[utoipa::path(get, path = "/api/voice/voices", tag = "voice", params(PageQuery),
+    responses((status = 200, body = VoicePage), (status = 400), (status = 409), (status = 502)))]
 async fn voices<S: VoiceState>(
     State(state): State<S>,
     query: Result<Query<PageQuery>, QueryRejection>,
@@ -104,19 +128,24 @@ fn body<T>(parsed: Body<T>) -> Result<T, VoiceError> {
     parsed.map(|Json(b)| b).map_err(|e| VoiceError::BadRequest(e.body_text()))
 }
 
-async fn submit<S: VoiceState>(state: &S, job: VoiceJob) -> Result<(StatusCode, Json<Value>), VoiceError> {
+type Accepted = Result<(StatusCode, Json<VoiceAccepted>), VoiceError>;
+
+async fn submit<S: VoiceState>(state: &S, job: VoiceJob) -> Accepted {
     job.validate()?;
-    let queued = state.submit_voice_job(job).await?;
-    Ok((StatusCode::ACCEPTED, Json(json!({ "job": queued }))))
+    let job = state.submit_voice_job(job).await?;
+    Ok((StatusCode::ACCEPTED, Json(VoiceAccepted { job })))
 }
 
-async fn preview<S: VoiceState>(
-    State(state): State<S>,
-    parsed: Body<Words>,
-) -> Result<(StatusCode, Json<Value>), VoiceError> {
+/// Speaks a short text to hear a voice; starts a job.
+#[utoipa::path(post, path = "/api/voice/previews", tag = "voice", request_body = Words,
+    responses((status = 202, body = VoiceAccepted), (status = 400), (status = 409)))]
+async fn preview<S: VoiceState>(State(state): State<S>, parsed: Body<Words>) -> Accepted {
     submit(&state, VoiceJob::Preview { words: body(parsed)? }).await
 }
 
+/// A preview's audio.
+#[utoipa::path(get, path = "/api/voice/previews/{id}", tag = "voice", params(("id" = Uuid, Path)),
+    responses((status = 200, body = Vec<u8>, content_type = "audio/wav"), (status = 404)))]
 async fn preview_audio<S: VoiceState>(
     State(state): State<S>,
     Path(id): Path<String>,
@@ -132,52 +161,67 @@ async fn preview_audio<S: VoiceState>(
     Ok((headers, bytes))
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 struct CleanBody {
+    /// The clip.
     clip_id: String,
+    /// 0 to 1; all of it when absent.
     strength: Option<f32>,
 }
 
+/// Takes the noise out of a clip's sound; starts a job.
+#[utoipa::path(post, path = "/api/projects/{pid}/audio/clean", tag = "voice", params(("pid" = String, Path)),
+    request_body = CleanBody, responses((status = 202, body = VoiceAccepted), (status = 400), (status = 409)))]
 async fn clean<S: VoiceState>(
     State(state): State<S>,
     Path(project_id): Path<String>,
     parsed: Body<CleanBody>,
-) -> Result<(StatusCode, Json<Value>), VoiceError> {
+) -> Accepted {
     let CleanBody { clip_id, strength } = body(parsed)?;
     submit(&state, VoiceJob::Clean { project_id, clip_id, strength }).await
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 struct SeparateBody {
+    /// The clip.
     clip_id: String,
+    /// The sound, in English.
     prompt: String,
+    /// Which part replaces the clip's sound.
     #[serde(default)]
     keep: Keep,
 }
 
+/// Keeps or takes out one described sound of a clip; starts a job.
+#[utoipa::path(post, path = "/api/projects/{pid}/audio/separate", tag = "voice", params(("pid" = String, Path)),
+    request_body = SeparateBody, responses((status = 202, body = VoiceAccepted), (status = 400), (status = 409)))]
 async fn separate<S: VoiceState>(
     State(state): State<S>,
     Path(project_id): Path<String>,
     parsed: Body<SeparateBody>,
-) -> Result<(StatusCode, Json<Value>), VoiceError> {
+) -> Accepted {
     let SeparateBody { clip_id, prompt, keep } = body(parsed)?;
     submit(&state, VoiceJob::Separate { project_id, clip_id, prompt, keep }).await
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, ToSchema)]
 struct NarrateBody {
     #[serde(flatten)]
     words: Words,
+    /// Timeline seconds where it starts.
     at: f64,
 }
 
+/// Speaks a text onto the timeline; starts a job.
+#[utoipa::path(post, path = "/api/projects/{pid}/audio/narrate", tag = "voice", params(("pid" = String, Path)),
+    request_body = NarrateBody, responses((status = 202, body = VoiceAccepted), (status = 400), (status = 409)))]
 async fn narrate<S: VoiceState>(
     State(state): State<S>,
     Path(project_id): Path<String>,
     parsed: Body<NarrateBody>,
-) -> Result<(StatusCode, Json<Value>), VoiceError> {
+) -> Accepted {
     let NarrateBody { words, at } = body(parsed)?;
     submit(&state, VoiceJob::Narrate { project_id, words, at }).await
 }

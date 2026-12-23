@@ -66,6 +66,8 @@ pub struct SuiteStatus {
     pub hearth: ServiceStatus,
     /// The `OpenTranscribe` engine.
     pub transcribe: ServiceStatus,
+    /// `OpenSpeakers`.
+    pub openspeakers: ServiceStatus,
 }
 
 /// `GET /api/status` answer.
@@ -107,15 +109,16 @@ async fn probe(http: &reqwest::Client, url: Option<&str>) -> ServiceStatus {
 #[utoipa::path(get, path = "/api/status", tag = "status", responses((status = 200, body = StatusView)))]
 pub(crate) async fn status(State(state): State<AppState>) -> ApiResult<Json<StatusView>> {
     let settings = Settings::load(&state.store, &state.config).await?;
-    let (openprocessor, hearth, transcribe) = tokio::join!(
+    let (openprocessor, hearth, transcribe, openspeakers) = tokio::join!(
         probe(&state.http, settings.openprocessor_url.as_deref()),
         probe(&state.http, settings.hearth_url.as_deref()),
         probe(&state.http, settings.transcribe_url.as_deref()),
+        probe(&state.http, settings.openspeakers_url.as_deref()),
     );
     Ok(Json(StatusView {
         version: env!("CARGO_PKG_VERSION"),
         engine: engine_view(state.engine.status()),
         assistant: state.agent.status(),
-        suite: SuiteStatus { openprocessor, hearth, transcribe },
+        suite: SuiteStatus { openprocessor, hearth, transcribe, openspeakers },
     }))
 }

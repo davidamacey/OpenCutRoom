@@ -43,10 +43,11 @@ fn detail(body: &[u8]) -> Option<String> {
     Some(one_line(text))
 }
 
-/// Server text made safe to quote: one line, no trailing stop, at most 200 characters.
+/// Server text made safe to quote: one line, no control characters, no trailing stop, at most 200 characters.
 pub(super) fn one_line(text: &str) -> String {
-    let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    line.chars().take(200).collect::<String>().trim_end_matches('.').to_string()
+    let words = text.split(|c: char| c.is_whitespace() || c.is_control()).filter(|w| !w.is_empty());
+    let line = words.collect::<Vec<_>>().join(" ");
+    line.chars().take(200).collect::<String>().trim_end_matches(['.', ' ']).to_string()
 }
 
 /// The whole body, refused past `max` bytes.

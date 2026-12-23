@@ -6,7 +6,7 @@
   import Icon from '#lib/components/ui/Icon.svelte';
   import { toast } from '#lib/stores/toast.svelte.js';
   import { settingsApi, type ServiceStatus, type Settings, type SuiteId } from './api.js';
-  import { reach, suiteDraft, suitePatch, typedSuiteValues, urlError } from './forms.js';
+  import { losesKey, reach, suiteDraft, suitePatch, typedSuiteValues, urlError } from './forms.js';
   import { TypedTest } from './typedTest.svelte.js';
 
   let {
@@ -37,6 +37,7 @@
   const patch = $derived(suitePatch(settings, id, draft));
   const dirty = $derived(Object.keys(patch).length > 0);
   const reachability = $derived(reach(status));
+  const keyGoes = $derived(losesKey(settings[`${id}_key_set`], settings[`${id}_url`] ?? '', draft));
   const chip = { ok: 'chip-success', down: 'chip-danger', off: '', unknown: '' };
   const typed = $derived(typedSuiteValues(settings, id, draft));
   const tester = new TypedTest<ServiceCheck>();
@@ -98,6 +99,11 @@
       disabled={draft.removeKey}
       bind:value={draft.key}
     />
+    {#if keyGoes}
+      <p class="mt-1 text-meta text-warn-text">
+        Saving a new address removes the saved key. Type the key again to keep using one.
+      </p>
+    {/if}
     {#if settings[`${id}_key_set`]}
       <label class="mt-1.5 flex items-center gap-2 text-meta text-fg-2">
         <input type="checkbox" bind:checked={draft.removeKey} />

@@ -51,11 +51,21 @@ pub struct NewTake {
     pub prompt: String,
 }
 
-const SELECT: &str = "SELECT t.public_id, t.project, t.clip, t.media_id, j.public_id, t.provider, t.model, t.prompt, \
-     t.used_at, t.created_at FROM takes t LEFT JOIN jobs j ON j.id = t.job_id";
-pub(crate) const LIST: &str = "SELECT t.public_id, t.project, t.clip, t.media_id, j.public_id, t.provider, t.model, \
-     t.prompt, t.used_at, t.created_at FROM takes t LEFT JOIN jobs j ON j.id = t.job_id \
-     WHERE t.project = ?1 AND t.clip IS ?2 AND t.id < ?3 ORDER BY t.id DESC LIMIT ?4";
+/// A `SELECT` of the columns [`take_from_row`] reads, followed by `$tail`.
+macro_rules! select_takes {
+    ($tail:literal) => {
+        concat!(
+            "SELECT t.public_id, t.project, t.clip, t.media_id, j.public_id, t.provider, t.model, t.prompt, \
+             t.used_at, t.created_at FROM takes t LEFT JOIN jobs j ON j.id = t.job_id ",
+            $tail
+        )
+    };
+}
+pub(crate) const LIST: &str =
+    select_takes!("WHERE t.project = ?1 AND t.clip IS ?2 AND t.id < ?3 ORDER BY t.id DESC LIMIT ?4");
+pub(crate) const BY_KEY: &str = select_takes!("WHERE t.id = ?1");
+pub(crate) const BY_PUBLIC_ID: &str = select_takes!("WHERE t.public_id = ?1");
+pub(crate) const MARK_USED: &str = "UPDATE takes SET used_at = ?2 WHERE public_id = ?1";
 pub(crate) const KEY_OF: &str = "SELECT id FROM takes WHERE public_id = ?1";
 
 fn take_from_row(row: &Row<'_>) -> rusqlite::Result<Take> {
@@ -108,7 +118,7 @@ impl Store {
                 ],
             )?;
             let key = c.last_insert_rowid();
-            Ok(c.query_row(&format!("{SELECT} WHERE t.id = ?1"), [key], take_from_row)?)
+            Ok(c.query_row(BY_KEY, [key], take_from_row)?)
         })
         .await
     }
@@ -119,9 +129,7 @@ impl Store {
     /// [`Error::NotFound`]; [`Error::Db`].
     pub async fn take(&self, id: Uuid) -> Result<Take> {
         self.run(move |c| {
-            c.query_row(&format!("{SELECT} WHERE t.public_id = ?1"), [id.to_string()], take_from_row)
-                .optional()?
-                .ok_or(Error::NotFound("take"))
+            c.query_row(BY_PUBLIC_ID, [id.to_string()], take_from_row).optional()?.ok_or(Error::NotFound("take"))
         })
         .await
     }
@@ -131,11 +139,7 @@ impl Store {
     /// # Errors
     /// [`Error::NotFound`]; [`Error::Db`].
     pub async fn mark_take_used(&self, id: Uuid) -> Result<Take> {
-        let changed = self
-            .run(move |c| {
-                Ok(c.execute("UPDATE takes SET used_at = ?2 WHERE public_id = ?1", params![id.to_string(), now_ms()])?)
-            })
-            .await?;
+        let changed = self.run(move |c| Ok(c.execute(MARK_USED, params![id.to_string(), now_ms()])?)).await?;
         if changed == 0 {
             return Err(Error::NotFound("take"));
         }
@@ -178,6 +182,15 @@ mod tests {
         assert!(plan.iter().any(|l| l.contains("takes_project_clip_id")), "{plan:?}");
         assert!(!plan.iter().any(|l| l.starts_with("SCAN")), "{plan:?}");
         assert!(query_plan(&conn, KEY_OF).iter().any(|l| l.contains("sqlite_autoindex_takes_1")));
+        for (sql, index) in [
+            (BY_KEY, "USING INTEGER PRIMARY KEY"),
+            (BY_PUBLIC_ID, "sqlite_autoindex_takes_1"),
+            (MARK_USED, "sqlite_autoindex_takes_1"),
+        ] {
+            let plan = query_plan(&conn, sql);
+            assert!(plan.iter().any(|l| l.contains(index)), "{sql}: {plan:?}");
+            assert!(!plan.iter().any(|l| l.starts_with("SCAN")), "{sql}: {plan:?}");
+        }
     }
 
     #[tokio::test]

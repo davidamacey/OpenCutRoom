@@ -20,9 +20,9 @@
         "parameters": [
           {
             "name": "refresh",
-            "in": "path",
+            "in": "query",
             "description": "Look for programs and Claude's sign-in again instead of using the last answer.",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "boolean"
             }
@@ -182,38 +182,29 @@
         "parameters": [
           {
             "name": "dir",
-            "in": "path",
+            "in": "query",
             "description": "Absolute folder path; default the first media root.",
-            "required": true,
+            "required": false,
             "schema": {
-              "type": [
-                "string",
-                "null"
-              ]
+              "type": "string"
             }
           },
           {
             "name": "cursor",
-            "in": "path",
+            "in": "query",
             "description": "From the previous page's `next_cursor`.",
-            "required": true,
+            "required": false,
             "schema": {
-              "type": [
-                "string",
-                "null"
-              ]
+              "type": "string"
             }
           },
           {
             "name": "limit",
-            "in": "path",
+            "in": "query",
             "description": "1–200, default 50.",
-            "required": true,
+            "required": false,
             "schema": {
-              "type": [
-                "integer",
-                "null"
-              ],
+              "type": "integer",
               "format": "int32",
               "minimum": 0
             }
@@ -280,38 +271,29 @@
         "parameters": [
           {
             "name": "project",
-            "in": "path",
+            "in": "query",
             "description": "Only this engine project's jobs.",
-            "required": true,
+            "required": false,
             "schema": {
-              "type": [
-                "string",
-                "null"
-              ]
+              "type": "string"
             }
           },
           {
             "name": "cursor",
-            "in": "path",
+            "in": "query",
             "description": "From the previous page's `next_cursor`.",
-            "required": true,
+            "required": false,
             "schema": {
-              "type": [
-                "string",
-                "null"
-              ]
+              "type": "string"
             }
           },
           {
             "name": "limit",
-            "in": "path",
+            "in": "query",
             "description": "1–200, default 50.",
-            "required": true,
+            "required": false,
             "schema": {
-              "type": [
-                "integer",
-                "null"
-              ],
+              "type": "integer",
               "format": "int32",
               "minimum": 0
             }
@@ -881,6 +863,132 @@
         }
       }
     },
+    "/api/projects/{pid}/audio/clean": {
+      "post": {
+        "tags": [
+          "voice"
+        ],
+        "summary": "Takes the noise out of a clip's sound; starts a job.",
+        "operationId": "clean",
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CleanBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceAccepted"
+                }
+              }
+            }
+          },
+          "400": {},
+          "409": {}
+        }
+      }
+    },
+    "/api/projects/{pid}/audio/narrate": {
+      "post": {
+        "tags": [
+          "voice"
+        ],
+        "summary": "Speaks a text onto the timeline; starts a job.",
+        "operationId": "narrate",
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NarrateBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceAccepted"
+                }
+              }
+            }
+          },
+          "400": {},
+          "409": {}
+        }
+      }
+    },
+    "/api/projects/{pid}/audio/separate": {
+      "post": {
+        "tags": [
+          "voice"
+        ],
+        "summary": "Keeps or takes out one described sound of a clip; starts a job.",
+        "operationId": "separate",
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SeparateBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceAccepted"
+                }
+              }
+            }
+          },
+          "400": {},
+          "409": {}
+        }
+      }
+    },
     "/api/projects/{pid}/exports/film": {
       "post": {
         "tags": [
@@ -1089,27 +1197,21 @@
           },
           {
             "name": "from",
-            "in": "path",
+            "in": "query",
             "description": "From, seconds of the media.",
-            "required": true,
+            "required": false,
             "schema": {
-              "type": [
-                "number",
-                "null"
-              ],
+              "type": "number",
               "format": "double"
             }
           },
           {
             "name": "to",
-            "in": "path",
+            "in": "query",
             "description": "To, seconds of the media.",
-            "required": true,
+            "required": false,
             "schema": {
-              "type": [
-                "number",
-                "null"
-              ],
+              "type": "number",
               "format": "double"
             }
           }
@@ -1559,6 +1661,140 @@
         }
       }
     },
+    "/api/voice/capabilities": {
+      "get": {
+        "tags": [
+          "voice"
+        ],
+        "summary": "Which of clean, separate and narrate can run now, and why not.",
+        "operationId": "capabilities",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Capabilities"
+                }
+              }
+            }
+          },
+          "502": {}
+        }
+      }
+    },
+    "/api/voice/previews": {
+      "post": {
+        "tags": [
+          "voice"
+        ],
+        "summary": "Speaks a short text to hear a voice; starts a job.",
+        "operationId": "preview",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Words"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceAccepted"
+                }
+              }
+            }
+          },
+          "400": {},
+          "409": {}
+        }
+      }
+    },
+    "/api/voice/previews/{id}": {
+      "get": {
+        "tags": [
+          "voice"
+        ],
+        "summary": "A preview's audio.",
+        "operationId": "preview_audio",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "audio/wav": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "404": {}
+        }
+      }
+    },
+    "/api/voice/voices": {
+      "get": {
+        "tags": [
+          "voice"
+        ],
+        "summary": "One page of the voices that can speak now, by model and voice.",
+        "operationId": "voices",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "From the previous page's `next_cursor`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1–200, default 50.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoicePage"
+                }
+              }
+            }
+          },
+          "400": {},
+          "409": {},
+          "502": {}
+        }
+      }
+    },
     "/auth/login": {
       "post": {
         "tags": [
@@ -1937,6 +2173,29 @@
           "desktop"
         ]
       },
+      "Capabilities": {
+        "type": "object",
+        "description": "What can run now.",
+        "required": [
+          "clean",
+          "separate",
+          "narrate"
+        ],
+        "properties": {
+          "clean": {
+            "$ref": "#/components/schemas/VoiceCapability",
+            "description": "Remove noise."
+          },
+          "narrate": {
+            "$ref": "#/components/schemas/VoiceCapability",
+            "description": "List voices and speak."
+          },
+          "separate": {
+            "$ref": "#/components/schemas/VoiceCapability",
+            "description": "Pull one sound out by describing it."
+          }
+        }
+      },
       "Capability": {
         "type": "string",
         "description": "One thing a model (and its provider) can do.",
@@ -2071,6 +2330,27 @@
             "description": "Its version."
           }
         }
+      },
+      "CleanBody": {
+        "type": "object",
+        "required": [
+          "clip_id"
+        ],
+        "properties": {
+          "clip_id": {
+            "type": "string",
+            "description": "The clip."
+          },
+          "strength": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "float",
+            "description": "0 to 1; all of it when absent."
+          }
+        },
+        "additionalProperties": false
       },
       "CliId": {
         "type": "string",
@@ -2934,6 +3214,14 @@
           "cancelled"
         ]
       },
+      "Keep": {
+        "type": "string",
+        "description": "Which part of a separation replaces the clip's sound.",
+        "enum": [
+          "sound",
+          "rest"
+        ]
+      },
       "KeyPatch": {
         "type": "object",
         "description": "A change to a key.",
@@ -3334,6 +3622,26 @@
           }
         },
         "additionalProperties": false
+      },
+      "NarrateBody": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Words"
+          },
+          {
+            "type": "object",
+            "required": [
+              "at"
+            ],
+            "properties": {
+              "at": {
+                "type": "number",
+                "format": "double",
+                "description": "Timeline seconds where it starts."
+              }
+            }
+          }
+        ]
       },
       "NewToolKey": {
         "type": "object",
@@ -4190,6 +4498,28 @@
           "read+run"
         ]
       },
+      "SeparateBody": {
+        "type": "object",
+        "required": [
+          "clip_id",
+          "prompt"
+        ],
+        "properties": {
+          "clip_id": {
+            "type": "string",
+            "description": "The clip."
+          },
+          "keep": {
+            "$ref": "#/components/schemas/Keep",
+            "description": "Which part replaces the clip's sound."
+          },
+          "prompt": {
+            "type": "string",
+            "description": "The sound, in English."
+          }
+        },
+        "additionalProperties": false
+      },
       "ServiceCheck": {
         "type": "object",
         "description": "What a test found.",
@@ -4634,7 +4964,8 @@
         "enum": [
           "openprocessor",
           "hearth",
-          "transcribe"
+          "transcribe",
+          "openspeakers"
         ]
       },
       "SuiteStatus": {
@@ -4643,7 +4974,8 @@
         "required": [
           "openprocessor",
           "hearth",
-          "transcribe"
+          "transcribe",
+          "openspeakers"
         ],
         "properties": {
           "hearth": {
@@ -4653,6 +4985,10 @@
           "openprocessor": {
             "$ref": "#/components/schemas/ServiceStatus",
             "description": "`OpenProcessor`."
+          },
+          "openspeakers": {
+            "$ref": "#/components/schemas/ServiceStatus",
+            "description": "`OpenSpeakers`."
           },
           "transcribe": {
             "$ref": "#/components/schemas/ServiceStatus",
@@ -4879,6 +5215,145 @@
             "description": "The take now in use."
           }
         }
+      },
+      "Voice": {
+        "type": "object",
+        "description": "A voice of one model.",
+        "required": [
+          "model",
+          "model_name",
+          "id",
+          "name",
+          "saved",
+          "max_chars"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The voice id to send back."
+          },
+          "language": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "BCP-47 code, when known."
+          },
+          "max_chars": {
+            "type": "integer",
+            "description": "Longest text the model speaks in one request.",
+            "minimum": 0
+          },
+          "model": {
+            "type": "string",
+            "description": "The model that speaks it."
+          },
+          "model_name": {
+            "type": "string",
+            "description": "The model's name."
+          },
+          "name": {
+            "type": "string",
+            "description": "The voice's name."
+          },
+          "saved": {
+            "type": "boolean",
+            "description": "Cloned and saved by the owner, not built into the model."
+          }
+        }
+      },
+      "VoiceAccepted": {
+        "type": "object",
+        "description": "The answer of a route that starts a voice job.",
+        "required": [
+          "job"
+        ],
+        "properties": {
+          "job": {
+            "description": "The queued job, as `GET /api/jobs/{id}` shows it."
+          }
+        }
+      },
+      "VoiceCapability": {
+        "type": "object",
+        "description": "Whether one tool can run, and why not.",
+        "required": [
+          "ready"
+        ],
+        "properties": {
+          "ready": {
+            "type": "boolean",
+            "description": "It can run now."
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it cannot, as a sentence for the user."
+          }
+        }
+      },
+      "VoicePage": {
+        "type": "object",
+        "description": "One page of a list.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Voice"
+            },
+            "description": "The voices."
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Send back as `cursor` for the next page."
+          }
+        }
+      },
+      "Words": {
+        "type": "object",
+        "description": "Words to speak and in which voice.",
+        "required": [
+          "model",
+          "voice",
+          "text"
+        ],
+        "properties": {
+          "language": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "BCP-47 code; the model's default when absent."
+          },
+          "model": {
+            "type": "string",
+            "description": "The model that speaks."
+          },
+          "speed": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "float",
+            "description": "0.5 to 2."
+          },
+          "text": {
+            "type": "string",
+            "description": "The words."
+          },
+          "voice": {
+            "type": "string",
+            "description": "The voice."
+          }
+        }
       }
     }
   },
@@ -4914,6 +5389,10 @@
     {
       "name": "cues",
       "description": "Editing cues from OpenTranscribe's voice context"
+    },
+    {
+      "name": "voice",
+      "description": "Narration and sound clean-up"
     },
     {
       "name": "gen",

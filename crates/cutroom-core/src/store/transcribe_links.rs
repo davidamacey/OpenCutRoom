@@ -51,6 +51,8 @@ mod tests {
     #[test]
     fn link_queries_use_the_unique_index() {
         let conn = test_support::connection();
+        // Preparing an upsert fails unless a unique index backs its conflict target.
+        assert!(!query_plan(&conn, UPSERT).iter().any(|l| l.starts_with("SCAN")));
         for sql in [FIND, DELETE] {
             let plan = query_plan(&conn, sql);
             assert!(plan.iter().any(|l| l.contains("sqlite_autoindex_transcribe_links_1")), "{plan:?}");

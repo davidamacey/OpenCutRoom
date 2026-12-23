@@ -1,10 +1,12 @@
 //! The timeline changes of the voice jobs, as Scarlet ops (`packages/timeline/src/ops.ts` at v0.1.1538): swap a
 //! clip's sound for a new file, or lay narration on an audio track. Pure functions over the timeline JSON.
 
+use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
 use super::VoiceError;
+use crate::timeline::EngineClip;
 
 /// Two times this close are the same instant.
 const MEET: f64 = 1e-6;
@@ -95,19 +97,13 @@ pub fn find_clip(timeline: &Value, clip_id: &str) -> Result<ClipSound, VoiceErro
     })
 }
 
-/// Where a clip sits on the timeline. A speed ramp's length needs Scarlet's own math, so such a clip counts as
-/// reaching to the end: the new sound then goes on a track of its own.
+/// Where a clip sits on the timeline. A clip that cannot be read counts as reaching to the end: the new sound then
+/// goes on a track of its own.
 fn span(clip: &Value) -> (f64, f64) {
-    let start = clip["timelineIn"].as_f64().unwrap_or(0.0);
-    if let Some(end) = clip["timelineOut"].as_f64() {
-        return (start, end);
+    match EngineClip::deserialize(clip) {
+        Ok(clip) => (clip.timeline_in, clip.end()),
+        Err(_) => (clip["timelineIn"].as_f64().unwrap_or(0.0), f64::INFINITY),
     }
-    if clip["speedKeyframes"].as_array().is_some_and(|k| !k.is_empty()) {
-        return (start, f64::INFINITY);
-    }
-    let window = clip["sourceOut"].as_f64().unwrap_or(0.0) - clip["sourceIn"].as_f64().unwrap_or(0.0);
-    let speed = clip["speed"].as_f64().filter(|s| *s > 0.0).unwrap_or(1.0);
-    (start, start + window.max(0.0) / speed)
 }
 
 /// Puts `clip` on the audio track called `name` when it has room there, else on a new track of that name.
@@ -265,9 +261,11 @@ mod tests {
     }
 
     #[test]
-    fn a_speed_ramp_counts_as_taking_the_rest_of_its_track() {
+    fn a_speed_ramp_takes_its_track_up_to_where_the_ramp_ends() {
         let mut timeline = timeline();
-        timeline["tracks"][2]["clips"][0]["speedKeyframes"] = json!([{ "time": 0, "speed": 2 }]);
-        assert_eq!(place_sound(&timeline, "new", 50.0, 1.0, "Narration")[0]["op"], "addTrack");
+        // Two seconds of sound at half speed: the clip ends at 4.
+        timeline["tracks"][2]["clips"][0]["speedKeyframes"] = json!([{ "time": 0, "speed": 0.5 }]);
+        assert_eq!(place_sound(&timeline, "new", 3.0, 1.0, "Narration")[0]["op"], "addTrack");
+        assert_eq!(place_sound(&timeline, "new", 4.0, 1.0, "Narration")[0]["trackId"], "n1");
     }
 }

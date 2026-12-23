@@ -1,5 +1,6 @@
 //! Filling a gap on a video track: which clips sit beside it, which frame to start from, and how to lay the result in.
 
+use cutroom_core::clip::{SpeedKey, media_seconds};
 use serde::{Deserialize, Serialize};
 
 use crate::error::GenError;
@@ -44,6 +45,12 @@ pub struct ClipView {
     pub source_out: Option<f64>,
     /// Playback speed.
     pub speed: Option<f64>,
+    /// The speed ramp, which replaces `speed`.
+    #[serde(default)]
+    pub speed_keyframes: Vec<SpeedKey>,
+    /// Holds one frame, and then ignores the ramp.
+    #[serde(default)]
+    pub freeze_frame: bool,
     /// The media file shown.
     pub media_id: Option<String>,
     /// Free-form label.
@@ -57,12 +64,12 @@ impl ClipView {
         (self.source_out.unwrap_or_default() - self.source_in.unwrap_or_default()).max(0.0)
     }
 
-    /// Where the clip ends on the timeline. A speed ramp is read at the clip's average speed.
+    /// Where the clip ends on the timeline, its speed ramp read as the engine reads it.
     #[must_use]
     pub fn end(&self) -> f64 {
         self.timeline_out.unwrap_or_else(|| {
-            let speed = self.speed.filter(|s| *s > 0.0).unwrap_or(1.0);
-            self.timeline_in + self.source_span() / speed
+            let length = media_seconds(self.source_span(), self.speed, &self.speed_keyframes, self.freeze_frame);
+            self.timeline_in + length
         })
     }
 }
@@ -211,5 +218,21 @@ mod tests {
     fn frame_numbers_do_not_slip_on_exact_times() {
         assert_eq!(frame_at(3.96, 25.0), 99);
         assert_eq!(frame_at(0.0, 30.0), 0);
+    }
+
+    #[test]
+    fn a_speed_ramp_decides_where_its_clip_ends() {
+        // Four seconds of footage held at half speed: the clip runs to 8, not 4.
+        let ramped: TimelineView =
+            serde_json::from_value(serde_json::json!({ "tracks": [{ "id": "v1", "kind": "video",
+            "clips": [{ "id": "a", "kind": "media", "timelineIn": 0, "sourceIn": 0, "sourceOut": 4, "speed": 1,
+                "speedKeyframes": [{ "time": 0, "speed": 0.5, "ease": "linear" }], "mediaId": "m1" }] }] }))
+            .unwrap();
+        let covered = Gap { track_id: "v1".into(), start: 4.0, end: 7.0 };
+        assert!(covered.neighbours(&ramped).is_err(), "the ramped clip still plays there");
+        let after = Gap { track_id: "v1".into(), start: 8.0, end: 10.0 };
+        let around = after.neighbours(&ramped).unwrap();
+        let time = after.start_frame_time(around, 25.0).unwrap();
+        assert!((time - 7.96).abs() < 1e-6, "{time}");
     }
 }

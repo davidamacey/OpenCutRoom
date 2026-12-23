@@ -99,6 +99,7 @@ pub async fn cues_for<S: CuesState>(state: &S, project: &str, media: &str, range
 
 /// The query of `GET .../cues`.
 #[derive(Debug, Deserialize, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
 pub struct CueQuery {
     /// From, seconds of the media.
     from: Option<f64>,

@@ -60,6 +60,9 @@ impl JobState {
     }
 }
 
+/// How long a finished job stays listed. Adding a job removes the older ones, which bounds the table.
+pub const JOB_RETENTION_MS: i64 = 90 * 24 * 60 * 60 * 1000;
+
 /// A job as the API shows it. Times are Unix milliseconds.
 #[derive(Clone, Debug, PartialEq, Serialize, utoipa::ToSchema)]
 pub struct Job {
@@ -92,14 +95,33 @@ pub struct JobFilter {
     pub project: Option<String>,
 }
 
-const COLUMNS: &str = "public_id, kind, project, state, progress, message, result, error, created_at, updated_at";
-pub(crate) const LIST_ALL: &str = "SELECT public_id, kind, project, state, progress, message, result, error, \
-     created_at, updated_at FROM jobs WHERE id < ?1 ORDER BY id DESC LIMIT ?2";
-pub(crate) const LIST_PROJECT: &str = "SELECT public_id, kind, project, state, progress, message, result, error, \
-     created_at, updated_at FROM jobs WHERE project = ?3 AND id < ?1 ORDER BY id DESC LIMIT ?2";
+/// A `SELECT` of the columns [`job_from_row`] reads, followed by `$tail`.
+macro_rules! select_jobs {
+    ($tail:literal) => {
+        concat!(
+            "SELECT public_id, kind, project, state, progress, message, result, error, created_at, updated_at, id \
+             FROM jobs ",
+            $tail
+        )
+    };
+}
+pub(crate) const LIST_ALL: &str = select_jobs!("WHERE id < ?1 ORDER BY id DESC LIMIT ?2");
+pub(crate) const LIST_PROJECT: &str = select_jobs!("WHERE project = ?3 AND id < ?1 ORDER BY id DESC LIMIT ?2");
+pub(crate) const BY_KEY: &str = select_jobs!("WHERE id = ?1");
+pub(crate) const RECENT_OF_KIND: &str = select_jobs!("WHERE kind = ?1 ORDER BY id DESC LIMIT ?2");
+pub(crate) const RECENT_OF_KIND_IN_PROJECT: &str =
+    select_jobs!("WHERE project = ?3 AND kind = ?1 ORDER BY id DESC LIMIT ?2");
 pub(crate) const KEY_OF: &str = "SELECT id FROM jobs WHERE public_id = ?1";
 pub(crate) const FAIL_UNFINISHED: &str =
     "UPDATE jobs SET state = 'failed', error = ?1, updated_at = ?2 WHERE state IN ('queued', 'running')";
+pub(crate) const PRUNE: &str =
+    "DELETE FROM jobs WHERE state IN ('succeeded', 'failed', 'cancelled') AND updated_at < ?1";
+pub(crate) const SET_RUNNING: &str =
+    "UPDATE jobs SET state = 'running', updated_at = ?2 WHERE id = ?1 AND state = 'queued'";
+pub(crate) const SET_PROGRESS: &str = "UPDATE jobs SET progress = ?2, message = coalesce(?3, message), \
+     updated_at = ?4 WHERE id = ?1 AND state = 'running'";
+pub(crate) const FINISH: &str = "UPDATE jobs SET state = ?2, result = ?3, error = ?4, \
+     progress = coalesce(?5, progress), updated_at = ?6 WHERE id = ?1";
 
 fn job_from_row(row: &Row<'_>) -> rusqlite::Result<Job> {
     let id: String = row.get(0)?;
@@ -119,9 +141,13 @@ fn job_from_row(row: &Row<'_>) -> rusqlite::Result<Job> {
     })
 }
 
+/// A row of `select_jobs!` with its integer key, to order rows of several reads.
+fn keyed_job_from_row(row: &Row<'_>) -> rusqlite::Result<(i64, Job)> {
+    Ok((row.get(10)?, job_from_row(row)?))
+}
+
 fn job_by_key(conn: &rusqlite::Connection, key: i64) -> Result<Job> {
-    let sql = format!("SELECT {COLUMNS} FROM jobs WHERE id = ?1");
-    Ok(conn.query_row(&sql, [key], job_from_row)?)
+    Ok(conn.query_row(BY_KEY, [key], job_from_row)?)
 }
 
 /// What [`Store::finish_job`] records.
@@ -136,7 +162,8 @@ pub struct JobOutcome {
 }
 
 impl Store {
-    /// Adds a queued job and returns its internal key and its wire form.
+    /// Adds a queued job and returns its internal key and its wire form. In the same transaction it removes finished
+    /// jobs older than [`JOB_RETENTION_MS`]; a take made by one of them stays, without its job.
     ///
     /// # Errors
     /// [`Error::Db`] on a failed insert.
@@ -149,13 +176,17 @@ impl Store {
         let input = serde_json::to_string(&input)?;
         self.run(move |c| {
             let now = now_ms();
-            c.execute(
+            let tx = c.transaction()?;
+            tx.execute(PRUNE, [now - JOB_RETENTION_MS])?;
+            tx.execute(
                 "INSERT INTO jobs (public_id, kind, project, state, input, created_at, updated_at) \
                  VALUES (?1, ?2, ?3, 'queued', ?4, ?5, ?5)",
                 params![Uuid::new_v4().to_string(), kind, project, input, now],
             )?;
-            let key = c.last_insert_rowid();
-            Ok((key, job_by_key(c, key)?))
+            let key = tx.last_insert_rowid();
+            let job = job_by_key(&tx, key)?;
+            tx.commit()?;
+            Ok((key, job))
         })
         .await
     }
@@ -179,10 +210,7 @@ impl Store {
     /// [`Error::Db`].
     pub async fn set_job_running(&self, key: i64) -> Result<()> {
         self.run(move |c| {
-            c.execute(
-                "UPDATE jobs SET state = 'running', updated_at = ?2 WHERE id = ?1 AND state = 'queued'",
-                params![key, now_ms()],
-            )?;
+            c.execute(SET_RUNNING, params![key, now_ms()])?;
             Ok(())
         })
         .await
@@ -195,11 +223,7 @@ impl Store {
     pub async fn set_job_progress(&self, key: i64, progress: f64, message: Option<String>) -> Result<()> {
         let progress = if progress.is_finite() { progress.clamp(0.0, 1.0) } else { 0.0 };
         self.run(move |c| {
-            c.execute(
-                "UPDATE jobs SET progress = ?2, message = coalesce(?3, message), updated_at = ?4 \
-                 WHERE id = ?1 AND state = 'running'",
-                params![key, progress, message, now_ms()],
-            )?;
+            c.execute(SET_PROGRESS, params![key, progress, message, now_ms()])?;
             Ok(())
         })
         .await
@@ -213,11 +237,7 @@ impl Store {
         let result = outcome.result.map(|v| serde_json::to_string(&v)).transpose()?;
         self.run(move |c| {
             let progress = if outcome.state == JobState::Succeeded { Some(1.0) } else { None };
-            c.execute(
-                "UPDATE jobs SET state = ?2, result = ?3, error = ?4, progress = coalesce(?5, progress), \
-                 updated_at = ?6 WHERE id = ?1",
-                params![key, outcome.state.as_str(), result, outcome.error, progress, now_ms()],
-            )?;
+            c.execute(FINISH, params![key, outcome.state.as_str(), result, outcome.error, progress, now_ms()])?;
             job_by_key(c, key)
         })
         .await
@@ -230,6 +250,39 @@ impl Store {
     pub async fn fail_unfinished_jobs(&self, reason: &str) -> Result<usize> {
         let reason = reason.to_owned();
         self.run(move |c| Ok(c.execute(FAIL_UNFINISHED, params![reason, now_ms()])?)).await
+    }
+
+    /// The newest `limit` jobs of any of `kinds`, newest first, in one project or in all. `kinds` is a short fixed
+    /// list: each one is its own indexed read, so jobs of other kinds, however many are newer, are never walked.
+    ///
+    /// # Errors
+    /// [`Error::Db`].
+    pub async fn recent_jobs_of_kinds(
+        &self,
+        kinds: &'static [&'static str],
+        project: Option<String>,
+        limit: u32,
+    ) -> Result<Vec<Job>> {
+        self.run(move |c| {
+            let mut found: Vec<(i64, Job)> = Vec::new();
+            for kind in kinds {
+                let rows = match &project {
+                    Some(project) => c
+                        .prepare_cached(RECENT_OF_KIND_IN_PROJECT)?
+                        .query_map(params![kind, limit, project], keyed_job_from_row)?
+                        .collect::<rusqlite::Result<Vec<_>>>()?,
+                    None => c
+                        .prepare_cached(RECENT_OF_KIND)?
+                        .query_map(params![kind, limit], keyed_job_from_row)?
+                        .collect::<rusqlite::Result<Vec<_>>>()?,
+                };
+                found.extend(rows);
+            }
+            found.sort_unstable_by_key(|(key, _)| std::cmp::Reverse(*key));
+            found.truncate(usize::try_from(limit).unwrap_or(usize::MAX));
+            Ok(found.into_iter().map(|(_, job)| job).collect())
+        })
+        .await
     }
 
     /// Lists jobs newest first, by keyset.
@@ -267,6 +320,7 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::store::takes::NewTake;
     use crate::store::{query_plan, test_support};
 
     fn plan_uses(sql: &str, needle: &str) {
@@ -281,6 +335,33 @@ mod tests {
         plan_uses(LIST_PROJECT, "USING INDEX jobs_project_id");
         plan_uses(KEY_OF, "INDEX sqlite_autoindex_jobs_1");
         plan_uses(FAIL_UNFINISHED, "USING INDEX jobs_unfinished");
+        for sql in [BY_KEY, SET_RUNNING, SET_PROGRESS, FINISH] {
+            plan_uses(sql, "USING INTEGER PRIMARY KEY");
+        }
+    }
+
+    #[test]
+    fn jobs_of_a_kind_are_read_from_their_index_without_sorting() {
+        for (sql, index) in [(RECENT_OF_KIND, "jobs_kind_id"), (RECENT_OF_KIND_IN_PROJECT, "jobs_project_kind_id")] {
+            plan_uses(sql, index);
+            let plan = query_plan(&test_support::connection(), sql);
+            assert!(!plan.iter().any(|l| l.contains("TEMP B-TREE")), "{sql}: {plan:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn recent_jobs_of_several_kinds_are_newest_first() {
+        let (store, _dir) = test_support::store().await;
+        let mut ids = Vec::new();
+        for (kind, project) in [("a", "p"), ("b", "p"), ("other", "p"), ("a", "q"), ("b", "p")] {
+            let (_, job) = store.insert_job(kind.into(), Some(project.into()), serde_json::Value::Null).await.unwrap();
+            ids.push(job.id);
+        }
+        let of = |jobs: Vec<Job>| jobs.into_iter().map(|j| j.id).collect::<Vec<_>>();
+        let all = store.recent_jobs_of_kinds(&["a", "b"], None, 10).await.unwrap();
+        assert_eq!(of(all), [ids[4], ids[3], ids[1], ids[0]]);
+        let in_p = store.recent_jobs_of_kinds(&["a", "b"], Some("p".into()), 2).await.unwrap();
+        assert_eq!(of(in_p), [ids[4], ids[1]]);
     }
 
     #[tokio::test]
@@ -300,6 +381,48 @@ mod tests {
         let p1 = store.list_jobs(JobFilter { project: Some("p1".into()) }, PageRequest::first()).await.unwrap();
         assert_eq!(p1.items.len(), 3);
         assert!(p1.next_cursor.is_none());
+    }
+
+    #[test]
+    fn old_finished_jobs_are_found_by_their_index() {
+        plan_uses(PRUNE, "jobs_finished_updated");
+    }
+
+    #[tokio::test]
+    async fn a_new_job_removes_only_finished_jobs_past_retention() {
+        let (store, _dir) = test_support::store().await;
+        let add = || store.insert_job("k".into(), Some("p".into()), serde_json::Value::Null);
+        let done = |key| store.finish_job(key, JobOutcome { state: JobState::Succeeded, result: None, error: None });
+        let (old_key, old) = add().await.unwrap();
+        done(old_key).await.unwrap();
+        let (recent_key, recent) = add().await.unwrap();
+        done(recent_key).await.unwrap();
+        let (queued_key, queued) = add().await.unwrap();
+        let take = store
+            .insert_take(NewTake {
+                project: "p".into(),
+                clip: None,
+                media_id: "m".into(),
+                job: Some(old.id),
+                provider: "hearth".into(),
+                model: None,
+                prompt: "a boat".into(),
+            })
+            .await
+            .unwrap();
+        let past = now_ms() - JOB_RETENTION_MS - 1;
+        store
+            .run(move |c| {
+                c.execute("UPDATE jobs SET updated_at = ?1 WHERE id IN (?2, ?3)", params![past, old_key, queued_key])?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+        add().await.unwrap();
+        assert!(matches!(store.job(old.id).await, Err(Error::NotFound(_))));
+        assert_eq!(store.job(recent.id).await.unwrap().1.state, JobState::Succeeded);
+        assert_eq!(store.job(queued.id).await.unwrap().1.state, JobState::Queued);
+        assert_eq!(store.take(take.id).await.unwrap().job, None);
     }
 
     #[tokio::test]

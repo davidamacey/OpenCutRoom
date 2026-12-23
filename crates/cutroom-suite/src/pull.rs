@@ -3,7 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -115,9 +115,6 @@ pub trait PullEngine: Sync {
 pub struct PulledItem {
     /// Engine media id.
     pub media_id: String,
-    /// The copy on this server.
-    #[serde(skip)]
-    pub file: PathBuf,
     /// What the library knows about it (place name and named people only).
     pub source: ItemDetail,
 }
@@ -261,7 +258,7 @@ async fn copy_all<E: PullEngine>(
                 let aspect = detail.width.zip(detail.height).and_then(|(w, h)| (h > 0.0).then(|| w / h));
                 let source = SourceMedia { media_id: media_id.clone(), kind: detail.media_kind, aspect };
                 sources.insert(image_id, source);
-                result.items.push(PulledItem { media_id, file: folder.join(&name), source: privacy::detail(detail) });
+                result.items.push(PulledItem { media_id, source: privacy::detail(detail) });
             }
             Err(SuiteError::Cancelled) => {
                 result.cancelled = true;
@@ -351,7 +348,7 @@ async fn propose<E: PullEngine>(
         return;
     }
     let outcome = async {
-        let tracks = timeline::tracks_of(&ctx.engine.timeline(ctx.project).await?);
+        let tracks = timeline::tracks_of(&ctx.engine.timeline(ctx.project).await?)?;
         let proposal = match memory {
             Some(document) => timeline::from_memory(document, sources, &tracks),
             None => timeline::from_moments(&request.moments, sources, &tracks),

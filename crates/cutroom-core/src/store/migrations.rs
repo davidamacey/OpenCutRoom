@@ -92,8 +92,25 @@ CREATE TABLE transcribe_links (
 ) STRICT;
 ";
 
+/// The per-project list of `suite_links` had no caller, so the index that served it goes.
+const V4: &str = "DROP INDEX suite_links_project_id;";
+
+/// The export list reads jobs by kind, however many jobs of other kinds are newer.
+const V5: &str = "
+-- jobs::recent_of_kinds: WHERE kind = ? ORDER BY id DESC
+CREATE INDEX jobs_kind_id ON jobs (kind, id);
+-- jobs::recent_of_kinds in a project: WHERE project = ? AND kind = ? ORDER BY id DESC
+CREATE INDEX jobs_project_kind_id ON jobs (project, kind, id);
+";
+
+/// Finished jobs are removed once they are old.
+const V6: &str = "
+-- jobs::insert removes them: WHERE state IN ('succeeded', 'failed', 'cancelled') AND updated_at < ?
+CREATE INDEX jobs_finished_updated ON jobs (updated_at) WHERE state IN ('succeeded', 'failed', 'cancelled');
+";
+
 fn migrations() -> Migrations<'static> {
-    Migrations::new(vec![M::up(V1), M::up(V2), M::up(V3)])
+    Migrations::new(vec![M::up(V1), M::up(V2), M::up(V3), M::up(V4), M::up(V5), M::up(V6)])
 }
 
 /// Brings `conn`'s schema to the latest version.
@@ -109,9 +126,49 @@ pub fn migrate(conn: &mut Connection) -> Result<()> {
 mod tests {
     use super::*;
 
+    /// One row in every table of schema version 1.
+    const V1_ROWS: &str = "
+        INSERT INTO settings (key, value, updated_at) VALUES ('k', '1', 10);
+        INSERT INTO jobs (id, public_id, kind, project, state, input, result, created_at, updated_at)
+            VALUES (7, 'job-1', 'film_export', 'p', 'succeeded', 'null', '{}', 10, 11);
+        INSERT INTO sessions (token_hash, created_at, expires_at) VALUES (x'01', 10, 20);
+        INSERT INTO takes (public_id, project, media_id, job_id, provider, prompt, created_at)
+            VALUES ('take-1', 'p', 'm', 7, 'hearth', 'a boat', 10);
+        INSERT INTO suite_links (project, media_id, service, remote_id, created_at)
+            VALUES ('p', 'm', 'openprocessor', 'a1', 10);
+    ";
+
+    fn one<T: rusqlite::types::FromSql>(conn: &Connection, sql: &str) -> T {
+        conn.query_row(sql, [], |r| r.get(0)).unwrap()
+    }
+
     #[test]
     fn migrations_are_valid() {
         migrations().validate().unwrap();
+    }
+
+    /// A database written by schema 1 and then by schema 3 (the one before this change) keeps every row.
+    #[test]
+    fn upgrading_a_populated_database_keeps_every_row() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("PRAGMA foreign_keys = ON").unwrap();
+        migrations().to_version(&mut conn, 1).unwrap();
+        conn.execute_batch(V1_ROWS).unwrap();
+        migrations().to_version(&mut conn, 3).unwrap();
+        conn.execute_batch(
+            "UPDATE suite_links SET op_project = 'family';
+             INSERT INTO transcribe_links (project, media_id, file_uuid, created_at) VALUES ('p', 'm', 'f', 12);",
+        )
+        .unwrap();
+        migrate(&mut conn).unwrap();
+        for table in ["settings", "jobs", "sessions", "takes", "suite_links", "transcribe_links"] {
+            assert_eq!(one::<i64>(&conn, &format!("SELECT COUNT(*) FROM {table}")), 1, "{table}");
+        }
+        assert_eq!(one::<i64>(&conn, "SELECT job_id FROM takes"), 7);
+        assert_eq!(one::<String>(&conn, "SELECT result FROM jobs"), "{}");
+        assert_eq!(one::<String>(&conn, "SELECT op_project FROM suite_links"), "family");
+        let dropped = "SELECT COUNT(*) FROM sqlite_schema WHERE name = 'suite_links_project_id'";
+        assert_eq!(one::<i64>(&conn, dropped), 0);
     }
 
     #[test]

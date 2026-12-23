@@ -130,7 +130,8 @@ fn refused(status: &Status) -> VoiceError {
     match status.code() {
         tonic::Code::Unauthenticated => VoiceError::upstream(SERVICE, "it refused the key."),
         tonic::Code::Unimplemented | tonic::Code::FailedPrecondition => {
-            VoiceError::Unavailable(format!("The audio engine cannot do this: {}", status.message()))
+            let said = crate::net::remote_text(status.message(), super::error::MESSAGE_CHARS);
+            VoiceError::Unavailable(format!("The audio engine cannot do this: {said}"))
         }
         tonic::Code::ResourceExhausted => VoiceError::Unavailable("The audio engine is busy. Try again soon.".into()),
         _ => VoiceError::upstream(SERVICE, status.message()),
@@ -309,5 +310,20 @@ impl EngineAudio {
         }
         target.finished()?;
         residual.as_ref().map_or(Ok(()), Incoming::finished)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_the_engine_says_it_cannot_do_is_one_short_line() {
+        let long = format!("no model\nloaded\u{1b} {}", "x".repeat(5000));
+        for status in [Status::failed_precondition(long.clone()), Status::unimplemented(long)] {
+            let text = refused(&status).to_string();
+            assert!(text.starts_with("The audio engine cannot do this: no model loaded x"), "{text:?}");
+            assert!(!text.chars().any(char::is_control) && text.chars().count() < 340, "{text:?}");
+        }
     }
 }

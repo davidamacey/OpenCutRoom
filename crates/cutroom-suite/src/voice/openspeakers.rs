@@ -4,7 +4,8 @@
 use std::path::Path;
 use std::time::Duration;
 
-use reqwest::{Method, RequestBuilder};
+use cutroom_core::FailedPolls;
+use reqwest::{Method, RequestBuilder, StatusCode};
 use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 
@@ -144,6 +145,16 @@ impl OpenSpeakers {
         }
     }
 
+    /// The status `GET /api/models` answers, for the settings page's test. `OpenSpeakers` has no keys of its own, so
+    /// only a proxy in front of it refuses one.
+    ///
+    /// # Errors
+    /// [`VoiceError::Transport`] when nothing answers.
+    pub async fn models_status(&self) -> Result<StatusCode, VoiceError> {
+        let reply = self.request(Method::GET, "/api/models", http::REQUEST).send().await;
+        Ok(reply.map_err(|e| VoiceError::transport(SERVICE, e))?.status())
+    }
+
     /// Every voice that can speak now, sorted by model and voice id.
     ///
     /// # Errors
@@ -229,8 +240,13 @@ impl OpenSpeakers {
     }
 
     async fn finished(&self, job: &str, progress: Progress<'_>) -> Result<(), VoiceError> {
+        let mut polls = FailedPolls::default();
         loop {
-            let state: Job = http::json(SERVICE, self.request(Method::GET, job, http::REQUEST)).await?;
+            let poll = http::json::<Job>(SERVICE, self.request(Method::GET, job, http::REQUEST)).await;
+            let Some(state) = polls.take(poll)? else {
+                tokio::time::sleep(self.poll).await;
+                continue;
+            };
             match state.status.as_str() {
                 "complete" => return Ok(()),
                 "failed" => {

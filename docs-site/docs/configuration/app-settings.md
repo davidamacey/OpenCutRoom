@@ -15,8 +15,11 @@ One card per service, each with an address and a key, a **Test** button that tri
 | OpenProcessor | albums, moment search and people; finished films into the library | `CUTROOM_OPENPROCESSOR_URL`, `CUTROOM_OPENPROCESSOR_KEY` |
 | Hearth | image and video generation; the card lists the models Hearth offers | `CUTROOM_HEARTH_URL`, `CUTROOM_HEARTH_KEY` |
 | OpenTranscribe | transcripts with word times | `CUTROOM_TRANSCRIBE_URL`, `CUTROOM_TRANSCRIBE_KEY` |
+| OpenSpeakers | voices and narration; needs no key unless something in front of it asks for one | `CUTROOM_OPENSPEAKERS_URL`, `CUTROOM_OPENSPEAKERS_KEY` |
 
-What each service does is in [suite integrations](../integrations/suite.md). The library's films project and folder (`CUTROOM_OP_PROJECT`, `CUTROOM_OP_FILMS_DIR`), narration (`CUTROOM_OPENSPEAKERS_URL`) and the audio engine's folders (`CUTROOM_AUDIO_SHARE_DIR`, `CUTROOM_AUDIO_ENGINE_SHARE_DIR`, `CUTROOM_AUDIO_GRPC_URL`) are settings too; their first values come from [environment variables](environment-variables.md).
+A saved key stays with its address. Saving a new address without typing the key again removes the saved key, also one that came from `.env`, so a key is never sent somewhere it was not saved for. The editing cues' token follows the same rule.
+
+What each service does is in [suite integrations](../integrations/suite.md). The library's films project and folder (`CUTROOM_OP_PROJECT`, `CUTROOM_OP_FILMS_DIR`) and the audio engine's folders (`CUTROOM_AUDIO_SHARE_DIR`, `CUTROOM_AUDIO_ENGINE_SHARE_DIR`, `CUTROOM_AUDIO_GRPC_URL`) are settings too; their first values come from [environment variables](environment-variables.md).
 
 ## Editing cues
 
@@ -42,4 +45,4 @@ The version, the licence (GNU AGPL v3 or later), the notices and every third-par
 
 ## Through the API
 
-`GET /api/settings` reads these (never the keys), and `PATCH /api/settings` changes them: a missing field is kept, and `null` or `""` clears one. `POST /api/settings/check` tests a connection. The assistant's part is `GET /api/assistant` and `PATCH /api/assistant`. See the [API reference](../api-reference/overview.md).
+`GET /api/settings` reads these (never the keys), and `PATCH /api/settings` changes them: a missing field is kept, and `null` or `""` clears one. A change to an address removes its key unless the same request sends it; `audio_grpc_url` counts as an address of the OpenTranscribe key. `POST /api/settings/check` tests a connection. The assistant's part is `GET /api/assistant` and `PATCH /api/assistant`. See the [API reference](../api-reference/overview.md).

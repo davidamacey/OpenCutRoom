@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use reqwest::Method;
 use serde::de::DeserializeOwned;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use crate::supervisor::{EngineHandle, EngineReady};
 
@@ -125,26 +125,6 @@ impl EngineClient {
     pub async fn update_settings(&self, patch: &Value) -> Result<Value, ClientError> {
         self.call(Method::PATCH, "/settings", Some(patch), CALL_TIMEOUT).await
     }
-
-    /// `GET /api/projects/:id` (`project`): `{project, summary, timeline}`.
-    ///
-    /// # Errors
-    /// [`ClientError`].
-    pub async fn project(&self, project: &str) -> Result<Value, ClientError> {
-        self.call(Method::GET, &format!("/projects/{project}"), None, CALL_TIMEOUT).await
-    }
-
-    /// `POST /api/projects/:id/media/import` with `{path}` (`importMedia`): `{media}`.
-    ///
-    /// # Errors
-    /// [`ClientError`].
-    pub async fn import_media(&self, project: &str, path: &str, name: Option<&str>) -> Result<Value, ClientError> {
-        let mut body = json!({ "path": path });
-        if let Some(name) = name {
-            body["name"] = json!(name);
-        }
-        self.call(Method::POST, &format!("/projects/{project}/media/import"), Some(&body), CALL_TIMEOUT).await
-    }
 }
 
 #[cfg(test)]
@@ -153,6 +133,7 @@ mod tests {
     use axum::http::{HeaderMap, StatusCode};
     use axum::routing::{patch, post};
     use cutroom_core::Secret;
+    use serde_json::json;
     use tokio::sync::watch;
 
     use super::*;
@@ -191,13 +172,17 @@ mod tests {
         let answer = client.update_settings(&json!({ "a": 1 })).await.unwrap();
         assert_eq!(answer["auth"], "Bearer ed");
         assert_eq!(answer["got"]["a"], 1);
-        let err = client.import_media("p", "/x", None).await.unwrap_err();
+        let body = json!({ "path": "/x" });
+        let err = client
+            .call::<Value>(Method::POST, "/projects/p/media/import", Some(&body), CALL_TIMEOUT)
+            .await
+            .unwrap_err();
         assert!(
             matches!(&err, ClientError::Status { status: 400, code: Some(c), message } if c == "bad_path" && message == "No such file."),
             "{err:?}"
         );
         let (_tx2, starting) = watch::channel(EngineStatus::Starting);
         let idle = EngineClient::new(EngineHandle::from_receiver(starting), reqwest::Client::new());
-        assert!(matches!(idle.project("p").await, Err(ClientError::NotReady)));
+        assert!(matches!(idle.update_settings(&body).await, Err(ClientError::NotReady)));
     }
 }

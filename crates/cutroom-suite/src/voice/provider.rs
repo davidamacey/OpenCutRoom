@@ -13,7 +13,7 @@ use super::{EngineAudio, OpenSpeakers, VoiceConfig, VoiceError};
 pub type Progress<'a> = &'a (dyn Fn(f64, &str) + Send + Sync);
 
 /// A voice of one model.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct Voice {
     /// The model that speaks it.
     pub model: String,
@@ -47,7 +47,9 @@ pub struct Speech {
 }
 
 /// Whether one tool can run, and why not.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, utoipa::ToSchema)]
+// Generation has a `Capability` too; one name per schema.
+#[schema(as = VoiceCapability)]
 pub struct Capability {
     /// It can run now.
     pub ready: bool,
@@ -70,7 +72,7 @@ impl Capability {
 }
 
 /// What can run now.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, utoipa::ToSchema)]
 pub struct Capabilities {
     /// Remove noise.
     pub clean: Capability,

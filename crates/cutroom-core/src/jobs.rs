@@ -31,7 +31,7 @@
 //! - At most `concurrency` bodies of a kind run at once; the rest wait queued. At most `max_pending` jobs are queued or
 //!   running in total; beyond that [`Jobs::submit`] answers [`Error::Busy`].
 //! - Cancel triggers the body's token, gives it [`CANCEL_GRACE`] to stop, then drops it; the result is discarded and
-//!   the job ends `cancelled`. A body that runs past its kind's timeout is dropped and fails.
+//!   the job ends `cancelled`. A body that runs past its kind's timeout is stopped the same way and fails.
 //! - A panic in a body fails that job only.
 //! - Progress is written at most every [`PROGRESS_INTERVAL`].
 
@@ -116,6 +116,40 @@ impl JobFailure {
 impl<E: std::error::Error> From<E> for JobFailure {
     fn from(error: E) -> Self {
         Self(error.to_string())
+    }
+}
+
+/// Polls in a row that may go unanswered before a long job gives up.
+pub const POLL_FAILURES: u32 = 6;
+
+/// Counts a long job's unanswered polls, so that one missed answer does not end hours of work.
+#[derive(Debug, Default)]
+pub struct FailedPolls(u32);
+
+impl FailedPolls {
+    /// Takes one poll's outcome: `Ok(Some)` is an answer, which starts the count again; `Ok(None)` is a failure that
+    /// is forgiven, after which the caller pauses and asks again.
+    ///
+    /// # Errors
+    /// The poll's own error once [`POLL_FAILURES`] in a row went unanswered.
+    pub fn take<T, E: std::fmt::Display>(
+        &mut self,
+        poll: std::result::Result<T, E>,
+    ) -> std::result::Result<Option<T>, E> {
+        match poll {
+            Ok(answer) => {
+                self.0 = 0;
+                Ok(Some(answer))
+            }
+            Err(error) => {
+                self.0 += 1;
+                if self.0 >= POLL_FAILURES {
+                    return Err(error);
+                }
+                tracing::warn!(%error, failed = self.0, "a poll went unanswered");
+                Ok(None)
+            }
+        }
     }
 }
 
@@ -336,13 +370,13 @@ where
             }
         },
         () = token.cancelled() => {
-            if tokio::time::timeout(CANCEL_GRACE, &mut handle).await.is_err() {
-                handle.abort();
-            }
+            wind_down(&mut handle).await;
             stopped(inner)
         }
         () = tokio::time::sleep(lane.timeout) => {
-            handle.abort();
+            // The body hears of it first, to remove its part files and release what it holds elsewhere.
+            token.cancel();
+            wind_down(&mut handle).await;
             failed(format!("the job took longer than {} minutes.", lane.timeout.as_secs().div_ceil(60)))
         }
     };
@@ -351,6 +385,13 @@ where
         tracing::warn!(job = %id, "progress writer did not stop in time");
     }
     outcome
+}
+
+/// Gives a cancelled body [`CANCEL_GRACE`] to stop by itself, then drops it.
+async fn wind_down<T>(body: &mut tokio::task::JoinHandle<T>) {
+    if tokio::time::timeout(CANCEL_GRACE, &mut *body).await.is_err() {
+        body.abort();
+    }
 }
 
 async fn flush_progress(store: Store, key: i64, mut rx: watch::Receiver<(f64, Option<String>)>) {
@@ -377,7 +418,8 @@ mod tests {
 
     async fn wait_finished(jobs: &Jobs, id: Uuid) -> Job {
         let mut job = jobs.get(id).await.unwrap();
-        for _ in 0..200 {
+        // Longer than CANCEL_GRACE: a body that ignores its token lives that long.
+        for _ in 0..800 {
             if job.state.is_finished() {
                 break;
             }
@@ -386,6 +428,19 @@ mod tests {
         }
         assert!(job.state.is_finished(), "job {id} did not finish");
         job
+    }
+
+    #[test]
+    fn polls_are_forgiven_until_six_in_a_row_go_unanswered() {
+        let mut polls = FailedPolls::default();
+        for _ in 1..POLL_FAILURES {
+            assert_eq!(polls.take::<(), _>(Err("no answer")), Ok(None));
+        }
+        assert_eq!(polls.take::<_, &str>(Ok(7)), Ok(Some(7)), "an answer starts the count again");
+        for _ in 1..POLL_FAILURES {
+            assert_eq!(polls.take::<(), _>(Err("no answer")), Ok(None));
+        }
+        assert_eq!(polls.take::<(), _>(Err("gone")), Err("gone"));
     }
 
     #[tokio::test]
@@ -463,6 +518,26 @@ mod tests {
         let held = jobs.get(held.id).await.unwrap();
         assert_eq!(held.state, JobState::Failed);
         assert_eq!(held.error.as_deref(), Some(STOPPED));
+    }
+
+    #[tokio::test]
+    async fn a_job_past_its_timeout_is_told_to_stop_before_it_is_dropped() {
+        let (jobs, _dir) = jobs(8).await;
+        jobs.register(JobKind { name: "slow", concurrency: 1, timeout: Duration::from_millis(50) });
+        let (tidied, seen) = tokio::sync::oneshot::channel();
+        let job = jobs
+            .submit("slow", None, serde_json::Value::Null, |ctx| async move {
+                ctx.cancel.cancelled().await;
+                // Stands for what a body does on cancel: remove its part file, release its render.
+                let _ = tidied.send(());
+                Ok(serde_json::Value::Null)
+            })
+            .await
+            .unwrap();
+        seen.await.expect("the body was dropped before it could tidy up");
+        let done = wait_finished(&jobs, job.id).await;
+        assert_eq!(done.state, JobState::Failed);
+        assert!(done.error.unwrap_or_default().contains("longer than"));
     }
 
     #[tokio::test]

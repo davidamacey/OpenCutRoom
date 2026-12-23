@@ -547,6 +547,42 @@ fn the_committed_openapi_contract_is_current() {
     assert!(stale.is_empty(), "{stale:?} were stale and have been rewritten; commit them");
 }
 
+#[test]
+fn a_parameter_declared_in_the_path_is_in_the_path() {
+    let doc = serde_json::to_value(crate::app::openapi()).unwrap();
+    let mut misplaced = Vec::new();
+    for (path, operations) in doc["paths"].as_object().unwrap() {
+        for (method, operation) in operations.as_object().unwrap() {
+            for parameter in operation["parameters"].as_array().into_iter().flatten() {
+                let name = parameter["name"].as_str().unwrap();
+                if parameter["in"] == "path" && !path.contains(&format!("{{{name}}}")) {
+                    misplaced.push(format!("{method} {path} {name}"));
+                }
+            }
+        }
+    }
+    assert!(misplaced.is_empty(), "declared `in: path` but not part of the path: {misplaced:?}");
+}
+
+#[test]
+fn the_voice_routes_are_in_the_contract() {
+    let doc = serde_json::to_value(crate::app::openapi()).unwrap();
+    for (method, path) in [
+        ("get", "/api/voice/capabilities"),
+        ("get", "/api/voice/voices"),
+        ("post", "/api/voice/previews"),
+        ("get", "/api/voice/previews/{id}"),
+        ("post", "/api/projects/{pid}/audio/clean"),
+        ("post", "/api/projects/{pid}/audio/separate"),
+        ("post", "/api/projects/{pid}/audio/narrate"),
+    ] {
+        assert!(doc["paths"][path][method].is_object(), "{method} {path} is not in the contract");
+    }
+    let schemas = &doc["components"]["schemas"];
+    assert_eq!(schemas["Capability"]["type"], "string", "generation's schema was replaced");
+    assert_eq!(schemas["VoiceCapability"]["type"], "object");
+}
+
 #[tokio::test]
 async fn a_connection_test_needs_a_session_and_saves_nothing() {
     let h = harness(false).await;
@@ -572,6 +608,17 @@ async fn a_connection_test_needs_a_session_and_saves_nothing() {
     let saved = json(h.call(saved).await).await;
     assert_eq!(saved["hearth_url"], serde_json::Value::Null);
     assert_eq!(saved["hearth_key_set"], false);
+}
+
+#[tokio::test]
+async fn status_covers_every_suite_service() {
+    let h = harness(false).await;
+    let cookie = h.login().await;
+    let request = Request::get("/api/status").header(header::COOKIE, cookie).body(Body::empty()).unwrap();
+    let status = json(h.call(request).await).await;
+    for service in ["openprocessor", "hearth", "transcribe", "openspeakers"] {
+        assert_eq!(status["suite"][service]["configured"], false, "{service}: {status}");
+    }
 }
 
 #[tokio::test]

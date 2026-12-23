@@ -184,5 +184,8 @@ mod tests {
             assert!(plan.contains(index), "{sql}: {plan}");
             assert!(!plan.contains("TEMP B-TREE"), "{sql} sorts: {plan}");
         }
+        // The insert counts the keys it bounds: from an index, never the rows themselves.
+        let plan = plan(INSERT);
+        assert!(plan.contains("SCAN tool_keys USING COVERING INDEX"), "{plan}");
     }
 }

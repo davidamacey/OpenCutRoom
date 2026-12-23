@@ -131,11 +131,6 @@ impl ClaudeLogin {
         lock(&self.session).as_ref().map(|s| s.view.clone())
     }
 
-    /// Whether a sign-in is waiting.
-    pub(crate) fn waiting(&self) -> bool {
-        lock(&self.session).as_ref().is_some_and(|s| s.view.state == LoginState::Waiting)
-    }
-
     fn update(&self, id: u64, change: impl FnOnce(&mut Session)) {
         if let Some(session) = lock(&self.session).as_mut().filter(|s| s.id == id) {
             change(session);

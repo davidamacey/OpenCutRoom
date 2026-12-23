@@ -28,6 +28,7 @@ const sidebars: SidebarsConfig = {
         'user-guide/editing-with-the-assistant',
         'user-guide/timeline-and-transcript',
         'user-guide/editing-cues',
+        'user-guide/narration',
         'user-guide/generating',
         'user-guide/exports',
       ],
