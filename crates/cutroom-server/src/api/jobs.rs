@@ -10,6 +10,7 @@ use crate::error::{ApiResult, ErrorBody};
 
 /// Query of `GET /api/jobs`.
 #[derive(Deserialize, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
 pub struct JobQuery {
     /// Only this engine project's jobs.
     project: Option<String>,

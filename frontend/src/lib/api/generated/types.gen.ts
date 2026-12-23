@@ -1910,13 +1910,13 @@ export type UseResponse = {
 
 export type GetData = {
   body?: never;
-  path: {
+  path?: never;
+  query?: {
     /**
      * Look for programs and Claude's sign-in again instead of using the last answer.
      */
-    refresh: boolean;
+    refresh?: boolean;
   };
-  query?: never;
   url: '/api/assistant';
 };
 
@@ -1986,21 +1986,21 @@ export type ClaudeLoginResponse = ClaudeLoginResponses[keyof ClaudeLoginResponse
 
 export type ListData = {
   body?: never;
-  path: {
+  path?: never;
+  query?: {
     /**
      * Absolute folder path; default the first media root.
      */
-    dir: string | null;
+    dir?: string;
     /**
      * From the previous page's `next_cursor`.
      */
-    cursor: string | null;
+    cursor?: string;
     /**
      * 1–200, default 50.
      */
-    limit: number | null;
+    limit?: number;
   };
-  query?: never;
   url: '/api/files';
 };
 
@@ -2035,21 +2035,21 @@ export type ModelsResponse2 = ModelsResponses[keyof ModelsResponses];
 
 export type List2Data = {
   body?: never;
-  path: {
+  path?: never;
+  query?: {
     /**
      * Only this engine project's jobs.
      */
-    project: string | null;
+    project?: string;
     /**
      * From the previous page's `next_cursor`.
      */
-    cursor: string | null;
+    cursor?: string;
     /**
      * 1–200, default 50.
      */
-    limit: number | null;
+    limit?: number;
   };
-  query?: never;
   url: '/api/jobs';
 };
 
@@ -2446,16 +2446,17 @@ export type List3Data = {
   path: {
     pid: string;
     mid: string;
+  };
+  query?: {
     /**
      * From, seconds of the media.
      */
-    from: number | null;
+    from?: number;
     /**
      * To, seconds of the media.
      */
-    to: number | null;
+    to?: number;
   };
-  query?: never;
   url: '/api/projects/{pid}/media/{mid}/cues';
 };
 

@@ -10,7 +10,7 @@ markers = []
 # keeps its tests inline in src/; the desktop-cargo-test hook runs them with --manifest-path.
 
 [tier.e2e]
-description = "Playwright against a throwaway stack: every user journey, failing on console errors and failed requests. The live-assistant and live-hearth specs run only with E2E_ASSISTANT=1 and E2E_HEARTH=1. Pending its first wave run."
+description = "Playwright against a throwaway stack: every user journey, failing on console errors and failed requests. The live-assistant and live-hearth specs run only with E2E_ASSISTANT=1 and E2E_HEARTH=1."
 runs = "scripts/e2e.sh"
 needs = ["Docker", "frontend npm install", "Playwright Chromium (npx playwright install chromium)", "ffprobe (optional: MP4 length)", "a model key and Hearth for the live specs"]
 paths = ["frontend/e2e/**"]

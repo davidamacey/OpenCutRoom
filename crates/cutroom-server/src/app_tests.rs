@@ -506,6 +506,23 @@ fn the_committed_openapi_contract_is_current() {
     assert!(stale.is_empty(), "{stale:?} were stale and have been rewritten; commit them");
 }
 
+#[test]
+fn a_parameter_declared_in_the_path_is_in_the_path() {
+    let doc = serde_json::to_value(crate::app::openapi()).unwrap();
+    let mut misplaced = Vec::new();
+    for (path, operations) in doc["paths"].as_object().unwrap() {
+        for (method, operation) in operations.as_object().unwrap() {
+            for parameter in operation["parameters"].as_array().into_iter().flatten() {
+                let name = parameter["name"].as_str().unwrap();
+                if parameter["in"] == "path" && !path.contains(&format!("{{{name}}}")) {
+                    misplaced.push(format!("{method} {path} {name}"));
+                }
+            }
+        }
+    }
+    assert!(misplaced.is_empty(), "declared `in: path` but not part of the path: {misplaced:?}");
+}
+
 #[tokio::test]
 async fn a_connection_test_needs_a_session_and_saves_nothing() {
     let h = harness(false).await;

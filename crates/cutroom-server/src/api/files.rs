@@ -12,6 +12,7 @@ use crate::state::AppState;
 
 /// Query of `GET /api/files`.
 #[derive(Deserialize, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
 pub struct FilesQuery {
     /// Absolute folder path; default the first media root.
     dir: Option<String>,

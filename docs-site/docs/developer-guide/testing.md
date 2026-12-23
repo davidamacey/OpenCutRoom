@@ -35,12 +35,18 @@ for t in tests/shell/test_*.sh; do "$t"; done
 
 ## Browser tests
 
+`scripts/e2e.sh` runs them on a throwaway stack ([how](development.md#end-to-end-tests)). To run them against your own
+stack, put the files of `frontend/e2e/fixtures/` in its media folder and give the tests its password
+(`CUTROOM_PASSWORD` in `.env`) as `E2E_PASSWORD`:
+
 ```bash
 ./opencutroom.sh start
-cd frontend && BASE_URL=http://localhost:5673 E2E_CHANNEL=chrome npx playwright test
+cd frontend && BASE_URL=http://localhost:5673 E2E_PASSWORD=... E2E_CHANNEL=chrome npx playwright test
 ```
 
-The AI tests need an Anthropic API key: add `docker-compose.test.yml` to `COMPOSE_FILE` and put the key in `.env` as `ANTHROPIC_API_KEY` (see [compose files](../configuration/compose-files.md)).
+`E2E_CHANNEL=chrome` uses an installed Chrome; without it, Playwright's Chromium is used.
+
+The AI tests run only with `E2E_ASSISTANT=1` on that command. They need an Anthropic API key: add `docker-compose.test.yml` to `COMPOSE_FILE` and put the key in `.env` as `ANTHROPIC_API_KEY` (see [compose files](../configuration/compose-files.md)). The generation tests run only with `E2E_HEARTH=1`, on a stack with Hearth set up.
 
 ## Perf run
 

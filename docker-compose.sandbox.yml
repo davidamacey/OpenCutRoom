@@ -1,7 +1,8 @@
-# The assistant's shell sandbox (bubblewrap) in the web app. OFF by default; do not add this file to COMPOSE_FILE
-# until cutroom writes the Claude Code read-deny settings for /data, the engine library and /proc (build review B12):
-# without them a sandboxed shell can read cutroom.sqlite's suite keys, the internal API token and the Claude sign-in.
-# Without this file the assistant runs with no shell tools, which is safe.
+# The assistant's shell sandbox (bubblewrap) in the web app. OFF by default: without this file the assistant runs with
+# no shell tools, which is safe. With it, the container may make mounts, so turn it on only if you want the shell.
+# At start cutroom writes Claude Code's read-deny settings for its databases, keys, the engine's access token, the
+# Claude sign-in and /proc/*/environ (crates/cutroom-engine/src/providers/guard.rs, build review B12). If it cannot,
+# it logs "could not write the assistant read guard"; do not use this file then.
 # Host setup once (owner, root): sudo apparmor_parser -r -W docker/apparmor/opencutroom-sandbox
 # Then: docker compose -f docker-compose.yml -f docker-compose.sandbox.yml up -d
 services:

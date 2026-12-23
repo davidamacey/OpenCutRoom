@@ -29,10 +29,11 @@ Scarlet's assistant runs Claude Code with its bubblewrap sandbox required. Docke
 profiles refuse the mounts bubblewrap makes, so in the default setup the assistant runs **without shell tools**. That
 is the safe state, and it stays the default.
 
-`docker-compose.sandbox.yml` turns the sandbox on. Use it only once cutroom writes Claude Code read-deny settings for
-the data folder, the engine library and `/proc` (build review B12). Without them a sandboxed shell can read the suite
-keys in `cutroom.sqlite`, the internal API token and the Claude sign-in. It also needs the AppArmor profile loaded on
-the host once:
+`docker-compose.sandbox.yml` turns the sandbox on. At start cutroom writes Claude Code read-deny settings for its
+databases (which hold the suite keys), its key files, the engine's access token, the Claude sign-in and
+`/proc/*/environ` (`crates/cutroom-engine/src/providers/guard.rs`, build review B12). If the log says
+`could not write the assistant read guard`, do not use the sandbox. It also needs the AppArmor profile loaded on the
+host once:
 
 ```bash
 sudo apparmor_parser -r -W docker/apparmor/opencutroom-sandbox

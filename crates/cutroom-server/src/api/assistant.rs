@@ -10,6 +10,7 @@ use crate::state::AppState;
 
 /// Query of `GET /api/assistant`.
 #[derive(Debug, Default, Deserialize, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
 pub struct ViewQuery {
     /// Look for programs and Claude's sign-in again instead of using the last answer.
     #[serde(default)]
