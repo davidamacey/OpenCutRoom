@@ -21,7 +21,7 @@ The web app reads these from `.env`. Start from `.env.example`. Where the **Sett
 | `COMPOSE_FILE` | `docker-compose.yml` | the compose files to use, separated by `:` |
 | `CUTROOM_BIND_ADDR` | `127.0.0.1` | host address the port 5673 listens on |
 | `CUTROOM_PUBLIC_URL` | none | the address you open the app on, for full links from the Open WebUI tools |
-| `CUTROOM_GPU` | `0` | GPU used by `docker-compose.gpu.yml` |
+| `CUTROOM_GPUS` | `all` | NVIDIA GPUs `docker-compose.gpu.yml` gives the app: `all`, or host numbers such as `0` or `0,2` |
 | `CUTROOM_LOCAL_MODEL_URL` | none | a model server with an Anthropic-style API |
 | `CUTROOM_LOCAL_MODEL_INPUTS` | `text` | what that model takes: `text`, or `text,image` |
 
