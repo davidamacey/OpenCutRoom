@@ -42,7 +42,24 @@ and this file keeps what it taught.
 
 ### Result
 
-_Pending build._
+**Passed, 2026-12-22.** In Chromium (Playwright's build, headed on the desktop session), the Scarlet sample cut played
+through cutroom's proxy with Scarlet's own stream player.
+
+- `MediaSource.isTypeSupported('video/mp4; codecs="avc1.640028,fLaC"')` is true.
+- The sample has 9 sections and runs 31.5 s; the clock passed 5.9 s.
+- Sections render on demand: the first took 4.6 s, later ones 1.7–2.3 s each, on a host at load average ~115 (48
+  cores), CPU encode (no GPU in the spike container).
+- `/healthz` reports the engine version (0.1.4). A request with a foreign `Origin` gets 403.
+- The image builds from source at the pin. Apt installs took most of the ~25 min on the loaded host; pnpm install and
+  the TypeScript builds were a few minutes.
+
+**Found:**
+
+1. **tokio's `Child::wait()` closes the child's stdin**, and `serve --solo` stops when stdin closes (C4 in
+   `02_build_plan.md`). The first run restarted the engine in a loop ("shutting down via=stdin"). The fix is to take
+   stdin out of the `Child` and hold it for the run. Dropping it is then the first graceful stop signal.
+2. The page's `file:` links to the engine tree's built `@scarlet/shared` and `@scarlet/timeline` work; Vite
+   bundles them, along with their patched zod.
 
 ## S7: Tauri 2 window on Linux
 
