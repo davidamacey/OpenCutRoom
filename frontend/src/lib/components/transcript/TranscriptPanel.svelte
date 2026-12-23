@@ -12,6 +12,7 @@
   import { engineEvents } from '#lib/engine/events.svelte.js';
   import { plural } from '#lib/format.js';
   import { applyCut } from '#lib/transcript/cut.js';
+  import { groupByTrack } from '#lib/transcript/heard.js';
   import { paragraphs } from '#lib/transcript/paragraphs.js';
   import { findMatches, type WordSpan } from '#lib/transcript/search.js';
   import {
@@ -55,11 +56,14 @@
       return timeline ? mapWords(transcript, timeline, source.id) : sourceWords(transcript);
     }
     if (!timeline) return [];
-    return cutWords(
-      timeline,
-      assets.flatMap((asset) => store.byMedia.get(asset.id) ?? [])
+    return groupByTrack(
+      cutWords(
+        timeline,
+        assets.flatMap((asset) => store.byMedia.get(asset.id) ?? [])
+      )
     );
   });
+  const trackNames = $derived(new Map(session.timeline?.tracks.map((t) => [t.id, t.name])));
   const reading = $derived(paragraphs(words));
   /** The recording's words follow the source monitor while it shows that recording; the cut's follow the playhead. */
   const monitored = $derived(!!source && session.sourceMediaId === source.id);
@@ -234,6 +238,7 @@
       <TranscriptWords
         paragraphs={reading}
         {names}
+        tracks={trackNames}
         {selection}
         {current}
         follow={session.playing}

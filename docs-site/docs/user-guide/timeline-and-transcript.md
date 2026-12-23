@@ -64,6 +64,9 @@ On macOS, use Command in place of Ctrl.
 
 The **Transcript** tab shows the words of the cut or of one media file. Click a word to go there, search the text, or select words and choose **Cut** to remove them from the video. Word times need [transcription](../integrations/suite.md#opentranscribe).
 
+Where two tracks speak at once, each track's words are kept together under its name. **Cut** removes the time of the
+chosen words from every track, as it does elsewhere.
+
 ## Clip inspector
 
 Select a clip and open the **Clip** tab. It covers sound (volume, level keys, fades, mute, loudness, ducking under speech), picture (position, size, opacity, speed, reverse, freeze frame, effects and looks), transitions and caption style.

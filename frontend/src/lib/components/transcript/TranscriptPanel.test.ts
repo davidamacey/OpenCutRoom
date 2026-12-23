@@ -162,4 +162,36 @@ describe('TranscriptPanel', () => {
     expect(alert.textContent).not.toContain('provider');
     expect(alert.querySelector('a')?.getAttribute('href')).toBe('/settings');
   });
+
+  it('keeps two voices that overlap apart, under their tracks, and cuts only the chosen words', async () => {
+    const { tracks } = mocks.session.timeline;
+    const before = tracks.slice();
+    // The same recording again on a track above, its "later" playing over "hello um world".
+    tracks.push({
+      id: 'trk_2',
+      name: 'V2',
+      kind: 'video',
+      muted: false,
+      clips: [{ ...before[0].clips[0], id: 'clp_2', timelineIn: 1.2, sourceIn: 20, sourceOut: 22 }],
+    } as never);
+    (before[0] as { name?: string }).name = 'V1';
+    try {
+      const target = await open(4);
+      expect(said(target)).toEqual(['hello', 'um', 'world', 'later']);
+      const headings = [...target.querySelectorAll('[data-track]')].map((h) => h.textContent);
+      expect(headings).toEqual(['V1', 'V2']);
+      // The last word of one voice and the first of the other: the stretch of each, not all that lies between.
+      press(spans(target)[2]);
+      press(spans(target)[3], { shiftKey: true });
+      [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Cut')!.click();
+      await vi.waitFor(() => expect(mocks.engine.proposeChangeSummary).toHaveBeenCalled());
+      const sent = mocks.engine.proposeChangeSummary.mock.calls[0] as unknown[];
+      expect((sent[1] as { ops: unknown[] }).ops).toEqual([
+        { op: 'rippleDelete', start: 3, end: 3.5 },
+        { op: 'rippleDelete', start: 1.2, end: 2.2 },
+      ]);
+    } finally {
+      tracks.splice(1);
+    }
+  });
 });

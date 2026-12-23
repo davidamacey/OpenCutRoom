@@ -12,6 +12,7 @@
   let {
     paragraphs,
     names,
+    tracks,
     selection,
     current,
     follow,
@@ -25,6 +26,8 @@
     paragraphs: Paragraph[];
     /** Recording names, shown where the words come from more than one. */
     names: ReadonlyMap<string, string>;
+    /** Track names, shown where voices overlap. */
+    tracks: ReadonlyMap<string, string>;
     /** Word places chosen: `from` is where the choosing started. */
     selection: WordSpan | null;
     /** The word being heard, or -1. */
@@ -151,6 +154,11 @@
       {/if}
       <p class="text-caption text-fg-3 tabular-nums">
         {paragraph.start === undefined ? 'Not in the video' : formatTime(paragraph.start)}
+        {#if paragraph.trackId}
+          <span data-track class="ml-1 font-semibold text-fg-2">
+            {tracks.get(paragraph.trackId)}
+          </span>
+        {/if}
         {#if paragraph.speaker}<span class="ml-1 text-fg-2">{paragraph.speaker}</span>{/if}
       </p>
       <p class="text-body break-words">
