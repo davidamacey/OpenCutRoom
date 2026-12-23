@@ -344,7 +344,13 @@ describe('tools, tracks and links', () => {
 describe('markers from the keyboard', () => {
   const flagged = (...times: number[]) => ({
     ...tl,
-    markers: times.map((time, i) => ({ id: `mk_${i}`, time, kind: 'note' as const, text: '' })),
+    markers: times.map((time, i) => ({
+      id: `mk_${i}`,
+      time,
+      kind: 'note' as const,
+      text: '',
+      resolved: false,
+    })),
   });
 
   it('adds a note at the playhead, on a whole frame', async () => {
