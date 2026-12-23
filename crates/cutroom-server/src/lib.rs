@@ -14,6 +14,7 @@ mod app_tests;
 pub mod assistant;
 pub mod auth;
 mod background;
+mod delivery;
 pub mod error;
 pub mod files;
 mod import_guard;
