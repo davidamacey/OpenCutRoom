@@ -138,6 +138,20 @@ export function nextChoice(choices: readonly AgentChoice[], pinned: ChatModel | 
   return selectChoice(choices, pinned, defaultModel.choice ?? undefined);
 }
 
+/** Why `nextChoice` picked nothing, when a model is what is missing. */
+export function modelProblem(
+  picked: { unavailable: boolean },
+  pinned: ChatModel | undefined
+): string | undefined {
+  if (picked.unavailable) {
+    return pinned
+      ? 'This project’s model is unavailable.'
+      : 'Your default model is not offered by the assistant.';
+  }
+  if (!pinned && defaultModel.state === 'failed') return 'Your default model could not be read.';
+  return undefined;
+}
+
 /** What `createTask` and `updateProject` take for a choice; an effort the model doesn't offer is dropped. */
 export function runChoiceOf(choice: AgentChoice, effort?: string): ChatModel {
   const supported = supportedOptions(choice.profiles, effort).effort;

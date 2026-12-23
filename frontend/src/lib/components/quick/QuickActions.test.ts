@@ -107,6 +107,25 @@ describe('QuickActions', () => {
     expect(mocks.engine.hosts).toHaveBeenCalledTimes(1);
   });
 
+  it('says it is the default model that is missing, not one the project never had', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({ default_model: { choice: { agent: 'claude', model: 'claude-x' } } })
+          )
+      )
+    );
+    const chat = new ChatStore('prj_1');
+    shared.chat = chat;
+    void chat.load();
+    const target = mountUi(QuickActions as never);
+    await vi.waitFor(() => expect(target.textContent).toContain('default model is not offered'));
+    expect(target.textContent).not.toContain('project’s model');
+    expect(run(target, 'Remove fillers and retakes').disabled).toBe(true);
+  });
+
   it('sends one request with the skill, the options and the place, then shows it running', async () => {
     mocks.session.range = { start: 3, end: 8 };
     const target = await open();

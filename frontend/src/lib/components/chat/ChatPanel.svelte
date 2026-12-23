@@ -5,6 +5,7 @@
   import type { Change } from '@scarlet/timeline';
   import {
     agentChoices,
+    modelProblem,
     nextChoice,
     runChoiceOf,
     selectChoice,
@@ -51,6 +52,7 @@
       ? selectChoice(choices, undefined, defaultModel.choice).choice?.key
       : undefined
   );
+  const problem = $derived(modelProblem(picked, pinned));
   const effort = $derived(session.project?.chatModel?.effort);
   const run = $derived(picked.choice && runChoiceOf(picked.choice, effort));
 
@@ -215,17 +217,7 @@
         No assistant is connected. <a class="underline" href="/settings">Set one up in Settings</a>.
       </p>
     {:else}
-      {#if picked.unavailable}
-        <p class="text-meta text-warn-text">
-          {pinned
-            ? 'This project’s model is unavailable. Choose another model.'
-            : 'Your default model is not offered by the assistant. Choose a model.'}
-        </p>
-      {:else if !pinned && defaultModel.state === 'failed'}
-        <p class="text-meta text-warn-text">
-          Your default model could not be read. Choose a model.
-        </p>
-      {/if}
+      {#if problem}<p class="text-meta text-warn-text">{problem} Choose a model.</p>{/if}
       <ModelPicker {choices} selected={picked.choice} {defaultKey} {effort} onchange={choose} />
     {/if}
   {/if}

@@ -4,7 +4,7 @@
 -->
 <script lang="ts">
   import type { Change } from '@scarlet/timeline';
-  import { agentChoices, nextChoice, runChoiceOf } from '#lib/chat/agentChoices.js';
+  import { agentChoices, modelProblem, nextChoice, runChoiceOf } from '#lib/chat/agentChoices.js';
   import { chatThreads } from '#lib/chat/chatState.js';
   import { editorSession } from '#lib/editor/session.svelte.js';
   import { chatStore } from '#lib/editor/shared.js';
@@ -42,6 +42,7 @@
   const model = $derived(
     picked.choice && runChoiceOf(picked.choice, session.project?.chatModel?.effort)
   );
+  const problem = $derived(modelProblem(picked, session.project?.chatModel));
   const context = $derived<QuickContext>({
     range: session.range,
     clipIds: session.selectedClipIds,
@@ -116,10 +117,8 @@
   {/if}
   {#if store.hostsError}
     <p class="text-meta text-danger-text" role="alert">{store.hostsError}</p>
-  {:else if picked.unavailable}
-    <p class="text-meta text-warn-text">
-      This project’s model is unavailable. Choose another one in the chat.
-    </p>
+  {:else if problem}
+    <p class="text-meta text-warn-text">{problem} Choose a model in the chat.</p>
   {:else if !store.loading && !choices.length}
     <p class="text-meta text-fg-2">
       No assistant is connected. <a class="underline" href="/settings">Set one up in Settings</a>.
