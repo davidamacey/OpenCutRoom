@@ -1,10 +1,15 @@
-//! Keeps engine imports through `/engine/*` inside the media folders (review D2).
+//! Holds what the page sends through `/engine/*` to what it may do (review D2).
 //!
 //! The engine trusts the desktop: its import, relink, learn, LUT, transition, kit and style routes copy any absolute
 //! path they are given (`{path}`, `{paths}`, `{folder}`; Scarlet `apps/server/src/routes/mediaImportAccess.ts`,
 //! `libraryAccess.test.ts`). Through the proxy a signed-in page could copy `cutroom.sqlite` or Claude's sign-in into a
 //! project and download it. So the proxy reads JSON bodies that name a path and lets one through only when the path,
 //! with its links resolved, lies inside a media folder or one of cutroom's own import folders.
+//!
+//! The engine's settings also name a program it runs (`transcription.whisperCppPath`), a file it opens
+//! (`transcription.whisperModelPath`) and folders it offers (`remoteVideoFolders`), and Scarlet refuses those only when
+//! headless (`apps/server/src/routes/settings.ts`). So the page may write only the settings it has a control for.
+//! cutroom's own writes go to the engine directly (`EngineClient::update_settings`), not through the proxy.
 //!
 //! The guard fails closed: a JSON body it cannot read whole is refused, never forwarded.
 
@@ -17,6 +22,8 @@ use serde_json::Value;
 pub const BODY_MAX: usize = 2 * 1024 * 1024;
 /// Keys whose string values the engine reads as files or folders.
 const PATH_KEYS: [&str; 4] = ["path", "paths", "folder", "folders"];
+/// The engine settings the page writes (`frontend/src/lib/components/settings/ai/engineDefault.ts`).
+const PAGE_SETTINGS: [&str; 1] = ["defaultAgent"];
 /// The byte-order mark the engine's `TextDecoder` drops from the start of a body.
 const BOM: &[u8] = b"\xEF\xBB\xBF";
 
@@ -27,6 +34,8 @@ pub enum Refused {
     Unreadable,
     /// It names a file outside the import folders.
     Path(String),
+    /// It writes an engine setting the page may not.
+    Setting(String),
 }
 
 /// Folders an engine import may read from: the media roots, and `<data>/imports` and `<data>/generated` (pulled
@@ -111,6 +120,21 @@ pub async fn refused_path(body: &[u8], roots: &[PathBuf]) -> Option<Refused> {
         }
     }
     None
+}
+
+/// Whether the page may send `body` to the engine's settings: `None` when it may, else why not.
+#[must_use]
+pub fn refused_setting(body: &[u8]) -> Option<Refused> {
+    // The engine takes an empty body as `{}`.
+    if body.iter().all(u8::is_ascii_whitespace) {
+        return None;
+    }
+    match parsed(body) {
+        Ok(Value::Object(patch)) => {
+            patch.keys().find(|key| !PAGE_SETTINGS.contains(&key.as_str())).cloned().map(Refused::Setting)
+        }
+        _ => Some(Refused::Unreadable),
+    }
 }
 
 #[cfg(all(test, unix))]
