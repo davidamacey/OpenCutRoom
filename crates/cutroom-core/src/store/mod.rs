@@ -14,6 +14,7 @@ pub mod sessions;
 pub mod settings;
 pub mod suite_links;
 pub mod takes;
+pub mod transcribe_links;
 
 use std::path::Path;
 use std::time::Duration;

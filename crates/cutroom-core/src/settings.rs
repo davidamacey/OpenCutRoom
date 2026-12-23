@@ -50,6 +50,14 @@ pub struct Settings {
     pub audio_share_dir: Option<String>,
     /// The same folder as the audio engine sees it.
     pub audio_engine_share_dir: Option<String>,
+    /// The `OpenTranscribe` backend (not its engine): voice context for editing cues.
+    pub transcribe_backend_url: Option<String>,
+    /// An `OpenTranscribe` service token (`otst_...`) with `media:read`.
+    pub transcribe_backend_token: Option<Secret>,
+    /// Editing cues from `OpenTranscribe`'s voice context; off by default.
+    pub cues_enabled: bool,
+    /// Whether cues include emotion (a guess about a person); off by default.
+    pub cues_emotion: bool,
 }
 
 /// The settings as the browser may see them: no key, only whether one is set.
@@ -90,6 +98,14 @@ pub struct SettingsView {
     pub audio_share_dir: Option<String>,
     /// The same folder as the audio engine sees it.
     pub audio_engine_share_dir: Option<String>,
+    /// The `OpenTranscribe` backend's base URL.
+    pub transcribe_backend_url: Option<String>,
+    /// Whether an `OpenTranscribe` service token is saved.
+    pub transcribe_backend_token_set: bool,
+    /// Editing cues on.
+    pub cues_enabled: bool,
+    /// Emotion among the cues.
+    pub cues_emotion: bool,
 }
 
 /// A change to the settings. A missing field is left alone; `null` or `""` clears it; a value sets it.
@@ -164,6 +180,18 @@ pub struct SettingsPatch {
     #[serde(deserialize_with = "some")]
     #[schema(value_type = Option<String>)]
     pub audio_engine_share_dir: Option<Option<String>>,
+    /// The `OpenTranscribe` backend's base URL.
+    #[serde(deserialize_with = "some")]
+    #[schema(value_type = Option<String>)]
+    pub transcribe_backend_url: Option<Option<String>>,
+    /// An `OpenTranscribe` service token (write-only).
+    #[serde(deserialize_with = "some")]
+    #[schema(value_type = Option<String>)]
+    pub transcribe_backend_token: Option<Option<String>>,
+    /// Editing cues on or off.
+    pub cues_enabled: Option<bool>,
+    /// Emotion among the cues on or off.
+    pub cues_emotion: Option<bool>,
 }
 
 /// Tells "absent" (outer `None`, via `#[serde(default)]`) from "null" (`Some(None)`).
@@ -215,6 +243,8 @@ impl Settings {
             audio_grpc_url: seed.audio_grpc_url.clone(),
             audio_share_dir: seed.audio_share_dir.clone(),
             audio_engine_share_dir: seed.audio_engine_share_dir.clone(),
+            transcribe_backend_url: seed.transcribe_backend_url.clone(),
+            transcribe_backend_token: seed.transcribe_backend_token.clone(),
             ..Self::default()
         }
     }
@@ -315,13 +345,17 @@ impl Settings {
             audio_grpc_url: self.audio_grpc_url.clone(),
             audio_share_dir: self.audio_share_dir.clone(),
             audio_engine_share_dir: self.audio_engine_share_dir.clone(),
+            transcribe_backend_url: self.transcribe_backend_url.clone(),
+            transcribe_backend_token_set: self.transcribe_backend_token.is_some(),
+            cues_enabled: self.cues_enabled,
+            cues_emotion: self.cues_emotion,
         }
     }
 }
 
 impl SettingsPatch {
     fn into_changes(self) -> Result<Vec<(String, serde_json::Value)>> {
-        let fields: [Field; 17] = [
+        let fields: [Field; 19] = [
             ("openprocessor_url", self.openprocessor_url, Some(check_url)),
             ("openprocessor_key", self.openprocessor_key, None),
             ("hearth_url", self.hearth_url, Some(check_url)),
@@ -339,6 +373,8 @@ impl SettingsPatch {
             ("audio_grpc_url", self.audio_grpc_url, Some(check_url)),
             ("audio_share_dir", self.audio_share_dir, Some(check_absolute)),
             ("audio_engine_share_dir", self.audio_engine_share_dir, Some(check_absolute)),
+            ("transcribe_backend_url", self.transcribe_backend_url, Some(check_url)),
+            ("transcribe_backend_token", self.transcribe_backend_token, None),
         ];
         let mut out = Vec::new();
         for (key, value, check) in fields {
@@ -349,6 +385,8 @@ impl SettingsPatch {
             }
             out.push((key.to_owned(), value.map_or(serde_json::Value::Null, serde_json::Value::String)));
         }
+        let switches = [("cues_enabled", self.cues_enabled), ("cues_emotion", self.cues_emotion)];
+        out.extend(switches.into_iter().filter_map(|(key, on)| Some((key.to_owned(), serde_json::Value::Bool(on?)))));
         Ok(out)
     }
 }
@@ -465,5 +503,26 @@ mod tests {
         assert!(!view.hearth_key_set);
         assert_eq!(view.films_dir, "/films");
         assert!(!serde_json::to_string(&view).unwrap().contains("op_x"));
+    }
+
+    #[tokio::test]
+    async fn cues_are_off_until_switched_on_and_the_token_stays_hidden() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("s.sqlite")).await.unwrap();
+        let config = config();
+        let first = Settings::load(&store, &config).await.unwrap();
+        assert!(!first.cues_enabled && !first.cues_emotion);
+        let patch: SettingsPatch = serde_json::from_str(
+            r#"{"cues_enabled": true, "transcribe_backend_url": "http://ot:8080", "transcribe_backend_token": "otst_x"}"#,
+        )
+        .unwrap();
+        let after = Settings::apply(&store, &config, patch).await.unwrap();
+        assert!(after.cues_enabled && !after.cues_emotion);
+        let view = after.view(&config);
+        assert!(view.transcribe_backend_token_set);
+        assert!(!serde_json::to_string(&view).unwrap().contains("otst_x"));
+        let off: SettingsPatch = serde_json::from_str(r#"{"cues_enabled": false}"#).unwrap();
+        assert!(!Settings::apply(&store, &config, off).await.unwrap().cues_enabled);
+        assert!(serde_json::from_str::<SettingsPatch>(r#"{"cues_enabled": "yes"}"#).is_err());
     }
 }

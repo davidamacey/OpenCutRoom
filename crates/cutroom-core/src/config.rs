@@ -113,6 +113,10 @@ pub struct SeedSettings {
     pub transcribe_url: Option<String>,
     /// `CUTROOM_TRANSCRIBE_KEY`.
     pub transcribe_key: Option<Secret>,
+    /// `CUTROOM_TRANSCRIBE_BACKEND_URL`: the `OpenTranscribe` backend (voice context for editing cues).
+    pub transcribe_backend_url: Option<String>,
+    /// `CUTROOM_TRANSCRIBE_BACKEND_TOKEN`: an `OpenTranscribe` service token with `media:read`.
+    pub transcribe_backend_token: Option<Secret>,
     /// `CUTROOM_OP_PROJECT`: the `OpenProcessor` library (project slug) finished films are ingested into.
     pub op_project: Option<String>,
     /// `CUTROOM_OP_FILMS_DIR`: the films folder as `OpenProcessor` sees it.
@@ -136,12 +140,13 @@ const MIN_PASSWORD: usize = 12;
 const MAX_SECRET_FILE: u64 = 64 * 1024;
 
 /// Variables that may come from a `<NAME>_FILE` instead.
-pub const SECRET_VARS: [&str; 7] = [
+pub const SECRET_VARS: [&str; 8] = [
     "CUTROOM_PASSWORD",
     "CUTROOM_ACCESS_TOKEN",
     "CUTROOM_OPENPROCESSOR_KEY",
     "CUTROOM_HEARTH_KEY",
     "CUTROOM_TRANSCRIBE_KEY",
+    "CUTROOM_TRANSCRIBE_BACKEND_TOKEN",
     "CUTROOM_OPENSPEAKERS_KEY",
     "ANTHROPIC_API_KEY",
 ];
@@ -225,6 +230,8 @@ impl Config {
                 hearth_key: get("CUTROOM_HEARTH_KEY").map(Secret::new),
                 transcribe_url: get("CUTROOM_TRANSCRIBE_URL"),
                 transcribe_key: get("CUTROOM_TRANSCRIBE_KEY").map(Secret::new),
+                transcribe_backend_url: get("CUTROOM_TRANSCRIBE_BACKEND_URL"),
+                transcribe_backend_token: get("CUTROOM_TRANSCRIBE_BACKEND_TOKEN").map(Secret::new),
                 op_project: get("CUTROOM_OP_PROJECT"),
                 op_films_dir: get("CUTROOM_OP_FILMS_DIR"),
                 openspeakers_url: get("CUTROOM_OPENSPEAKERS_URL"),
