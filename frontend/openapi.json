@@ -20,9 +20,9 @@
         "parameters": [
           {
             "name": "refresh",
-            "in": "path",
+            "in": "query",
             "description": "Look for programs and Claude's sign-in again instead of using the last answer.",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "boolean"
             }
@@ -182,38 +182,29 @@
         "parameters": [
           {
             "name": "dir",
-            "in": "path",
+            "in": "query",
             "description": "Absolute folder path; default the first media root.",
-            "required": true,
+            "required": false,
             "schema": {
-              "type": [
-                "string",
-                "null"
-              ]
+              "type": "string"
             }
           },
           {
             "name": "cursor",
-            "in": "path",
+            "in": "query",
             "description": "From the previous page's `next_cursor`.",
-            "required": true,
+            "required": false,
             "schema": {
-              "type": [
-                "string",
-                "null"
-              ]
+              "type": "string"
             }
           },
           {
             "name": "limit",
-            "in": "path",
+            "in": "query",
             "description": "1–200, default 50.",
-            "required": true,
+            "required": false,
             "schema": {
-              "type": [
-                "integer",
-                "null"
-              ],
+              "type": "integer",
               "format": "int32",
               "minimum": 0
             }
@@ -280,38 +271,29 @@
         "parameters": [
           {
             "name": "project",
-            "in": "path",
+            "in": "query",
             "description": "Only this engine project's jobs.",
-            "required": true,
+            "required": false,
             "schema": {
-              "type": [
-                "string",
-                "null"
-              ]
+              "type": "string"
             }
           },
           {
             "name": "cursor",
-            "in": "path",
+            "in": "query",
             "description": "From the previous page's `next_cursor`.",
-            "required": true,
+            "required": false,
             "schema": {
-              "type": [
-                "string",
-                "null"
-              ]
+              "type": "string"
             }
           },
           {
             "name": "limit",
-            "in": "path",
+            "in": "query",
             "description": "1–200, default 50.",
-            "required": true,
+            "required": false,
             "schema": {
-              "type": [
-                "integer",
-                "null"
-              ],
+              "type": "integer",
               "format": "int32",
               "minimum": 0
             }
@@ -1089,27 +1071,21 @@
           },
           {
             "name": "from",
-            "in": "path",
+            "in": "query",
             "description": "From, seconds of the media.",
-            "required": true,
+            "required": false,
             "schema": {
-              "type": [
-                "number",
-                "null"
-              ],
+              "type": "number",
               "format": "double"
             }
           },
           {
             "name": "to",
-            "in": "path",
+            "in": "query",
             "description": "To, seconds of the media.",
-            "required": true,
+            "required": false,
             "schema": {
-              "type": [
-                "number",
-                "null"
-              ],
+              "type": "number",
               "format": "double"
             }
           }
