@@ -173,6 +173,21 @@ describe('testing what is typed, before it is saved', () => {
 });
 
 describe('Claude card', () => {
+  it('in the web app without Claude Code, says how to bring it and links the steps', () => {
+    const el = mountUi(ClaudeCard, {
+      view: { ...view, desktop: false, claude: { ...view.claude, installed: false } },
+      check: undefined,
+      testing: false,
+      onchange: vi.fn(),
+      ontest: vi.fn(),
+    });
+    const alert = el.querySelector('[role="alert"]')!;
+    expect(alert.textContent).toContain('Mount the one on your computer');
+    expect(alert.querySelector('a')!.getAttribute('href')).toContain(
+      '#claude-code-in-the-docker-image'
+    );
+  });
+
   const claude = (uses: 'api_key' | 'subscription', anthropic = view.anthropic) =>
     mountUi(ClaudeCard, {
       view: { ...view, anthropic, claude: { ...view.claude, uses } },

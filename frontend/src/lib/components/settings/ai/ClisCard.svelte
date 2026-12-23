@@ -1,7 +1,7 @@
 <!-- The agent programs found on this computer. Ollama, the local model, OpenRouter and custom endpoints run through Claude Code. -->
 <script lang="ts">
   import type { AssistantView } from './api.js';
-  import { agentLabel } from './labels.js';
+  import { agentLabel, CLAUDE_DOCS } from './labels.js';
 
   let { view, onrefresh, busy }: { view: AssistantView; onrefresh: () => void; busy: boolean } =
     $props();
@@ -17,7 +17,10 @@
   <p class="text-meta text-fg-2">
     {view.desktop
       ? 'Found on your computer. Install one and look again to use it.'
-      : 'Claude Code ships with OpenCutRoom and runs every provider above.'}
+      : 'Claude Code runs every provider above. The published image has none: mount the one on your computer, or build an image with it.'}
+    {#if !view.desktop}
+      <a class="underline" href={CLAUDE_DOCS} target="_blank" rel="noreferrer">How</a>
+    {/if}
   </p>
   <ul class="flex flex-col gap-1.5">
     {#each view.clis as cli (cli.id)}

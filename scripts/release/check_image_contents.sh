@@ -9,6 +9,8 @@
 #   - .git, .env and .env.* (not .env.example), Dockerfile*, playwright*, vitest*, *.test.ts
 #   - /app/frontend/src and /app/frontend/e2e
 # and on a root USER (empty, root or 0) or a missing /app/licenses/LICENSE or NOTICE.
+# Claude Code is never published: its licence may not allow it (owner, 2026-12-23). The check fails on a `claude` in
+# any folder of the image's PATH, and on @anthropic-ai/claude-code* anywhere, node_modules included.
 # Exit: 0 clean, 1 forbidden or missing content, 2 the image cannot be inspected (never reported as clean).
 set -euo pipefail
 
@@ -36,6 +38,13 @@ echo @names
 find . -xdev -name node_modules -prune -o \( -name .git -o -name .env -o -name '.env.*' -o -name 'Dockerfile*' \
     -o -name 'playwright*' -o -name 'vitest*' -o -name '*.test.ts' \
     -o -path ./app/frontend/src -o -path ./app/frontend/e2e \) -print
+echo @claude
+IFS=:
+for dir in $PATH; do
+    if [ -e ".$dir/claude" ] || [ -L ".$dir/claude" ]; then echo ".$dir/claude"; fi
+done
+unset IFS
+find . -xdev -path '*/@anthropic-ai/claude-code*' -prune -print
 echo @missing
 for file in app/licenses/LICENSE app/licenses/NOTICE; do
     [ -f "$file" ] || echo "./$file"
@@ -64,6 +73,7 @@ while IFS= read -r line; do
             case "$section" in
                 @folders) [[ "$path" == usr/share/doc/* ]] || fail "holds /$path" ;;
                 @names) [[ "${path##*/}" == .env.example ]] || fail "holds /$path" ;;
+                @claude) fail "holds Claude Code: /$path" ;;
                 @missing) fail "lacks /$path" ;;
             esac
             ;;

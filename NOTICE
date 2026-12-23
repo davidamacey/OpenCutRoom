@@ -62,9 +62,8 @@ FFmpeg (ffmpeg and ffprobe):
   Desktop, macOS and Windows: FFmpeg 9.0.2 static builds under GPL-3.0-or-later, with their source and a written
     offer of it in ffmpeg/ffmpeg.txt and the licence in ffmpeg/GPL-3.0.txt.
 
-Claude Code (Docker image only, for the assistant host): Anthropic's program, installed from npm as published, under
-  Anthropic's own terms, not an open source licence: "All rights reserved", use subject to
-  https://code.claude.com/docs/en/legal-and-compliance (/usr/local/lib/node_modules/@anthropic-ai/claude-code/LICENSE.md).
+Claude Code is not shipped: the assistant uses a copy the user installs (docker-compose.claude.yml, or the desktop
+  app's PATH), under Anthropic's own terms, https://code.claude.com/docs/en/legal-and-compliance.
 
 ----------------------------------------------------------------------------------------------------------------
 Scarlet licence

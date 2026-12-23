@@ -4,7 +4,9 @@
 name: ${COMPOSE_PROJECT_NAME:-opencutroom}
 services:
   app:
-    build: { context: ., target: runtime }
+    # CLAUDE_CODE_VERSION (.env) adds Claude Code to an image you build for yourself; empty, it is left out, as in the
+    # published image. Never push an image built with it.
+    build: { context: ., target: runtime, args: { CLAUDE_CODE_VERSION: "${CLAUDE_CODE_VERSION:-}" } }
     image: davidamacey/opencutroom:${VERSION:-dev}
     container_name: ${COMPOSE_PROJECT_NAME:-opencutroom}-app
     restart: unless-stopped

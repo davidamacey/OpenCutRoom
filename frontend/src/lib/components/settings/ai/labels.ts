@@ -10,3 +10,7 @@ export function agentLabel(agent: AgentId): string {
 export function choiceLabel(choice: ModelChoice): string {
   return choice.model ? `${agentLabel(choice.agent)}: ${choice.model}` : agentLabel(choice.agent);
 }
+
+/** How to give the Docker image an agent program: the published image has none (docs-site, AI providers). */
+export const CLAUDE_DOCS =
+  'https://davidamacey.github.io/OpenCutRoom/docs/ai-providers/overview#claude-code-in-the-docker-image';

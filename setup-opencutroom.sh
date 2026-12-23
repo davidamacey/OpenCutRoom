@@ -21,6 +21,7 @@ STANDALONE_FILES=(
     docker-compose.suite.yml
     docker-compose.audio.yml
     docker-compose.openwebui.yml
+    docker-compose.claude.yml
     docker/seccomp.json
     .env.example
     VERSION
@@ -333,6 +334,27 @@ check_gpu() {
     fi
 }
 
+# The published image holds no agent program; a Claude Code installed here can be mounted (docker-compose.claude.yml).
+check_claude() {
+    if has_overlay docker-compose.claude.yml; then
+        log_success "Assistant: your Claude Code ($(get_env_value CLAUDE_CODE_HOST_BIN))"
+        return 0
+    fi
+    local program
+    program="$(command -v claude 2> /dev/null || true)"
+    if [[ -z "$program" ]]; then
+        log_info "No Claude Code on this computer: the assistant needs an agent program. Install Claude Code"
+        log_info "(https://code.claude.com/docs/en/setup) and run setup again, or see docker-compose.claude.yml."
+        return 0
+    fi
+    program="$(readlink -f "$program")"
+    if confirm "Claude Code is installed here ($program). Let the assistant use it (docker-compose.claude.yml)?"; then
+        write_setting CLAUDE_CODE_HOST_BIN "$program"
+        add_overlay docker-compose.claude.yml
+        log_success "Added docker-compose.claude.yml: sign in to Claude in Settings"
+    fi
+}
+
 check_suite() {
     local network
     network="$(get_env_value CUTROOM_SUITE_NETWORK)"
@@ -398,6 +420,7 @@ main() {
     require_docker
     log_success "Docker and the compose plugin"
     check_gpu
+    check_claude
     check_suite
     setup_image
     log_header "Done"

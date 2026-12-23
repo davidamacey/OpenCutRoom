@@ -60,6 +60,9 @@ use config::AiConfig;
 use detect::{ClaudeStatus, Found, Search};
 use login::{ClaudeLogin, LoginCommand};
 
+/// Where npm puts a global program in the image (Dockerfile, `CLAUDE_CODE_VERSION`).
+const IMAGE_GLOBAL_BIN: &str = "/usr/local/";
+
 /// How long a found program list stays fresh.
 const DETECT_FRESH: Duration = Duration::from_secs(30);
 
@@ -130,6 +133,7 @@ pub enum Mode {
 
 /// Where things are.
 #[derive(Clone, Debug)]
+
 pub struct ProvidersOptions {
     /// The folder for `providers.json` (and, in the web build, Claude Code's sign-in): `<data>/ai`.
     pub dir: PathBuf,
@@ -386,7 +390,13 @@ impl Providers {
                     id,
                     installed: found(id).is_some_and(|f| f.program.is_some()),
                     version: found(id).and_then(|f| f.version.clone()),
-                    bundled: id == CliId::Claude && !desktop,
+                    // Built into the image only when the image was built with it (CLAUDE_CODE_VERSION); the
+                    // published image has none, and a mounted one (docker-compose.claude.yml) is the user's own.
+                    bundled: id == CliId::Claude
+                        && !desktop
+                        && found(id)
+                            .and_then(|f| f.program.as_deref())
+                            .is_some_and(|p| p.starts_with(IMAGE_GLOBAL_BIN)),
                 })
                 .collect(),
             default_model: DefaultView {
@@ -624,6 +634,15 @@ mod tests {
         let view = desktop.view(false).await;
         assert!(view.desktop && !view.claude.installed);
         assert!(view.clis.iter().all(|c| !c.bundled));
+    }
+
+    #[tokio::test]
+    async fn a_claude_outside_the_images_own_folder_is_not_called_included() {
+        let dir = tempfile::tempdir().unwrap();
+        let web = open(dir.path(), Mode::Web).await;
+        let view = web.view(false).await;
+        assert!(!view.desktop);
+        assert!(view.clis.iter().all(|c| !c.bundled), "{:?}", view.clis);
     }
 
     #[tokio::test]

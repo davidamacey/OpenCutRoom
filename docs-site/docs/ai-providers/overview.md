@@ -15,7 +15,16 @@ The assistant needs a model. Set one up in **Settings**. Keys are stored in the 
 
 An `ANTHROPIC_API_KEY` in the server's environment is used whenever no Anthropic key is saved, and the card says **From the server's environment**. A key saved in Settings wins. Removing the saved key goes back to the environment's; to use none, take the variable out of the environment.
 
-Settings also lists the agent programs it finds (`claude`, `codex`, `agy`, `opencode`). Only Claude Code is included in the Docker image.
+Settings also lists the agent programs it finds (`claude`, `codex`, `agy`, `opencode`). Every provider above runs through Claude Code, so the assistant needs it, whichever model you choose.
+
+## Claude Code in the Docker image
+
+The published image holds no agent program: Claude Code's licence may not allow it to be shipped. Bring your own in one of two ways.
+
+- **Mount the one on your computer** (the published image). Install Claude Code from [its setup page](https://code.claude.com/docs/en/setup), then run `./setup-opencutroom.sh` again: it finds the program and offers `docker-compose.claude.yml`, which mounts it read-only. By hand: put `CLAUDE_CODE_HOST_BIN=` followed by the output of `readlink -f "$(command -v claude)"` in `.env`, add `docker-compose.claude.yml` to `COMPOSE_FILE`, and `./opencutroom.sh restart`. The Linux x86-64 build runs in the image.
+- **Build your own image with it.** On a clone, set `CLAUDE_CODE_VERSION=2.1.356` (or `latest`) in `.env` and `./opencutroom.sh start --build`. An image built this way is for your own computer only; never push it. `./opencutroom.sh push` always builds without it, and the release check refuses an image that holds it.
+
+Then sign in to Claude, or set another provider, in **Settings**. The desktop app uses the Claude Code installed on your computer.
 
 ## The default model
 
