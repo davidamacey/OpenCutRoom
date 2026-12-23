@@ -27,6 +27,8 @@ pub mod transcription;
 pub mod wire;
 
 use std::future::Future;
+use std::net::SocketAddr;
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -77,6 +79,12 @@ struct McpConfig<'a> {
     token: &'a str,
 }
 
+/// Writes [`McpConfig`] where `cutroom-mcp` looks for it.
+async fn write_mcp_config(config: &Config, url: &str, token: &Secret) {
+    let mcp = serde_json::to_vec(&McpConfig { url, token: token.expose() }).unwrap_or_default();
+    private_file::write_logged(config.agent_home.join("cutroom-mcp.json"), mcp, "cutroom-mcp config").await;
+}
+
 fn clients() -> Result<(reqwest::Client, reqwest::Client), reqwest::Error> {
     let http = reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(5))
@@ -117,7 +125,7 @@ fn mode(config: &Config) -> Mode {
 }
 
 /// The files and folders the assistant's tools must never read (review B12).
-fn guarded(config: &Config) -> Guarded {
+fn guarded(config: &Config, gate_file: Option<&Path>) -> Guarded {
     let data = &config.data_dir;
     let library = config.engine_data_dir();
     let mut files = Vec::new();
@@ -135,12 +143,14 @@ fn guarded(config: &Config) -> Guarded {
             files.push(path.into());
         }
     }
+    files.extend(gate_file.map(Path::to_path_buf));
     Guarded { files, folders: vec![data.join("ai")] }
 }
 
 /// Opens the providers, with the modalities proxy listening on loopback in front of the local model.
 async fn providers(
     config: &Config,
+    gate_file: Option<&Path>,
     http: &reqwest::Client,
     tasks: &TaskTracker,
     stop: &CancellationToken,
@@ -175,7 +185,7 @@ async fn providers(
     if let Err(e) = providers.write_agent_json().await {
         tracing::warn!(error = %e, "could not write the assistant host's settings");
     }
-    match providers.write_claude_guard(guarded(config)).await {
+    match providers.write_claude_guard(guarded(config, gate_file)).await {
         Ok(Some(path)) => tracing::info!(path = %path.display(), "assistant read guard written"),
         Ok(None) => {}
         Err(e) => tracing::error!(error = %e, "could not write the assistant read guard"),
@@ -196,6 +206,19 @@ pub async fn serve(
     listener: TcpListener,
     shutdown: impl Future<Output = ()> + Send + 'static,
 ) -> Result<(), ServeError> {
+    serve_behind_gate(config, None, listener, shutdown).await
+}
+
+/// [`serve`] for the web build, which may sit behind a home gate. The desktop build has no way to pass one.
+///
+/// # Errors
+/// As [`serve`].
+pub async fn serve_behind_gate(
+    config: Config,
+    gate: Option<auth::Gate>,
+    listener: TcpListener,
+    shutdown: impl Future<Output = ()> + Send + 'static,
+) -> Result<(), ServeError> {
     let config = Arc::new(config);
     let store = Store::open(&config.database_path()).await?;
     let jobs = Jobs::start(store.clone(), MAX_PENDING_JOBS).await?;
@@ -207,9 +230,8 @@ pub async fn serve(
     let api_token = Secret::new(auth::new_token().map_err(|e| ServeError::Random(e.to_string()))?);
     let api_url = format!("http://127.0.0.1:{}", listener.local_addr()?.port());
     let settings = Settings::load(&store, &config).await?;
-    let mcp = serde_json::to_vec(&McpConfig { url: &api_url, token: api_token.expose() }).unwrap_or_default();
-    private_file::write_logged(config.agent_home.join("cutroom-mcp.json"), mcp, "cutroom-mcp config").await;
-    let providers = providers(&config, &engine_http, &tasks, &stop).await?;
+    write_mcp_config(&config, &api_url, &api_token).await;
+    let providers = providers(&config, gate.as_ref().map(auth::Gate::file), &engine_http, &tasks, &stop).await?;
     let tools = cutroom_tools::Tools::open(&config.data_dir, cutroom_tools::public_url_from_env()).await?;
 
     let seed = skills_seed(&config).await;
@@ -227,6 +249,7 @@ pub async fn serve(
         engine_http,
         api_token,
         api_url,
+        gate: gate.map(Arc::new),
         login_gate: Arc::new(tokio::sync::Semaphore::new(1)),
         ws_slots: Arc::new(tokio::sync::Semaphore::new(proxy::WS_MAX)),
         settings_changed: Arc::new(tokio::sync::Notify::new()),
@@ -256,7 +279,8 @@ pub async fn serve(
 
     let app = app::build(state);
     let stopping = stop.clone();
-    let served = axum::serve(listener, app)
+    // The peer's address, for the gate's log line.
+    let served = axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>())
         .with_graceful_shutdown(async move {
             tokio::select! {
                 () = shutdown => {}
@@ -278,4 +302,16 @@ pub async fn serve(
         tracing::warn!(error = %e, "engine supervisor ended badly");
     }
     Ok(served?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_assistant_may_not_read_the_gate_secret() {
+        let config = Config::from_lookup(|k| (k == "CUTROOM_ACCESS_TOKEN").then(|| "t".into()));
+        let file = Path::new("/run/secrets/cutroom_gate_secret");
+        assert!(guarded(&config.unwrap(), Some(file)).files.iter().any(|f| f == file));
+    }
 }

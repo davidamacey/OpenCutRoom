@@ -6,18 +6,25 @@
 //!   in `sessions`, so sessions survive a restart and logout really ends one.
 //! - Desktop build: `CUTROOM_ACCESS_TOKEN`. The first URL carries `?access=<token>`; that request gets a session cookie
 //!   and a redirect to the same path without the token. There is no password.
+//! - Web build behind a home gate (`CUTROOM_GATE_SECRET_FILE`): a request with the gate's secret in `X-Gate-Secret`
+//!   and a `Remote-User` is signed in. No cookie is made: the gate adds both to every request, `WebSocket` upgrades too.
 //! - `cutroom-mcp` calls `/api` with `Authorization: Bearer <api token>` (random per run).
 //! - A request whose `Origin` is not this server's own address is refused (403): the engine trusts every request
 //!   sent on from here, so a page elsewhere must not be able to make one (`webhost/nginx.conf`).
 
+use std::collections::HashSet;
+use std::net::{IpAddr, SocketAddr};
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use axum::Json;
-use axum::extract::{Request, State};
-use axum::http::{HeaderMap, HeaderValue, StatusCode, Uri, header};
+use axum::extract::{ConnectInfo, Request, State};
+use axum::http::{Extensions, HeaderMap, HeaderName, HeaderValue, StatusCode, Uri, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Redirect, Response};
-use cutroom_core::now_ms;
+use cutroom_core::config::read_secret_file;
+use cutroom_core::{Error, Secret, now_ms};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
@@ -29,6 +36,61 @@ use crate::state::AppState;
 pub const SESSION_COOKIE: &str = "cutroom_session";
 const SESSION_DAYS: i64 = 30;
 const WRONG_PASSWORD_DELAY: Duration = Duration::from_secs(1);
+const GATE_SECRET_HEADER: HeaderName = HeaderName::from_static("x-gate-secret");
+const GATE_USER_HEADER: HeaderName = HeaderName::from_static("remote-user");
+const MIN_GATE_SECRET: usize = 32;
+/// Most peers remembered as already logged; past this, no more are.
+const MAX_LOGGED_PEERS: usize = 256;
+
+/// The variable naming the home gate's secret file. Only the web build's `cutroom serve` reads it.
+pub const GATE_SECRET_FILE_VAR: &str = "CUTROOM_GATE_SECRET_FILE";
+
+/// The home gate: a proxy that signed the person in and proves it is the gate with a shared secret.
+pub struct Gate {
+    secret: Secret,
+    file: PathBuf,
+    logged: Mutex<HashSet<Option<IpAddr>>>,
+}
+
+impl Gate {
+    /// Reads the secret.
+    ///
+    /// # Errors
+    /// [`Error::Config`] when the file cannot be read or holds fewer than 32 characters.
+    pub fn from_file(file: PathBuf) -> cutroom_core::Result<Self> {
+        let secret = read_secret_file(&file)
+            .map_err(|e| Error::Config(format!("{GATE_SECRET_FILE_VAR} could not be read: {e}")))?;
+        if secret.chars().count() < MIN_GATE_SECRET {
+            return Err(Error::Config(format!(
+                "{GATE_SECRET_FILE_VAR} must hold at least {MIN_GATE_SECRET} characters"
+            )));
+        }
+        Ok(Self { secret: Secret::new(secret), file, logged: Mutex::default() })
+    }
+
+    /// The secret's file, which the assistant's tools must not read.
+    #[must_use]
+    pub fn file(&self) -> &Path {
+        &self.file
+    }
+
+    /// Whether the gate vouches for this request. A user named without the secret is logged once per peer.
+    fn admits(&self, headers: &HeaderMap, extensions: &Extensions) -> bool {
+        if headers.get(GATE_USER_HEADER).is_none_or(HeaderValue::is_empty) {
+            return false;
+        }
+        let given = headers.get(GATE_SECRET_HEADER).and_then(|v| v.to_str().ok());
+        if given.is_some_and(|g| same_secret(g, self.secret.expose())) {
+            return true;
+        }
+        let peer = extensions.get::<ConnectInfo<SocketAddr>>().map(|c| c.0.ip());
+        let mut logged = self.logged.lock().unwrap_or_else(PoisonError::into_inner);
+        if logged.len() < MAX_LOGGED_PEERS && logged.insert(peer) {
+            tracing::warn!(?peer, "a request named a user without the gate's secret; the header is ignored");
+        }
+        false
+    }
+}
 
 /// `POST /auth/login` body.
 #[derive(Deserialize, utoipa::ToSchema)]
@@ -116,6 +178,14 @@ async fn has_session(state: &AppState, headers: &HeaderMap) -> ApiResult<bool> {
     }
 }
 
+/// Signed in by the gate, or with a session cookie.
+async fn signed_in(state: &AppState, headers: &HeaderMap, extensions: &Extensions) -> ApiResult<bool> {
+    if state.gate.as_ref().is_some_and(|gate| gate.admits(headers, extensions)) {
+        return Ok(true);
+    }
+    has_session(state, headers).await
+}
+
 /// Signs in with the password.
 #[utoipa::path(
     post, path = "/auth/login", tag = "auth", request_body = LoginRequest,
@@ -150,19 +220,24 @@ pub(crate) async fn logout(State(state): State<AppState>, headers: HeaderMap) ->
 
 /// Whether this browser is signed in, and how to sign in.
 #[utoipa::path(get, path = "/auth/session", tag = "auth", responses((status = 200, body = SessionView)))]
-pub(crate) async fn session(State(state): State<AppState>, headers: HeaderMap) -> ApiResult<Json<SessionView>> {
+pub(crate) async fn session(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    extensions: Extensions,
+) -> ApiResult<Json<SessionView>> {
     let mode = if state.config.password.is_some() { AuthMode::Password } else { AuthMode::Desktop };
-    Ok(Json(SessionView { signed_in: has_session(&state, &headers).await?, mode }))
+    Ok(Json(SessionView { signed_in: signed_in(&state, &headers, &extensions).await?, mode }))
 }
 
-/// Admits `/api` and `/engine` requests with a session, and `/api` requests with the internal API token.
-pub async fn require_session(State(state): State<AppState>, req: Request, next: Next) -> Response {
+/// Admits `/api` and `/engine` requests with a session or from the gate, and `/api` requests with the internal API
+/// token.
+pub async fn require_session(State(state): State<AppState>, mut req: Request, next: Next) -> Response {
     let api_bearer = req.uri().path().starts_with("/api/")
         && bearer(req.headers()).is_some_and(|t| same_secret(t, state.api_token.expose()));
-    if api_bearer {
-        return next.run(req).await;
-    }
-    match has_session(&state, req.headers()).await {
+    let admitted = if api_bearer { Ok(true) } else { signed_in(&state, req.headers(), req.extensions()).await };
+    // The gate's secret goes no further than this check: not to the engine, not to a handler.
+    req.headers_mut().remove(GATE_SECRET_HEADER);
+    match admitted {
         Ok(true) => next.run(req).await,
         Ok(false) => ApiError::unauthorized().into_response(),
         Err(e) => e.into_response(),

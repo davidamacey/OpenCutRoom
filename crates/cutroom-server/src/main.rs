@@ -8,6 +8,7 @@ use std::process::ExitCode;
 
 use cutroom_core::Config;
 use cutroom_engine::transcribe;
+use cutroom_server::auth::{GATE_SECRET_FILE_VAR, Gate};
 use tokio::net::TcpListener;
 
 fn usage() -> ExitCode {
@@ -37,6 +38,12 @@ async fn shutdown_signal() {
     }
 }
 
+/// The web build's configuration: the environment, and the home gate when its secret file is named.
+fn web_config() -> cutroom_core::Result<(Config, Option<Gate>)> {
+    let gate = std::env::var_os(GATE_SECRET_FILE_VAR).map(|file| Gate::from_file(file.into())).transpose()?;
+    Ok((Config::from_env()?, gate))
+}
+
 async fn serve() -> ExitCode {
     tracing_subscriber::fmt()
         .with_env_filter(
@@ -45,7 +52,7 @@ async fn serve() -> ExitCode {
         )
         .init();
     // Reads the `<NAME>_FILE` secrets: a few small files, once, off the async threads.
-    let config = match tokio::task::spawn_blocking(Config::from_env)
+    let (config, gate) = match tokio::task::spawn_blocking(web_config)
         .await
         .unwrap_or_else(|e| Err(cutroom_core::Error::Config(format!("reading the configuration stopped: {e}"))))
     {
@@ -63,7 +70,7 @@ async fn serve() -> ExitCode {
         }
     };
     tracing::info!(bind = %config.bind, "cutroom listening");
-    match cutroom_server::serve(config, listener, shutdown_signal()).await {
+    match cutroom_server::serve_behind_gate(config, gate, listener, shutdown_signal()).await {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             tracing::error!(error = %e, "cutroom stopped");

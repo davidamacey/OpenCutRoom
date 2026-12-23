@@ -1,13 +1,14 @@
 //! Router tests against a fake engine on loopback: admission, login, the proxy's token injection (HTTP and
 //! WebSocket), the desktop access token, and the committed `openapi.json`.
 
+use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
 use axum::Json;
 use axum::body::Body;
 use axum::extract::ws::{Message, WebSocketUpgrade};
-use axum::extract::{Query, RawQuery};
+use axum::extract::{ConnectInfo, Query, RawQuery};
 use axum::http::{HeaderMap, Request, StatusCode, header};
 use axum::response::IntoResponse;
 use axum::routing::{any, get};
@@ -18,11 +19,14 @@ use tokio::sync::watch;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tower::ServiceExt;
 
+use crate::auth::Gate;
 use crate::state::AppState;
+use crate::trace::tests::Captured;
 
 const PASSWORD: &str = "correct horse battery";
 const EDITOR: &str = "editor-token-xyz";
 const API_TOKEN: &str = "api-token-abc";
+const GATE_SECRET: &str = "gate-secret-0123456789-0123456789";
 
 /// A fake engine: `/api/echo` answers the headers and query it got; `/ws` echoes text after checking `?token=`.
 async fn fake_engine() -> u16 {
@@ -35,6 +39,7 @@ async fn fake_engine() -> u16 {
                     "authorization": get(header::AUTHORIZATION),
                     "cookie": get(header::COOKIE),
                     "origin": get(header::ORIGIN),
+                    "gate_secret": get(header::HeaderName::from_static("x-gate-secret")),
                     "query": query,
                 }))
             }),
@@ -63,7 +68,7 @@ async fn fake_engine() -> u16 {
 struct Harness {
     state: AppState,
     engine: watch::Sender<EngineStatus>,
-    _dir: tempfile::TempDir,
+    dir: tempfile::TempDir,
 }
 
 async fn harness(desktop: bool) -> Harness {
@@ -121,11 +126,12 @@ async fn harness(desktop: bool) -> Harness {
         engine_http: http,
         api_token: Secret::new(API_TOKEN),
         api_url: "http://127.0.0.1:5673".into(),
+        gate: None,
         login_gate: Arc::new(tokio::sync::Semaphore::new(1)),
         ws_slots: Arc::new(tokio::sync::Semaphore::new(crate::proxy::WS_MAX)),
         settings_changed: Arc::new(tokio::sync::Notify::new()),
     };
-    Harness { state, engine: engine_tx, _dir: dir }
+    Harness { state, engine: engine_tx, dir }
 }
 
 impl Harness {
@@ -483,4 +489,96 @@ async fn a_connection_test_needs_a_session_and_saves_nothing() {
     let saved = json(h.call(saved).await).await;
     assert_eq!(saved["hearth_url"], serde_json::Value::Null);
     assert_eq!(saved["hearth_key_set"], false);
+}
+
+/// A web build behind the home gate, its secret read from a file as `cutroom serve` reads it.
+async fn gated() -> Harness {
+    let mut h = harness(false).await;
+    let file = h.dir.path().join("gate_secret");
+    std::fs::write(&file, format!("{GATE_SECRET}\n")).unwrap();
+    h.state.gate = Some(Arc::new(Gate::from_file(file).unwrap()));
+    h
+}
+
+/// A GET as the gate sends it on: `Remote-User` and, when given, `X-Gate-Secret`.
+fn from_gate(path: &str, secret: Option<&str>) -> Request<Body> {
+    let mut request = Request::get(path).header("Remote-User", "person");
+    if let Some(secret) = secret {
+        request = request.header("X-Gate-Secret", secret);
+    }
+    request.body(Body::empty()).unwrap()
+}
+
+#[tokio::test]
+async fn the_gate_secret_and_a_remote_user_are_signed_in() {
+    let h = gated().await;
+    h.ready().await;
+    let session = h.call(from_gate("/auth/session", Some(GATE_SECRET))).await;
+    assert!(session.headers().get(header::SET_COOKIE).is_none(), "the gate vouches for every request");
+    assert_eq!(json(session).await["signed_in"], true);
+    let settings = h.call(from_gate("/api/settings", Some(GATE_SECRET))).await;
+    assert_eq!(settings.status(), StatusCode::OK);
+    assert!(settings.headers().get(header::SET_COOKIE).is_none());
+    let engine = h.call(from_gate("/engine/api/echo", Some(GATE_SECRET))).await;
+    assert_eq!(engine.status(), StatusCode::OK);
+    let seen = json(engine).await;
+    assert_eq!(seen["authorization"], format!("Bearer {EDITOR}"));
+    assert_eq!(seen["gate_secret"], serde_json::Value::Null, "the secret stops here");
+
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let app = crate::app::build(h.state.clone());
+    tokio::spawn(async move { axum::serve(listener, app).await });
+    let mut upgrade = format!("ws://{addr}/engine/ws").into_client_request().unwrap();
+    upgrade.headers_mut().insert("Remote-User", "person".parse().unwrap());
+    upgrade.headers_mut().insert("X-Gate-Secret", GATE_SECRET.parse().unwrap());
+    assert!(tokio_tungstenite::connect_async(upgrade).await.is_ok());
+}
+
+#[tokio::test]
+async fn a_wrong_gate_secret_is_refused_and_the_password_still_works() {
+    let h = gated().await;
+    h.ready().await;
+    let wrong = "wrong-secret-0123456789-0123456789";
+    for path in ["/api/settings", "/engine/api/echo"] {
+        let response = h.call(from_gate(path, Some(wrong))).await;
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED, "{path}");
+    }
+    assert_eq!(json(h.call(from_gate("/auth/session", Some(wrong))).await).await["signed_in"], false);
+    let nobody = Request::get("/api/settings").header("X-Gate-Secret", GATE_SECRET).body(Body::empty()).unwrap();
+    assert_eq!(h.call(nobody).await.status(), StatusCode::UNAUTHORIZED, "the secret alone names nobody");
+    let cookie = h.login().await;
+    let mut request = from_gate("/api/settings", Some(wrong));
+    request.headers_mut().insert(header::COOKIE, cookie.parse().unwrap());
+    assert_eq!(h.call(request).await.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn without_a_gate_the_headers_are_ignored() {
+    let h = harness(false).await;
+    let response = h.call(from_gate("/api/settings", Some(GATE_SECRET))).await;
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(json(h.call(from_gate("/auth/session", Some(GATE_SECRET))).await).await["signed_in"], false);
+}
+
+#[tokio::test]
+async fn a_remote_user_without_the_secret_is_logged_once_per_peer() {
+    let h = gated().await;
+    let captured = Captured::default();
+    let writer = captured.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_writer(move || writer.clone())
+        .with_ansi(false)
+        .with_max_level(tracing::Level::WARN)
+        .finish();
+    let _log = tracing::subscriber::set_default(subscriber);
+    for last in [1, 1, 2, 1, 2] {
+        let mut request = from_gate("/api/settings", None);
+        request.extensions_mut().insert(ConnectInfo(SocketAddr::from(([192, 0, 2, last], 40_000))));
+        assert_eq!(h.call(request).await.status(), StatusCode::UNAUTHORIZED);
+    }
+    let log = captured.text();
+    assert_eq!(log.matches("without the gate's secret").count(), 2, "{log}");
+    assert!(log.contains("192.0.2.1") && log.contains("192.0.2.2"), "{log}");
+    assert!(!log.contains("person"), "{log}");
 }
