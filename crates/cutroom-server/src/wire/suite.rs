@@ -80,18 +80,20 @@ fn op_client(settings: &cutroom_core::Settings) -> Result<OpClient, SuiteError> 
 
 /// Records where each pulled item went, so the library view can say "already in project X".
 async fn record(state: &AppState, project: &str, result: &PullResult) {
-    for item in &result.items {
-        let link = StoredLink {
+    let links = result
+        .items
+        .iter()
+        .map(|item| StoredLink {
             project: project.to_owned(),
             media_id: item.media_id.clone(),
             service: SERVICE.to_owned(),
             remote_id: item.source.image_id.clone(),
             op_project: Some(result.op_project.clone()),
             created_at: 0,
-        };
-        if let Err(error) = state.store.upsert_suite_link(link).await {
-            tracing::warn!(%error, "could not record a pulled item");
-        }
+        })
+        .collect();
+    if let Err(error) = state.store.upsert_suite_links(links).await {
+        tracing::warn!(%error, "could not record the pulled items");
     }
 }
 

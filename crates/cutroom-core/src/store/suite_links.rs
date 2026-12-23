@@ -42,14 +42,21 @@ fn link_from_row(row: &Row<'_>) -> rusqlite::Result<SuiteLink> {
 }
 
 impl Store {
-    /// Records (or re-points) the link for `remote_id` in `project`.
+    /// Records (or re-points) each link's `remote_id` in its project, in one transaction: all of them or none.
     ///
     /// # Errors
     /// [`crate::Error::Db`].
-    pub async fn upsert_suite_link(&self, link: SuiteLink) -> Result<()> {
+    pub async fn upsert_suite_links(&self, links: Vec<SuiteLink>) -> Result<()> {
         self.run(move |c| {
-            let values = params![link.project, link.media_id, link.service, link.remote_id, link.op_project, now_ms()];
-            c.execute(UPSERT, values)?;
+            let tx = c.transaction()?;
+            {
+                let mut upsert = tx.prepare_cached(UPSERT)?;
+                let now = now_ms();
+                for l in links {
+                    upsert.execute(params![l.project, l.media_id, l.service, l.remote_id, l.op_project, now])?;
+                }
+            }
+            tx.commit()?;
             Ok(())
         })
         .await
@@ -84,24 +91,40 @@ mod tests {
         assert!(!plan.iter().any(|l| l.starts_with("SCAN") || l.contains("TEMP B-TREE")), "{plan:?}");
     }
 
-    #[tokio::test]
-    async fn one_link_per_item() {
-        let (store, _dir) = test_support::store().await;
-        let link = |media: &str| SuiteLink {
+    fn link_to(remote_id: &str, media: &str) -> SuiteLink {
+        SuiteLink {
             project: "p".into(),
             media_id: media.into(),
             service: "openprocessor".into(),
-            remote_id: "a1".into(),
+            remote_id: remote_id.into(),
             op_project: Some("family".into()),
             created_at: 0,
-        };
-        store.upsert_suite_link(link("m1")).await.unwrap();
-        store.upsert_suite_link(link("m2")).await.unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn a_batch_is_written_whole_or_not_at_all() {
+        let (store, _dir) = test_support::store().await;
+        let refuse = "CREATE TRIGGER refuse BEFORE INSERT ON suite_links WHEN NEW.remote_id = 'bad' \
+                      BEGIN SELECT RAISE(ABORT, 'refused'); END";
+        store.run(move |c| Ok(c.execute_batch(refuse)?)).await.unwrap();
+        let batch = vec![link_to("a1", "m1"), link_to("bad", "m2")];
+        assert!(store.upsert_suite_links(batch).await.is_err());
+        let left = store.suite_links_of("openprocessor".into(), "a1".into(), 10).await.unwrap();
+        assert_eq!(left.len(), 0, "{left:?}");
+    }
+
+    #[tokio::test]
+    async fn one_link_per_item() {
+        let (store, _dir) = test_support::store().await;
+        let link = |media: &str| link_to("a1", media);
+        store.upsert_suite_links(vec![link("m1")]).await.unwrap();
+        store.upsert_suite_links(vec![link("m2")]).await.unwrap();
         let all = store.suite_links_of("openprocessor".into(), "a1".into(), 10).await.unwrap();
         assert_eq!(all.iter().map(|l| l.media_id.as_str()).collect::<Vec<_>>(), ["m2"]);
         let mut other = link("m9");
         other.project = "q".into();
-        store.upsert_suite_link(other).await.unwrap();
+        store.upsert_suite_links(vec![other]).await.unwrap();
         let used = store.suite_links_of("openprocessor".into(), "a1".into(), 10).await.unwrap();
         assert_eq!(used.iter().map(|l| l.project.as_str()).collect::<Vec<_>>(), ["q", "p"]);
         assert_eq!(used[0].op_project.as_deref(), Some("family"));
