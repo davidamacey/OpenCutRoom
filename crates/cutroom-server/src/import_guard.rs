@@ -5,6 +5,8 @@
 //! `libraryAccess.test.ts`). Through the proxy a signed-in page could copy `cutroom.sqlite` or Claude's sign-in into a
 //! project and download it. So the proxy reads JSON bodies that name a path and lets one through only when the path,
 //! with its links resolved, lies inside a media folder or one of cutroom's own import folders.
+//!
+//! The guard fails closed: a JSON body it cannot read whole is refused, never forwarded.
 
 use std::path::{Path, PathBuf};
 
@@ -15,8 +17,17 @@ use serde_json::Value;
 pub const BODY_MAX: usize = 2 * 1024 * 1024;
 /// Keys whose string values the engine reads as files or folders.
 const PATH_KEYS: [&str; 4] = ["path", "paths", "folder", "folders"];
-/// How deep into a body the check looks.
-const DEPTH_MAX: usize = 8;
+/// The byte-order mark the engine's `TextDecoder` drops from the start of a body.
+const BOM: &[u8] = b"\xEF\xBB\xBF";
+
+/// Why a body may not go to the engine.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Refused {
+    /// The guard cannot read it, so it cannot tell what it asks for.
+    Unreadable,
+    /// It names a file outside the import folders.
+    Path(String),
+}
 
 /// Folders an engine import may read from: the media roots, and `<data>/imports` and `<data>/generated` (pulled
 /// originals and generated takes).
@@ -37,11 +48,8 @@ fn looks_like_a_file(value: &str) -> bool {
     value.starts_with(['/', '\\', '~']) || drive || Path::new(value).is_absolute()
 }
 
-/// Every file-like string under a path key of `body`.
-fn named_paths(body: &Value, depth: usize, out: &mut Vec<String>) {
-    if depth > DEPTH_MAX {
-        return;
-    }
+/// Every file-like string under a path key of `body`, however deep: the parser's own nesting limit (128) bounds it.
+fn named_paths(body: &Value, out: &mut Vec<String>) {
     match body {
         Value::Object(map) => {
             for (key, value) in map {
@@ -52,40 +60,54 @@ fn named_paths(body: &Value, depth: usize, out: &mut Vec<String>) {
                         _ => {}
                     }
                 }
-                named_paths(value, depth + 1, out);
+                named_paths(value, out);
             }
         }
-        Value::Array(items) => items.iter().for_each(|item| named_paths(item, depth + 1, out)),
+        Value::Array(items) => items.iter().for_each(|item| named_paths(item, out)),
         _ => {}
     }
 }
 
 /// Whether a body that starts with `head` is JSON the engine would parse: `Some(true)` for an object or array,
-/// `Some(false)` for anything else, `None` while `head` is only a byte-order mark and white space.
+/// `Some(false)` for anything else, `None` while `head` is only a byte-order mark (or part of one) and white space.
 #[must_use]
 pub fn starts_json(head: &[u8]) -> Option<bool> {
-    // The engine decodes with `TextDecoder`, which drops a leading byte-order mark.
-    let text = head.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(head);
+    if BOM.starts_with(head) {
+        return None;
+    }
+    let text = head.strip_prefix(BOM).unwrap_or(head);
     let first = text.iter().find(|b| !b.is_ascii_whitespace())?;
     Some(matches!(first, b'{' | b'['))
 }
 
-/// Whether an engine request body may go through: `None` when it may, else the path it named outside `roots`.
-/// A body that is not JSON is left to the engine.
-pub async fn refused_path(body: &[u8], roots: &[PathBuf]) -> Option<String> {
-    let Ok(json) = serde_json::from_slice::<Value>(body) else { return None };
+/// A JSON body as the engine reads it. `serde_json` refuses some of what the engine's `TextDecoder` and `JSON.parse`
+/// take (a lone surrogate, invalid UTF-8, a number out of range, nesting over 128), so a failure refuses the request.
+fn parsed(body: &[u8]) -> Result<Value, Refused> {
+    serde_json::from_slice(body.strip_prefix(BOM).unwrap_or(body)).map_err(|_| Refused::Unreadable)
+}
+
+/// Whether an engine request body may go through: `None` when it may, else why not. A body that does not start as JSON
+/// is left to the engine.
+pub async fn refused_path(body: &[u8], roots: &[PathBuf]) -> Option<Refused> {
+    if starts_json(body) != Some(true) {
+        return None;
+    }
+    let json = match parsed(body) {
+        Ok(json) => json,
+        Err(refused) => return Some(refused),
+    };
     let mut named = Vec::new();
-    named_paths(&json, 0, &mut named);
+    named_paths(&json, &mut named);
     let real_roots = resolved_all(roots).await;
     for value in named.into_iter().filter(|v| looks_like_a_file(v)) {
         let path = Path::new(&value);
         let plain = path.is_absolute() && !path.components().any(|c| c == std::path::Component::ParentDir);
         if !plain {
-            return Some(value);
+            return Some(Refused::Path(value));
         }
         let real = resolved(path).await;
         if !real_roots.iter().any(|root| real.starts_with(root)) {
-            return Some(value);
+            return Some(Refused::Path(value));
         }
     }
     None
@@ -120,14 +142,61 @@ mod tests {
         assert_eq!(refused_path(b"--multipart--", &roots).await, None);
 
         let secret = data.join("cutroom.sqlite").display().to_string();
-        assert_eq!(refused_path(&body(&json!({"path": secret})), &roots).await, Some(secret.clone()));
+        assert_eq!(refused_path(&body(&json!({"path": secret})), &roots).await, Some(Refused::Path(secret.clone())));
         let nested = json!({"file": {"path": "/proc/self/environ"}});
-        assert_eq!(refused_path(&body(&nested), &roots).await.as_deref(), Some("/proc/self/environ"));
+        assert_eq!(refused_path(&body(&nested), &roots).await, Some(Refused::Path("/proc/self/environ".into())));
         let linked = media.join("trip/innocent.mov").display().to_string();
-        assert_eq!(refused_path(&body(&json!({"path": linked})), &roots).await, Some(linked));
+        assert_eq!(refused_path(&body(&json!({"path": linked})), &roots).await, Some(Refused::Path(linked)));
         let climb = format!("{}/../data/cutroom.sqlite", media.display());
-        assert_eq!(refused_path(&body(&json!({"folder": climb})), &roots).await, Some(climb));
-        assert_eq!(refused_path(&body(&json!({"path": "~/.ssh/id"})), &roots).await.as_deref(), Some("~/.ssh/id"));
+        assert_eq!(refused_path(&body(&json!({"folder": climb})), &roots).await, Some(Refused::Path(climb)));
+        let home = Some(Refused::Path("~/.ssh/id".into()));
+        assert_eq!(refused_path(&body(&json!({"path": "~/.ssh/id"})), &roots).await, home);
+    }
+
+    /// Whether the guard refuses `body`, with a media folder that does not hold `/etc`.
+    async fn refused(body: &[u8]) -> bool {
+        let roots = import_roots(&["/nowhere/media".into()], Path::new("/nowhere/data"));
+        refused_path(body, &roots).await.is_some()
+    }
+
+    // The next four are bodies the engine's `TextDecoder` + `JSON.parse` take and serde_json does not.
+
+    #[tokio::test]
+    async fn a_lone_surrogate_does_not_get_a_path_past_the_guard() {
+        assert!(refused(br#"{"path":"/etc/passwd","x":"\ud800"}"#).await);
+    }
+
+    #[tokio::test]
+    async fn invalid_utf8_does_not_get_a_path_past_the_guard() {
+        assert!(refused(b"{\"path\":\"/etc/passwd\",\"x\":\"\xFF\"}").await);
+    }
+
+    #[tokio::test]
+    async fn nesting_over_the_parser_limit_does_not_get_a_path_past_the_guard() {
+        let body = format!(r#"{{"path":"/etc/passwd","x":{}{}}}"#, "[".repeat(200), "]".repeat(200));
+        assert!(refused(body.as_bytes()).await);
+    }
+
+    #[tokio::test]
+    async fn a_number_out_of_range_does_not_get_a_path_past_the_guard() {
+        assert!(refused(br#"{"path":"/etc/passwd","x":1e400}"#).await);
+    }
+
+    #[tokio::test]
+    async fn a_byte_order_mark_does_not_get_a_path_past_the_guard() {
+        assert!(refused(b"\xEF\xBB\xBF{\"path\":\"/etc/passwd\"}").await);
+    }
+
+    #[tokio::test]
+    async fn a_deeply_nested_path_is_still_checked() {
+        let body = format!(r#"{}{{"path":"/etc/passwd"}}{}"#, r#"{"a":["#.repeat(20), "]}".repeat(20));
+        assert!(refused(body.as_bytes()).await);
+    }
+
+    #[test]
+    fn part_of_a_byte_order_mark_does_not_decide() {
+        assert_eq!(starts_json(b"\xEF"), None);
+        assert_eq!(starts_json(b"\xEF\xBB"), None);
     }
 
     #[test]

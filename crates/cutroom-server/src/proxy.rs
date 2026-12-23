@@ -23,7 +23,7 @@ use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 
 use crate::auth::GATE_HEADERS;
 use crate::error::ApiError;
-use crate::import_guard;
+use crate::import_guard::{self, Refused};
 use crate::state::AppState;
 
 /// Most WebSocket connections proxied at once.
@@ -51,9 +51,13 @@ fn engine_headers(ready: &EngineReady, from: &axum::http::HeaderMap) -> Option<a
     Some(headers)
 }
 
+fn too_large() -> Response {
+    ApiError::new(StatusCode::PAYLOAD_TOO_LARGE, "too_large", "That request is too large.").into_response()
+}
+
 /// Reads a write's body far enough to see whether it is JSON (the engine parses JSON whatever the content type says,
-/// `apps/server/src/routes/util.ts` `jsonBody`). A JSON body is read whole and refused when it names a file outside
-/// the import folders (review D2); anything else (a multipart upload) streams on untouched.
+/// `apps/server/src/routes/util.ts` `jsonBody`). A JSON body is read whole and refused when the guard cannot read it
+/// or it names a file outside the import folders (review D2); anything else (a multipart upload) streams on untouched.
 async fn checked_body(roots: &[PathBuf], body: Body) -> Result<Body, Response> {
     let mut stream = body.into_data_stream();
     let mut head: Vec<Bytes> = Vec::new();
@@ -66,8 +70,9 @@ async fn checked_body(roots: &[PathBuf], body: Body) -> Result<Body, Response> {
         if let Some(json) = import_guard::starts_json(&head.concat()) {
             break json;
         }
+        // More white space than any JSON body may hold, and still no telling what follows it.
         if seen > import_guard::BODY_MAX {
-            break false;
+            return Err(too_large());
         }
     };
     if !json {
@@ -78,17 +83,28 @@ async fn checked_body(roots: &[PathBuf], body: Body) -> Result<Body, Response> {
     while let Some(chunk) = stream.next().await {
         let chunk = chunk.map_err(|_| ApiError::invalid("The request body broke off.").into_response())?;
         if bytes.len() + chunk.len() > import_guard::BODY_MAX {
-            return Err(
-                ApiError::new(StatusCode::PAYLOAD_TOO_LARGE, "too_large", "That request is too large.").into_response()
-            );
+            return Err(too_large());
         }
         bytes.extend_from_slice(&chunk);
     }
-    if let Some(path) = import_guard::refused_path(&bytes, roots).await {
-        tracing::warn!(path = %path, "refused an engine request naming a file outside the media folders");
-        return Err(ApiError::forbidden("Only files in the media folders can be imported.").into_response());
+    match import_guard::refused_path(&bytes, roots).await {
+        Some(refused) => Err(refusal(&refused)),
+        None => Ok(Body::from(bytes)),
     }
-    Ok(Body::from(bytes))
+}
+
+/// The answer to a body the guard refused.
+fn refusal(refused: &Refused) -> Response {
+    match refused {
+        Refused::Unreadable => {
+            tracing::warn!("refused an engine request whose JSON could not be read");
+            ApiError::invalid("The request body is not valid JSON.").into_response()
+        }
+        Refused::Path(path) => {
+            tracing::warn!(path = %path, "refused an engine request naming a file outside the media folders");
+            ApiError::forbidden("Only files in the media folders can be imported.").into_response()
+        }
+    }
 }
 
 /// Forwards an HTTP request to the engine.
@@ -246,6 +262,55 @@ mod tests {
         assert!(headers.get(header::ORIGIN).is_none());
         assert!(headers.get(header::HOST).is_none());
         assert_eq!(headers.get(header::RANGE).unwrap(), "bytes=0-99");
+    }
+
+    /// A stand-in engine that takes any request: a 200 means the proxy forwarded it.
+    async fn engine() -> EngineReady {
+        let app = axum::Router::new().fallback(|body: Body| async {
+            let _ = axum::body::to_bytes(body, usize::MAX).await;
+        });
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move { axum::serve(listener, app).await });
+        EngineReady { port, ..ready() }
+    }
+
+    async fn through_the_proxy(method: Method, path: &str, body: Body) -> StatusCode {
+        let dir = tempfile::tempdir().unwrap();
+        let roots = [dir.path().to_path_buf()];
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        let request = Request::builder().method(method).uri(path).body(body).unwrap();
+        proxy_to(&engine().await, &client, &roots, request).await.status()
+    }
+
+    fn chunked(chunks: [Vec<u8>; 2]) -> Body {
+        Body::from_stream(futures_util::stream::iter(chunks.map(Ok::<_, std::io::Error>)))
+    }
+
+    const IMPORT: &str = "/engine/api/projects/p/media/import";
+
+    #[tokio::test]
+    async fn a_body_the_guard_cannot_read_is_a_bad_request() {
+        let body = Body::from(r#"{"path":"/etc/passwd","x":"\ud800"}"#);
+        assert_eq!(through_the_proxy(Method::POST, IMPORT, body).await, StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn white_space_past_the_limit_does_not_hide_the_json_behind_it() {
+        let body = chunked([vec![b' '; import_guard::BODY_MAX + 1], br#"{"path":"/etc/passwd"}"#.to_vec()]);
+        assert_eq!(through_the_proxy(Method::POST, IMPORT, body).await, StatusCode::PAYLOAD_TOO_LARGE);
+    }
+
+    #[tokio::test]
+    async fn a_split_byte_order_mark_does_not_hide_the_json_behind_it() {
+        let body = chunked([b"\xEF".to_vec(), b"\xBB\xBF{\"path\":\"/etc/passwd\"}".to_vec()]);
+        assert_eq!(through_the_proxy(Method::POST, IMPORT, body).await, StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn an_upload_that_is_not_json_still_goes_through() {
+        let body = Body::from("--x\r\ncontent\r\n--x--");
+        assert_eq!(through_the_proxy(Method::POST, IMPORT, body).await, StatusCode::OK);
     }
 
     #[test]
