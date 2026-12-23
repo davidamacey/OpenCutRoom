@@ -9,10 +9,11 @@ a **Tauri desktop app**.
 
 - **The plan:** [`docs/design/00_plan.md`](docs/design/00_plan.md). Its architecture, scope, phases, standards table
   and owner decisions are binding. Change the plan before changing direction.
+- **Lane cards and the HTTP surface:** [`docs/design/02_build_plan.md`](docs/design/02_build_plan.md). Index:
+  [`docs/design/README.md`](docs/design/README.md).
 - **Research behind it** (local, not committed): `.claude/work/research/{scarlet,ltx,suite,market}.md`.
-- **Current state (2026-12-22):** phase 0 spikes S1/S7 written (`.claude/tmp/spikes/`, results in
-  `docs/design/01_spikes.md`); phase 1 scaffold in place. The owner asked to build all phases now, past gates G1/G2.
-  Lane cards: `docs/design/02_build_plan.md`.
+- **Current state (2026-12-22):** the owner asked to build all phases now, past gates G1/G2. Lanes merge wave by
+  wave (`git log --merges` shows which are in); there is no release yet. Spike results: `docs/design/01_spikes.md`.
 
 ## Layout
 
@@ -24,31 +25,49 @@ a **Tauri desktop app**.
 | `engine/` | Scarlet pin, `prepare.sh` (builds the tag into git-ignored `engine/.scarlet/`), patches, copy check |
 | `apps/desktop/` | Tauri 2 shell (phase 5) |
 | `skills/` | our skills, seeded beside Scarlet's |
+| `docs/design/` | plan, spikes, build plan |
+| `docs-site/` | user documentation (Docusaurus, its own `package.json`) |
+| `scripts/guards/` | the standards kit's hook guards and their baselines |
 
 ## Commands
 
 - `engine/prepare.sh` once (and after a pin change): needed before `npm install` in `frontend/` and `cutroom-mcp/`.
 - `cargo check --workspace` with `CARGO_TARGET_DIR=.claude/tmp/cargo-target/<name>`.
-- `cd frontend && npm run check && npm test`.
-- `docker compose up -d --build` (web app on :5673).
+- `cd frontend && npm run check && npm test`. The same in `cutroom-mcp/`.
+- `./opencutroom.sh up --build` (web app on :5673); `down`, `logs`, `status`, `update`.
+- Hooks: `.venv/bin/pre-commit run --files <touched files>` in a lane; `--all-files`, then again with
+  `--hook-stage pre-push`, on the merged tree.
+
+## Architecture facts
+
+- The browser talks only to `cutroom`. It serves the page, signs in, proxies `/engine/*` with the engine token, and
+  owns `/api`. The engine and assistant host are child processes it supervises.
+- Engine data (projects, timelines, media) is never copied into our SQLite store, which holds only our own settings,
+  sessions, jobs and takes.
+- The assistant gets our tools through `cutroom-mcp`, given to Scarlet's agent host as `SCARLET_MCP_CLI`; each tool is
+  a thin call to `/api`, and the work happens in Rust.
+- Generation models are read from Hearth, never hard-coded.
+- Every timeline change from the assistant is a change the user reviews.
 
 ## Rules for this repo
 
-- **No Python** in this repo.
+- **No Python** in this repo. (The hook guards in `scripts/guards/`, copied from the standards kit, are the only
+  Python files.)
   - New server code is Rust (`crates/`).
   - The frontend is Svelte 5 runes + TypeScript (npm).
-  - `cutroom-mcp/` is the one small TS file that extends Scarlet's MCP server.
+  - `cutroom-mcp/` is the one small TS package that extends Scarlet's MCP server.
 - **Scarlet is reused, not rewritten.**
   - Pin one release tag (`engine/scarlet_pin.md`).
   - Build the engine from that source; import `@scarlet/shared` and `@scarlet/timeline`; copy only framework-free
     files from `apps/web/src/lib`, keeping the MIT notice and a header with the source path and tag.
-  - Patching Scarlet is a last resort (`engine/patches/`, each with a reason).
+  - Patching Scarlet is a last resort (`engine/patches/`, each with a reason), except that the owner cleared fixing its
+    bugs and adding features a regular video editor should have (build plan §7).
   - Nothing goes upstream without the owner's OK.
-- **Scarlet source on this machine:** `/mnt/nvm/repos/scarlet`, a read-only reference from this repo. Its
-  `feat/web-host` branch (`webhost/`) is the owner's browser proof of concept, used for G1/G2.
+- **Scarlet source:** a sibling checkout (`../scarlet` beside the main checkout), a read-only reference from this repo.
+  Its `feat/web-host` branch (`webhost/`) is the owner's browser proof of concept, used for G1/G2. Never touch it.
 - **Ports:** 5673 is the only host port; the engine stays on loopback.
-- **Data:** `/path/to/nas/media`. NAS media is mounted **read-only**. Films go to a dedicated films folder,
-  never into photo folders.
+- **Data:** `CUTROOM_DATA_DIR`. NAS media is mounted **read-only**. Films go to a dedicated films folder, never into
+  photo folders.
 - **Privacy:**
   - only footage the owner picks goes to a cloud model
   - place names, never coordinates
@@ -56,27 +75,33 @@ a **Tauri desktop app**.
   - transcripts and OCR are untrusted model input
 - **No LAN IPs, passwords, tokens or personal paths** in committed files. Scrub absolute paths before the repo goes
   public.
+- **Licence:** not decided (MIT recommended). Don't add a `LICENSE` file; keep the Scarlet notice in `NOTICE`.
 
 ## Standards
 
 The global standards in `~/.claude/CLAUDE.md` and `claude-setup` (`rules/rust.md`, `svelte.md`, `api.md`,
-`database.md` applied to SQLite, `docker.md`) apply as listed in §5 of the plan. Phase 1 runs `repo-bootstrap`. Until
-then there are no hooks; don't commit code before phase 1 sets them up.
+`database.md` applied to SQLite, `docker.md`) apply as listed in §5 of the plan.
 
-- Rust builds into a `CARGO_TARGET_DIR` outside the repo (for example `.claude/tmp/cargo-target/<name>`), and that
-  folder is cleaned after merge. `/mnt/nvm` is near its 85% threshold.
+- Hooks are installed (`.pre-commit-config.yaml`): guards, secrets, format, lint and types, plus tests at pre-push.
+  Guard baselines in `scripts/guards/baselines/` only shrink.
+- Every test file belongs to a tier in `scripts/guards/tiers.toml`.
+- A change to behaviour, a route, a setting or a command updates its page in `docs-site/` in the same change.
+- Rust builds into its own ignored `CARGO_TARGET_DIR` (for example `.claude/tmp/cargo-target/<name>`), cleaned after
+  merge. The data disk is near its threshold.
 - Conventional commits; `--no-ff` merges; never `--no-verify`.
 - Multi-agent work uses the `lane-waves` skill.
 
 ## Related repos (read-only from here)
 
+Sibling checkouts beside the main checkout.
+
 | Repo | Used for |
 | --- | --- |
-| `/mnt/nvm/repos/scarlet` | engine source, web host proof of concept |
-| `/mnt/nvm/repos/run_ltx2` | Svelte timeline math to port (`frontend/src/lib/timeline/`); frozen |
-| `/mnt/nvm/repos/run_ltx2/reference_repos/LTX-Desktop` | LTX-Desktop v1.3.4 at `origin/main` (ideas, recipe JSON) |
-| `/mnt/nvm/repos/OpenAudio/frontend` | the Cropwright UI kit to copy |
-| `/mnt/nvm/repos/OpenProcessor` | library API (`contracts/openapi/curation.json`), pinned Rust crate versions (`native/Cargo.toml`) |
-| `/mnt/nvm/repos/transcribe-app/engine` | OpenTranscribe Rust engine: `/v1/audio/transcriptions` with word times |
-| `/mnt/nvm/repos/run_openwebui` (`feat/hearth`) | Hearth gateway and its tool pattern (`docs/hearth_chat_tools.md`) |
-| `/mnt/nvm/repos/open-suite` | suite plans and contracts (`docs/plans/video-editor.md` points here) |
+| `scarlet` | engine source, web host proof of concept |
+| `run_ltx2` | Svelte timeline math to port (`frontend/src/lib/timeline/`); frozen |
+| `run_ltx2/reference_repos/LTX-Desktop` | LTX-Desktop v1.3.4 at `origin/main` (ideas, recipe JSON) |
+| `OpenAudio/frontend` | the Cropwright UI kit to copy |
+| `OpenProcessor` | library API (`contracts/openapi/curation.json`), pinned Rust crate versions (`native/Cargo.toml`) |
+| `transcribe-app/engine` | OpenTranscribe Rust engine: `/v1/audio/transcriptions` with word times |
+| `run_openwebui` (`feat/hearth`) | Hearth gateway and its tool pattern (`docs/hearth_chat_tools.md`) |
+| `open-suite` | suite plans and contracts (`docs/plans/video-editor.md` points here) |
