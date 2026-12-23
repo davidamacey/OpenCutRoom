@@ -2,12 +2,12 @@
 import { ScarletApiError, type ScarletClient } from '@scarlet/shared';
 import type { Project, ProposedOp, TimelineOp, TimeRange } from '@scarlet/timeline';
 import { engineError } from '#lib/engine/client.js';
-import { HAND_EDIT } from './handEdit';
-import { redoTarget, undoTarget } from './history';
+import { HAND_EDIT, isTrackSwitch } from './handEdit';
+import { redoTarget, undoTarget, type VersionNode } from './history';
 
 export type TimelineEngine = Pick<
   ScarletClient,
-  'proposeChangeSummary' | 'versions' | 'historyEdit'
+  'proposeChangeSummary' | 'versions' | 'historyEdit' | 'changeRecord'
 >;
 
 /** One clip dipped by a `duckUnderSpeech` step (Scarlet packages/mcp/src/music-dips.ts `DipReport`, engine patches). */
@@ -61,7 +61,7 @@ export async function saveOps(
 type HistoryProject = Pick<Project, 'id' | 'head' | 'branch' | 'branchId'>;
 
 /**
- * Undo or redo through the engine's history, against the head this page has read. When an assistant save moved the
+ * Undo or redo through the engine's history, against the head this page has read. Track switches stay as they are. When an assistant save moved the
  * head and its event has not arrived, the engine refuses (`cut_changed`); `reread` reads the project again and the
  * step is tried once more on the new head.
  */
@@ -87,7 +87,13 @@ async function stepOnce(
   if (!project?.head) return nothing;
   try {
     const { versions } = await engine.versions(project.id);
-    const target = (step === 'undo' ? undoTarget : redoTarget)(versions, project.head);
+    const passes = async ({ changeId }: VersionNode) =>
+      !!changeId && isTrackSwitch((await engine.changeRecord(changeId)).change);
+    const target = await (step === 'undo' ? undoTarget : redoTarget)(
+      versions,
+      project.head,
+      passes
+    );
     if (!target) return nothing;
     await engine.historyEdit(project.id, target, 'revert', project.head, project.branch ?? 'main', {
       branchId: project.branchId,

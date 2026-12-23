@@ -19,6 +19,9 @@ Each track header has these controls:
 
 - **Lock:** a locked track's clips can't be edited, and edits that would change them are refused.
 - **Solo, mute and hide.**
+
+Lock, solo, mute and hide are the track's settings, not edits: undo and redo leave them as they are.
+
 - **Mix:** a level from silent to +24 dB, and pan.
 
 Picture and sound can be linked, so they move, split and trim together:
