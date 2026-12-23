@@ -1,0 +1,341 @@
+Scarlet fixes from lane effects (branch ocr/effects), merged into opencutroom/fixes at e33e6aadb.
+Commits:
+  0b3f504ff feat(render): stabilisation effect (F7)
+  ef073a1cf feat(render): chroma key effect with despill (F7)
+---
+diff --git a/changelog/2026-12-22-chroma-key.md b/changelog/2026-12-22-chroma-key.md
+new file mode 100644
+index 000000000..e4ac172a6
+--- /dev/null
++++ b/changelog/2026-12-22-chroma-key.md
+@@ -0,0 +1,3 @@
++## December 22, 2026
++
++- You can key out a green or blue screen with a new chroma key effect, so what is on the track below shows through.
+diff --git a/changelog/2026-12-22-stabilization.md b/changelog/2026-12-22-stabilization.md
+new file mode 100644
+index 000000000..4e16ed1d0
+--- /dev/null
++++ b/changelog/2026-12-22-stabilization.md
+@@ -0,0 +1,3 @@
++## December 22, 2026
++
++- You can steady shaky footage with a new stabilization effect.
+diff --git a/packages/mcp/src/timeline-validation.ts b/packages/mcp/src/timeline-validation.ts
+index a3cc01c67..9db10ac9e 100644
+--- a/packages/mcp/src/timeline-validation.ts
++++ b/packages/mcp/src/timeline-validation.ts
+@@ -195,7 +195,7 @@ Clip fields:
+ - blendMode (media/color): normal | screen | multiply | overlay | add.
+ - transform: replaces whole transform. x/y canvas fractions from center, scale 1 fits cropped source, rotation deg CW, cropLeft/Right/Top/Bottom source fractions, cornerRadius 0–0.5, flipX/flipY mirror, borderWidth (0–40) + borderColor, shadow (true or {blur, offsetX, offsetY, opacity, color}). keyframes: [{time, transform?, mask?, ease}] animate x/y/scale/rotation/crops & mask (ease: linear | easeIn/Out/InOut | hold | cubicIn/Out/InOut | expoIn/Out/InOut | [x1,y1,x2,y2]). Animated crop trims edges in place; for full-frame zooms/pans use timeline_framing.
+ - mask: alpha mask across stacked video tracks (mask:null removes). Shapes: linear {progress 0..1, angle deg}, circle {centerX, centerY, radius 0..2}, rect {x, y, width, height, cornerRadius 0..0.5}; plus feather 0..0.5, invert bool.
+-- effects: [{type, params, enabled}] (replaces array). Video: spotBlur {left, top, right, bottom (0–1, or x/y/width/height), sigma, mode?, blockSize?, cornerRadius?}, pixelate {blockSize, box?, cornerRadius?}, flip {horizontal?, vertical?}, vignette {amount}, grain {amount}, videoDenoise {amount}, color {exposure (-3..3), brightness (-1..1), contrast/saturation (0..3), gamma (0.1..10), warmth/tint/shadows/highlights/blacks/whites (-1..1), kelvin (1000..40000)}, whiteBalance {warmth, tint, kelvin}, shadowsHighlights {shadows, highlights, blacks, whites}, exposure {exposure, black}, colorBalance {rs/gs/bs/rm/gm/bm/rh/gh/bh or shadows/midtones/highlights [r,g,b], preserveLightness}, grade {see color_analyze}, lut {file (.cube/.3dl), interp, look:true for creative LUTs after Log conversion; see lut_create}, fromLog {curve (S-Log3, S-Log2, S-Log, Apple Log, V-Log, C-Log3, C-Log2, C-Log, N-Log, F-Log2, F-Log, LogC, LogC4, D-Log), gamut (S-Gamut3.Cine, S-Gamut3, V-Gamut, Cinema Gamut, Rec.2020, Rec.709, ARRI Wide Gamut 3/4, D-Gamut; default the curve's usual one)} (converts Log before other effects, automatic for named curves; add for untagged Log, or {enabled:false} to keep flat), blur {sigma}, sharpen {amount}. Audio: denoise {amount dB (default 12), noiseFloor dBFS (~6–10 dB above roomToneDbfs)}, deesser {intensity, max, frequency: each 0–1, never Hz}, declick {window, overlap, threshold}, pan {value -1..1}, reverb {mix, decay, delay ms}, expander {thresholdDb, rangeDb (default -12), ratio, attack ms, release ms}, eq {highpass, lowpass, bands [{frequency, gain, width}]}, compressor {thresholdDb, ratio, attack ms (default 20), release ms (default 250), makeupDb}, limiter {limitDb, attack ms, release ms}, loudnorm {i LUFS (default -14), tp dBTP (default -1), lra}, voiceCleanup {mix 0–1 (default 0.67)} (speech-model noise/room separation; put voiceCleanup on only when the editor asked for it, in their words or in a skill of theirs; never on your own initiative). Left out, a value takes its default; your skill says which.
++- effects: [{type, params, enabled}] (replaces array). Video: spotBlur {left, top, right, bottom (0–1, or x/y/width/height), sigma, mode?, blockSize?, cornerRadius?}, pixelate {blockSize, box?, cornerRadius?}, flip {horizontal?, vertical?}, vignette {amount}, grain {amount}, videoDenoise {amount}, stabilize {radius 16, 32, 48 or 64 source pixels (default 16)} (steadies a shaky take), color {exposure (-3..3), brightness (-1..1), contrast/saturation (0..3), gamma (0.1..10), warmth/tint/shadows/highlights/blacks/whites (-1..1), kelvin (1000..40000)}, whiteBalance {warmth, tint, kelvin}, shadowsHighlights {shadows, highlights, blacks, whites}, exposure {exposure, black}, colorBalance {rs/gs/bs/rm/gm/bm/rh/gh/bh or shadows/midtones/highlights [r,g,b], preserveLightness}, grade {see color_analyze}, lut {file (.cube/.3dl), interp, look:true for creative LUTs after Log conversion; see lut_create}, fromLog {curve (S-Log3, S-Log2, S-Log, Apple Log, V-Log, C-Log3, C-Log2, C-Log, N-Log, F-Log2, F-Log, LogC, LogC4, D-Log), gamut (S-Gamut3.Cine, S-Gamut3, V-Gamut, Cinema Gamut, Rec.2020, Rec.709, ARRI Wide Gamut 3/4, D-Gamut; default the curve's usual one)} (converts Log before other effects, automatic for named curves; add for untagged Log, or {enabled:false} to keep flat), blur {sigma}, sharpen {amount}, chromaKey {color (#RRGGBB of the screen, default #00B140), similarity (0.01–1, default 0.12), blend (edge softness 0–1, default 0.06), spill (0–1, default 1)} (makes a green or blue screen see-through, so put the background on an earlier video track). Audio: denoise {amount dB (default 12), noiseFloor dBFS (~6–10 dB above roomToneDbfs)}, deesser {intensity, max, frequency: each 0–1, never Hz}, declick {window, overlap, threshold}, pan {value -1..1}, reverb {mix, decay, delay ms}, expander {thresholdDb, rangeDb (default -12), ratio, attack ms, release ms}, eq {highpass, lowpass, bands [{frequency, gain, width}]}, compressor {thresholdDb, ratio, attack ms (default 20), release ms (default 250), makeupDb}, limiter {limitDb, attack ms, release ms}, loudnorm {i LUFS (default -14), tp dBTP (default -1), lra}, voiceCleanup {mix 0–1 (default 0.67)} (speech-model noise/room separation; put voiceCleanup on only when the editor asked for it, in their words or in a skill of theirs; never on your own initiative). Left out, a value takes its default; your skill says which.
+ - A later video track composites on top of an earlier one. A caption clip can carry a title or label.`;
+ 
+ /** Validate a list of ops and return readable errors instead of throwing. */
+diff --git a/packages/render/src/colorEffects.test.ts b/packages/render/src/colorEffects.test.ts
+index 5ece8ff04..e1d907de6 100644
+--- a/packages/render/src/colorEffects.test.ts
++++ b/packages/render/src/colorEffects.test.ts
+@@ -3,7 +3,8 @@ import os from "node:os";
+ import path from "node:path";
+ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+ import { createProject, makeMediaClip, type Timeline } from "@scarlet/timeline";
+-import { effectFilters, lutFileStamps, resolveFfmpeg, resolveLutFile, runCapture } from "./index.js";
++import { effectFilters, lutFileStamps, renderRange, resolveFfmpeg, resolveLutFile, runCapture } from "./index.js";
++import { hasAlphaVaryingEffect, hasPixelSizedEffect } from "./effects.js";
+ 
+ let dir: string;
+ let mediaRoot: string;
+@@ -204,3 +205,114 @@ describe("style guide LUT resolution and containment", () => {
+     expect(warn).not.toHaveBeenCalled();
+   });
+ });
++
++describe("chroma key", () => {
++  const key = (params: Record<string, unknown> = {}) => ({ type: "chromaKey", enabled: true, params });
++  const built = (effects: Parameters<typeof effectFilters>[0]) => {
++    const warnings: string[] = [];
++    const filters = effectFilters(effects, "video", { mediaRoot, warn: message => { warnings.push(message); } });
++    return { filters: filters.join(","), warnings };
++  };
++
++  it("keys the screen colour where a BT.709 picture holds it, and takes its spill off", () => {
++    // #00B140 is U 96, V 55 in BT.709.
++    expect(built([key()]).filters).toContain("chromakey=color=0x006037:similarity=0.12:blend=0.06:yuv=1,alphaextract");
++    expect(built([key()]).filters).toContain("despill=type=green:green=-1,");
++    expect(built([key({ color: "#0047BB", similarity: 0.2, blend: 0, spill: 0.5 })]).filters)
++      .toMatch(/chromakey=color=0x00BA5C:similarity=0\.2:blend=0:yuv=1.*despill=type=blue:green=0:blue=-0\.5,/);
++    expect(built([key({ spill: 0 })]).filters).not.toContain("despill");
++    // A screen that is neither green nor blue has no spill FFmpeg knows how to take off.
++    expect(built([key({ color: "#FF00FF" })]).filters).not.toContain("despill");
++    expect(built([key({ similarity: 7, blend: -1 })]).filters).toContain("similarity=1:blend=0:");
++  });
++
++  it("warns about a colour it can't read, and about a second key on one clip", () => {
++    expect(built([key({ color: "0x00ff00,negate" })])).toEqual({ filters: "", warnings: ['chromaKey effect with a colour it can\'t read ("0x00ff00,negate") ignored: give #RRGGBB'] });
++    const twice = built([key(), key({ color: "#0047BB" })]);
++    expect(twice.warnings).toEqual(["a second chromaKey on one clip ignored"]);
++    expect(twice.filters).not.toContain("0x00BA5C");
++  });
++
++  it("says its see-through changes over time, so no frame's alpha stands in for another's", () => {
++    expect(hasAlphaVaryingEffect([key()], false)).toBe(true);
++    expect(hasAlphaVaryingEffect([{ ...key(), enabled: false }], false)).toBe(false);
++  });
++
++  it("shows the track below through the screen, after a grade, a flip and rounded corners", async () => {
++    // A green screen with a red box that moves from the left of the middle to the right.
++    const green = path.join(mediaRoot, "screen.mp4");
++    await runCapture(resolveFfmpeg(), ["-v", "error", "-y",
++      "-f", "lavfi", "-i", "color=0x00B140:s=128x72:r=10:d=1", "-f", "lavfi", "-i", "color=0xC83232:s=24x24:r=10:d=1",
++      "-filter_complex", "[0:v]format=rgb24[s];[s][1:v]overlay=x='20+60*gte(t,0.5)':y=24:format=rgb,scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=tv",
++      "-c:v", "libx264", "-qp", "0", green]);
++    const project = createProject("Key", { width: 128, height: 72, fps: 10, aspect: "custom" });
++    project.media.push({ id: "screen", kind: "video", name: "screen.mp4", path: "screen.mp4", duration: 1, fps: 10, width: 128, height: 72, hasAudio: false, hasAlpha: false });
++    const timeline: Timeline = {
++      version: "draft", parent: null, projectId: project.id, name: "Main", background: "#000000", markers: [],
++      tracks: [
++        { id: "v1", kind: "video", name: "V1", muted: false, hidden: false, clips: [{ id: "bg", kind: "color", timelineIn: 0, timelineOut: 1, color: "#2020C0", opacity: 1, enabled: true }] },
++        { id: "v2", kind: "video", name: "V2", muted: false, hidden: false, clips: [makeMediaClip("screen", 0, 1, 0, {
++          id: "fg", transform: { x: 0, y: 0, scale: 1, rotation: 0, cropLeft: 0, cropRight: 0, cropTop: 0, cropBottom: 0, cornerRadius: 0.1 },
++          // `eq` knows no alpha: the key has to come through it.
++          effects: [key(), { type: "brightness", enabled: true, params: { value: 0.05 } }, { type: "flip", enabled: true, params: {} }],
++        })] },
++      ],
++    };
++    const output = path.join(dir, "keyed.mp4");
++    const result = await renderRange(project, timeline, { start: 0, end: 1 }, output, { mediaRoot, height: 72 });
++    expect(result.warnings).toEqual([]);
++    const { stdout } = await runCapture(resolveFfmpeg(), ["-v", "error", "-ss", "0.8", "-i", output, "-frames:v", "1", "-pix_fmt", "rgb24", "-f", "rawvideo", "-"]);
++    const at = (x: number, y: number) => [...stdout.subarray((y * 128 + x) * 3, (y * 128 + x) * 3 + 3)];
++    const blue = ([r, g, b]: number[]) => r! < 60 && g! < 60 && b! > 160;
++    const red = ([r, g, b]: number[]) => r! > 170 && g! < 100 && b! < 100;
++    // The box is at the right in the source by now, so at the left once flipped.
++    expect(at(36, 36)).toSatisfy(red);
++    expect(at(96, 36)).toSatisfy(blue);
++    expect(at(64, 8)).toSatisfy(blue);
++  });
++});
++
++describe("stabilisation", () => {
++  const stabilize = (params: Record<string, unknown> = {}) => ({ type: "stabilize", enabled: true, params });
++  const built = (effects: Parameters<typeof effectFilters>[0], still = false) =>
++    effectFilters(effects, "video", { mediaRoot, still, warn: message => { throw new Error(message); } });
++
++  it("searches as far as asked, in the steps deshake takes", () => {
++    expect(built([stabilize()])).toEqual(["deshake=rx=16:ry=16"]);
++    expect(built([stabilize({ radius: 40 })])).toEqual(["deshake=rx=48:ry=48"]);
++    expect(built([stabilize({ radius: 500 })])).toEqual(["deshake=rx=64:ry=64"]);
++    expect(built([stabilize({ radius: 0 })])).toEqual(["deshake=rx=16:ry=16"]);
++    // A photo holds still.
++    expect(built([stabilize()], true)).toEqual([]);
++    // Its reach is in the source's pixels, so it isn't drawn from a smaller copy.
++    expect(hasPixelSizedEffect([stabilize()])).toBe(true);
++  });
++
++  it("steadies the footage before the clip's other effects, and before a key splits it", () => {
++    const vignette = { type: "vignette", enabled: true, params: {} };
++    expect(built([vignette, stabilize()])[0]).toBe("deshake=rx=16:ry=16");
++    const keyed = built([vignette, { type: "chromaKey", enabled: true, params: {} }, stabilize()]);
++    expect(keyed[0]).toBe("deshake=rx=16:ry=16");
++    expect(keyed[1]).toMatch(/^split\[/);
++  });
++
++  it("holds a shaking picture steadier through FFmpeg", async () => {
++    // A fixed pattern behind a window that jumps about by a few pixels.
++    const [width, height, frames] = [320, 180, 20];
++    const change = async (filters: string[]) => {
++      const { stdout } = await runCapture(resolveFfmpeg(), ["-v", "error",
++        "-f", "lavfi", "-i", `nullsrc=s=352x212:r=10:d=2,format=yuv420p,geq=lum='128+60*sin(X/7+sin(Y/11)*3)+50*sin(Y/5+X/23)':cb=128:cr=128`,
++        "-vf", [`crop=${width}:${height}:x='16+if(mod(n,2),5,-5)':y='16+if(mod(n,3),3,-4)'`, ...filters, "format=gray"].join(","),
++        "-f", "rawvideo", "-"]);
++      // Mean change from frame to frame, away from the edges it fills in.
++      let sum = 0, count = 0;
++      for (let f = 6; f < frames; f++) for (let y = 24; y < height - 24; y++) for (let x = 24; x < width - 24; x++) {
++        const at = y * width + x;
++        sum += Math.abs(stdout[f * width * height + at]! - stdout[(f - 1) * width * height + at]!);
++        count++;
++      }
++      return sum / count;
++    };
++    expect(await change(built([stabilize()]))).toBeLessThan(await change([]) * 0.75);
++  });
++});
+diff --git a/packages/render/src/effects.ts b/packages/render/src/effects.ts
+index 8bc13eb87..a275fc3bf 100644
+--- a/packages/render/src/effects.ts
++++ b/packages/render/src/effects.ts
+@@ -7,7 +7,7 @@ import { roundedCornersFilter } from "./alpha.js";
+ import { escapeFilterPath } from "./filterPath.js";
+ export { escapeFilterPath } from "./filterPath.js";
+ import { fileInDirectory, missingInDirectory } from "./assetPath.js";
+-import type { Effect } from "@scarlet/timeline";
++import { parseColor, type Effect } from "@scarlet/timeline";
+ import { fnum } from "./exec.js";
+ import { colorBalanceFilter } from "./colorBalance.js";
+ import { gradeFilter, type GradeClock } from "./grade.js";
+@@ -111,8 +111,8 @@ export function hasColorBalance(effects: readonly Effect[] | undefined): boolean
+       (type === "whiteBalance" || type === "color") && [params?.warmth, params?.temperature, params?.tint].some(v => num(v, 0) !== 0)));
+ }
+ 
+-/** Picture effects measured in the pixels of the picture they are given: a blur's reach, a block's size, a grain's dot. */
+-const PIXEL_SIZED = new Set(["blur", "spotBlur", "pixelate", "sharpen", "grain", "videoDenoise"]);
++/** Picture effects measured in the pixels of the picture they are given: a blur's reach, a block's size, a grain's dot, a shake's. */
++const PIXEL_SIZED = new Set(["blur", "spotBlur", "pixelate", "sharpen", "grain", "videoDenoise", "stabilize"]);
+ 
+ /**
+  * Whether any enabled effect works in pixels. Effects are drawn on the source picture before it is fitted to the
+@@ -146,9 +146,9 @@ export function hasSdrGrade(effects: readonly Effect[] | undefined): boolean {
+ 
+ /**
+  * Whether any enabled video effect can change a layer's alpha over time.
+- * Audio and disabled effects never enter the video graph, and every registered video effect
+- * preserves opacity when the source carries no alpha channel (running before any alpha plane is
+- * added). When the input already has an alpha plane (such as a `ColorClip`), `grain` adds
++ * Audio and disabled effects never enter the video graph. A chroma key makes its own see-through,
++ * which follows the picture; every other registered video effect preserves opacity when the source
++ * carries no alpha channel (running before any alpha plane is added). When the input already has an alpha plane (such as a `ColorClip`), `grain` adds
+  * temporal noise to all planes including alpha.
+  */
+ export function hasAlphaVaryingEffect(effects: readonly Effect[] | undefined, inputHasAlpha: boolean): boolean {
+@@ -156,7 +156,7 @@ export function hasAlphaVaryingEffect(effects: readonly Effect[] | undefined, in
+     if (e.enabled === false) continue;
+     const reg = registry.get(e.type);
+     if (!reg || reg.kind !== "video") continue;
+-    if (inputHasAlpha && e.type === "grain") return true;
++    if (e.type === "chromaKey" || inputHasAlpha && e.type === "grain") return true;
+   }
+   return false;
+ }
+@@ -221,11 +221,18 @@ export function audioEffectReach(effects: readonly Effect[] | undefined): { memo
+  * Filters for a clip's effects of the given kind, in order. Effects registered
+  * for the other kind are silently skipped (a clip lists both audio and video
+  * effects); unknown types warn once.
++ *
++ * Stabilisation and a chroma key read the picture as shot, wherever they are in the list. A steadied picture keeps a
++ * vignette or a blurred region still, and grading a clip never changes what is keyed out. Many filters (`eq` among
++ * them) drop alpha, so the key's matte is drawn to one side, mirrored as the picture is, and put on the picture after
++ * the other effects.
+  */
+ export function effectFilters(effects: Effect[] | undefined, kind: EffectKind, ctx: EffectContext): string[] {
+   let localN = 0;
+   const scopedCtx: EffectContext = ctx.nextLabel ? ctx : { ...ctx, nextLabel: (prefix) => `${prefix}${localN++}` };
+-  const out: string[] = [];
++  const out: string[] = [], shake: string[] = [], flips: string[] = [];
++  let key: string[] | undefined;
++  const reordered = kind === "video" && !!effects?.some(e => (e.type === "chromaKey" || e.type === "stabilize") && e.enabled !== false);
+   for (const e of effects ?? []) {
+     if (e.enabled === false) continue;
+     const reg = registry.get(e.type);
+@@ -236,11 +243,26 @@ export function effectFilters(effects: Effect[] | undefined, kind: EffectKind, c
+     if (reg.kind !== kind) continue;
+     // Only the first video filter can assume the original source format. A previous effect
+     // may already have switched to RGB, even when the recording itself is YUV.
+-    const f = reg.build(e.params ?? {}, out.length && scopedCtx.sourceYuv ? { ...scopedCtx, sourceYuv: false } : scopedCtx);
++    const f = reg.build(e.params ?? {}, (out.length || reordered) && scopedCtx.sourceYuv ? { ...scopedCtx, sourceYuv: false } : scopedCtx);
+     if (!f) continue;
+-    out.push(...(Array.isArray(f) ? f : [f]));
++    const filters = Array.isArray(f) ? f : [f];
++    if (e.type === "chromaKey") {
++      if (key) scopedCtx.warn("a second chromaKey on one clip ignored");
++      else key = filters;
++      continue;
++    }
++    if (e.type === "flip") flips.push(...filters);
++    (e.type === "stabilize" ? shake : out).push(...filters);
+   }
+-  return out;
++  if (!key) return [...shake, ...out];
++  const tag = scopedCtx.nextLabel!("ck");
++  const [matte, ...despill] = key;
++  return [...shake, [
++    `split[${tag}a][${tag}b]`,
++    `[${tag}b]${["format=yuva444p", matte, "alphaextract", ...flips].join(",")}[${tag}m]`,
++    `[${tag}a]${[...despill, ...out, "format=yuva444p"].join(",")}[${tag}c]`,
++    `[${tag}c][${tag}m]alphamerge`,
++  ].join(";")];
+ }
+ 
+ interface NormalizedBox {
+@@ -384,9 +406,54 @@ export function blurredParts(effects: readonly Effect[], width: number, height:
+ // Video
+ // ---------------------------------------------------------------------------
+ 
++/**
++ * Where BT.709, the video's colours, holds a colour in its two colour planes, as `chromakey` takes it with `yuv=1`
++ * (0x00UUVV). FFmpeg reads a key given in RGB by Rec. 601, which is a few hundredths of `similarity` off.
++ */
++function keyColour(r: number, g: number, b: number): string {
++  const plane = (kr: number, kg: number, kb: number) => Math.round(128 + kr * r + kg * g + kb * b).toString(16).padStart(2, "0").toUpperCase();
++  return `0x00${plane(-0.1006, -0.3386, 0.4392)}${plane(0.4392, -0.3989, -0.0403)}`;
++}
++
++/**
++ * chromaKey { color (#RRGGBB, the screen; default #00B140), similarity (0.01..1, default 0.12: how far from it is still
++ * screen), blend (0..1, default 0.06: how soft the edge is), spill (0..1, default 1: how much of the screen's green or
++ * blue is taken off what is left) }
++ * Returns the filter that draws the matte, then those for the picture (`effectFilters`).
++ */
++registerStaticVideo("chromaKey", (p, ctx) => {
++  const colour = typeof p.color === "string" ? p.color : "#00B140";
++  const hex = /^0x([0-9A-F]{6})$/.exec(parseColor(colour)?.color ?? "")?.[1];
++  if (!hex) {
++    ctx.warn(`chromaKey effect with a colour it can't read (${JSON.stringify(colour)}) ignored: give #RRGGBB`);
++    return undefined;
++  }
++  const n = parseInt(hex, 16), r = n >> 16, g = (n >> 8) & 255, b = n & 255;
++  const similarity = clamp(pick(p, ["similarity"], 0.12), 0.01, 1);
++  const blend = clamp(pick(p, ["blend"], 0.06), 0, 1);
++  const spill = clamp(pick(p, ["spill"], 1), 0, 1);
++  const key = `chromakey=color=${keyColour(r, g, b)}:similarity=${fnum(similarity)}:blend=${fnum(blend)}:yuv=1`;
++  // `despill` knows green and blue screens. Its scales default to a green screen's whatever its type.
++  const despill = !spill ? undefined : g > r && g > b ? `despill=type=green:green=${fnum(-spill)}`
++    : b > r && b > g ? `despill=type=blue:green=0:blue=${fnum(-spill)}` : undefined;
++  return despill ? [key, despill] : [key];
++});
++
+ /** blur { sigma | amount | radius } (pixels, default 5) */
+ registerStaticVideo("blur", (p) => `gblur=sigma=${fnum(clamp(pick(p, ["sigma", "amount", "radius"], 5), 0.1, 1024))}`);
+ 
++/**
++ * stabilize { radius (16, 32, 48 or 64, default 16): how far a shake may move the picture and still be followed, in the
++ * source's pixels }
++ * One pass of FFmpeg's `deshake`, which every build has. It evens out the movement of the last pictures, so it starts
++ * over where a render does, and a single picture is left as it is. (vidstab's two passes need the whole take read first.)
++ */
++registerStaticVideo("stabilize", (p, ctx) => {
++  if (ctx.still) return undefined;
++  const radius = clamp(Math.round(pick(p, ["radius"], 16) / 16) * 16, 16, 64);
++  return `deshake=rx=${radius}:ry=${radius}`;
++});
++
+ /**
+  * spotBlur { left, top, right, bottom | x, y, width, height | box: [l,t,r,b], sigma (default 20), mode?: "blur"|"pixelate", blockSize?, cornerRadius? }
+  * Blurs or pixelates a normalized region of the source picture while leaving the rest sharp.
+diff --git a/packages/render/src/renderEta.ts b/packages/render/src/renderEta.ts
+index 63138ea3c..534bbb6bf 100644
+--- a/packages/render/src/renderEta.ts
++++ b/packages/render/src/renderEta.ts
+@@ -22,6 +22,7 @@ const HEAVY_VIDEO_EFFECTS = new Set([
+   "pixelate",
+   "sharpen",
+   "chromaKey",
++  "stabilize",
+ ]);
+ 
+ /** Minimum wall-clock seconds before reporting an estimate. */
+diff --git a/packages/timeline/src/handoff.ts b/packages/timeline/src/handoff.ts
+index ba7dc910e..c13dbbfdc 100644
+--- a/packages/timeline/src/handoff.ts
++++ b/packages/timeline/src/handoff.ts
+@@ -289,7 +289,7 @@ export const EFFECT_NAMES: Record<string, string> = {
+   blur: "Blur", spotBlur: "Spot blur", pixelate: "Pixelate", flip: "Flip", vignette: "Vignette", grain: "Film grain",
+   videoDenoise: "Video denoise", brightness: "Brightness", contrast: "Contrast", saturation: "Saturation",
+   exposure: "Exposure", whiteBalance: "White balance", shadowsHighlights: "Shadows & highlights", colorBalance: "Color balance",
+-  color: "Color adjustment", grade: "Color grade", sharpen: "Sharpen", lut: "LUT", fromLog: "Log conversion",
++  color: "Color adjustment", grade: "Color grade", sharpen: "Sharpen", lut: "LUT", fromLog: "Log conversion", chromaKey: "Chroma key", stabilize: "Stabilization",
+   denoise: "Noise reduction", deesser: "De-esser", declick: "Click removal", pan: "Stereo pan", reverb: "Reverb",
+   expander: "Expander", eq: "EQ", highpass: "High-pass filter", lowpass: "Low-pass filter",
+   compressor: "Compressor", limiter: "Limiter", loudnorm: "Loudness", voiceCleanup: "Voice cleanup",

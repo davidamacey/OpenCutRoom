@@ -1,0 +1,765 @@
+Scarlet fixes from lane propose (branch ocr/propose), merged into opencutroom/fixes at b7942bf43.
+Commits:
+  0c686d788 fix(changes): refuse effects Scarlet doesn't have (B6)
+  864ca6e7c fix(changes): refuse gain past +24 dB and fades that outlast the clip (B7)
+  d8bd27ca2 fix(changes): refuse empty and past-the-end source ranges (B3)
+  181c8467a fix(server): seed a compiled engine's skills from its bundled set (B4)
+  961b511a9 fix(changes): take proposal-only ops and atWord over HTTP (B1, B2)
+---
+diff --git a/apps/server/src/cli.test.ts b/apps/server/src/cli.test.ts
+index 23d2a7f7a..8f6d1d778 100644
+--- a/apps/server/src/cli.test.ts
++++ b/apps/server/src/cli.test.ts
+@@ -127,6 +127,18 @@ it("prepares new footage in the background and reads its pictures ahead", async
+   await vi.waitFor(() => expect(exits).toHaveLength(1), { timeout: 10_000 });
+ });
+ 
++it("seeds a compiled engine's skills from its bundled set, not from a skills folder three levels above its binary", async ({ onTestFinished }) => {
++  const createApp = vi.fn(() => { throw new Error("no further"); });
++  vi.doMock("./app.js", () => ({ createApp }));
++  vi.doMock("node:sea", () => ({ isSea: () => true }));
++  onTestFinished(() => { vi.doUnmock("./app.js"); vi.doUnmock("node:sea"); });
++  delete process.env.SCARLET_SKILLS_SEED;
++  delete process.env.SCARLET_SAMPLE_DIR;
++  await engine("serve", "--solo", "--data", directory);
++  await vi.waitFor(() => expect(createApp).toHaveBeenCalledWith(expect.objectContaining({ skillsSeedDir: undefined, sampleDir: undefined })), { timeout: 10_000 });
++  await vi.waitFor(() => expect(exits).toHaveLength(1), { timeout: 10_000 });
++});
++
+ it("signals permanent library damage separately so the desktop can stop restarting", async () => {
+   // Damage an existing private library. Windows refuses to take ownership of a shared
+   // folder containing an unrecognizable database before SQLite can check it.
+diff --git a/apps/server/src/cli.ts b/apps/server/src/cli.ts
+index 930b606fa..8439cf975 100644
+--- a/apps/server/src/cli.ts
++++ b/apps/server/src/cli.ts
+@@ -130,10 +130,11 @@ async function runServe(argv: string[]) {
+   const port = Number(args.port ?? process.env.SCARLET_PORT ?? (solo ? 0 : 4000));
+   const dataDir = resolve(String(args.data ?? process.env.SCARLET_DATA ?? "./data"));
+   // When running from source the repo's skills/ dir is preferred; the compiled
+-  // engine falls back to the set bundled at build time.
++  // engine falls back to the set bundled at build time. Compiled, this file's path is the binary's, and a skills/ folder
++  // three levels above it is whatever holds the binary, not Scarlet's checkout.
+   let defaultSeed: string | undefined;
+   try {
+-    defaultSeed = resolve(dirname(fileURLToPath(import.meta.url)), "../../../skills");
++    defaultSeed = isSea() ? undefined : resolve(dirname(fileURLToPath(import.meta.url)), "../../../skills");
+   } catch {
+     defaultSeed = undefined;
+   }
+diff --git a/apps/server/src/routes/changes.test.ts b/apps/server/src/routes/changes.test.ts
+index 3eff8adde..de987c85e 100644
+--- a/apps/server/src/routes/changes.test.ts
++++ b/apps/server/src/routes/changes.test.ts
+@@ -520,3 +520,118 @@ it("gives an unresolved todo marker saved alongside clip edits its own Needs rev
+     expect.objectContaining({ id: "mk_sponsor_slot", resolved: true }),
+   ]);
+ });
++
++/**
++ * A camera recording kept as 0–10 s and 12–20 s, one word a second (#i at i.2–i.6 s), with a song beside it. The cut at
++ * 10 s on the timeline took out words #10 and #11.
++ */
++function cutInterview() {
++  const { ctx } = workspace;
++  ctx.repos.projects.putMedia(project.id, { id: "camera", name: "Interview", path: "camera.mp4", kind: "video", duration: 60, hasVideo: true, hasAudio: true }, "ready");
++  ctx.repos.projects.putMedia(project.id, { id: "song", name: "Song", path: "song.wav", kind: "audio", duration: 60, hasAudio: true }, "ready");
++  const words = Array.from({ length: 20 }, (_, i) => ({ text: `w${i}`, start: i + 0.2, end: i + 0.6 }));
++  ctx.repos.transcripts.put({ id: "tr_camera", projectId: project.id, mediaId: "camera",
++    segments: [{ id: "s0", text: words.map(w => w.text).join(" "), start: 0.2, end: 19.6, words }] });
++  const base = storeVersion(ctx, project.id, timelineFromKeepRanges(project.id, "camera", [{ start: 0, end: 10 }, { start: 12, end: 20 }]), { parent: null });
++  ctx.repos.projects.update(project.id, { head: base.version });
++  const [left, right] = base.tracks[0]!.clips;
++  return { base, left: left!.id, right: right!.id };
++}
++
++async function proposed(ops: unknown[], extra: Record<string, unknown> = {}) {
++  const res = await api("POST", `/projects/${project.id}/changes?summary=true`, { description: "Editor's edit", skipRender: true, ops, ...extra });
++  expect(res.status, await res.clone().text()).toBe(201);
++  const body = await res.json() as { change: Change; steps?: Record<string, unknown[]> };
++  const timeline = resolveTimeline(workspace.ctx, workspace.ctx.repos.projects.header(project.id)!, body.change.toVersion);
++  return { ...body, timeline, clips: timeline.tracks.flatMap(t => t.clips) };
++}
++
++it("takes a split join over HTTP as the agent's tool does, writing out the sound that leads the picture", async () => {
++  const { left, right } = cutInterview();
++  const { change, steps, timeline } = await proposed([{ op: "splitJoin", leftClipId: left, rightClipId: right, leads: 0.5 }], { reason: "Lead into the answer" });
++  expect(steps?.splitJoins).toEqual([expect.objectContaining({ at: 10, shift: -0.5, leftClipId: left, rightClipId: right })]);
++  const sound = timeline.tracks.find(t => t.kind === "audio" && t.clips.some(c => c.kind === "media" && c.splitEdit))!;
++  expect(sound.clips.find(c => c.kind === "media" && c.splitEdit)).toMatchObject({ timelineIn: 9.5, sourceIn: 11.5, splitEdit: { leads: 0.5 } });
++  // The picture cut stays where it was.
++  expect(timeline.tracks[0]!.clips.map(c => c.timelineIn)).toEqual([0, 10]);
++  expect(change.timelineEdits?.map(e => e.label)).toEqual(["J cut at 0:10"]);
++});
++
++it("dips music under the transcribed speech over HTTP, including music added in the same proposal", async () => {
++  cutInterview();
++  const { change, steps, clips } = await proposed([
++    { op: "addClip", trackId: "a1", clip: { id: "music", kind: "media", mediaId: "song", timelineIn: 0, sourceIn: 0, sourceOut: 18 } },
++    { op: "duckUnderSpeech", clipId: "music" },
++  ]);
++  expect(steps?.musicDips).toEqual([expect.objectContaining({ clipId: "music", under: "speech", depthDb: -18 })]);
++  const music = clips.find(c => c.id === "music")!;
++  expect(music.kind === "media" && music.volumeKeyframes?.length).toBeGreaterThan(0);
++
++  const ranged = await proposed([{ op: "duckUnderSpeech", clipId: "music", ranges: [[4, 5]], depthDb: -12 }], { fromVersion: change.toVersion });
++  expect(ranged.steps?.musicDips).toEqual([expect.objectContaining({ clipId: "music", under: "ranges", depthDb: -12 })]);
++});
++
++it("puts back and moves an applied cut over HTTP", async () => {
++  const { base } = cutInterview();
++  const adjusted = await proposed([{ op: "adjustCut", at: 10, deltaStart: 0.5 }]);
++  expect(adjusted.steps?.cutEdits).toEqual([expect.objectContaining({ op: "adjustCut", at: 10.5 })]);
++  expect(adjusted.timeline.tracks[0]!.clips.map(c => c.kind === "media" && [c.sourceIn, c.sourceOut])).toEqual([[0, 10.5], [12, 20]]);
++  const restored = await proposed([{ op: "restoreCut", at: 10.5 }], { fromVersion: adjusted.change.toVersion });
++  expect(restored.steps?.cutEdits).toEqual([expect.objectContaining({ op: "restoreCut", restored: true })]);
++  expect(restored.timeline.tracks[0]!.clips.map(c => c.kind === "media" && [c.sourceIn, c.sourceOut])).toEqual([[0, 20]]);
++  expect(base.tracks[0]!.clips).toHaveLength(2);
++});
++
++it("places a clip on the transcript word it names over HTTP instead of dropping atWord", async () => {
++  cutInterview();
++  // Word #14 is said at 14.2 s of the recording, which plays at 12.2 s after the cut.
++  const { steps, clips } = await proposed([{ op: "addClip", trackId: "a1", atWord: { mediaId: "camera", word: 14, offset: -0.2 },
++    clip: { id: "sting", kind: "media", mediaId: "song", timelineIn: 130, sourceIn: 0, sourceOut: 1 } }]);
++  expect(clips.find(c => c.id === "sting")?.timelineIn).toBeCloseTo(12, 6);
++  expect(steps?.atWords).toEqual([expect.objectContaining({ clipId: "sting", word: "w14", at: 12 })]);
++
++  const cut = await api("POST", `/projects/${project.id}/changes?summary=true`, { description: "Editor's edit", skipRender: true,
++    ops: [{ op: "addClip", trackId: "a1", atWord: { mediaId: "camera", word: 10 }, clip: { id: "lost", kind: "media", mediaId: "song", timelineIn: 0, sourceIn: 0, sourceOut: 1 } }] });
++  expect(cut.status).toBe(400);
++  expect((await cut.json()).error).toMatchObject({ code: "invalid_ops", message: expect.stringContaining("isn't heard there") });
++});
++
++/** The error a proposal of these ops is refused with, or its status when it is saved. */
++async function refusal(ops: unknown[]) {
++  const res = await api("POST", `/projects/${project.id}/changes?summary=true`, { description: "Editor's edit", skipRender: true, ops });
++  return res.status === 201 ? 201 : (await res.json() as { error: { code: string } }).error.code;
++}
++
++it("refuses a clip whose source range is empty or runs past the end of its recording, and lets an image run as long as asked", async () => {
++  const { right } = cutInterview();
++  workspace.ctx.repos.projects.putMedia(project.id, { id: "still", name: "Still", path: "still.png", kind: "image", duration: 5, hasAudio: false }, "ready");
++  const trim = (patch: object) => refusal([{ op: "updateClip", clipId: right, patch }]);
++  expect(await trim({ sourceIn: 15, sourceOut: 14 })).toBe("source_out_of_range");
++  expect(await trim({ sourceOut: 61 })).toBe("source_out_of_range");
++  expect(await trim({ sourceIn: 50, sourceOut: 52 })).toBe(201);
++  // A cut ending on the last frame can round a little past the end of the file.
++  expect(await trim({ sourceOut: 60.02 })).toBe(201);
++  expect(await refusal([{ op: "addClip", trackId: "v1", clip: { id: "card", kind: "media", mediaId: "still", timelineIn: 18, sourceIn: 0, sourceOut: 30 } }])).toBe(201);
++});
++
++it("refuses a clip turned up past +24 dB or given fades that outlast it", async () => {
++  const { right } = cutInterview();
++  // The clip plays 12–20 s of the recording: 8 s.
++  const set = (patch: object) => refusal([{ op: "updateClip", clipId: right, patch }]);
++  expect(await set({ volume: 1000 })).toBe("gain_out_of_range");
++  expect(await set({ volume: 15 })).toBe(201);
++  expect(await set({ audioFadeIn: 5, audioFadeOut: 5 })).toBe("fade_too_long");
++  expect(await set({ videoFadeIn: 9 })).toBe("fade_too_long");
++  expect(await set({ audioFadeIn: 4, audioFadeOut: 4, videoFadeIn: 2, videoFadeOut: 6 })).toBe(201);
++  // A split carries the fades onto shorter pieces: that isn't the proposal setting them.
++  const faded = await proposed([{ op: "updateClip", clipId: right, patch: { audioFadeIn: 3, audioFadeOut: 3 } }]);
++  expect((await api("POST", `/projects/${project.id}/changes?summary=true`, { description: "Split", skipRender: true, fromVersion: faded.change.toVersion,
++    ops: [{ op: "splitClip", clipId: right, at: 11 }, { op: "splitClip", clipId: right, at: 10.5 }] })).status).toBe(201);
++});
++
++it("refuses an effect Scarlet doesn't have, which would be skipped without a word", async () => {
++  const { right } = cutInterview();
++  expect(await refusal([{ op: "updateClip", clipId: right, patch: { effects: [{ type: "chromaKey", params: { color: "#00ff00" } }] } }])).toBe("unknown_effect");
++  expect(await refusal([{ op: "setTimeline", patch: { audioEffects: [{ type: "reverbish" }] } }])).toBe("unknown_effect");
++  expect(await refusal([{ op: "updateClip", clipId: right, patch: { effects: [{ type: "blur", params: { sigma: 4 } }] } }])).toBe(201);
++});
+diff --git a/apps/server/src/routes/changes.ts b/apps/server/src/routes/changes.ts
+index 166b231f8..3b70976cf 100644
+--- a/apps/server/src/routes/changes.ts
++++ b/apps/server/src/routes/changes.ts
+@@ -1,12 +1,13 @@
+ import { appliedReviewChange, CutAssessment, type Change } from "@scarlet/timeline";
++import { stepsReport } from "@scarlet/mcp/proposed-steps";
+ import { Hono } from "hono";
+ import { z } from "zod/v3";
+-import { namedTimelineEdits, ApproveRequest, FlagEditRequest, KeepEditsRequest, UnkeepEditsRequest, CutChoicesRequest, ChangeState, DialogueCutsRequest, ProposeChangeRequest, ReviseRequest, StagedCutRevision } from "@scarlet/shared";
++import { namedTimelineEdits, ApproveRequest, FlagEditRequest, KeepEditsRequest, UnkeepEditsRequest, CutChoicesRequest, ChangeState, DialogueCutsRequest, ProposeChangeInput, ReviseRequest, StagedCutRevision } from "@scarlet/shared";
+ import type { AppEnv } from "../auth.js";
+ import { PEER_HEADER } from "../devices/origin.js";
+ import type { Ctx } from "../context.js";
+ import { badRequest } from "../errors.js";
+-import { approveChange, refreshEmptyLeftOut, changeDiff, flagEdit, keepEdits, keptEdits, unkeepEdits, saveCutAssessments, saveCutChoices, prepareCutReview, proposeChange, scheduleSpotCheck, submitDialogueCuts, rejectChange, reopenChange, reviseChange, reviseStagedCut, withCallSources, withSpotCapability } from "../services/changes.js";
++import { approveChange, refreshEmptyLeftOut, changeDiff, flagEdit, keepEdits, keptEdits, unkeepEdits, saveCutAssessments, saveCutChoices, prepareCutReview, proposeChange, scheduleSpotCheck, submitDialogueCuts, rejectChange, reopenChange, reviseChange, reviseStagedCut, withCallSources, withSpotCapability, writeOutSteps } from "../services/changes.js";
+ import { jsonBody, requireProjectHeader, requireScoped, TIMELINE_JSON_BYTES } from "./util.js";
+ import { requestAttempt, requireProjectEditAttempt } from "../services/taskAttempt.js";
+ import { startDecisionCheck } from "../services/learnings.js";
+@@ -33,20 +34,22 @@ export function changeRoutes(ctx: Ctx) {
+   });
+ 
+   r.post("/projects/:id/changes", async (c) => {
+-    const body = await jsonBody(c, ProposeChangeRequest, TIMELINE_JSON_BYTES);
++    const input = await jsonBody(c, ProposeChangeInput, TIMELINE_JSON_BYTES);
+     const attempt = requestAttempt(c.req.raw), projectId = c.req.param("id");
+-    const saver = body.taskId ?? attempt?.taskId;
++    const saver = input.taskId ?? attempt?.taskId;
++    const { body, steps } = await writeOutSteps(ctx, projectId, input, saver);
+     // A hand-off's save is its request's (Task models): the request owns the change, and the change says who made it.
+     const result = saveAsRequest(ctx, saver, owner => proposeChange(ctx, c.var.user, projectId, { ...body, taskId: owner },
+       () => requireProjectEditAttempt(ctx, attempt, projectId, saver)));
++    const placed = steps && { steps: stepsReport(steps, result.timeline) };
+     if (c.req.query("summary") === "true") {
+       const viewed = appliedReviewChange(result.change);
+       const { id, state, description, reason, fromVersion, toVersion, ranges, timelineEdits, reviewGroup } = viewed;
+       return c.json({ change: { id, state, description, reason, fromVersion, toVersion, ranges, timelineEdits, reviewGroup }, duration: result.duration, diffDescription: result.diffDescription,
+-        ...(result.onWholeFrames && { onWholeFrames: result.onWholeFrames }), ...(result.notApplied && { notApplied: result.notApplied }) }, 201);
++        ...(result.onWholeFrames && { onWholeFrames: result.onWholeFrames }), ...(result.notApplied && { notApplied: result.notApplied }), ...placed }, 201);
+     }
+     // The proposal is saved by now, so a failed check must not read as a failed proposal.
+-    return c.json({ ...result, change: await withSpots(result.change, result.change.state === "ready") }, 201);
++    return c.json({ ...result, change: await withSpots(result.change, result.change.state === "ready"), ...placed }, 201);
+   });
+ 
+   // A run flags an applied edit it doubts, its own or another request's, for the editor to look at.
+diff --git a/apps/server/src/services/changes.ts b/apps/server/src/services/changes.ts
+index 321f330c0..9ac4ceb23 100644
+--- a/apps/server/src/services/changes.ts
++++ b/apps/server/src/services/changes.ts
+@@ -17,6 +17,7 @@ export { flagEdit, keepEdits, keptEdits, openFlagsOf, unkeepEdits } from "./chan
+ export { foldStrandedPasses, recordLeftOutFootage, refreshEmptyLeftOut, retireLeftoverPasses, retireStaleSaves } from "./changes/leftOutAndRepairs.js";
+ export { approveChange, reconcileRenderingChanges, rejectChange, reopenChange, unapproveChange, wireChangeRenderCompletion } from "./changes/lifecycle.js";
+ export { proposeChange } from "./changes/propose.js";
++export { writeOutSteps } from "./changes/proposedSteps.js";
+ export { scheduleSpotCheck, withSpotCapability } from "./changes/spotChecks.js";
+ export { callSentBack, passToRevise } from "./changes/stagedCutLineage.js";
+ export { reviseStagedCut } from "./changes/stagedCutRevision.js";
+diff --git a/apps/server/src/services/changes/clipLimits.ts b/apps/server/src/services/changes/clipLimits.ts
+new file mode 100644
+index 000000000..5407e2b1e
+--- /dev/null
++++ b/apps/server/src/services/changes/clipLimits.ts
+@@ -0,0 +1,84 @@
++import { effectKind } from "@scarlet/render";
++import { clipDuration, type Effect, type MediaAsset, type MediaClip, type Timeline, type TimelineOp } from "@scarlet/timeline";
++import { badRequest } from "../../errors.js";
++
++/** The most a clip's volume may raise its sound: +24 dB, as far as a volume keyframe may (`VolumeKeyframe.db`). */
++export const MAX_CLIP_GAIN = 10 ** (24 / 20);
++const EPS = 1e-6;
++
++type Asset = Pick<MediaAsset, "kind" | "duration">;
++type Fade = "audioFadeIn" | "audioFadeOut" | "videoFadeIn" | "videoFadeOut";
++
++const mediaClips = (tl: Timeline) => tl.tracks.flatMap(t => t.clips.filter((c): c is MediaClip => c.kind === "media"));
++/** Every effect list of a timeline: its master sound, each track's and each media clip's. */
++const effectLists = (tl: Timeline): Effect[][] => [tl.audioEffects ?? [], ...tl.tracks.flatMap(t => [t.effects ?? [],
++  ...t.clips.flatMap(c => c.kind === "media" ? [c.effects] : [])])];
++const changed = <K extends keyof MediaClip>(clip: MediaClip, was: MediaClip | undefined, keys: readonly K[]) =>
++  !was || keys.some(k => JSON.stringify(clip[k]) !== JSON.stringify(was[k]));
++
++/**
++ * Refuse a proposal that gives a media clip something nothing can play, which would otherwise be saved and show as
++ * black, silence or a clip that never reaches its level. Only what this proposal sets is checked, so a version saved
++ * before these checks can still be edited:
++ * - a source range that is empty, or that runs more than a frame past the end of its recording (an image, a graphic
++ *   and a held frame have no end);
++ * - a volume above +24 dB;
++ * - fades in and out that together outlast the clip;
++ * - an effect Scarlet doesn't have, which the render would skip without a word (one the base version already holds
++ *   is let be).
++ *
++ * Gain and fades count as set where an op adds the clip or patches them (`ops`), or, for a whole timeline, where a clip
++ * is new or has them raised. A split or a removal carries a clip's fades onto a shorter piece, and isn't refused for it.
++ */
++export function assertClipLimits(next: Timeline, base: Timeline, asset: (mediaId: string) => Asset | undefined, fps: number, ops?: readonly TimelineOp[]) {
++  const was = new Map(mediaClips(base).map(c => [c.id, c] as const));
++  const assets = new Map<string, Asset | undefined>();
++  const assetOf = (id: string) => assets.has(id) ? assets.get(id) : assets.set(id, asset(id)).get(id);
++  // Each clip the ops add (true), or the fields they patch on it.
++  const setBy = new Map<string, true | Set<string>>();
++  for (const op of ops ?? []) {
++    if (op.op === "addClip") setBy.set(op.clip.id, true);
++    else if (op.op === "updateClip" && op.patch) {
++      const keys = setBy.get(op.clipId) ?? new Set<string>();
++      if (keys !== true) setBy.set(op.clipId, new Set([...keys, ...Object.keys(op.patch)]));
++    }
++  }
++  const sets = (clip: MediaClip, before: MediaClip | undefined, keys: readonly ("volume" | Fade)[]) => {
++    if (!ops) return !before || keys.some(k => clip[k] > before[k] + EPS);
++    const set = setBy.get(clip.id);
++    return set === true || (!!set && keys.some(k => set.has(k)));
++  };
++  for (const clip of mediaClips(next)) {
++    const before = was.get(clip.id);
++    if (changed(clip, before, ["mediaId", "sourceIn", "sourceOut", "freezeFrame"])) {
++      if (!(clip.sourceOut > clip.sourceIn)) {
++        throw badRequest("source_out_of_range", `Clip ${clip.id} ends at ${clip.sourceOut} s of its source, not after where it starts (${clip.sourceIn} s).`,
++          { clipId: clip.id, sourceIn: clip.sourceIn, sourceOut: clip.sourceOut });
++      }
++      const media = assetOf(clip.mediaId);
++      // A cut ending on the last frame can round a little past the end of the file.
++      if (!clip.freezeFrame && (media?.kind === "video" || media?.kind === "audio") && media.duration !== undefined &&
++          clip.sourceOut > media.duration + 1 / fps + EPS) {
++        throw badRequest("source_out_of_range", `Clip ${clip.id} ends at ${clip.sourceOut} s of ${clip.mediaId}, which is only ${media.duration} s long.`,
++          { clipId: clip.id, sourceOut: clip.sourceOut, duration: media.duration });
++      }
++    }
++    if (sets(clip, before, ["volume"]) && clip.volume > MAX_CLIP_GAIN + EPS) {
++      throw badRequest("gain_out_of_range", `Clip ${clip.id} has volume ${clip.volume}; the most is ${MAX_CLIP_GAIN.toFixed(2)} (+24 dB).`,
++        { clipId: clip.id, volume: clip.volume, max: MAX_CLIP_GAIN });
++    }
++    for (const [fadeIn, fadeOut] of [["audioFadeIn", "audioFadeOut"], ["videoFadeIn", "videoFadeOut"]] as const) {
++      if (!sets(clip, before, [fadeIn, fadeOut])) continue;
++      const length = clipDuration(clip);
++      if (clip[fadeIn] + clip[fadeOut] > length + EPS) {
++        throw badRequest("fade_too_long", `Clip ${clip.id} lasts ${length.toFixed(3)} s, less than its ${fadeIn} ${clip[fadeIn]} s and ${fadeOut} ${clip[fadeOut]} s together.`,
++          { clipId: clip.id, duration: length, [fadeIn]: clip[fadeIn], [fadeOut]: clip[fadeOut] });
++      }
++    }
++  }
++  const had = new Set(effectLists(base).flat().map(e => e.type));
++  const unknown = [...new Set(effectLists(next).flat().map(e => e.type))].filter(type => !had.has(type) && !effectKind(type));
++  if (unknown.length) {
++    throw badRequest("unknown_effect", `Scarlet has no effect ${unknown.map(t => `"${t}"`).join(", ")}, so it would do nothing.`, { types: unknown });
++  }
++}
+diff --git a/apps/server/src/services/changes/propose.ts b/apps/server/src/services/changes/propose.ts
+index dbbcc3206..fa7d838e9 100644
+--- a/apps/server/src/services/changes/propose.ts
++++ b/apps/server/src/services/changes/propose.ts
+@@ -51,6 +51,7 @@ import { fillTodo } from "./todoFill.js";
+ import { scheduleSpotCheck, spotWindows } from "./spotChecks.js";
+ import { assertStagedCallsStand, requireUnscopedEdit } from "./stagedCutLineage.js";
+ import { checkFramingReads } from "./framingReads.js";
++import { assertClipLimits } from "./clipLimits.js";
+ 
+ export interface ProposeResult {
+   duration: number;
+@@ -362,6 +363,7 @@ export function persistProposal(ctx: Ctx, user: User, projectId: string, body: P
+   // The guard is for what the repairing model changes. A To do Scarlet leaves the editor (`fold`) changes nothing that plays.
+   if (sourceTask?.context.reviewRepair && !(fold && body.ops?.every(op => op.op === "addMarker"))) guardReviewRepair(ctx, sourceTask, base, next, body.ops);
+   assertMediaExists(ctx, next, base);
++  assertClipLimits(next, base, id => ctx.repos.projects.getMedia(id) ?? undefined, project.settings.fps, body.ops?.length ? body.ops : undefined);
+   assertLutsExist(ctx, project.id, next, base);
+   if (!cutReasons && !fold && !body.range && sourceTask && selectedRange(sourceTask.context) && base.tracks.some(t => t.clips.length)) {
+     const anchor = sourceTask.context;
+diff --git a/apps/server/src/services/changes/proposedSteps.ts b/apps/server/src/services/changes/proposedSteps.ts
+new file mode 100644
+index 000000000..0ef5363ce
+--- /dev/null
++++ b/apps/server/src/services/changes/proposedSteps.ts
+@@ -0,0 +1,57 @@
++import { expandProposedSteps, hasProposedSteps, speechOnTimeline, stepEdits, type ExpandedSteps } from "@scarlet/mcp/proposed-steps";
++import { flattenWords, type ProposeChangeInput, type ProposeChangeRequest } from "@scarlet/shared";
++import { emptyTimeline, type TranscriptWord } from "@scarlet/timeline";
++import type { Ctx } from "../../context.js";
++import { badRequest, conflict, HttpError } from "../../errors.js";
++import { errorMessage } from "../../util.js";
++import { resolveBranchProject } from "../branches.js";
++import { resolveTimeline } from "../timeline.js";
++import { linkedTranscript } from "../transcriptReader.js";
++
++/** A proposal with its steps written out as the ops a change stores, and what those steps placed. */
++export interface ProposalSteps {
++  body: ProposeChangeRequest;
++  steps?: Pick<ExpandedSteps, "placed" | "dips" | "cutEdits" | "joins">;
++}
++
++/**
++ * A proposal sent to the engine with its steps (`ProposedOp`) written out as the MCP server writes out an agent's, by
++ * the same code, so the editor's own buttons can send what the agent sends. Steps read the base version and the
++ * recordings' words, so this runs before the change is saved; the ops are pinned to the version they were written on,
++ * and a save that has moved on since takes them as any edit made on an earlier version.
++ */
++export async function writeOutSteps(ctx: Ctx, projectId: string, input: ProposeChangeInput, taskId?: string): Promise<ProposalSteps> {
++  const { ops, ...rest } = input;
++  if (!ops || !hasProposedSteps(ops)) return { body: input as ProposeChangeRequest };
++  if (input.timeline) throw badRequest("invalid_ops", "Provide only one of `ops` or `timeline`.");
++  const task = taskId ? ctx.repos.tasks.get(taskId) : undefined;
++  const project = resolveBranchProject(ctx, projectId, task?.context.branch ?? input.branch);
++  const version = input.fromVersion ?? project.head;
++  const before = version ? resolveTimeline(ctx, project, version) : null;
++  const getProject = async () => ({ project });
++  const transcriptIds = new Map(project.media.map(m => [m.id, m.transcriptId]));
++  // Words in transcript_get order, as the agent read their indices. Times still being placed on the audio aren't final.
++  const words = async (mediaId: string, through?: number): Promise<TranscriptWord[] | null> => {
++    const transcript = linkedTranscript(ctx, projectId, mediaId, transcriptIds.get(mediaId));
++    if (!transcript?.segments.length) return null;
++    const settled = transcript.aligning?.through;
++    if (through !== undefined && settled !== undefined && settled <= through) {
++      throw conflict("transcript_aligning", `Scarlet is still placing the words of ${mediaId} on the audio: their times are final up to ${settled.toFixed(0)} s. Send the edit again in a moment.`);
++    }
++    return flattenWords(transcript);
++  };
++  try {
++    const expanded = await expandProposedSteps(ops, before, emptyTimeline(projectId), {
++      getProject, words: { words }, speechOn: speechOnTimeline(getProject, id => words(id)),
++    });
++    const { ops: written, placed, dips, cutEdits, joins } = expanded;
++    const listed = input.timelineEdits?.length ? undefined : stepEdits(expanded, ops.length, input.reason);
++    return {
++      body: { ...rest, ops: written, ...(before && { fromVersion: before.version }), ...(listed && { timelineEdits: listed }) },
++      steps: { placed, dips, cutEdits, joins },
++    };
++  } catch (error) {
++    if (error instanceof HttpError) throw error;
++    throw badRequest("invalid_ops", errorMessage(error));
++  }
++}
+diff --git a/packages/mcp/package.json b/packages/mcp/package.json
+index 08197dc0f..ccaa2833c 100644
+--- a/packages/mcp/package.json
++++ b/packages/mcp/package.json
+@@ -16,6 +16,7 @@
+     "./layout-evidence": { "types": "./dist/layout-evidence.d.ts", "import": "./dist/layout-evidence.js" },
+     "./media-profile": { "types": "./dist/media-profile.d.ts", "import": "./dist/media-profile.js" },
+     "./read-aloud": { "types": "./dist/read-aloud.d.ts", "import": "./dist/read-aloud.js" },
++    "./proposed-steps": { "types": "./dist/proposed-steps.d.ts", "import": "./dist/proposed-steps.js" },
+     "./gap-sound": { "types": "./dist/gap-sound.d.ts", "import": "./dist/gap-sound.js" },
+     "./annotations": { "types": "./dist/annotations.d.ts", "import": "./dist/annotations.js" },
+     "./workspace-files": { "types": "./dist/workspace-files.d.ts", "import": "./dist/workspace-files.js" },
+diff --git a/packages/mcp/src/proposed-steps.ts b/packages/mcp/src/proposed-steps.ts
+new file mode 100644
+index 000000000..cd6b1e2cb
+--- /dev/null
++++ b/packages/mcp/src/proposed-steps.ts
+@@ -0,0 +1,128 @@
++import {
++  carriesAudio,
++  clock,
++  expandCutEdits,
++  expandSplitJoins,
++  type CutEditPlaced,
++  type Project,
++  type ProposedOp,
++  type SplitJoinPlaced,
++  type Timeline,
++  type TimelineOp,
++  type TranscriptWord,
++} from "@scarlet/timeline";
++import { round3 } from "./analysis.js";
++import { expandDips, type DipReport, type SpeechOn } from "./music-dips.js";
++import { splitJoinLabel } from "./split-join.js";
++import { timelineWords } from "./timeline-perception.js";
++import { atWordsReport, placeOnWords, type PlacedOnWord, type WordSources } from "./word-placement.js";
++
++/** What a proposal's steps read beyond the timeline: the project, and its recordings' words. */
++export interface StepSources {
++  getProject(): Promise<{ project: Project }>;
++  /** Each recording's words in transcript_get order, for a clip placed on a word. */
++  words: WordSources;
++  /** Where someone speaks on a timeline, for a duckUnderSpeech step. */
++  speechOn: SpeechOn;
++  /** Runs once words are placed and dips written, before cuts put back or moved and split joins are written out. */
++  onFrames?(ops: ProposedOp[]): Promise<ProposedOp[]>;
++}
++
++/** A proposal's steps written out as the stored ops, and what each kind of step placed. */
++export interface ExpandedSteps {
++  ops: TimelineOp[];
++  placed: PlacedOnWord[];
++  dips: DipReport[];
++  cutEdits: CutEditPlaced[];
++  joins: SplitJoinPlaced[];
++  /** The steps once words are placed and dips written, and then once `onFrames` ran: where an edit's ranges were named. */
++  dipped: ProposedOp[];
++  onFrames: ProposedOp[];
++}
++
++const isCutEdit = (op: ProposedOp) => op.op === "restoreCut" || op.op === "adjustCut";
++
++/** Whether any of these is a step only a proposal takes, so the ops need writing out before they can be stored. */
++export function hasProposedSteps(ops: readonly ProposedOp[]): boolean {
++  return ops.some(op => isCutEdit(op) || op.op === "splitJoin" || op.op === "duckUnderSpeech" || ("atWord" in op && !!op.atWord));
++}
++
++/**
++ * Where someone speaks on a timeline: the words of every recording that carries sound but the ones named, as the edit
++ * plays them. `read` gives a recording's words, or null where it has none.
++ */
++export function speechOnTimeline(getProject: StepSources["getProject"], read: (mediaId: string) => Promise<TranscriptWord[] | null>): SpeechOn {
++  return async (on, except) => {
++    const { project } = await getProject();
++    const transcripts = new Map<string, TranscriptWord[]>();
++    for (const id of new Set(on.tracks.flatMap(t => t.clips.flatMap(c => c.kind === "media" && !except.has(c.mediaId) ? [c.mediaId] : [])))) {
++      if (!project.media.some(m => m.id === id && carriesAudio(m))) continue;
++      const words = await read(id);
++      if (words?.length) transcripts.set(id, words);
++    }
++    return timelineWords(on, transcripts).filter(w => w.end > w.start).map(w => ({ start: w.start, end: w.end }));
++  };
++}
++
++/**
++ * A proposal's steps written out as the ops a change stores, on `before`: clips placed on a word go to its time
++ * (`placeOnWords`), each duckUnderSpeech becomes the clip's volume keyframes (`expandDips`), each cut put back or moved
++ * becomes the synced clip ops (`expandCutEdits`) and each splitJoin the ops that move its sound (`expandSplitJoins`).
++ * Every way into the engine runs this one, so an op the agent may send is one the editor's own buttons may send too.
++ */
++export async function expandProposedSteps(steps: ProposedOp[], before: Timeline | null, empty: Timeline, sources: StepSources): Promise<ExpandedSteps> {
++  let ops = steps, placed: PlacedOnWord[] = [];
++  if (steps.some(op => "atWord" in op && op.atWord)) {
++    const { project } = await sources.getProject();
++    ({ ops, placed } = await placeOnWords(ops, before ?? empty, { fps: project.settings.fps, media: project.media, sources: sources.words }));
++  }
++  const { ops: dipped, dips } = await expandDips(ops, before ?? empty, sources.speechOn, sources.getProject);
++  const onFrames = sources.onFrames ? await sources.onFrames(dipped) : dipped;
++  let out: ProposedOp[] = onFrames, cutEdits: CutEditPlaced[] = [], joins: SplitJoinPlaced[] = [];
++  if (out.some(isCutEdit)) {
++    if (!before) throw new Error("restoreCut and adjustCut need a timeline with the cut on it.");
++    const { project } = await sources.getProject();
++    ({ ops: out, edits: cutEdits } = expandCutEdits(before, project.media, project.settings.fps, out));
++  }
++  // A splitJoin step becomes the clip ops that move the sound, worked out where it falls among the others.
++  if (out.some(op => op.op === "splitJoin")) {
++    if (!before) throw new Error("A splitJoin needs a timeline with the join on it.");
++    const { project } = await sources.getProject();
++    ({ ops: out, joins } = expandSplitJoins(before, project.media, project.settings.fps, out, steps.flatMap((o, i) => o.op === "splitJoin" ? [i] : [])));
++  }
++  return { ops: out as TimelineOp[], placed, dips, cutEdits, joins, dipped, onFrames };
++}
++
++/**
++ * The rows a change lists for its steps when it names none: one for each cut put back or moved, or each split join,
++ * when every step given was one. Undefined otherwise, or with no reason to give them.
++ */
++export function stepEdits(expanded: Pick<ExpandedSteps, "cutEdits" | "joins">, given: number, reason?: string) {
++  if (!reason) return undefined;
++  if (expanded.cutEdits.length && expanded.cutEdits.length === given) return expanded.cutEdits.map(e => ({
++    label: e.restored ? `Restored cut at ${clock(e.at)}` : `Adjusted cut at ${clock(e.at)}`,
++    range: { start: round3(e.range.start), end: round3(e.range.end) },
++    reason,
++  }));
++  if (expanded.joins.length && expanded.joins.length === given) return expanded.joins.map(j => ({
++    label: splitJoinLabel(j),
++    range: { start: Math.min(j.at, j.at + j.shift), end: Math.max(j.at, j.at + j.shift) },
++    reason,
++  }));
++  return undefined;
++}
++
++/** A cut put back or moved, as the one who sent it reads it. */
++export const cutEditReport = (e: CutEditPlaced) =>
++  ({ op: e.op, at: round3(e.at), shift: round3(e.shift), ...(e.restored && { restored: true }), range: { start: round3(e.range.start), end: round3(e.range.end) } });
++
++/** What the steps placed, for whoever sent them, on the edit as saved: each kind only where some step of it ran. */
++export function stepsReport(expanded: Pick<ExpandedSteps, "placed" | "dips" | "cutEdits" | "joins">, final: Timeline) {
++  const { placed, dips, cutEdits, joins } = expanded;
++  return {
++    ...(placed.length && { atWords: atWordsReport(placed, final) }),
++    ...(dips.length && { musicDips: dips }),
++    ...(cutEdits.length && { cutEdits: cutEdits.map(cutEditReport) }),
++    ...(joins.length && { splitJoins: joins }),
++  };
++}
+diff --git a/packages/mcp/src/timeline-tools.ts b/packages/mcp/src/timeline-tools.ts
+index e651b0a18..452b6e5eb 100644
+--- a/packages/mcp/src/timeline-tools.ts
++++ b/packages/mcp/src/timeline-tools.ts
+@@ -14,20 +14,15 @@ import {
+ import {
+   applyOps,
+   audioCrossfadeOps,
+-  carriesAudio,
+   clipsShownAt,
+-  clock,
+   defaultTransitionDuration,
+   emptyTimeline,
+-  expandCutEdits,
+   introducedDoubledSound,
+   LIMIT_SLACK,
+   onFrame,
+   pictureSyncOps,
+-  expandSplitJoins,
+   type CutEditPlaced,
+   type SplitJoinPlaced,
+-  type ProposedOp,
+   stepPieces,
+   timelineDuration,
+   timelineToSource,
+@@ -49,16 +44,17 @@ import { EDGES_IN_SOUND, type MediaSession, type SoundingEdge } from "./media-se
+ import type { SessionErrorHelpers } from "./media-state.js";
+ import type { FrameAdjustment, ProposePipeline } from "./propose-pipeline.js";
+ import { InsetFraming, InsetPresenter, syncPictureOps } from "./sync-layout.js";
+-import { sourceRangeToTimeline, sourceToTimeline, timelineWords } from "./timeline-perception.js";
+-import { expandDips, type DipReport } from "./music-dips.js";
++import { sourceRangeToTimeline, sourceToTimeline } from "./timeline-perception.js";
++import type { DipReport } from "./music-dips.js";
++import { cutEditReport, expandProposedSteps, speechOnTimeline, stepEdits } from "./proposed-steps.js";
+ import { proposalGrades, videoSources } from "./grade-patch.js";
+ import { DOUBLED_SOUND, doubledSoundText, FAST_RELEASE, fastReleases, IGNORED_VALUES, ignoredValues, introducedStretchedGraphics, layeredSoundFound, OPS_DOC, STRETCHED_GRAPHIC, stretchedGraphicText, timelineEffectDefaults, unreadOpFields, validateOps } from "./timeline-validation.js";
+-import { atWordsReport, clipRanges, placeOnWords, type PlacedOnWord } from "./word-placement.js";
++import { atWordsReport, clipRanges, type PlacedOnWord } from "./word-placement.js";
+ import { errorText, formatZodError, json, text, type ToolRegistrar } from "./tool-result.js";
+ import type { SnappedEdge } from "./framing.js";
+ import { computeFramingPlan, coversFirst, emptySideShiftError, findEmptySideShifts, FramingSpecSchema, framingsThatHold } from "./framing-plan.js";
+ import { saveAskedShot, SaveShotInput, shotReport, ShotUseInput, type LaidShot, type Shots } from "./shots.js";
+-import { splitJoinEvidence, splitJoinLabel } from "./split-join.js";
++import { splitJoinEvidence } from "./split-join.js";
+ import { transitionOps } from "./transition.js";
+ import { registerMulticamTools } from "./multicam-tools.js";
+ import { registerTimelineGenerateTools } from "./timeline-generate-tools.js";
+@@ -182,16 +178,7 @@ export function registerTimelineTools(deps: TimelineToolsDeps) {
+   );
+ 
+   /** Where someone speaks on a timeline: the transcribed words of every recording but `except`, as the edit plays them. */
+-  const speechOn = async (on: Timeline, except: ReadonlySet<string>) => {
+-    const { project } = await getProject();
+-    const transcripts = new Map<string, TranscriptWord[]>();
+-    for (const id of new Set(on.tracks.flatMap(t => t.clips.flatMap(c => c.kind === "media" && !except.has(c.mediaId) ? [c.mediaId] : [])))) {
+-      if (!project.media.some(m => m.id === id && carriesAudio(m))) continue;
+-      const words = await transcriptWords(id, false).catch(withoutOnce(`failed to read the words of ${id} on the timeline`, null));
+-      if (words?.length) transcripts.set(id, words);
+-    }
+-    return timelineWords(on, transcripts).filter(w => w.end > w.start).map(w => ({ start: w.start, end: w.end }));
+-  };
++  const speechOn = speechOnTimeline(getProject, id => transcriptWords(id, false).catch(withoutOnce(`failed to read the words of ${id} on the timeline`, null)));
+ 
+   tool(
+     "timeline_propose",
+@@ -352,60 +339,35 @@ ${OPS_DOC}`,
+         const checked = validateOps(ops, { preserveEffects: !!batch });
+         if (!checked.ok) return errorText(checked.error);
+         unread = unreadOpFields(ops, checked.ops);
+-        if (checked.ops.some(op => "atWord" in op && op.atWord)) {
+-          const { project } = await getProject();
+-          ({ ops: checked.ops, placed: onWords } = await placeOnWords(checked.ops, before ?? emptyTimeline(projectId),
+-            { fps: project.settings.fps, media: project.media, sources: planSources }));
+-        }
+-        const expanded = await expandDips(checked.ops, before ?? emptyTimeline(projectId), speechOn, getProject);
+-        dips = expanded.dips;
+-        const v: { ops: ProposedOp[] } = { ops: expanded.ops };
+-        if (before && v.ops.length && (range || (selectedRange(task?.context) && v.ops.every(o => o.op === "rippleDelete" && !o.trackIds)))) {
+-          const { fps } = (await getHeader()).project.settings;
+-          // The range goes on the frames it was read off, as its removals do. An older engine turns away one that starts even a little before it.
+-          body.range = cutScope(before, await cutAnchor(before), range && { start: onFrame(range.start, fps, LIMIT_SLACK), end: onFrame(range.end, fps, LIMIT_SLACK) });
+-          const aligned = boundedRippleOps(v.ops as TimelineOp[], body.range, fps, timelineDuration(before), before);
+-          const drift = rippleDrift();
+-          for (const [i, op] of aligned.entries()) {
+-            const asked = v.ops[i]!;
+-            if (asked.op !== "rippleDelete") continue;
+-            const movedBy = round3(drift.place(asked).start - asked.start);
+-            drift.removed(asked, op);
+-            if (Math.abs(op.start - asked.start) > 1e-6 || Math.abs(op.end - asked.end) > 1e-6)
+-              frameChanges.push({ asked: [asked.start, asked.end], removed: [op.start, op.end], ...(movedBy && { movedBy }) });
+-          }
+-          v.ops = aligned;
+-        } else v.ops = await ripplesOnFrames(v.ops, before, frameChanges);
+-        const onFrames = v.ops;
+-        // Expand restoreCut / adjustCut ops into synced multi-track TimelineOps before splitJoin expansion.
+-        if (v.ops.some(o => o.op === "restoreCut" || o.op === "adjustCut")) {
+-          if (!before) throw new Error("restoreCut and adjustCut need a timeline with the cut on it.");
+-          const { project } = await getProject();
+-          ({ ops: v.ops, edits: cutEdits } = expandCutEdits(before, project.media, project.settings.fps, v.ops));
+-          // With no reason there is no list either: the refusal then asks for the change's own, not for one in a list the model never sent.
+-          if (reason && !timelineEdits?.length && cutEdits.length === ops.length) {
+-            body.timelineEdits = cutEdits.map(e => ({
+-              label: e.restored ? `Restored cut at ${clock(e.at)}` : `Adjusted cut at ${clock(e.at)}`,
+-              range: { start: round3(e.range.start), end: round3(e.range.end) },
+-              reason,
+-            }));
+-          }
+-        }
++        const expanded = await expandProposedSteps(checked.ops, before, emptyTimeline(projectId), {
++          getProject, words: planSources, speechOn,
++          onFrames: async steps => {
++            if (!before || !steps.length || !(range || (selectedRange(task?.context) && steps.every(o => o.op === "rippleDelete" && !o.trackIds))))
++              return ripplesOnFrames(steps, before, frameChanges);
++            const { fps } = (await getHeader()).project.settings;
++            // The range goes on the frames it was read off, as its removals do. An older engine turns away one that starts even a little before it.
++            body.range = cutScope(before, await cutAnchor(before), range && { start: onFrame(range.start, fps, LIMIT_SLACK), end: onFrame(range.end, fps, LIMIT_SLACK) });
++            const aligned = boundedRippleOps(steps as TimelineOp[], body.range, fps, timelineDuration(before), before);
++            const drift = rippleDrift();
++            for (const [i, op] of aligned.entries()) {
++              const asked = steps[i]!;
++              if (asked.op !== "rippleDelete") continue;
++              const movedBy = round3(drift.place(asked).start - asked.start);
++              drift.removed(asked, op);
++              if (Math.abs(op.start - asked.start) > 1e-6 || Math.abs(op.end - asked.end) > 1e-6)
++                frameChanges.push({ asked: [asked.start, asked.end], removed: [op.start, op.end], ...(movedBy && { movedBy }) });
++            }
++            return aligned;
++          },
++        });
++        ({ placed: onWords, dips, cutEdits, joins: splitJoins } = expanded);
++        // With no reason there is no list either: the refusal then asks for the change's own, not for one in a list the model never sent.
++        const listed = timelineEdits?.length ? undefined : stepEdits(expanded, ops.length, reason);
++        if (listed) body.timelineEdits = listed;
+         // An edit that names its clips has its range once they are laid.
+-        const named = namesOnFrames(timelineEdits?.flatMap(edit => edit.range ? [{ ...edit, range: edit.range }] : []) ?? [], expanded.ops, onFrames, cutEdits);
++        const named = namesOnFrames(timelineEdits?.flatMap(edit => edit.range ? [{ ...edit, range: edit.range }] : []) ?? [], expanded.dipped, expanded.onFrames, cutEdits);
+         edits = timelineEdits?.map(edit => edit.range ? named.shift()! : edit);
+-        // A splitJoin step becomes the clip ops that move the sound, worked out where it falls among the others.
+-        if (v.ops.some(o => o.op === "splitJoin")) {
+-          if (!before) throw new Error("A splitJoin needs a timeline with the join on it.");
+-          const { project } = await getProject();
+-          ({ ops: v.ops, joins: splitJoins } = expandSplitJoins(before, project.media, project.settings.fps, v.ops, ops.flatMap((o, i) => o.op === "splitJoin" ? [i] : [])));
+-          if (reason && !timelineEdits?.length && splitJoins.length === ops.length) body.timelineEdits = splitJoins.map(j => ({
+-            label: splitJoinLabel(j),
+-            range: { start: Math.min(j.at, j.at + j.shift), end: Math.max(j.at, j.at + j.shift) },
+-            reason,
+-          }));
+-        }
+-        body.ops = v.ops as TimelineOp[];
++        body.ops = expanded.ops;
+         // Dry-run against the pinned base before deriving the picture from the synchronized clips.
+         const pieces = stepPieces(), placed = pieces.apply(before ?? emptyTimeline(projectId), body.ops);
+         await refuseClipIssues(placed);
+@@ -519,7 +481,7 @@ ${OPS_DOC}`,
+         dips.length ? `musicDips: ${JSON.stringify(dips)}` : undefined,
+         framingSnappedEdges.length ? `framingSnappedEdges: ${JSON.stringify(framingSnappedEdges)}` : undefined,
+         framingsLeftOut.length ? framingsLeftOut.join(" ") : undefined,
+-        cutEdits.length ? `cutEdits: ${JSON.stringify(cutEdits.map(e => ({ op: e.op, at: round3(e.at), shift: round3(e.shift), ...(e.restored && { restored: true }), range: { start: round3(e.range.start), end: round3(e.range.end) } })))}` : undefined,
++        cutEdits.length ? `cutEdits: ${JSON.stringify(cutEdits.map(cutEditReport))}` : undefined,
+         layered.length ? `layeredSound (copies of one moment playing together, louder than the edit started): ${JSON.stringify(layered)}` : undefined].filter((n): n is string => !!n);
+       // Each split join as it will play: when each voice comes in and goes out, and the words it brings in or drops.
+       if (splitJoins.length && !result.isError) {
+diff --git a/packages/mcp/src/word-placement.ts b/packages/mcp/src/word-placement.ts
+index a5f1a6298..37da818a5 100644
+--- a/packages/mcp/src/word-placement.ts
++++ b/packages/mcp/src/word-placement.ts
+@@ -15,7 +15,7 @@ import { round3 } from "./analysis.js";
+ import { SETTLED_MARGIN, type DialoguePlanSources } from "./dialogue-cut-resolve.js";
+ import { timelineWords } from "./timeline-perception.js";
+ 
+-type WordSources = Pick<DialoguePlanSources, "words" | "sameWordsAsRead">;
++export type WordSources = Pick<DialoguePlanSources, "words" | "sameWordsAsRead">;
+ type Placeable = Extract<ProposedOp, { op: "addClip" | "moveClip" }>;
+ /** A clip placed on a word: which, and how long after it. */
+ export interface PlacedOnWord { clipId: string; mediaId: string; word: TranscriptWord; offset: number }
+diff --git a/packages/shared/src/api.ts b/packages/shared/src/api.ts
+index 75b272b2a..2a1ce8d77 100644
+--- a/packages/shared/src/api.ts
++++ b/packages/shared/src/api.ts
+@@ -51,7 +51,7 @@
+  *   POST   /projects/:id/versions/:v/handoff { folder, includeProcessedAudio? }  → HandoffResponse (the folder for finishing the edit in another app)
+  *
+  *  Changes (the review loop)
+- *   POST   /projects/:id/changes    ProposeChangeRequest → { change: Change, timeline: Timeline }
++ *   POST   /projects/:id/changes    ProposeChangeInput → { change: Change, timeline: Timeline, steps? }   (ops may be ProposedOp steps, written out first; `steps` reports what they placed)
+  *   GET    /projects/:id/changes?state=                  → { changes: Change[] }
+  *   GET    /changes/:changeId                            → { change: Change, diff: TimelineDiff }
+  *   POST   /changes/:changeId/approve  { spots? }         → ApproveResponse   (merges into the cut: as-is, re-applied onto a moved cut, or only the chosen spots; overlapping edits are sent back to the agent)
+diff --git a/packages/shared/src/changes.ts b/packages/shared/src/changes.ts
+index 802e6f96f..7ee8a0cbe 100644
+--- a/packages/shared/src/changes.ts
++++ b/packages/shared/src/changes.ts
+@@ -8,6 +8,7 @@ import {
+   Id,
+   Note,
+   Project,
++  ProposedOp,
+   Seconds,
+   TimelineOp,
+   TimeRange,
+@@ -73,6 +74,14 @@ export const ProposeChangeRequest = z.object({
+ });
+ export type ProposeChangeRequest = z.infer<typeof ProposeChangeRequest>;
+ 
++/**
++ * A proposal as it is sent to the engine. Its ops may also be the steps Scarlet writes out into stored ops before the
++ * change is checked (`ProposedOp`: a clip placed on a word, a dip under speech, a cut put back or moved, a split join),
++ * so the editor's own buttons send what the agent sends.
++ */
++export const ProposeChangeInput = ProposeChangeRequest.extend({ ops: z.array(ProposedOp).optional() });
++export type ProposeChangeInput = z.infer<typeof ProposeChangeInput>;
++
+ export const DialogueCutKind = z.enum(["pause", "filler", "retake", "coaching"]);
+ export type DialogueCutKind = z.infer<typeof DialogueCutKind>;
+ 

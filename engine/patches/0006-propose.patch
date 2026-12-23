@@ -1,0 +1,17 @@
+Scarlet fixes from lane propose (branch ocr/propose), merged into opencutroom/fixes at 396a5db3d.
+Commits:
+  c3d2ce0cc test(changes): use an effect name no Scarlet change will add for the unknown-effect case (B6)
+---
+diff --git a/apps/server/src/routes/changes.test.ts b/apps/server/src/routes/changes.test.ts
+index de987c85e..ed590d854 100644
+--- a/apps/server/src/routes/changes.test.ts
++++ b/apps/server/src/routes/changes.test.ts
+@@ -631,7 +631,7 @@ it("refuses a clip turned up past +24 dB or given fades that outlast it", async
+ 
+ it("refuses an effect Scarlet doesn't have, which would be skipped without a word", async () => {
+   const { right } = cutInterview();
+-  expect(await refusal([{ op: "updateClip", clipId: right, patch: { effects: [{ type: "chromaKey", params: { color: "#00ff00" } }] } }])).toBe("unknown_effect");
++  expect(await refusal([{ op: "updateClip", clipId: right, patch: { effects: [{ type: "notARealEffect", params: { amount: 1 } }] } }])).toBe("unknown_effect");
+   expect(await refusal([{ op: "setTimeline", patch: { audioEffects: [{ type: "reverbish" }] } }])).toBe("unknown_effect");
+   expect(await refusal([{ op: "updateClip", clipId: right, patch: { effects: [{ type: "blur", params: { sigma: 4 } }] } }])).toBe(201);
+ });

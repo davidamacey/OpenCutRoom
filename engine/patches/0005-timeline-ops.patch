@@ -1,0 +1,1958 @@
+Scarlet fixes from lane timeline-ops (branch ocr/timeline-ops), merged into opencutroom/fixes at 1d71c86d2.
+Commits:
+  e45822938 fix(web): count track level, pan and solo in the live master-loudness check (F3)
+  f3b5f9a8d feat(timeline): add opacity keyframes on media and colour clips (F8)
+  c8e2c98f8 feat(timeline): link clips so edits keep a picture and its sound together (F2)
+  bc0543c39 feat(timeline): add track lock, solo, level and pan (F3)
+  8059aab86 feat(timeline): add roll, slip, slide, ripple-trim, insert and overwrite ops (F1)
+---
+diff --git a/apps/web/src/lib/liveEditUpdate.test.ts b/apps/web/src/lib/liveEditUpdate.test.ts
+index 9ce0b2f04..e67812f34 100644
+--- a/apps/web/src/lib/liveEditUpdate.test.ts
++++ b/apps/web/src/lib/liveEditUpdate.test.ts
+@@ -279,6 +279,19 @@ describe("planLiveEditTransition", () => {
+     })).toEqual({ kind: "hold", reason: "global-loudness" });
+   });
+ 
++  it("holds under master loudnorm when a track's level, pan or solo changes what is heard later", () => {
++    const oldTl = baseTimeline(60);
++    oldTl.audioEffects = [{ type: "loudnorm", params: { target: -14 }, enabled: true }];
++    oldTl.tracks.find(t => t.kind === "audio")!.clips.push(makeMediaClip("med_2", 0, 10, 40, { id: "music" }));
++    const audioId = oldTl.tracks.find(t => t.kind === "audio")!.id;
++    for (const patch of [{ volume: 0.5 }, { pan: -1 }, { solo: true }]) {
++      const changed = { ...applyOps(oldTl, [{ op: "updateTrack", trackId: audioId, patch }]), version: "v2" };
++      expect(planLiveEditTransition({
++        oldTimeline: oldTl, newTimeline: changed, settings: SETTINGS, playhead: 10, playbackRate: 1, mode: "stream",
++      })).toEqual({ kind: "hold", reason: "global-loudness" });
++    }
++  });
++
+   it("holds when an active clip with clip-level loudnorm has its tail trimmed later", () => {
+     const oldTl = baseTimeline(60);
+     const clip = oldTl.tracks[0]!.clips[0]!;
+diff --git a/apps/web/src/lib/liveEditUpdate.ts b/apps/web/src/lib/liveEditUpdate.ts
+index 6bf938593..b4285c8c8 100644
+--- a/apps/web/src/lib/liveEditUpdate.ts
++++ b/apps/web/src/lib/liveEditUpdate.ts
+@@ -3,6 +3,7 @@
+  * without interrupting the footage currently being watched.
+  */
+ import {
++  asHeard,
+   changedSpots,
+   clipEnd,
+   firstIndexBy,
+@@ -145,12 +146,14 @@ function sectionIndexAt(ranges: readonly TimeRange[], time: number): number {
+ }
+ 
+ function loudnessAffectsWindow(
+-  oldTimeline: Timeline,
+-  newTimeline: Timeline,
++  oldVersion: Timeline,
++  newVersion: Timeline,
+   oldStart: number,
+   oldEnd: number,
+   delta: number,
+ ): boolean {
++  // Measured as heard: a track's level, pan and solo change the program's loudness as a clip's volume does.
++  const oldTimeline = asHeard(oldVersion), newTimeline = asHeard(newVersion);
+   // Master loudness integrates across the whole program soundtrack and duration.
+   const masterLoud = (oldTimeline.audioEffects?.some(isLoudnessEffect) ?? false)
+     || (newTimeline.audioEffects?.some(isLoudnessEffect) ?? false);
+diff --git a/changelog/2026-12-22-linked-clips.md b/changelog/2026-12-22-linked-clips.md
+new file mode 100644
+index 000000000..378a3288f
+--- /dev/null
++++ b/changelog/2026-12-22-linked-clips.md
+@@ -0,0 +1,3 @@
++## December 22, 2026
++
++- A picture and its separate sound can now be linked, so moving, trimming, slipping, sliding, splitting or deleting one does the same to the other and they stay in sync.
+diff --git a/changelog/2026-12-22-opacity-keyframes.md b/changelog/2026-12-22-opacity-keyframes.md
+new file mode 100644
+index 000000000..96f9f5d45
+--- /dev/null
++++ b/changelog/2026-12-22-opacity-keyframes.md
+@@ -0,0 +1,3 @@
++## December 22, 2026
++
++- A picture or a colour card can now fade or pulse through any opacity over the clip with opacity keyframes, eased like other keyframes; splitting or trimming the clip keeps each keyframe on its moment, and an export that starts partway through the change picks it up there.
+diff --git a/changelog/2026-12-22-track-mix-and-lock.md b/changelog/2026-12-22-track-mix-and-lock.md
+new file mode 100644
+index 000000000..622e77437
+--- /dev/null
++++ b/changelog/2026-12-22-track-mix-and-lock.md
+@@ -0,0 +1,3 @@
++## December 22, 2026
++
++- A track can now be locked, so no edit changes it, and soloed, turned up or down, or panned left or right, in playback and in the export.
+diff --git a/changelog/2026-12-22-trim-edits.md b/changelog/2026-12-22-trim-edits.md
+new file mode 100644
+index 000000000..3d3b0f0c0
+--- /dev/null
++++ b/changelog/2026-12-22-trim-edits.md
+@@ -0,0 +1,3 @@
++## December 22, 2026
++
++- Scarlet can now roll a cut, slip or slide a clip, ripple-trim a clip's start or end, and insert or overwrite a clip at a point, each as one edit that still merges with other edits made at the same time.
+diff --git a/packages/mcp/src/timeline-validation.ts b/packages/mcp/src/timeline-validation.ts
+index 9db10ac9e..641427057 100644
+--- a/packages/mcp/src/timeline-validation.ts
++++ b/packages/mcp/src/timeline-validation.ts
+@@ -171,7 +171,7 @@ export function doubledSoundText(d: LouderDoubledSound, next: Timeline): string
+ export const OPS_DOC = `Op types (times in seconds; timeline times are positions in the edit, source times positions in the media file):
+ - addClip: {"op":"addClip","trackId":"v1","clip":{"id":"clip_x","kind":"media","mediaId":"m1","sourceIn":12.5,"sourceOut":20,"timelineIn":0}} — place a media clip (also kind "caption" {timelineOut,text} or "color" {timelineOut,color}). Clip duration on the timeline = (sourceOut-sourceIn)/speed.
+ - removeClip: {"op":"removeClip","clipId":"clip_x"} — remove a clip, leaving a gap (rippleDelete closes gaps).
+-- updateClip: {"op":"updateClip","clipId":"clip_x","patch":{"audioFadeIn":0.066,"audioFadeOut":0.066}} — patch any clip fields (sourceIn/sourceOut, volume, speed, opacity, transform, mask, keyframes, label, enabled, effects, text/style; null clears transitionIn/splitEdit/mask/keyframes).
++- updateClip: {"op":"updateClip","clipId":"clip_x","patch":{"audioFadeIn":0.066,"audioFadeOut":0.066}} — patch any clip fields (sourceIn/sourceOut, volume, speed, opacity, transform, mask, keyframes, label, enabled, effects, text/style; null clears transitionIn/splitEdit/mask/keyframes/opacityKeyframes).
+ - moveClip: {"op":"moveClip","clipId":"clip_x","timelineIn":42.0,"trackId":"v2"} — move to a timeline position (and optionally another track).
+ - atWord is a field of addClip and moveClip, not an op: {"op":"addClip","trackId":"v2","clip":{…},"atWord":{"mediaId":"m1","word":412,"offset":0}} — start the clip when that word of the recording that says it (#index in timeline_transcript) is heard, on the edit the ops before it leave, offset seconds later or, negative, earlier (0 if omitted; your skill says which). Still give timelineIn, where you expect it: a word heard more than once is taken nearest there. atWords returns each clip's time once saved. Only the clip moves: name it in timelineEdits with clipIds, and time any framing from atWords.
+ - splitClip: {"op":"splitClip","clipId":"clip_x","at":30.0,"newClipId":"clip_y"} — split at a timeline time into two clips.
+@@ -179,10 +179,16 @@ export const OPS_DOC = `Op types (times in seconds; timeline times are positions
+ - restoreCut: {"op":"restoreCut","at":30.0} — restore the cut at \`at\` (fromVersion) across synced tracks.
+ - adjustCut: {"op":"adjustCut","at":30.0,"deltaStart":0.15,"deltaEnd":-0.1} — move cut edges at \`at\` (or sourceOut/sourceIn); +deltaStart/-deltaEnd restores.
+ - rippleInsertGap: {"op":"rippleInsertGap","at":30.0,"duration":2.0} — push everything after \`at\` later.
++- rollEdit: {"op":"rollEdit","leftClipId":"clip_a","rightClipId":"clip_b","delta":0.5} — move the cut between two clips that play one after the other delta seconds (+ later); the runtime and everything else stay.
++- slipClip: {"op":"slipClip","clipId":"clip_x","delta":-1.2} — play footage delta source seconds later (+) or earlier in the same place and length.
++- slideClip: {"op":"slideClip","clipId":"clip_x","delta":2.0} — move a clip delta seconds with its footage; the clip before it ends and the one after starts that much later, so nothing else moves.
++- rippleTrim: {"op":"rippleTrim","clipId":"clip_x","edge":"tail","delta":-1.5} — move a clip's "head" or "tail" delta seconds (+ later) and close up or open up everything after it on every track (or "trackIds", which must hold the clip). A head trim keeps the clip's start.
++- insertClip: {"op":"insertClip","trackId":"v1","clip":{…}} — open a gap the clip's length at its timelineIn on every track (or "trackIds") and lay it there.
++- overwriteClip: {"op":"overwriteClip","trackId":"v2","clip":{…}} — lay a clip over what plays on its track there, trimming or splitting it; nothing moves.
+ - splitJoin: {"op":"splitJoin","leftClipId":"clip_a","rightClipId":"clip_b","leads":0.25} — J cut (sound leads picture; "trails": L cut; 0: straight). Picture and runtime stay; sound moves to the dialogue track. \`Split joins\` returns voiceIn/voiceOut and words gained/lost.
+ - addTrack: {"op":"addTrack","track":{"id":"v2","kind":"video","name":"B-roll","clips":[]}} — kinds: video | audio | caption.
+ - removeTrack: {"op":"removeTrack","trackId":"v2"}
+-- updateTrack: {"op":"updateTrack","trackId":"a1","patch":{"muted":true,"effects":[...]}} — mute, hide, rename, or track effects.
++- updateTrack: {"op":"updateTrack","trackId":"a1","patch":{"muted":true,"effects":[...]}} — mute, hide, rename, or track effects. "solo": true hears only soloed tracks; "volume" is the track's linear gain after its clips' (1 = unchanged, at most +24 dB); "pan" -1 left .. 1 right; "locked": true refuses any edit to its clips or effects (the editor's: leave it out of trackIds rather than unlock it).
+ - addMarker: {"op":"addMarker","marker":{"id":"mk1","time":12.0,"end":24.0,"kind":"todo","text":"Show the agent running a task."}} — timeline note (omit "end" for a point). Each "todo" waits on the editor: name it in \`timelineEdits\` over its span with a short title. Keep \`text\` one plain sentence (no timestamps, durations, tags, arrows or scripts).
+ - removeMarker: {"op":"removeMarker","markerId":"mk1"}
+ - updateMarker: {"op":"updateMarker","markerId":"mk1","patch":{"resolved":true}}
+@@ -191,8 +197,10 @@ export const OPS_DOC = `Op types (times in seconds; timeline times are positions
+ 
+ Clip fields:
+ - volume is linear gain (1 = unchanged, 0 = mute). Fades (audioFadeIn/Out, videoFadeIn/Out) are seconds. volumeKeyframes: [{time, db, ease}] move a media clip's level over time, db on top of volume, with time in seconds from the clip's start and ease as for keyframes; the level holds the first key's db before it and the last's after it.
++- opacityKeyframes: [{time, opacity, ease}] move a media or colour clip's opacity over time (0–1, times its opacity), with time in seconds from the clip's start and ease as for keyframes; it holds the first key's before it and the last's after it. null clears them.
+ - speed plays a video or audio clip faster/slower at pitch (keeps sourceIn/Out, clips after don't move); rendered motion graphics must stay at speed 1 (re-render with graphic_render at the target duration instead). speedKeyframes: [{time, speed (0.1–32), ease}] ramp smoothly; reverse: true plays backward; freezeFrame: true holds sourceIn silently. To speed up a stretch in sync: splitClip each track at both ends, set speed/speedKeyframes on the middle, then rippleDelete from start + new length to old end.
+ - blendMode (media/color): normal | screen | multiply | overlay | add.
++- link: an id shared by clips that are one shot on several tracks (a picture and its detached sound). moveClip, removeClip, splitClip, slipClip, slideClip, rollEdit and rippleTrim do the same to its linked clips, and a ripple naming trackIds takes their tracks along; updateClip changes one clip only, and link:null unlinks it.
+ - transform: replaces whole transform. x/y canvas fractions from center, scale 1 fits cropped source, rotation deg CW, cropLeft/Right/Top/Bottom source fractions, cornerRadius 0–0.5, flipX/flipY mirror, borderWidth (0–40) + borderColor, shadow (true or {blur, offsetX, offsetY, opacity, color}). keyframes: [{time, transform?, mask?, ease}] animate x/y/scale/rotation/crops & mask (ease: linear | easeIn/Out/InOut | hold | cubicIn/Out/InOut | expoIn/Out/InOut | [x1,y1,x2,y2]). Animated crop trims edges in place; for full-frame zooms/pans use timeline_framing.
+ - mask: alpha mask across stacked video tracks (mask:null removes). Shapes: linear {progress 0..1, angle deg}, circle {centerX, centerY, radius 0..2}, rect {x, y, width, height, cornerRadius 0..0.5}; plus feather 0..0.5, invert bool.
+ - effects: [{type, params, enabled}] (replaces array). Video: spotBlur {left, top, right, bottom (0–1, or x/y/width/height), sigma, mode?, blockSize?, cornerRadius?}, pixelate {blockSize, box?, cornerRadius?}, flip {horizontal?, vertical?}, vignette {amount}, grain {amount}, videoDenoise {amount}, stabilize {radius 16, 32, 48 or 64 source pixels (default 16)} (steadies a shaky take), color {exposure (-3..3), brightness (-1..1), contrast/saturation (0..3), gamma (0.1..10), warmth/tint/shadows/highlights/blacks/whites (-1..1), kelvin (1000..40000)}, whiteBalance {warmth, tint, kelvin}, shadowsHighlights {shadows, highlights, blacks, whites}, exposure {exposure, black}, colorBalance {rs/gs/bs/rm/gm/bm/rh/gh/bh or shadows/midtones/highlights [r,g,b], preserveLightness}, grade {see color_analyze}, lut {file (.cube/.3dl), interp, look:true for creative LUTs after Log conversion; see lut_create}, fromLog {curve (S-Log3, S-Log2, S-Log, Apple Log, V-Log, C-Log3, C-Log2, C-Log, N-Log, F-Log2, F-Log, LogC, LogC4, D-Log), gamut (S-Gamut3.Cine, S-Gamut3, V-Gamut, Cinema Gamut, Rec.2020, Rec.709, ARRI Wide Gamut 3/4, D-Gamut; default the curve's usual one)} (converts Log before other effects, automatic for named curves; add for untagged Log, or {enabled:false} to keep flat), blur {sigma}, sharpen {amount}, chromaKey {color (#RRGGBB of the screen, default #00B140), similarity (0.01–1, default 0.12), blend (edge softness 0–1, default 0.06), spill (0–1, default 1)} (makes a green or blue screen see-through, so put the background on an earlier video track). Audio: denoise {amount dB (default 12), noiseFloor dBFS (~6–10 dB above roomToneDbfs)}, deesser {intensity, max, frequency: each 0–1, never Hz}, declick {window, overlap, threshold}, pan {value -1..1}, reverb {mix, decay, delay ms}, expander {thresholdDb, rangeDb (default -12), ratio, attack ms, release ms}, eq {highpass, lowpass, bands [{frequency, gain, width}]}, compressor {thresholdDb, ratio, attack ms (default 20), release ms (default 250), makeupDb}, limiter {limitDb, attack ms, release ms}, loudnorm {i LUFS (default -14), tp dBTP (default -1), lra}, voiceCleanup {mix 0–1 (default 0.67)} (speech-model noise/room separation; put voiceCleanup on only when the editor asked for it, in their words or in a skill of theirs; never on your own initiative). Left out, a value takes its default; your skill says which.
+diff --git a/packages/render/src/graph.ts b/packages/render/src/graph.ts
+index a65a7d345..23059fe6a 100644
+--- a/packages/render/src/graph.ts
++++ b/packages/render/src/graph.ts
+@@ -19,6 +19,7 @@ import fs from "node:fs/promises";
+ import os from "node:os";
+ import path from "node:path";
+ import {
++  asHeard,
+   mediaSourceWindow,
+   pictureOrder,
+   parseColor,
+@@ -68,6 +69,7 @@ import {
+   clipPlacement,
+   endsAtCut,
+   fadeOutLead,
++  opacityFilters,
+   ffColor,
+   fillsFrames,
+   holdsFrame,
+@@ -311,6 +313,8 @@ async function writeFilterGraph(
+   project: Project, timeline: Timeline, range: TimeRange, opts: GraphOptions,
+   tmp: string, cleanup: () => Promise<void>,
+ ): Promise<FilterGraph> {
++  // A track's solo, level and pan, as its tracks' mutes, its clips' volume and a pan effect.
++  timeline = asHeard(timeline);
+   const settings = project.settings;
+   const hdrOutput = opts.outputHdr;
+   const overlayFormat = hdrOutput ? ":format=yuv420p10" : "";
+@@ -789,9 +793,7 @@ async function writeFilterGraph(
+       if (lead) chain.push(`setpts=PTS+round(${fnum(lead)}/TB)`, fade, `setpts=PTS-round(${fnum(lead)}/TB)`);
+       else chain.push(fade);
+     }
+-    if (clip.opacity < 1) chain.push(tenBit
+-      ? `lut=a='val*${fnum(clip.opacity)}'`
+-      : `format=rgba,colorchannelmixer=aa=${fnum(clip.opacity)},format=yuva420p`);
++    chain.push(...opacityFilters(clip, { tenBit }));
+     if (hdrOutput) chain.push(...convertTransfer(sourceHdr ?? "sdr", hdrOutput, true));
+     // Overlay shows a layer's last picture for one project frame, however long its source showed it, and of two
+     // pictures that land on one frame it shows the first. Filled, the layer has one picture on every frame: each
+@@ -894,7 +896,9 @@ async function writeFilterGraph(
+     // A colour clip has no keyframes. Fit and mask it once, leaving any motion at its join
+     // on the output clock. Shadows and time-varying track effects still need every frame.
+     const effects = trackEffects?.length ? effectFilters(trackEffects, "video", effectCtx) : [];
+-    const color = ffColor(clip.color, clip.opacity), convert = !hdrOutput && !neutral(color);
++    // Moving opacity is laid on every frame, timed from the clip's start, so the colour itself is opaque.
++    const fading = clip.opacityKeyframes?.some(key => key.opacity !== clip.opacityKeyframes![0]!.opacity) ?? false;
++    const color = ffColor(clip.color, fading ? 1 : clip.opacity * (clip.opacityKeyframes?.[0]?.opacity ?? 1)), convert = !hdrOutput && !neutral(color);
+     const once = !opts.singleFrame && p.vis * fps > 1 && (!identity || tf.mask || effects.length || convert) &&
+       !tf.base.shadow && staticOnStill(trackEffects ?? []);
+     // The overlay's window takes off what the extra frame is past the cut.
+@@ -909,6 +913,7 @@ async function writeFilterGraph(
+       ...(hdrOutput ? convertTransfer("sdr", hdrOutput, true) : []),
+     ];
+     if (once) chain.push(...repeatColor(length));
++    if (fading) chain.push(...opacityFilters(clip, { tenBit: false, clipTime: p.local0 }));
+     if (p.pos > 0) chain.push(`setpts=PTS+round(${fnum(p.pos)}/TB)`);
+     // A colour can be the picture a transition leaves: it fades, dips or moves on the output clock as footage does.
+     const moves = motionsOf(clip.id);
+diff --git a/packages/render/src/graphOptimize.ts b/packages/render/src/graphOptimize.ts
+index 42193d8ce..6370ee85e 100644
+--- a/packages/render/src/graphOptimize.ts
++++ b/packages/render/src/graphOptimize.ts
+@@ -3,7 +3,7 @@
+  * reads, and direct-picture pass-through eligibility.
+  */
+ import fs from "node:fs/promises";
+-import { Transform as TransformSchema, parseColor, sourceOffsetAt, timelineOffsetForSource } from "@scarlet/timeline";
++import { Transform as TransformSchema, parseColor, seeThrough, sourceOffsetAt, timelineOffsetForSource } from "@scarlet/timeline";
+ import type { Clip, Effect, MediaAsset, MediaClip, SourceWindow, Timeline, TimeRange } from "@scarlet/timeline";
+ import { effectKind, escapeFilterPath } from "./effects.js";
+ import { fnum } from "./exec.js";
+@@ -77,7 +77,7 @@ export async function adjacentPictureReads(
+  * just to check coverage. Its picture may already be entirely available from a preview copy. */
+ function coverScale(clip: Clip, p: Placement, trackEffects?: readonly Effect[]) {
+   if (clip.kind !== "media" && clip.kind !== "color") return;
+-  if (clip.opacity < 1 || clip.mask || (clip.blendMode && clip.blendMode !== "normal")) return;
++  if (seeThrough(clip) || clip.mask || (clip.blendMode && clip.blendMode !== "normal")) return;
+   if (trackEffects?.some(effect => effect.enabled !== false && effectKind(effect.type) !== "audio")) return;
+   if (clip.kind === "media") {
+     if (clip.keyframes?.length || clip.reverse || clip.freezeFrame || clip.speedKeyframes?.length) return;
+@@ -381,7 +381,7 @@ export async function collectCanvasCovers(
+ 
+ /** Check the layer before its transform. Each shortcut also checks the transform it supports. */
+ export function opaqueOriginal(clip: MediaClip, asset: MediaAsset, trackEffects?: readonly Effect[]): boolean {
+-  return asset.kind === "video" && asset.hasAlpha === false && clip.speed === 1 && clip.opacity === 1 &&
++  return asset.kind === "video" && asset.hasAlpha === false && clip.speed === 1 && !seeThrough(clip) &&
+     (!clip.blendMode || clip.blendMode === "normal") && !clip.reverse && !clip.freezeFrame && !clip.speedKeyframes?.length &&
+     !clip.keyframes?.length && !clip.videoFadeIn && !clip.videoFadeOut && !clip.mask &&
+     !clip.effects.some(e => e.enabled !== false && effectKind(e.type) !== "audio") &&
+diff --git a/packages/render/src/graphTransform.ts b/packages/render/src/graphTransform.ts
+index 49650f921..b095d1e3b 100644
+--- a/packages/render/src/graphTransform.ts
++++ b/packages/render/src/graphTransform.ts
+@@ -15,6 +15,7 @@ import {
+ import type {
+   Clip,
+   ClipMask,
++  ColorClip,
+   Effect,
+   KeyframeEase,
+   LayerShadow,
+@@ -84,11 +85,11 @@ export function fadeOutLead(fadeOut: number, clipDur: number): number {
+ /** Plain clips can run entirely in segment time after the input seek. Keeping
+  * their old clip origin would introduce two unnecessary PTS rounding steps. */
+ export function videoClockStart(
+-  clip: Pick<MediaClip, "keyframes" | "videoFadeIn" | "videoFadeOut" | "effects">,
++  clip: Pick<MediaClip, "keyframes" | "videoFadeIn" | "videoFadeOut" | "effects"> & Partial<Pick<MediaClip, "opacityKeyframes">>,
+   localStart: number,
+   extraEffects?: readonly { enabled?: boolean }[],
+ ): number {
+-  return clip.keyframes?.length || clip.videoFadeIn || clip.videoFadeOut ||
++  return clip.keyframes?.length || clip.opacityKeyframes?.length || clip.videoFadeIn || clip.videoFadeOut ||
+     clip.effects.some(effect => effect.enabled) || extraEffects?.some(effect => effect.enabled !== false)
+     ? localStart : 0;
+ }
+@@ -397,6 +398,23 @@ interface KeyPoint {
+   ease: KeyframeEase;
+ }
+ 
++/**
++ * Filters that give a picture with an alpha plane the clip's opacity, `T` seconds after `clipTime` of the clip has
++ * played: none when it is fully opaque throughout. Moving opacity is worked out for every frame (`geq`), so a clip
++ * whose keyframes all hold one value takes it as a still opacity.
++ */
++export function opacityFilters(clip: Pick<MediaClip | ColorClip, "opacity" | "opacityKeyframes">, opts: { tenBit: boolean; clipTime?: number }): string[] {
++  const keys = [...clip.opacityKeyframes ?? []].sort((a, b) => a.time - b.time);
++  const moving = keys.some(key => key.opacity !== keys[0]!.opacity);
++  if (!moving) {
++    const still = clip.opacity * (keys[0]?.opacity ?? 1);
++    if (still >= 1) return [];
++    return [opts.tenBit ? `lut=a='val*${fnum(still)}'` : `format=rgba,colorchannelmixer=aa=${fnum(still)},format=yuva420p`];
++  }
++  const at = keyframeExpr(keys.map(key => ({ time: key.time, value: clip.opacity * key.opacity, ease: key.ease })), opts.clipTime ? `(T+${fnum(opts.clipTime)})` : "T");
++  return [...opts.tenBit ? [] : ["format=yuva420p"], `geq=lum='p(X,Y)':a='alpha(X,Y)*(${at})'`];
++}
++
+ /**
+  * Piecewise expression in the placeholder time variable: `if(lt(T, t_i+1), seg_i, ...)`
+  * with the last value held after the final keyframe. A segment uses the ease
+diff --git a/packages/render/src/keyframedMotion.test.ts b/packages/render/src/keyframedMotion.test.ts
+index b7ab2171e..ea59152d9 100644
+--- a/packages/render/src/keyframedMotion.test.ts
++++ b/packages/render/src/keyframedMotion.test.ts
+@@ -6,6 +6,7 @@ import { createProject, makeMediaClip, type Timeline } from "@scarlet/timeline";
+ import { buildFilterGraph } from "./graph.js";
+ import { FFMPEG_BASE_ARGS, resolveFfmpeg, runCapture } from "./exec.js";
+ import { segmentKey } from "./segmentKey.js";
++import { probeMedia, probeToAssetFields } from "./probe.js";
+ 
+ let dir: string;
+ 
+@@ -243,3 +244,57 @@ describe("keyframed rotation, crop, animated masks, and custom easing (issue #80
+     expect(new Set([base, rot, crop, mask, linearZoom, expoZoom]).size).toBe(6);
+   });
+ });
++
++describe("opacity keyframes", () => {
++  /** Red over blue from 1 s to 3 s, fading in over its first second. */
++  const fadingIn = async (top: "red.png" | "red.mp4" | "card") => {
++    const project = createProject("OpacityTest", { width: 160, height: 160, fps: 10, aspect: "custom" });
++    project.media = [{ id: "b", kind: "image", name: "blue.png", path: "blue.png", width: 160, height: 160, hasAudio: false, hasAlpha: false }];
++    if (top === "red.png") project.media.push({ id: "r", kind: "image", name: "red.png", path: "red.png", width: 160, height: 160, hasAudio: false, hasAlpha: false });
++    if (top === "red.mp4") {
++      await runCapture(resolveFfmpeg(), [...FFMPEG_BASE_ARGS, "-y", "-f", "lavfi", "-i", "color=c=#ff0000:s=160x160:r=10:d=4",
++        "-c:v", "libx264", "-pix_fmt", "yuv420p", path.join(dir, "red.mp4")]);
++      project.media.push({ id: "r", kind: "video", name: "red.mp4", path: "red.mp4", ...probeToAssetFields(await probeMedia(path.join(dir, "red.mp4"))) });
++    }
++    const opacityKeyframes = [{ time: 0, opacity: 0, ease: "linear" as const }, { time: 1, opacity: 1, ease: "linear" as const }];
++    const clip = top === "card"
++      ? { id: "card", kind: "color" as const, timelineIn: 1, timelineOut: 3, color: "#ff0000", opacity: 1, enabled: true, opacityKeyframes }
++      : makeMediaClip("r", 0, 2, 1, { opacityKeyframes });
++    const timeline: Timeline = {
++      version: "v1", parent: null, projectId: project.id, name: "Main", background: "#000000", markers: [],
++      tracks: [
++        { id: "v0", kind: "video", name: "Bottom", muted: false, hidden: false, clips: [makeMediaClip("b", 0, 3, 0)] },
++        { id: "v1", kind: "video", name: "Top", muted: false, hidden: false, clips: [clip] },
++      ],
++    };
++    return { project, timeline };
++  };
++  const red = (rgb: Buffer, frame: number) => sampleRgb(rgb, 160, 160, frame, 80, 80)[0];
++
++  for (const top of ["red.png", "red.mp4", "card"] as const) {
++    it(`fades ${top} in from its own start, wherever the section begins`, async () => {
++      const { project, timeline } = await fadingIn(top);
++      const whole = await renderRgb(project, timeline, 1, 2.1);
++      expect(isBlue(sampleRgb(whole.rgb, 160, 160, 0, 80, 80))).toBe(true);
++      expect(red(whole.rgb, 5)).toBeGreaterThan(100);
++      expect(red(whole.rgb, 5)).toBeLessThan(155);
++      expect(isRed(sampleRgb(whole.rgb, 160, 160, 10, 80, 80))).toBe(true);
++      // A section that starts halfway through the fade picks it up there.
++      const later = await renderRgb(project, timeline, 1.5, 2.1);
++      expect(Math.abs(red(later.rgb, 0) - red(whole.rgb, 5))).toBeLessThan(8);
++      expect(red(later.rgb, 2)).toBeGreaterThan(red(later.rgb, 0) + 25);
++    });
++  }
++
++  it("give a different section key when they change", () => {
++    const project = createProject("OpacityKey", { width: 160, height: 160, fps: 10, aspect: "custom" });
++    project.media = [{ id: "r", kind: "image", name: "red.png", path: "red.png", width: 160, height: 160, hasAudio: false, hasAlpha: false }];
++    const timeline = (opacity: number): Timeline => ({
++      version: "v1", parent: null, projectId: project.id, name: "Main", background: "#000000", markers: [],
++      tracks: [{ id: "v0", kind: "video", name: "V", muted: false, hidden: false,
++        clips: [makeMediaClip("r", 0, 2, 0, { opacityKeyframes: [{ time: 1, opacity, ease: "linear" }] })] }],
++    });
++    const key = (opacity: number) => segmentKey(project, timeline(opacity), { start: 0, end: 2 }, { quality: "preview", height: 180 });
++    expect(key(0.5)).not.toBe(key(1));
++  });
++});
+diff --git a/packages/render/src/levels.test.ts b/packages/render/src/levels.test.ts
+index ff1154de7..5aa6efbea 100644
+--- a/packages/render/src/levels.test.ts
++++ b/packages/render/src/levels.test.ts
+@@ -207,6 +207,30 @@ describe("rendering moving levels and a cleaned voice", () => {
+     expect(rms(left.right, 0.1, 0.9)).toBeLessThan(-80);
+   });
+ 
++  it("plays a track at its level and pan, and only the soloed tracks while any is", async () => {
++    const tone = path.join(dir, "track.wav");
++    await runCapture(resolveFfmpeg(), ["-v", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:d=2", "-ac", "1", tone]);
++    const project = createProject("Track mix");
++    project.media.push({ id: "tone", kind: "audio", name: "track.wav", path: tone, duration: 2, hasAudio: true });
++    const one = emptyTimeline(project.id);
++    one.tracks[1]!.clips = [makeMediaClip("tone", 0, 2, 0)];
++    const level = rms((await renderedSides(project, one, 0, 1)).right, 0.1, 0.9);
++    // Half the level is 6 dB under it, on both sides.
++    const half = await renderedSides(project, { ...one, tracks: [one.tracks[0]!, { ...one.tracks[1]!, volume: 0.5 }] }, 0, 1);
++    expect(rms(half.left, 0.1, 0.9)).toBeCloseTo(level - 6.02, 1);
++    expect(rms(half.right, 0.1, 0.9)).toBeCloseTo(level - 6.02, 1);
++    // Panned halfway right, as the pan effect does: the left side 3 dB under the right.
++    const panned = await renderedSides(project, { ...one, tracks: [one.tracks[0]!, { ...one.tracks[1]!, pan: 0.5 }] }, 0, 1);
++    expect(rms(panned.right, 0.1, 0.9)).toBeCloseTo(level, 1);
++    expect(rms(panned.left, 0.1, 0.9)).toBeCloseTo(level - 3, 0);
++    // The same tone on a second track plays 6 dB louder; soloed, that track alone is heard.
++    const two = structuredClone(one);
++    two.tracks.push({ id: "a2", kind: "audio", name: "A2", muted: false, hidden: false, clips: [makeMediaClip("tone", 0, 2, 0, { volume: 0.25 })] });
++    expect(rms((await renderedSides(project, two, 0, 1)).right, 0.1, 0.9)).toBeCloseTo(level + 20 * Math.log10(1.25), 1);
++    two.tracks[2]!.solo = true;
++    expect(rms((await renderedSides(project, two, 0, 1)).right, 0.1, 0.9)).toBeCloseTo(level - 12.04, 1);
++  });
++
+   it("limits a sound without holding it back: no gap where a clip or a section starts, and none of its end lost", async () => {
+     const tone = path.join(dir, "limited.wav");
+     await runCapture(resolveFfmpeg(), ["-v", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:d=4", "-ac", "1", tone]);
+diff --git a/packages/render/src/masterSound.ts b/packages/render/src/masterSound.ts
+index 456afaca4..d071e8512 100644
+--- a/packages/render/src/masterSound.ts
++++ b/packages/render/src/masterSound.ts
+@@ -3,7 +3,7 @@
+  * from: which clips are heard, how far before a section its sound is mixed from, and what that sound depends on.
+  */
+ import { hash } from "node:crypto";
+-import { clipEnd, mediaSourceWindow, snapToFrame, stableStringify, timelineDuration } from "@scarlet/timeline";
++import { asHeard, clipEnd, mediaSourceWindow, snapToFrame, stableStringify, timelineDuration } from "@scarlet/timeline";
+ import type { Clip, Effect, MediaAsset, MediaClip, Project, Timeline, TimeRange, Track } from "@scarlet/timeline";
+ import { lostAtRampEnd, openedOnGap } from "./audioSeek.js";
+ import { NO_INDEX } from "./streamStart.js";
+@@ -61,9 +61,13 @@ export function hasLoudnessEffects(timeline: Pick<Timeline, "audioEffects" | "tr
+   return masterSoundEffects(timeline).some(isLoudnessEffect) || hasScopedLoudness(timeline, media);
+ }
+ 
+-/** Only what is heard: no captions, muted tracks, switched-off, held or silent clips, or files with no sound. */
++/**
++ * Only what is heard: no captions, muted tracks or those a solo leaves out, switched-off, held or silent clips, or files
++ * with no sound. A track's level and pan are its clips' volume and a pan effect (`asHeard`).
++ */
+ export function audibleTimeline(timeline: Timeline, media: Map<string, MediaAsset>): Timeline {
+-  return { ...timeline, tracks: timeline.tracks
++  const heard = asHeard(timeline);
++  return { ...heard, tracks: heard.tracks
+     .filter(track => track.kind !== "caption" && !track.muted)
+     .map(track => ({ ...track, clips: track.clips.filter(clip => isAudibleClip(clip, media)) })) };
+ }
+diff --git a/packages/render/src/nativePlan.ts b/packages/render/src/nativePlan.ts
+index bc15968ee..07a9c07a3 100644
+--- a/packages/render/src/nativePlan.ts
++++ b/packages/render/src/nativePlan.ts
+@@ -1,5 +1,5 @@
+ /** One picture plan shared by the Metal and Direct3D renderers. No audio, file encoding or cache policy here. */
+-import { mediaSourceWindow, parseColor, pictureOrder, planTransitions, snapToFrame, type BlendMode, type ClipMask, type ColorClip, type Effect, type MediaAsset, type MediaClip, type Project,
++import { mediaSourceWindow, opacityAt, parseColor, seeThrough, pictureOrder, planTransitions, snapToFrame, type BlendMode, type ClipMask, type ColorClip, type Effect, type MediaAsset, type MediaClip, type Project,
+   type TimeRange, type Timeline, type TransformKeyframe, type TransitionMotion } from "@scarlet/timeline";
+ import { resolveMediaFileAsync } from "./assetPath.js";
+ import { hasVisibleCaptions } from "./captionCues.js";
+@@ -403,7 +403,7 @@ export function gradedCameraCut(project: Project, timeline: Timeline, range: { s
+     for (const clip of track.clips) {
+       if (clip.enabled === false || !clipPlacement(clip, range, .5 / project.settings.sampleRate)) continue;
+       if (clip.kind !== "media" || plan.motions.get(clip.id)?.length || clip.transform || clip.keyframes?.length ||
+-          clip.mask || clip.opacity !== 1 || clip.videoFadeIn || clip.videoFadeOut || clip.reverse || clip.speedKeyframes?.length ||
++          clip.mask || seeThrough(clip) || clip.videoFadeIn || clip.videoFadeOut || clip.reverse || clip.speedKeyframes?.length ||
+           (clip.blendMode && clip.blendMode !== "normal")) return false;
+       const asset = assets.get(clip.mediaId);
+       const effects = [...clip.effects, ...track.effects ?? []].filter(changesPicture);
+@@ -487,6 +487,7 @@ export async function nativePlan(project: Project, timeline: Timeline, opts: Nat
+     const { r, g, b, alpha } = colorToRgba(clip.color, [-1, -1, -1]), opacity = alpha * clip.opacity;
+     const tf = resolveTransform({ id: clip.id, transform: clip.transform, mask: clip.mask });
+     if (opts.outputHdr || r < 0 || trackEffects?.some(changesPicture)) return "generated layer";
++    if (clip.opacityKeyframes?.length) return "opacity keyframes";
+     if (clip.blendMode && clip.blendMode !== "normal" && !nativeBlend(clip)) return "blend mode";
+     // Its own transparency is there before the border and the shadow are drawn, not after.
+     if (opacity < 1 && (tf.base.borderWidth || tf.base.shadow)) return "alpha styling";
+@@ -659,7 +660,7 @@ export async function nativePlan(project: Project, timeline: Timeline, opts: Nat
+         if (covered[i] || (shown && !given)) continue;
+         const elapsed = given ? given.n / fps : Math.max(0, i - shift) / fps;
+         const local = looped ? Math.max(0, start + i / fps - clip.timelineIn) : p.local0 + elapsed;
+-        let opacity = clip.opacity;
++        let opacity = opacityAt(clip, local);
+         if (given) opacity *= given.left;
+         else {
+           if (clip.videoFadeIn) opacity *= clamp(local / clip.videoFadeIn);
+diff --git a/packages/render/src/segmentKey.ts b/packages/render/src/segmentKey.ts
+index ba5899f65..4b6ca92cd 100644
+--- a/packages/render/src/segmentKey.ts
++++ b/packages/render/src/segmentKey.ts
+@@ -4,7 +4,7 @@
+ import { createHash } from "node:crypto";
+ import { statSync } from "node:fs";
+ import path from "node:path";
+-import { clipEnd, isBlankCaption, mediaSourceWindow, pictureOrder, previewPixelHeight, sha256, SOURCE_PREVIEW_SECONDS, stableStringify } from "@scarlet/timeline";
++import { asHeard, clipEnd, isBlankCaption, mediaSourceWindow, pictureOrder, previewPixelHeight, sha256, SOURCE_PREVIEW_SECONDS, stableStringify } from "@scarlet/timeline";
+ import type { Clip, MediaAsset, MediaClip, Project, Timeline, TimeRange, Track, TransitionPlan } from "@scarlet/timeline";
+ import { audioEffectDelay, effectKind, hasColorBalance, hasPixelSizedEffect, hasRevisedRegion, hasRevisedSound, lutName } from "./effects.js";
+ import { captionCues } from "./captionCues.js";
+@@ -232,7 +232,7 @@ function segmentClip(clip: Clip, range: TimeRange, media: Map<string, MediaAsset
+   const atCut = standing && endsAtCut(clip, tracks, settings.fps);
+   const short = standing && (placements.some(at => stopsShort(at, settings.fps, atCut, clip.kind === "color")) || (format.assembled && atCut && offGrid((p.pos + p.vis) * settings.fps)));
+   if (track.kind !== "audio" && !holdsFrame(p, settings.fps, (still || freeze) && !atCut) && !heard) return undefined;
+-  const { id: _id, label: _label, shot: _shot, timelineIn, ...rest } = clip;
++  const { id: _id, label: _label, shot: _shot, link: _link, timelineIn, ...rest } = clip;
+   // The colour of a border or a shadow filled the picture around a full-size clip that got smaller. Only the sections with
+   // such a clip are set apart from the ones cached then.
+   const size = outputSize(settings, format.quality, format.height, format.height);
+@@ -401,6 +401,8 @@ export function segmentKey(
+   media = new Map(project.media.map(asset => [asset.id, asset])),
+   legacyTransitions = false,
+ ): string {
++  // As the graph hears it: a track's solo, level and pan are its tracks' mutes, its clips' volume and a pan effect.
++  timeline = asHeard(timeline);
+   // As the graph draws it: transitions add layers around their joins and move the clips either side.
+   const transitions = planTransitions(timeline, media, project.settings.fps);
+   const format = typeof quality === "string" ? { quality } : quality;
+diff --git a/packages/timeline/src/adjustEdit.ts b/packages/timeline/src/adjustEdit.ts
+index 83aebf14f..46fddcaaa 100644
+--- a/packages/timeline/src/adjustEdit.ts
++++ b/packages/timeline/src/adjustEdit.ts
+@@ -629,6 +629,9 @@ export function adjustEdit(head: Timeline, range: TimeRange, nextRange: TimeRang
+         ...(clip.volumeKeyframes?.length && Math.abs(clipDeltaStart) > EPS && {
+           volumeKeyframes: clip.volumeKeyframes.map(k => ({ ...k, time: k.time - clipDeltaStart })),
+         }),
++        ...(clip.opacityKeyframes?.length && Math.abs(clipDeltaStart) > EPS && {
++          opacityKeyframes: clip.opacityKeyframes.map(k => ({ ...k, time: k.time - clipDeltaStart })),
++        }),
+         ...(clip.speedKeyframes?.length && Math.abs(clipDeltaStart) > EPS && {
+           speedKeyframes: clip.speedKeyframes.map(k => ({ ...k, time: k.time - clipDeltaStart })),
+         }),
+@@ -695,6 +698,7 @@ export function adjustEdit(head: Timeline, range: TimeRange, nextRange: TimeRang
+             ...(only.transitionIn && { transitionIn: only.transitionIn }),
+             ...(next.keyframes?.length && { keyframes: next.keyframes.map(k => ({ ...k, time: k.time + shiftNext })) }),
+             ...(next.volumeKeyframes?.length && { volumeKeyframes: next.volumeKeyframes.map(k => ({ ...k, time: k.time + shiftNext })) }),
++            ...(next.opacityKeyframes?.length && { opacityKeyframes: next.opacityKeyframes.map(k => ({ ...k, time: k.time + shiftNext })) }),
+           },
+         },
+       );
+@@ -763,6 +767,7 @@ export function adjustEdit(head: Timeline, range: TimeRange, nextRange: TimeRang
+           sourceIn: Math.max(0, nextAfterIn),
+           ...(next.keyframes?.length && Math.abs(nextDelta) > EPS && { keyframes: next.keyframes.map(k => ({ ...k, time: k.time - nextDelta })) }),
+           ...(next.volumeKeyframes?.length && Math.abs(nextDelta) > EPS && { volumeKeyframes: next.volumeKeyframes.map(k => ({ ...k, time: k.time - nextDelta })) }),
++          ...(next.opacityKeyframes?.length && Math.abs(nextDelta) > EPS && { opacityKeyframes: next.opacityKeyframes.map(k => ({ ...k, time: k.time - nextDelta })) }),
+         },
+       },
+     );
+diff --git a/packages/timeline/src/changedSpots.ts b/packages/timeline/src/changedSpots.ts
+index 7430cad32..eaae17eee 100644
+--- a/packages/timeline/src/changedSpots.ts
++++ b/packages/timeline/src/changedSpots.ts
+@@ -5,6 +5,7 @@ import { clipEnd, pictureOrder, JOIN_SLACK, meets, sourceAt, timelineDuration }
+ import { intervalCandidates } from "./intervals.js";
+ import { stableStringify } from "./ids.js";
+ import { REBASE_EPS, roundedTime, sameFrame, sameTracks, sourceTimeMap, type TimeMap } from "./timeMap.js";
++import { asHeard } from "./trackMix.js";
+ 
+ function indexTracks(tl: Timeline) {
+   return tl.tracks.map(track => ({ track, candidates: intervalCandidates(pictureOrder(track.clips), c => c.timelineIn, clipEnd) }));
+@@ -75,7 +76,8 @@ function indexedLayers(timeline: Timeline) {
+       if (key !== undefined) return key;
+       if (c.kind === "media") {
+         // A transition changes the picture only around its join; `transitionAt` samples it there.
+-        const { id, pictureLayer, timelineIn, sourceIn, sourceOut, label, audioFadeIn, audioFadeOut, videoFadeIn, videoFadeOut, transitionIn, splitEdit, ...rest } = c;
++        // A link says what edits move together, not what plays.
++        const { id, pictureLayer, timelineIn, sourceIn, sourceOut, label, link, audioFadeIn, audioFadeOut, videoFadeIn, videoFadeOut, transitionIn, splitEdit, ...rest } = c;
+         // Splitting a clip shifts its local keyframe times while retaining the
+         // same animation at each source frame.
+         const onSource = <K extends { time: number }>(keys: K[]) => keys.map(k => ({
+@@ -87,6 +89,7 @@ function indexedLayers(timeline: Timeline) {
+           ...(rest.keyframes?.length && { keyframes: onSource(rest.keyframes) }),
+           ...(rest.volumeKeyframes?.length && { volumeKeyframes: onSource(rest.volumeKeyframes) }),
+           ...(rest.speedKeyframes?.length && { speedKeyframes: onSource(rest.speedKeyframes) }),
++          ...(rest.opacityKeyframes?.length && { opacityKeyframes: onSource(rest.opacityKeyframes) }),
+           ...(trackEffects && { trackEffects }),
+         });
+       } else if (c.kind === "caption") {
+@@ -97,7 +100,9 @@ function indexedLayers(timeline: Timeline) {
+         })) : undefined;
+         key = `${track.id}|c|${c.text}|${captionStyle}|${stableStringify({ style: c.style ?? {}, words })}`;
+       } else {
+-        key = `${track.id}|k|${c.color}|${stableStringify({ transform: c.transform, mask: c.mask, opacity: c.opacity, blendMode: c.blendMode, ...(trackEffects && { trackEffects }) })}`;
++        // A colour has no footage to time its keyframes by: they are where they play on the timeline.
++        const opacityKeyframes = c.opacityKeyframes?.map(k => ({ ...k, time: roundedTime(c.timelineIn + k.time) }));
++        key = `${track.id}|k|${c.color}|${stableStringify({ transform: c.transform, mask: c.mask, opacity: c.opacity, blendMode: c.blendMode, ...(opacityKeyframes && { opacityKeyframes }), ...(trackEffects && { trackEffects }) })}`;
+       }
+       keys.set(c, key);
+       return key;
+@@ -193,8 +198,9 @@ export function changedSpots(before: Timeline, after: Timeline, opts: { gap?: nu
+   const identity: TimeMap = t => t;
+   const toBefore = identicalTracks || opts.fixedClock ? identity : sourceTimeMap(after, before, fps);
+   const toAfter = identicalTracks || opts.fixedClock ? identity : sourceTimeMap(before, after, fps);
+-  const tracksBefore = indexedLayers(before);
+-  const tracksAfter = indexedLayers(after);
++  // Solo, level and pan change what is heard as the renderer hears them (`asHeard`).
++  const tracksBefore = indexedLayers(asHeard(before));
++  const tracksAfter = indexedLayers(asHeard(after));
+   const durA = timelineDuration(after);
+   const durB = timelineDuration(before);
+   // Both sides of a join: footage put back between them starts where the shot before it ends.
+diff --git a/packages/timeline/src/index.ts b/packages/timeline/src/index.ts
+index d29710b1b..a3ed517c8 100644
+--- a/packages/timeline/src/index.ts
++++ b/packages/timeline/src/index.ts
+@@ -14,6 +14,10 @@ export * from "./ids.js";
+ export { readBeside } from "./readBeside.js";
+ export { isSettled, reading, readingBetween, settle, shareUnchanged } from "./settled.js";
+ export * from "./ops.js";
++export { playsInto, slideNeighbours, withHeadAt, withTailAt } from "./trimOps.js";
++export { asHeard, trackHeard } from "./trackMix.js";
++export { linkedPartners } from "./links.js";
++export { opacityAt, seeThrough } from "./keyedValues.js";
+ export * from "./transitions.js";
+ export * from "./diff.js";
+ export * from "./rebase.js";
+diff --git a/packages/timeline/src/keyedValues.ts b/packages/timeline/src/keyedValues.ts
+new file mode 100644
+index 000000000..b63bef967
+--- /dev/null
++++ b/packages/timeline/src/keyedValues.ts
+@@ -0,0 +1,22 @@
++import type { ColorClip, MediaClip } from "./timelineSchema.js";
++import { eased } from "./easing.js";
++import { firstIndexBy } from "./intervals.js";
++
++/**
++ * A clip's opacity `time` seconds from its start: its `opacity`, times its keyframes' there. Before the first keyframe
++ * it is the first's, after the last the last's, and between two it moves as the earlier one's ease says.
++ */
++export function opacityAt(clip: Pick<MediaClip | ColorClip, "opacity" | "opacityKeyframes">, time: number): number {
++  const keys = clip.opacityKeyframes;
++  if (!keys?.length) return clip.opacity;
++  const sorted = [...keys].sort((a, b) => a.time - b.time);
++  if (time <= sorted[0]!.time) return clip.opacity * sorted[0]!.opacity;
++  const i = firstIndexBy(sorted, key => key.time > time);
++  if (i === sorted.length) return clip.opacity * sorted.at(-1)!.opacity;
++  const a = sorted[i - 1]!, b = sorted[i]!;
++  return clip.opacity * (a.opacity + (b.opacity - a.opacity) * eased(a.ease, (time - a.time) / (b.time - a.time)));
++}
++
++/** A clip that is less than fully opaque somewhere, by its opacity or its keyframes. */
++export const seeThrough = (clip: Pick<MediaClip | ColorClip, "opacity" | "opacityKeyframes">) =>
++  clip.opacity < 1 || !!clip.opacityKeyframes?.some(key => key.opacity < 1);
+diff --git a/packages/timeline/src/links.test.ts b/packages/timeline/src/links.test.ts
+new file mode 100644
+index 000000000..d95d07ee9
+--- /dev/null
++++ b/packages/timeline/src/links.test.ts
+@@ -0,0 +1,98 @@
++import { describe, expect, it } from "vitest";
++import {
++  applyOp, applyOps, Clip, clipEnd, diffTimelines, emptyTimeline, findClip, linkedPartners, makeMediaClip, replayOps,
++  type MediaClip, type Timeline,
++} from "./index.js";
++
++/**
++ * V1 holds the camera picture a (cam 0–10 at 0) and b (cam 30–40 at 10); A1 holds the recorder's sound for each, linked
++ * to it, from another file that started 2 s earlier (rec 2–12 and 32–42); A2 holds music (0–20), linked to nothing.
++ */
++function synced(): Timeline {
++  const tl = emptyTimeline("project");
++  tl.tracks[0]!.clips = [makeMediaClip("cam", 0, 10, 0, { id: "a", link: "la", volume: 0 }), makeMediaClip("cam", 30, 40, 10, { id: "b", link: "lb", volume: 0 })];
++  tl.tracks[1]!.clips = [makeMediaClip("rec", 2, 12, 0, { id: "a-snd", link: "la" }), makeMediaClip("rec", 32, 42, 10, { id: "b-snd", link: "lb" })];
++  tl.tracks.push({ id: "a2", kind: "audio", name: "A2", muted: false, hidden: false, clips: [makeMediaClip("music", 0, 20, 0, { id: "music" })] });
++  return tl;
++}
++const span = (tl: Timeline, id: string) => {
++  const c = findClip(tl, id) as MediaClip;
++  return [c.timelineIn, clipEnd(c), c.sourceIn, c.sourceOut];
++};
++/** The camera and recorder sources a moment of the picture plays, which stay 2 s apart while the two are in sync. */
++const inSync = (tl: Timeline, picture: string, sound: string) => {
++  const p = findClip(tl, picture) as MediaClip, s = findClip(tl, sound) as MediaClip;
++  return p.timelineIn === s.timelineIn && clipEnd(p) === clipEnd(s) && s.sourceIn - p.sourceIn === 2;
++};
++
++describe("linked clips", () => {
++  it("takes a link on any clip and finds each one's partner on the other tracks", () => {
++    expect(Clip.parse({ ...makeMediaClip("cam", 0, 1, 0, { id: "x" }), link: "l1" }).link).toBe("l1");
++    const tl = synced();
++    expect(linkedPartners(tl, findClip(tl, "a")!).map(p => p.clip.id)).toEqual(["a-snd"]);
++    expect(linkedPartners(tl, findClip(tl, "music")!)).toEqual([]);
++  });
++
++  it("moves, slips, slides and removes the sound with its picture", () => {
++    const moved = applyOp(synced(), { op: "moveClip", clipId: "b", timelineIn: 12 });
++    expect(span(moved, "b-snd")).toEqual([12, 22, 32, 42]);
++    const slipped = applyOp(synced(), { op: "slipClip", clipId: "a-snd", delta: 1 });
++    expect(span(slipped, "a")).toEqual([0, 10, 1, 11]);
++    expect(inSync(slipped, "a", "a-snd")).toBe(true);
++    const slid = applyOp(synced(), { op: "slideClip", clipId: "b", delta: -1 });
++    expect(span(slid, "b-snd")).toEqual([9, 19, 32, 42]);
++    expect(inSync(slid, "a", "a-snd")).toBe(true);
++    const removed = applyOp(synced(), { op: "removeClip", clipId: "a" });
++    expect(findClip(removed, "a-snd")).toBeUndefined();
++    expect(findClip(removed, "music")).toBeDefined();
++  });
++
++  it("rolls the sound's own cut with the picture's", () => {
++    const rolled = applyOp(synced(), { op: "rollEdit", leftClipId: "a", rightClipId: "b", delta: 1 });
++    expect(inSync(rolled, "a", "a-snd")).toBe(true);
++    expect(inSync(rolled, "b", "b-snd")).toBe(true);
++    expect(span(rolled, "b-snd")).toEqual([11, 20, 33, 42]);
++  });
++
++  it("splits the sound where the picture splits, pairing the pieces, with ids the edit can be replayed to", () => {
++    const split = applyOps(synced(), [
++      { op: "splitClip", clipId: "a", at: 4, newClipId: "a2" },
++      { op: "moveClip", clipId: "a2", timelineIn: 30 },
++    ]);
++    expect(span(split, "a-snd")).toEqual([0, 4, 2, 6]);
++    expect(span(split, "a2-a-snd")).toEqual([30, 36, 6, 12]);
++    expect(span(split, "a")).toEqual([0, 4, 0, 4]);
++  });
++
++  it("ripple-trims and extends the sound with the picture, and keeps it when the ripple names only the picture's track", () => {
++    const shorter = applyOp(synced(), { op: "rippleTrim", clipId: "a", edge: "tail", delta: -2, trackIds: ["v1"] });
++    expect(inSync(shorter, "a", "a-snd")).toBe(true);
++    expect(inSync(shorter, "b", "b-snd")).toBe(true);
++    expect(span(shorter, "music")).toEqual([0, 20, 0, 20]);
++    const longer = applyOp(synced(), { op: "rippleTrim", clipId: "b", edge: "head", delta: -1 });
++    expect(span(longer, "b")).toEqual([10, 21, 29, 40]);
++    expect(inSync(longer, "b", "b-snd")).toBe(true);
++    const cut = applyOp(synced(), { op: "rippleDelete", start: 3, end: 5, trackIds: ["v1"] });
++    expect(inSync(cut, "b", "b-snd")).toBe(true);
++    expect(span(cut, "music")).toEqual([0, 20, 0, 20]);
++  });
++
++  it("leaves clips that share no link alone, and an edit to one linked clip by updateClip to that clip", () => {
++    const tl = synced();
++    const patched = applyOp(tl, { op: "updateClip", clipId: "a", patch: { opacity: 0.5 } });
++    expect(findClip(patched, "a-snd")).toEqual(findClip(tl, "a-snd"));
++    const unlinked = applyOps(tl, [{ op: "updateClip", clipId: "a", patch: { link: null } }, { op: "moveClip", clipId: "a", timelineIn: 30 }]);
++    expect(span(unlinked, "a-snd")).toEqual([0, 10, 2, 12]);
++  });
++
++  it("carries a linked move onto a cut that moved since, and says the link changed in a diff without marking a changed stretch", () => {
++    const base = synced();
++    const head = applyOp(base, { op: "rippleDelete", start: 1, end: 2 });
++    const moved = replayOps(base, [{ op: "slipClip", clipId: "b", delta: 1 }], head);
++    expect(inSync(moved, "b", "b-snd")).toBe(true);
++    const linked = applyOp(base, { op: "updateClip", clipId: "music", patch: { link: "lm" } });
++    const diff = diffTimelines(base, linked);
++    expect(diff.clips).toMatchObject([{ type: "modified", fields: ["link"] }]);
++    expect(diff.ranges).toEqual([]);
++  });
++});
+diff --git a/packages/timeline/src/links.ts b/packages/timeline/src/links.ts
+new file mode 100644
+index 000000000..000f27d5e
+--- /dev/null
++++ b/packages/timeline/src/links.ts
+@@ -0,0 +1,133 @@
++/**
++ * Linked clips: one shot on several tracks, such as a picture and the sound recorded with it on an audio track, that
++ * clip edits keep together. Clips share a `link` id; a clip's partner on another track is the clip there with the same
++ * id that plays alongside it the longest, so the pieces a cut leaves on every track pair up again by themselves.
++ */
++import type { Clip, Timeline, Track } from "./timelineSchema.js";
++import { clipEnd, findClipLocation, meets } from "./time.js";
++import { MEET, shiftClip, sortClips, type PieceId, type TimelineOp } from "./ops.js";
++import { playsInto, withHeadAt, withTailAt } from "./trimOps.js";
++
++/** The clips linked to `clip`: on each other track, the one with its link that plays alongside it the longest. */
++export function linkedPartners(tl: Timeline, clip: Clip): Array<{ track: Track; clip: Clip }> {
++  if (!clip.link) return [];
++  const out: Array<{ track: Track; clip: Clip }> = [];
++  for (const track of tl.tracks) {
++    let best: Clip | undefined, most = MEET;
++    for (const other of track.clips) {
++      if (other === clip || other.link !== clip.link) continue;
++      const together = Math.min(clipEnd(clip), clipEnd(other)) - Math.max(clip.timelineIn, other.timelineIn);
++      if (together > most) [best, most] = [other, together];
++    }
++    if (best && !track.clips.includes(clip)) out.push({ track, clip: best });
++  }
++  return out;
++}
++
++const hasLinks = (tl: Timeline) => tl.tracks.some(track => track.clips.some(clip => clip.link));
++
++/** The tracks a ripple on `trackIds` must take along: those of the partners of every clip it cuts or moves on them. */
++function withPartnerTracks(tl: Timeline, trackIds: readonly string[], from: number): string[] {
++  const ids = new Set(trackIds);
++  for (const track of tl.tracks) {
++    if (!trackIds.includes(track.id)) continue;
++    for (const clip of track.clips) {
++      if (clipEnd(clip) <= from + MEET) continue;
++      for (const partner of linkedPartners(tl, clip)) ids.add(partner.track.id);
++    }
++  }
++  return [...ids];
++}
++
++function put(tl: Timeline, id: string, next: (clip: Clip) => Clip) {
++  const found = findClipLocation(tl, id);
++  if (!found) return;
++  found.track.clips[found.index] = next(found.clip);
++  sortClips(found.track);
++}
++
++/**
++ * Apply `op` with the clips linked to the one it names: a move, a slip or a slide moves them the same, a removal removes
++ * them, a split splits them at the same time, a roll rolls their own cut where they have one, and a ripple that names
++ * tracks takes their tracks along, so no linked clip goes out of sync. `apply` runs one op on the timeline as it is.
++ */
++export function applyLinked(tl: Timeline, op: TimelineOp, splitId: PieceId, apply: (step: TimelineOp) => Timeline): Timeline {
++  if (!hasLinks(tl)) return apply(op);
++  const partnersOf = (id: string) => {
++    const found = findClipLocation(tl, id);
++    return found ? linkedPartners(tl, found.clip).map(p => p.clip) : [];
++  };
++  switch (op.op) {
++    case "moveClip": {
++      const found = findClipLocation(tl, op.clipId);
++      const partners = partnersOf(op.clipId);
++      apply(op);
++      if (found) for (const p of partners) put(tl, p.id, c => shiftClip(c, op.timelineIn - found.clip.timelineIn));
++      return tl;
++    }
++    case "removeClip": {
++      const partners = partnersOf(op.clipId);
++      apply(op);
++      for (const p of partners) {
++        const at = findClipLocation(tl, p.id);
++        if (at) at.track.clips.splice(at.index, 1);
++      }
++      return tl;
++    }
++    case "splitClip": {
++      const partners = partnersOf(op.clipId).filter(p => p.timelineIn < op.at - MEET && clipEnd(p) > op.at + MEET);
++      apply(op);
++      // A piece named by the split names its partners' pieces after it, so the edit can be replayed to the same ids.
++      for (const p of partners) apply({ op: "splitClip", clipId: p.id, at: op.at, newClipId: op.newClipId ? `${op.newClipId}-${p.id}` : splitId(p, op) });
++      return tl;
++    }
++    case "slipClip": {
++      const found = findClipLocation(tl, op.clipId);
++      const partners = partnersOf(op.clipId);
++      apply(op);
++      const speed = found?.clip.kind === "media" ? found.clip.speed : 1;
++      // The same moment later in each: a partner at another speed slips by its own footage for that time.
++      for (const p of partners) if (p.kind === "media") apply({ op: "slipClip", clipId: p.id, delta: op.delta / speed * p.speed });
++      return tl;
++    }
++    case "slideClip": {
++      const partners = partnersOf(op.clipId);
++      apply(op);
++      for (const p of partners) apply({ op: "slideClip", clipId: p.id, delta: op.delta });
++      return tl;
++    }
++    case "rollEdit": {
++      const left = partnersOf(op.leftClipId), right = partnersOf(op.rightClipId);
++      const pairs = left.flatMap(l => right.filter(r => r !== l && playsInto(l, r)).map(r => [l, r] as const));
++      apply(op);
++      for (const [l, r] of pairs) apply({ op: "rollEdit", leftClipId: l.id, rightClipId: r.id, delta: op.delta });
++      return tl;
++    }
++    case "rippleTrim": {
++      const found = findClipLocation(tl, op.clipId);
++      if (!found) return apply(op);
++      const { clip } = found;
++      const edge = op.edge === "head" ? clip.timelineIn : clipEnd(clip);
++      const edgeOf = (c: Clip) => op.edge === "head" ? c.timelineIn : clipEnd(c);
++      // The partners that end (or start) with it get the footage it gets; a shorter clip's ripple cuts theirs already.
++      const longer = op.edge === "tail" ? op.delta > 0 : op.delta < 0;
++      const along = longer ? partnersOf(op.clipId).filter(p => meets(edgeOf(p), edge)) : [];
++      // The ripple reaches back to where the clip's new end is, or to its start.
++      const from = op.edge === "tail" ? edge + Math.min(0, op.delta) : clip.timelineIn;
++      apply(op.trackIds ? { ...op, trackIds: withPartnerTracks(tl, op.trackIds, from) } : op);
++      for (const p of along) {
++        if (op.edge === "tail") put(tl, p.id, c => withTailAt(c, clipEnd(c) + op.delta));
++        else put(tl, p.id, c => withHeadAt(c, c.timelineIn + op.delta));
++      }
++      return tl;
++    }
++    case "rippleDelete":
++      return apply(op.trackIds ? { ...op, trackIds: withPartnerTracks(tl, op.trackIds, op.start) } : op);
++    case "rippleInsertGap":
++      return apply(op.trackIds ? { ...op, trackIds: withPartnerTracks(tl, op.trackIds, op.at) } : op);
++    case "insertClip":
++      return apply(op.trackIds ? { ...op, trackIds: withPartnerTracks(tl, op.trackIds, op.clip.timelineIn) } : op);
++    default:
++      return apply(op);
++  }
++}
+diff --git a/packages/timeline/src/opacityKeyframes.test.ts b/packages/timeline/src/opacityKeyframes.test.ts
+new file mode 100644
+index 000000000..81b39f23c
+--- /dev/null
++++ b/packages/timeline/src/opacityKeyframes.test.ts
+@@ -0,0 +1,56 @@
++import { describe, expect, it } from "vitest";
++import {
++  Clip, applyOp, changedSpots, emptyTimeline, findClip, makeMediaClip, opacityAt, replayOps, seeThrough,
++  type ColorClip, type MediaClip, type Timeline,
++} from "./index.js";
++
++/** A picture (cam 0–10 at 0) that fades in over its first 2 s, and a colour card (10–14) that fades out over its last 2. */
++function fading(): Timeline {
++  const tl = emptyTimeline("project");
++  tl.tracks[0]!.clips = [
++    makeMediaClip("cam", 0, 10, 0, { id: "a", opacityKeyframes: [{ time: 0, opacity: 0, ease: "linear" }, { time: 2, opacity: 1, ease: "linear" }] }),
++    Clip.parse({ id: "card", kind: "color", timelineIn: 10, timelineOut: 14, color: "#ffffff",
++      opacityKeyframes: [{ time: 2, opacity: 1 }, { time: 4, opacity: 0 }] }),
++  ];
++  return tl;
++}
++const keys = (tl: Timeline, id: string) => (findClip(tl, id) as MediaClip | ColorClip).opacityKeyframes?.map(k => [k.time, k.opacity]);
++
++describe("opacity keyframes", () => {
++  it("are kept on a picture and a colour, and give the opacity at each moment", () => {
++    const tl = fading();
++    const a = findClip(tl, "a") as MediaClip, card = findClip(tl, "card") as ColorClip;
++    expect(keys(tl, "card")).toEqual([[2, 1], [4, 0]]);
++    expect([opacityAt(a, -1), opacityAt(a, 0.5), opacityAt(a, 2), opacityAt(a, 9)]).toEqual([0, 0.25, 1, 1]);
++    expect(opacityAt({ ...card, opacity: 0.5 }, 3)).toBe(0.25);
++    expect(seeThrough(a)).toBe(true);
++    expect(seeThrough({ opacity: 1, opacityKeyframes: [{ time: 0, opacity: 1, ease: "linear" }] })).toBe(false);
++  });
++
++  it("stay on the moment they were on when a clip is split or its start is trimmed", () => {
++    const split = applyOp(fading(), { op: "splitClip", clipId: "a", at: 1, newClipId: "a2" });
++    expect(keys(split, "a2")).toEqual([[-1, 0], [1, 1]]);
++    expect(opacityAt(findClip(split, "a2") as MediaClip, 0)).toBe(0.5);
++    const card = applyOp(fading(), { op: "splitClip", clipId: "card", at: 13, newClipId: "card2" });
++    expect(keys(card, "card2")).toEqual([[-1, 1], [1, 0]]);
++    const trimmed = applyOp(fading(), { op: "rippleTrim", clipId: "a", edge: "head", delta: 1 });
++    expect(keys(trimmed, "a")).toEqual([[-1, 0], [1, 1]]);
++  });
++
++  it("are taken away by updateClip with null, and a change to them is a changed stretch", () => {
++    const cleared = applyOp(fading(), { op: "updateClip", clipId: "a", patch: { opacityKeyframes: null } });
++    expect(keys(cleared, "a")).toBeUndefined();
++    expect(changedSpots(fading(), cleared).map(s => [s.after.start, s.after.end])).toEqual([[0, 10]]);
++    const card = applyOp(fading(), { op: "updateClip", clipId: "card", patch: { opacityKeyframes: [{ time: 1, opacity: 0, ease: "linear" }] } });
++    expect(changedSpots(fading(), card).map(s => [s.after.start, s.after.end])).toEqual([[10, 14]]);
++  });
++
++  it("rebase with the clip onto a version that moved it", () => {
++    const base = fading();
++    const theirs = applyOp(base, { op: "rippleInsertGap", at: 0, duration: 5 });
++    const ops = [{ op: "updateClip" as const, clipId: "a", patch: { opacityKeyframes: [{ time: 1, opacity: 0.5, ease: "linear" as const }] } }];
++    const merged = replayOps(base, ops, theirs);
++    expect(keys(merged, "a")).toEqual([[1, 0.5]]);
++    expect((findClip(merged, "a") as MediaClip).timelineIn).toBe(5);
++  });
++});
+diff --git a/packages/timeline/src/ops.ts b/packages/timeline/src/ops.ts
+index 87a5fe6c4..cc3f8f5e9 100644
+--- a/packages/timeline/src/ops.ts
++++ b/packages/timeline/src/ops.ts
+@@ -5,16 +5,19 @@
+ import { z } from "zod/v3";
+ import { Seconds, Id, RenderColor } from "./schemaBase.js";
+ import { duplicateClipId, WritableTimeline, Clip, Effect, Marker, Track, Timeline, CaptionStyle } from "./timelineSchema.js";
+-import type { CaptionClip, CaptionWord } from "./timelineSchema.js";
++import type { CaptionClip, CaptionWord, ColorClip, MediaClip } from "./timelineSchema.js";
+ import { captionTextFor, isBlankCaption } from "./captions.js";
+ import { newId, sameJson } from "./ids.js";
+ import { firstIndexBy } from "./intervals.js";
+ import { clipEnd, descendingCuts, findClipLocation, pictureOrder, sourceAt } from "./time.js";
++import { applyEditOp } from "./trimOps.js";
++import { brokenLock, lockedTracks } from "./trackMix.js";
++import { applyLinked } from "./links.js";
+ 
+ /** Two times this close are the same instant: far under a sample, far over floating-point error. */
+-const MEET = 1e-9;
++export const MEET = 1e-9;
+ /** A piece of a clip shorter than this is never wanted: a time this near a clip's edge means the edge. */
+-const SLIVER = 0.001;
++export const SLIVER = 0.001;
+ /**
+  * How far a centered audio crossfade's overlap can drift from its stored fade durations and still be recognized as
+  * that crossfade: well under a frame at any rate, matching `TOUCHING_SECONDS` in `joinCrossfade.ts` so sub-millisecond
+@@ -120,10 +123,71 @@ export const SetTimelineOp = z.object({
+   }),
+ });
+ 
++/**
++ * Roll the cut between two clips that play one after the other on a track: the earlier one's end and the later one's
++ * start move `delta` seconds together (later when positive), so the cut changes place and nothing else moves. Each clip
++ * needs the footage to reach its new edge.
++ */
++export const RollEditOp = z.object({
++  op: z.literal("rollEdit"),
++  leftClipId: Id,
++  rightClipId: Id,
++  delta: z.number().finite(),
++});
++
++/** Slip a media clip: it plays footage `delta` source seconds later (earlier when negative), in the same place and length. */
++export const SlipClipOp = z.object({
++  op: z.literal("slipClip"),
++  clipId: Id,
++  delta: z.number().finite(),
++});
++
++/**
++ * Slide a clip `delta` seconds along its track with its footage as it is. The clip that plays into it ends that much
++ * later (or earlier) and the one it plays into starts that much later (or earlier), so nothing else moves. Without such
++ * a neighbour the clip moves into the gap on that side, which must be free.
++ */
++export const SlideClipOp = z.object({
++  op: z.literal("slideClip"),
++  clipId: Id,
++  delta: z.number().finite(),
++});
++
++/**
++ * Trim one edge of a clip and ripple: its `edge` moves `delta` seconds (later when positive) and everything after it
++ * closes up or makes room, on every track or the listed `trackIds` (which must include the clip's). A shorter clip takes
++ * that stretch out of the other tracks too, as rippleDelete does; a longer one opens a gap in them, as rippleInsertGap
++ * does. A head trim keeps the clip starting where it did.
++ */
++export const RippleTrimOp = z.object({
++  op: z.literal("rippleTrim"),
++  clipId: Id,
++  edge: z.enum(["head", "tail"]),
++  delta: z.number().finite(),
++  trackIds: z.array(Id).optional(),
++});
++
++/** Three-point insert: open a gap the clip's length at its `timelineIn` on every track (or `trackIds`) and lay it there. */
++export const InsertClipOp = z.object({
++  op: z.literal("insertClip"),
++  trackId: Id,
++  clip: Clip,
++  trackIds: z.array(Id).optional(),
++});
++
++/** Three-point overwrite: lay the clip on its track over whatever plays there, which is trimmed or split around it. */
++export const OverwriteClipOp = z.object({
++  op: z.literal("overwriteClip"),
++  trackId: Id,
++  clip: Clip,
++});
++
+ /** The ops that put no clip at a time of its own, so a proposal takes them as they are stored. */
+ const otherOps = [RemoveClipOp, UpdateClipOp, SplitClipOp, RippleDeleteOp, RippleInsertGapOp, AddTrackOp, RemoveTrackOp,
+   UpdateTrackOp, AddMarkerOp, RemoveMarkerOp, UpdateMarkerOp, SetTimelineOp] as const;
+-export const TimelineOp = z.discriminatedUnion("op", [AddClipOp, MoveClipOp, ...otherOps]);
++/** The trim family and three-point edits (`trimOps.ts`), stored as asked so a rebase carries them as one edit. */
++const editOps = [RollEditOp, SlipClipOp, SlideClipOp, RippleTrimOp, InsertClipOp, OverwriteClipOp] as const;
++export const TimelineOp = z.discriminatedUnion("op", [AddClipOp, MoveClipOp, ...otherOps, ...editOps]);
+ export type TimelineOp = z.infer<typeof TimelineOp>;
+ 
+ /**
+@@ -200,7 +264,7 @@ const onWord = { atWord: AtWord.optional() };
+ 
+ /** What an edit may be proposed as: the stored ops, and the steps Scarlet expands into them. */
+ export const ProposedOp = z.discriminatedUnion("op", [AddClipOp.extend(onWord), MoveClipOp.extend(onWord), ...otherOps,
+-  SplitJoinOp, DuckUnderSpeechOp, RestoreCutOp, AdjustCutOp]);
++  ...editOps, SplitJoinOp, DuckUnderSpeechOp, RestoreCutOp, AdjustCutOp]);
+ export type ProposedOp = z.infer<typeof ProposedOp>;
+ export const ProposeOp = ProposedOp;
+ export type ProposeOp = ProposedOp;
+@@ -215,7 +279,7 @@ export class OpError extends Error {
+   }
+ }
+ 
+-function sortClips(track: Track) {
++export function sortClips(track: Track) {
+   track.clips.sort((a, b) => a.timelineIn - b.timelineIn);
+ }
+ 
+@@ -263,7 +327,9 @@ export function applyOps(timeline: Timeline, ops: TimelineOp[]): Timeline {
+ export function replayOnCopy(timeline: Timeline, ops: TimelineOp[], splitId = freshClipId): Timeline {
+   let tl = structuredClone(timeline);
+   if (ops.length > 1 && descendingCuts(ops)) {
++    const held = lockedTracks(tl);
+     applyDescendingCuts(tl, ops, splitId);
++    if (held) keepLocks(held, tl, ops[0]!);
+     return tl;
+   }
+   // Effect parameters can contain arbitrary nested data shared by multiple ops.
+@@ -287,13 +353,13 @@ export function applyOpInPlace(draft: Timeline, op: TimelineOp, splitId?: () =>
+ 
+ type Removal = Extract<TimelineOp, { op: "rippleDelete" }>;
+ /** The id of the later piece of a clip, where the op that divides it doesn't name one. */
+-type PieceId = (clip: Clip, op: TimelineOp) => string;
++export type PieceId = (clip: Clip, op: TimelineOp) => string;
+ const freshClipId: PieceId = () => newId("clip");
+ 
+ /** The two surviving pieces, still on the original clock. Meeting edges can
+  * differ in the thirteenth decimal after several ripples. A caption stays up
+  * past its last word to be read, and a piece of just that isn't kept. */
+-function cutPieces(clip: Clip, op: Removal, splitId = freshClipId): [Clip?, Clip?] {
++export function cutPieces(clip: Clip, op: Removal, splitId = freshClipId): [Clip?, Clip?] {
+   const { start, end } = op;
+   const a = clip.timelineIn, b = clipEnd(clip);
+   if (b <= start + MEET) return [clip];
+@@ -372,7 +438,20 @@ function applyDescendingCuts(tl: Timeline, ops: Removal[], splitId = freshClipId
+   }
+ }
+ 
++/** A locked track's clips and effects stay as they are: an edit that would change them, or remove the track, fails. */
++function keepLocks(held: Map<string, unknown>, tl: Timeline, op: TimelineOp) {
++  const id = brokenLock(held, tl);
++  if (id !== undefined) throw new OpError(`track ${id} is locked: unlock it, or leave it out of the edit (trackIds)`, op);
++}
++
+ function applyToDraft(tl: Timeline, op: TimelineOp, splitId = freshClipId, batch?: ReturnType<typeof clipBatch>): Timeline {
++  const held = lockedTracks(tl);
++  const out = applyLinked(tl, op, splitId, step => applyStep(tl, step, splitId, batch));
++  if (held) keepLocks(held, out, op);
++  return out;
++}
++
++function applyStep(tl: Timeline, op: TimelineOp, splitId = freshClipId, batch?: ReturnType<typeof clipBatch>): Timeline {
+   switch (op.op) {
+     case "addClip": {
+       const track = tl.tracks.find((t) => t.id === op.trackId);
+@@ -409,11 +488,14 @@ function applyToDraft(tl: Timeline, op: TimelineOp, splitId = freshClipId, batch
+       // A null mask, keyframes, speed ramp, blend mode, reverse, or freeze frame takes it off.
+       if (next.mask === null) delete next.mask;
+       if (next.keyframes === null) delete next.keyframes;
++      if (next.opacityKeyframes === null) delete next.opacityKeyframes;
+       if (next.speedKeyframes === null) delete next.speedKeyframes;
+       if (next.blendMode === null) delete next.blendMode;
+       if (next.reverse === null) delete next.reverse;
+       if (next.freezeFrame === null) delete next.freezeFrame;
+       if (next.shot === null) delete next.shot;
++      // A null link takes the clip out of its linked group.
++      if (next.link === null) delete next.link;
+       const merged = Clip.parse(next);
+       // Framed some other way than the saved shot has it, the recording isn't that shot any more.
+       if (merged.shot?.recording && !("shot" in patch) && !sameJson(framedAs(found.track.clips[found.index]!), framedAs(merged))) delete merged.shot;
+@@ -544,6 +626,13 @@ function applyToDraft(tl: Timeline, op: TimelineOp, splitId = freshClipId, batch
+       Object.assign(tl, withCaptionStyle(tl.captionStyle, op.patch));
+       return tl;
+     }
++    case "rollEdit":
++    case "slipClip":
++    case "slideClip":
++    case "rippleTrim":
++    case "insertClip":
++    case "overwriteClip":
++      return applyEditOp(tl, op, splitId, step => applyStep(tl, step, splitId));
+   }
+ }
+ 
+@@ -581,7 +670,7 @@ export function straightenCrossfades(track: Track, start: number, end: number, r
+   }
+ }
+ 
+-function clipFitsTrack(clip: Clip, track: Track): boolean {
++export function clipFitsTrack(clip: Clip, track: Track): boolean {
+   if (track.kind === "caption") return clip.kind === "caption";
+   if (clip.kind === "caption") return false;
+   return true;
+@@ -639,11 +728,7 @@ export function trimHead<T extends Clip>(clip: T, at: number): T {
+   const delta = at - clip.timelineIn;
+   if (delta <= 0) return clip;
+   if (clip.kind === "media") {
+-    const shiftedKeys = {
+-      ...(clip.keyframes?.length && { keyframes: clip.keyframes.map(key => ({ ...key, time: key.time - delta })) }),
+-      ...(clip.volumeKeyframes?.length && { volumeKeyframes: clip.volumeKeyframes.map(key => ({ ...key, time: key.time - delta })) }),
+-      ...(clip.speedKeyframes?.length && { speedKeyframes: clip.speedKeyframes.map(key => ({ ...key, time: key.time - delta })) }),
+-    };
++    const shiftedKeys = keysFromStart(clip, delta);
+     if (clip.freezeFrame) {
+       // Keep the frozen frame at `sourceIn`; shorten `sourceOut` by the trimmed duration.
+       return withoutSplitAt({
+@@ -664,7 +749,23 @@ export function trimHead<T extends Clip>(clip: T, at: number): T {
+     }, "leads") as T;
+   }
+   if (clip.kind === "caption") return trimCaption(clip, at, clip.timelineOut) as T;
+-  return { ...clip, timelineIn: at } as T;
++  return { ...clip, timelineIn: at, ...keysFromStart(clip, delta) } as T;
++}
++
++/**
++ * A clip's keyframes, timed from its start, as they are once its start moves `moved` seconds later (earlier when
++ * negative), so each stays on the moment of the clip it was on: transform, level, speed and opacity keyframes.
++ */
++export function keysFromStart(clip: MediaClip | ColorClip, moved: number): Partial<MediaClip> & Partial<ColorClip> {
++  const shift = <K extends { time: number }>(keys: K[]) => keys.map(key => ({ ...key, time: key.time - moved }));
++  return {
++    ...(clip.opacityKeyframes?.length && { opacityKeyframes: shift(clip.opacityKeyframes) }),
++    ...(clip.kind === "media" && {
++      ...(clip.keyframes?.length && { keyframes: shift(clip.keyframes) }),
++      ...(clip.volumeKeyframes?.length && { volumeKeyframes: shift(clip.volumeKeyframes) }),
++      ...(clip.speedKeyframes?.length && { speedKeyframes: shift(clip.speedKeyframes) }),
++    }),
++  };
+ }
+ 
+ /** Trim the end of a clip so it ends at timeline time `at`. */
+@@ -689,7 +790,7 @@ export function trimTail<T extends Clip>(clip: T, at: number): T {
+ }
+ 
+ /** A sound trimmed at one end no longer meets its split edit there: the record of that end goes, the other stays. */
+-function withoutSplitAt<T extends object>(clip: T, end: "leads" | "trails"): T {
++export function withoutSplitAt<T extends object>(clip: T, end: "leads" | "trails"): T {
+   const split = (clip as { splitEdit?: { leads?: number; trails?: number } }).splitEdit;
+   if (split?.[end] === undefined) return clip;
+   const { [end]: _gone, ...rest } = split;
+diff --git a/packages/timeline/src/replayOps.ts b/packages/timeline/src/replayOps.ts
+index a9b81dd18..75fdb77ef 100644
+--- a/packages/timeline/src/replayOps.ts
++++ b/packages/timeline/src/replayOps.ts
+@@ -3,7 +3,8 @@ import { CaptionWord } from "./timelineSchema.js";
+ import type { TimeRange } from "./schemaBase.js";
+ import type { Clip, Marker, MediaClip, Timeline, Track } from "./timelineSchema.js";
+ import { applyOp, applyOpInPlace, shiftClip, type TimelineOp } from "./ops.js";
+-import { clipEnd, findClip, sourceAt, sourceToTimeline, subtractRanges } from "./time.js";
++import { slideNeighbours } from "./trimOps.js";
++import { clipEnd, findClip, findClipLocation, sourceAt, sourceToTimeline, subtractRanges } from "./time.js";
+ import { indexBySource, intervalCandidates } from "./intervals.js";
+ import { sameJson, stableStringify } from "./ids.js";
+ import { makeTimeMap, REBASE_EPS, sameFrame, sameTracks, sourceTimeMap, type TimeMap } from "./timeMap.js";
+@@ -113,21 +114,58 @@ export function rebaseOp(op: TimelineOp, map: TimeMap, onto: Timeline, index = 0
+       return op;
+     case "setTimeline":
+       return op;
++    // A trim, slip or slide is by an amount, which the footage under the clips keeps (`footageClips`).
++    case "rollEdit":
++      needClip(op.leftClipId);
++      needClip(op.rightClipId);
++      return op;
++    case "slipClip":
++    case "rippleTrim":
++      needClip(op.clipId);
++      return op;
++    case "slideClip": {
++      needClip(op.clipId);
++      // A slide changes the clips either side: they must be the ones it was asked beside.
++      const beside = (tl: Timeline) => {
++        const found = findClipLocation(tl, op.clipId);
++        const { before, after } = found ? slideNeighbours(found.track, found.clip) : {};
++        return [before?.id, after?.id];
++      };
++      if (from && !sameJson(beside(from), beside(onto))) throw new RebaseConflict(`the clips beside clip ${op.clipId} changed since`, index);
++      return op;
++    }
++    case "insertClip": {
++      if (findClip(onto, op.clip.id)) throw new RebaseConflict(`clip ${op.clip.id} already exists`, index);
++      return { ...op, clip: shiftClip(op.clip, need(op.clip.timelineIn) - op.clip.timelineIn) };
++    }
++    case "overwriteClip":
++      if (findClip(onto, op.clip.id)) throw new RebaseConflict(`clip ${op.clip.id} already exists`, index);
++      return { ...op, clip: placeClip(op.clip) };
+   }
+ }
+ 
+ const FOOTAGE_KEYS = ["mediaId", "sourceIn", "sourceOut", "speed"] as const;
+ 
+-/** A trim, a speed change or another recording: an edit that sets the footage of a clip. */
+-function isFootagePatch(op: TimelineOp): op is Extract<TimelineOp, { op: "updateClip" }> {
+-  return op.op === "updateClip" && FOOTAGE_KEYS.some(key => op.patch[key] !== undefined);
++/**
++ * The clips whose footage an edit sets, by an amount or to a value written for the footage they held: a trim, a slip,
++ * a speed change or another recording.
++ */
++function footageClips(op: TimelineOp): string[] {
++  switch (op.op) {
++    case "updateClip": return FOOTAGE_KEYS.some(key => op.patch[key] !== undefined) ? [op.clipId] : [];
++    case "rollEdit": return [op.leftClipId, op.rightClipId];
++    case "slipClip":
++    case "slideClip":
++    case "rippleTrim": return [op.clipId];
++    default: return [];
++  }
+ }
+ 
+ /** An edit that can make the timeline play footage it didn't: a new clip or track, a trim, or a clip turned back on. */
+ function addsFootage(op: TimelineOp): boolean {
+-  if (op.op === "addClip") return op.clip.kind === "media";
++  if (op.op === "addClip" || op.op === "insertClip" || op.op === "overwriteClip") return op.clip.kind === "media";
+   if (op.op === "addTrack") return op.track.clips.some(c => c.kind === "media");
+-  return op.op === "updateClip" && (op.patch.enabled === true || isFootagePatch(op));
++  return (op.op === "updateClip" && op.patch.enabled === true) || footageClips(op).length > 0;
+ }
+ 
+ /** Pictures and sound are cut apart: a cut of the picture alone leaves the sound playing what it cut. */
+@@ -260,7 +298,7 @@ export function replayOps(base: Timeline, ops: TimelineOp[], onto: Timeline, inc
+   let orig = base;
+   let cur = onto;
+   // The last included footage patch, and the included ops replayed onto `base` too, kept only to check them.
+-  const lastFootagePatch = onto === base ? -1 : ops.findLastIndex((op, i) => isFootagePatch(op) && include(i));
++  const lastFootagePatch = onto === base ? -1 : ops.findLastIndex((op, i) => footageClips(op).length > 0 && include(i));
+   // The last included edit that can bring footage back, which footage cut since must not.
+   const lastAddition = onto === base ? -1 : ops.findLastIndex((op, i) => addsFootage(op) && include(i));
+   let selectedOnBase = lastFootagePatch >= 0 ? base : undefined;
+@@ -292,7 +330,7 @@ export function replayOps(base: Timeline, ops: TimelineOp[], onto: Timeline, inc
+       try {
+         // A footage patch is written for the footage the clip held. The clip is compared as the edits that go in
+         // left it on the version the change was made on and on the current one, since those edits can split or make it.
+-        if (selectedOnBase && isFootagePatch(op)) assertFootageUnchanged(op.clipId, selectedOnBase, cur, fps, i);
++        if (selectedOnBase) for (const id of footageClips(op)) assertFootageUnchanged(id, selectedOnBase, cur, fps, i);
+         [cur, translated] = replay(cur, op, i, true);
+         // While every edit so far went in, the replay on `base` is the original sequence, and follows it below.
+         if (selectedOnBase && selectedOnBase !== orig) selectedOnBase = replay(selectedOnBase, op, i)[0];
+diff --git a/packages/timeline/src/shots.ts b/packages/timeline/src/shots.ts
+index d0fb0a3c8..43afcbd03 100644
+--- a/packages/timeline/src/shots.ts
++++ b/packages/timeline/src/shots.ts
+@@ -9,6 +9,7 @@
+  */
+ import { z } from "zod/v3";
+ import { eased } from "./easing.js";
++import { seeThrough } from "./keyedValues.js";
+ import { newId } from "./ids.js";
+ import { makeMediaClip, makeTrack } from "./builders.js";
+ import { applyOps, type TimelineOp } from "./ops.js";
+@@ -348,7 +349,7 @@ export function readShot(timeline: Timeline, media: readonly MediaAsset[], opts:
+   };
+   const solid = (clip: MediaClip | ColorClip) => {
+     // Behind the two halves of a split screen, each inside its own hard-edged mask, nothing shows.
+-    if (clip.opacity < 1 || clip.mask && (clip.mask.feather || !windowOf(clip.mask)) || (clip.blendMode && clip.blendMode !== "normal")) return false;
++    if (seeThrough(clip) || clip.mask && (clip.mask.feather || !windowOf(clip.mask)) || (clip.blendMode && clip.blendMode !== "normal")) return false;
+     const asset = clip.kind === "media" ? assets.get(clip.mediaId) : undefined;
+     return clip.kind === "color" || !!asset && (asset.kind === "graphic" ? !!asset.graphic?.fullFrame || asset.hasAlpha === false : !asset.hasAlpha);
+   };
+diff --git a/packages/timeline/src/splitJoin.ts b/packages/timeline/src/splitJoin.ts
+index 6f96cad7a..71577fbf2 100644
+--- a/packages/timeline/src/splitJoin.ts
++++ b/packages/timeline/src/splitJoin.ts
+@@ -303,7 +303,7 @@ export function splitEditWords(split: MediaClip["splitEdit"], fps?: number): str
+   return words;
+ }
+ 
+-const TIMING = new Set(["sourceIn", "sourceOut", "timelineIn", "keyframes", "speedKeyframes", "volumeKeyframes"]);
++const TIMING = new Set(["sourceIn", "sourceOut", "timelineIn", "keyframes", "speedKeyframes", "volumeKeyframes", "opacityKeyframes"]);
+ const SPLIT_KEYS = new Set([...TIMING, "volume", "splitEdit"]);
+ const sameTiming = (a: MediaClip, b: MediaClip) => Math.abs(a.timelineIn - b.timelineIn) < EPS && Math.abs(a.sourceIn - b.sourceIn) < EPS && Math.abs(a.sourceOut - b.sourceOut) < EPS;
+ 
+@@ -371,6 +371,7 @@ export function putBackSplit(head: Timeline, before: Timeline, after: Timeline,
+       if (origin.speedKeyframes) clip.speedKeyframes = structuredClone(origin.speedKeyframes); else delete clip.speedKeyframes;
+       if (origin.keyframes) clip.keyframes = structuredClone(origin.keyframes); else delete clip.keyframes;
+       if (origin.volumeKeyframes) clip.volumeKeyframes = structuredClone(origin.volumeKeyframes); else delete clip.volumeKeyframes;
++      if (origin.opacityKeyframes) clip.opacityKeyframes = structuredClone(origin.opacityKeyframes); else delete clip.opacityKeyframes;
+       if (origin.splitEdit?.leads !== undefined && !added.has(id)) record.leads = origin.splitEdit.leads; else delete record.leads;
+     }
+     if (back.out) {
+diff --git a/packages/timeline/src/timelineSchema.ts b/packages/timeline/src/timelineSchema.ts
+index c78c20bf5..734f96842 100644
+--- a/packages/timeline/src/timelineSchema.ts
++++ b/packages/timeline/src/timelineSchema.ts
+@@ -129,6 +129,17 @@ export const VolumeKeyframe = z.object({
+ });
+ export type VolumeKeyframe = z.infer<typeof VolumeKeyframe>;
+ 
++/**
++ * A clip's opacity at `time` (seconds from the clip's start, as a transform keyframe's), multiplying its `opacity`.
++ * Before the first it is the first's, after the last the last's; between two it moves as the earlier's ease says.
++ */
++export const OpacityKeyframe = z.object({
++  time: z.number().finite(),
++  opacity: z.number().min(0).max(1),
++  ease: TransformKeyframe.shape.ease,
++});
++export type OpacityKeyframe = z.infer<typeof OpacityKeyframe>;
++
+ export const Effect = z.object({
+   type: z.string(), // e.g. "blur", "lut", "eq", "compressor", "denoise"
+   params: z.record(z.unknown()).default({}),
+@@ -189,6 +200,11 @@ const ClipBase = z.object({
+   shot: z.object({ id: Id, layer: z.number().int().nonnegative(), fixed: z.literal(true).optional(), recording: z.literal(true).optional() }).optional(),
+   /** Soft-disable without removing. */
+   enabled: z.boolean().default(true),
++  /**
++   * Clips with the same link are one shot on several tracks, such as a picture and the sound recorded with it: a move,
++   * trim, slip, slide, split or removal of one does the same to the others (`links.ts`). updateClip changes one only.
++   */
++  link: Id.optional(),
+ });
+ 
+ export const MediaClip = ClipBase.extend({
+@@ -209,6 +225,8 @@ export const MediaClip = ClipBase.extend({
+   mask: ClipMask.optional(),
+   keyframes: z.array(TransformKeyframe).optional(),
+   opacity: z.number().min(0).max(1).default(1),
++  /** The opacity moving over the clip, such as a picture fading halfway in. */
++  opacityKeyframes: z.array(OpacityKeyframe).optional(),
+   /** Compositing blend mode against lower video layers. Omitted or "normal" uses standard alpha overlay. */
+   blendMode: BlendMode.optional(),
+   /** Linear gain multiplier for the clip's audio. 0 = mute. */
+@@ -291,6 +309,8 @@ export const ColorClip = ClipBase.extend({
+   transform: Transform.optional(),
+   mask: ClipMask.optional(),
+   opacity: z.number().min(0).max(1).default(1),
++  /** The opacity moving over the clip, as on a media clip. */
++  opacityKeyframes: z.array(OpacityKeyframe).optional(),
+   /** Compositing blend mode against lower video layers. Omitted or "normal" uses standard alpha overlay. */
+   blendMode: BlendMode.optional(),
+ });
+@@ -304,6 +324,9 @@ export type Clip = z.infer<typeof Clip>;
+ // ---------------------------------------------------------------------------
+ 
+ export const TrackKind = z.enum(["video", "audio", "caption"]);
++
++/** +24 dB as a linear gain, the most a volume keyframe raises a clip too. */
++export const TRACK_GAIN_MAX = 10 ** (24 / 20);
+ export type TrackKind = z.infer<typeof TrackKind>;
+ 
+ export const Track = z.object({
+@@ -312,6 +335,14 @@ export const Track = z.object({
+   name: z.string(),
+   muted: z.boolean().default(false),
+   hidden: z.boolean().default(false),
++  /** No edit changes the track's clips or effects, or removes it, until it is unlocked. Its mix can still change. */
++  locked: z.boolean().optional(),
++  /** While any track is soloed, only soloed tracks are heard. */
++  solo: z.boolean().optional(),
++  /** Linear gain on the track's sound, after its clips' levels and effects (1 = unchanged, 0 = silent; at most +24 dB). */
++  volume: z.number().min(0).max(TRACK_GAIN_MAX).optional(),
++  /** Stereo balance of the track's sound: -1 left, 0 centre, 1 right. */
++  pan: z.number().min(-1).max(1).optional(),
+   /** Clip-level style defaults for caption tracks. */
+   captionStyle: CaptionStyle.partial().optional(),
+   /** Track-level effects applied to every clip on this track (e.g. shared color look, EQ, compressor, de-esser). */
+diff --git a/packages/timeline/src/trackMix.test.ts b/packages/timeline/src/trackMix.test.ts
+new file mode 100644
+index 000000000..582b3e00f
+--- /dev/null
++++ b/packages/timeline/src/trackMix.test.ts
+@@ -0,0 +1,90 @@
++import { describe, expect, it } from "vitest";
++import {
++  applyOp, applyOps, asHeard, changedSpots, diffTimelines, emptyTimeline, makeMediaClip, makeTrack, replayOps, Track,
++  trackHeard, UpdateTrackOp, type MediaClip, type Timeline,
++} from "./index.js";
++
++/** V1 holds the take (0–10), A1 music (0–10), and A2 a voice-over (2–6). */
++function mix(): Timeline {
++  const tl = emptyTimeline("project");
++  tl.tracks[0]!.clips = [makeMediaClip("cam", 0, 10, 0, { id: "take" })];
++  tl.tracks[1]!.clips = [makeMediaClip("music", 0, 10, 0, { id: "music", volume: 0.5 })];
++  tl.tracks.push({ ...makeTrack("audio", "A2", "a2"), clips: [makeMediaClip("vo", 0, 4, 2, { id: "vo" })] });
++  return tl;
++}
++const update = (trackId: string, patch: UpdateTrackOp["patch"]) => ({ op: "updateTrack" as const, trackId, patch });
++
++describe("track fields", () => {
++  it("takes lock, solo, level and pan, and refuses a level over +24 dB or a pan past either side", () => {
++    expect(Track.parse({ ...makeTrack("audio", "A1", "a1"), locked: true, solo: true, volume: 2, pan: -0.5 })).toMatchObject({ locked: true, solo: true, volume: 2, pan: -0.5 });
++    expect(Track.safeParse({ ...makeTrack("audio", "A1", "a1"), volume: 20 }).success).toBe(false);
++    expect(Track.safeParse({ ...makeTrack("audio", "A1", "a1"), pan: 1.5 }).success).toBe(false);
++    expect(UpdateTrackOp.parse(update("a1", { solo: true, volume: 0.5, pan: 1 })).patch).toEqual({ solo: true, volume: 0.5, pan: 1 });
++  });
++});
++
++describe("solo, level and pan as heard", () => {
++  it("leaves a timeline that sets none of them as it is", () => {
++    const tl = mix();
++    expect(asHeard(tl)).toBe(tl);
++  });
++
++  it("mutes every track but the soloed ones while any is soloed", () => {
++    const tl = applyOp(mix(), update("a2", { solo: true }));
++    expect(tl.tracks.map(t => trackHeard(t, tl.tracks))).toEqual([false, false, true]);
++    expect(asHeard(tl).tracks.map(t => t.muted)).toEqual([true, true, false]);
++    const muted = applyOps(mix(), [update("a2", { solo: true, muted: true }), update("a1", { solo: true })]);
++    expect(asHeard(muted).tracks.map(t => t.muted)).toEqual([true, false, true]);
++  });
++
++  it("turns a track's level into its clips' volume and its pan into a pan after its own effects", () => {
++    const tl = applyOp(mix(), update("a1", { volume: 0.5, pan: -0.25, effects: [{ type: "eq", params: {}, enabled: true }] }));
++    const heard = asHeard(tl).tracks[1]!;
++    expect((heard.clips[0] as MediaClip).volume).toBe(0.25);
++    expect(heard.effects).toEqual([{ type: "eq", params: {}, enabled: true }, { type: "pan", params: { value: -0.25 }, enabled: true }]);
++    expect(heard).not.toHaveProperty("volume");
++    expect(asHeard(tl).tracks[0]).toEqual(tl.tracks[0]);
++  });
++
++  it("marks where the sound changed when a track is soloed or its level moves", () => {
++    const base = mix();
++    expect(changedSpots(base, applyOp(base, update("a2", { solo: true })), { fps: 30 }).map(s => s.after))
++      .toEqual([{ start: 0, end: 10 }]);
++    expect(changedSpots(base, applyOp(base, update("a2", { volume: 0.5 })), { fps: 30 }).map(s => s.after))
++      .toEqual([{ start: 2, end: 6 }]);
++    expect(changedSpots(base, applyOp(base, update("a2", { pan: 0.5 })), { fps: 30 }).map(s => s.after))
++      .toEqual([{ start: 2, end: 6 }]);
++    expect(diffTimelines(base, applyOp(base, update("a2", { solo: true }))).tracks).toEqual([{ type: "trackModified", trackId: "a2", fields: ["solo"] }]);
++  });
++});
++
++describe("track lock", () => {
++  const locked = () => applyOp(mix(), update("a1", { locked: true }));
++
++  it("refuses any edit that would change, move or remove a locked track's clips", () => {
++    const tl = locked();
++    expect(() => applyOp(tl, { op: "updateClip", clipId: "music", patch: { volume: 1 } })).toThrow("track a1 is locked");
++    expect(() => applyOp(tl, { op: "removeClip", clipId: "music" })).toThrow("track a1 is locked");
++    expect(() => applyOp(tl, { op: "addClip", trackId: "a1", clip: makeMediaClip("music", 0, 1, 12, { id: "more" }) })).toThrow("track a1 is locked");
++    expect(() => applyOp(tl, { op: "moveClip", clipId: "vo", timelineIn: 0, trackId: "a1" })).toThrow("track a1 is locked");
++    expect(() => applyOp(tl, { op: "rippleDelete", start: 1, end: 2 })).toThrow("track a1 is locked");
++    expect(() => applyOps(tl, [{ op: "rippleDelete", start: 8, end: 9 }, { op: "rippleDelete", start: 1, end: 2 }])).toThrow("track a1 is locked");
++    expect(() => applyOp(tl, { op: "rippleTrim", clipId: "take", edge: "tail", delta: -1 })).toThrow("track a1 is locked");
++    expect(() => applyOp(tl, update("a1", { effects: [{ type: "eq", params: {}, enabled: true }] }))).toThrow("track a1 is locked");
++    expect(() => applyOp(tl, { op: "removeTrack", trackId: "a1" })).toThrow("track a1 is locked");
++  });
++
++  it("lets edits that leave it alone through, and its mix and lock still change", () => {
++    const tl = locked();
++    const cut = applyOp(tl, { op: "rippleDelete", start: 1, end: 2, trackIds: ["v1", "a2"] });
++    expect(cut.tracks[1]!.clips).toEqual(tl.tracks[1]!.clips);
++    const mixed = applyOps(tl, [update("a1", { muted: true, solo: false, volume: 0.5, pan: 0.2, name: "Music" }), update("a1", { locked: false })]);
++    expect(mixed.tracks[1]).toMatchObject({ muted: true, volume: 0.5, pan: 0.2, name: "Music", locked: false });
++    expect(applyOp(mixed, { op: "removeClip", clipId: "music" }).tracks[1]!.clips).toEqual([]);
++  });
++
++  it("refuses an edit made before the lock when it is replayed onto the locked track", () => {
++    const base = mix();
++    expect(() => replayOps(base, [{ op: "updateClip", clipId: "music", patch: { volume: 1 } }], locked())).toThrow("track a1 is locked");
++  });
++});
+diff --git a/packages/timeline/src/trackMix.ts b/packages/timeline/src/trackMix.ts
+new file mode 100644
+index 000000000..ca55447d8
+--- /dev/null
++++ b/packages/timeline/src/trackMix.ts
+@@ -0,0 +1,53 @@
++/** A track's place in the mix (solo, level and pan) and its lock. */
++import type { Clip, Timeline, Track } from "./timelineSchema.js";
++import { sameJson } from "./ids.js";
++
++/** Whether a track's sound is heard: not muted, and soloed whenever any track is. Captions have none. */
++export function trackHeard(track: Track, tracks: readonly Track[]): boolean {
++  if (track.kind === "caption" || track.muted) return false;
++  return !!track.solo || !tracks.some(t => t.solo && t.kind !== "caption");
++}
++
++/**
++ * The timeline as it is heard, in the terms every renderer and cache key already reads: a track solo leaves the others
++ * muted, a track's level multiplies each of its clips' volume (applied after their effects and the track's, as a fader
++ * is), and its pan is a `pan` effect after the track's own. The same timeline when no track sets any of them.
++ */
++export function asHeard(timeline: Timeline): Timeline {
++  const soloed = timeline.tracks.some(t => t.solo && t.kind !== "caption");
++  if (!soloed && !timeline.tracks.some(t => (t.volume ?? 1) !== 1 || t.pan)) return timeline;
++  return {
++    ...timeline,
++    tracks: timeline.tracks.map((track): Track => {
++      if (track.kind === "caption") return track;
++      const { solo: _solo, volume = 1, pan, ...rest } = track;
++      const level = (clip: Clip): Clip => clip.kind === "media" ? { ...clip, volume: clip.volume * volume } : clip;
++      return {
++        ...rest,
++        muted: !trackHeard(track, timeline.tracks),
++        ...(pan ? { effects: [...track.effects ?? [], { type: "pan", params: { value: pan }, enabled: true }] } : {}),
++        clips: volume === 1 ? track.clips : track.clips.map(level),
++      };
++    }),
++  };
++}
++
++/** What a lock keeps: the track's clips and what it does to them. Its mix, name and lock can still change. */
++function lockedState(track: Track) {
++  return [track.kind, track.clips, track.effects ?? [], track.captionStyle ?? null];
++}
++
++/** The locked tracks of a timeline about to be edited, with what their lock keeps, to compare after the edit. */
++export function lockedTracks(tl: Timeline): Map<string, unknown> | undefined {
++  let held: Map<string, unknown> | undefined;
++  for (const track of tl.tracks) if (track.locked) (held ??= new Map()).set(track.id, structuredClone(lockedState(track)));
++  return held;
++}
++
++/** The id of a locked track (from `lockedTracks`) that an edit removed or changed, if any. */
++export function brokenLock(held: Map<string, unknown>, tl: Timeline): string | undefined {
++  for (const [id, state] of held) {
++    const track = tl.tracks.find(t => t.id === id);
++    if (!track || !sameJson(lockedState(track), state)) return id;
++  }
++}
+diff --git a/packages/timeline/src/trimOps.test.ts b/packages/timeline/src/trimOps.test.ts
+new file mode 100644
+index 000000000..9db4bc0ae
+--- /dev/null
++++ b/packages/timeline/src/trimOps.test.ts
+@@ -0,0 +1,228 @@
++import { describe, expect, it } from "vitest";
++import {
++  applyOp, applyOps, clipEnd, diffTimelines, emptyTimeline, findClip, makeMediaClip, ProposedOp, replayOps, TimelineOp,
++  type CaptionClip, type MediaClip, type Timeline,
++} from "./index.js";
++
++const caption = (id: string, start: number, end: number): CaptionClip => ({ id, kind: "caption", enabled: true, timelineIn: start, timelineOut: end, text: id });
++
++/** V1 holds a (cam 0–10 at 0) and b (cam 30–40 at 10), A1 holds music (0–20 at 0), and a marker sits at 15. */
++function cut(): Timeline {
++  const tl = emptyTimeline("project");
++  tl.tracks[0]!.clips = [makeMediaClip("cam", 0, 10, 0, { id: "a" }), makeMediaClip("cam", 30, 40, 10, { id: "b" })];
++  tl.tracks[1]!.clips = [makeMediaClip("music", 0, 20, 0, { id: "music" })];
++  tl.markers = [{ id: "m", time: 15, kind: "note", text: "m", resolved: false }];
++  return tl;
++}
++const media = (tl: Timeline, id: string) => findClip(tl, id) as MediaClip;
++const spans = (tl: Timeline, track: number) => tl.tracks[track]!.clips.map(c =>
++  [c.id, c.timelineIn, clipEnd(c), ...(c.kind === "media" ? [c.sourceIn, c.sourceOut] : [])]);
++
++describe("op shapes", () => {
++  it("parses each trim op as stored and as proposed", () => {
++    const ops = [
++      { op: "rollEdit", leftClipId: "a", rightClipId: "b", delta: 0.5 },
++      { op: "slipClip", clipId: "b", delta: -1 },
++      { op: "slideClip", clipId: "b", delta: 2 },
++      { op: "rippleTrim", clipId: "a", edge: "tail", delta: -1.5, trackIds: ["v1"] },
++      { op: "insertClip", trackId: "v1", clip: makeMediaClip("cam", 50, 53, 10, { id: "ins" }) },
++      { op: "overwriteClip", trackId: "v1", clip: makeMediaClip("cam", 50, 53, 10, { id: "ow" }) },
++    ];
++    for (const op of ops) {
++      expect(TimelineOp.parse(op).op).toBe(op.op);
++      expect(ProposedOp.parse(op).op).toBe(op.op);
++    }
++    expect(TimelineOp.safeParse({ op: "rippleTrim", clipId: "a", edge: "middle", delta: 1 }).success).toBe(false);
++  });
++});
++
++describe("rollEdit", () => {
++  it("moves the cut later or earlier with the runtime and everything else as it was", () => {
++    const later = applyOp(cut(), { op: "rollEdit", leftClipId: "a", rightClipId: "b", delta: 2 });
++    expect(spans(later, 0)).toEqual([["a", 0, 12, 0, 12], ["b", 12, 20, 32, 40]]);
++    expect(spans(later, 1)).toEqual(spans(cut(), 1));
++    const earlier = applyOp(cut(), { op: "rollEdit", leftClipId: "a", rightClipId: "b", delta: -3 });
++    expect(spans(earlier, 0)).toEqual([["a", 0, 7, 0, 7], ["b", 7, 20, 27, 40]]);
++  });
++
++  it("keeps a centred crossfade's overlap as the cut moves", () => {
++    const tl = cut();
++    tl.tracks[1]!.clips = [
++      makeMediaClip("cam", 0, 10.5, 0, { id: "x", audioFadeOut: 1 }),
++      makeMediaClip("cam", 29.5, 40, 9.5, { id: "y", audioFadeIn: 1 }),
++    ];
++    const rolled = applyOp(tl, { op: "rollEdit", leftClipId: "x", rightClipId: "y", delta: 1 });
++    expect(spans(rolled, 1)).toEqual([["x", 0, 11.5, 0, 11.5], ["y", 10.5, 20, 30.5, 40]]);
++  });
++
++  it("refuses a roll past the footage, past a clip's end, or between clips that don't meet", () => {
++    const tl = cut();
++    tl.tracks[0]!.clips[1] = makeMediaClip("cam", 0.5, 10.5, 10, { id: "b" });
++    expect(() => applyOp(tl, { op: "rollEdit", leftClipId: "a", rightClipId: "b", delta: -1 })).toThrow("clip b needs 0.500 s more footage");
++    expect(() => applyOp(cut(), { op: "rollEdit", leftClipId: "a", rightClipId: "b", delta: 10 })).toThrow("clip b would have no length left");
++    expect(() => applyOp(cut(), { op: "rollEdit", leftClipId: "b", rightClipId: "a", delta: 1 })).toThrow("no cut between them");
++    expect(() => applyOp(cut(), { op: "rollEdit", leftClipId: "a", rightClipId: "music", delta: 1 })).toThrow("different tracks");
++  });
++});
++
++describe("slipClip", () => {
++  it("plays other footage in the same place and length", () => {
++    const slipped = applyOp(cut(), { op: "slipClip", clipId: "b", delta: -4 });
++    expect(spans(slipped, 0)).toEqual([["a", 0, 10, 0, 10], ["b", 10, 20, 26, 36]]);
++  });
++
++  it("refuses footage before the recording starts, and clips that hold no footage", () => {
++    expect(() => applyOp(cut(), { op: "slipClip", clipId: "a", delta: -1 })).toThrow("needs 1.000 s more footage");
++    const tl = cut();
++    tl.tracks.push({ id: "cap", kind: "caption", name: "Captions", muted: false, hidden: false, clips: [caption("line", 2, 4)] });
++    expect(() => applyOp(tl, { op: "slipClip", clipId: "line", delta: 1 })).toThrow("only footage slips");
++  });
++});
++
++describe("slideClip", () => {
++  const three = () => {
++    const tl = cut();
++    tl.tracks[0]!.clips.push(makeMediaClip("cam", 60, 70, 20, { id: "c" }));
++    return tl;
++  };
++
++  it("moves a clip between its neighbours, which give and take the time", () => {
++    const slid = applyOp(three(), { op: "slideClip", clipId: "b", delta: 2 });
++    expect(spans(slid, 0)).toEqual([["a", 0, 12, 0, 12], ["b", 12, 22, 30, 40], ["c", 22, 30, 62, 70]]);
++    const back = applyOp(three(), { op: "slideClip", clipId: "b", delta: -1 });
++    expect(spans(back, 0)).toEqual([["a", 0, 9, 0, 9], ["b", 9, 19, 30, 40], ["c", 19, 30, 59, 70]]);
++  });
++
++  it("moves into a free gap and refuses to cover another clip", () => {
++    const tl = cut();
++    tl.tracks[0]!.clips.push(makeMediaClip("cam", 60, 65, 25, { id: "c" }));
++    const slid = applyOp(tl, { op: "slideClip", clipId: "b", delta: 3 });
++    expect(spans(slid, 0)).toEqual([["a", 0, 13, 0, 13], ["b", 13, 23, 30, 40], ["c", 25, 30, 60, 65]]);
++    expect(() => applyOp(tl, { op: "slideClip", clipId: "b", delta: 6 })).toThrow("clip b would slide over clip c");
++    expect(() => applyOp(tl, { op: "slideClip", clipId: "a", delta: -1 })).toThrow("before the start of the video");
++  });
++});
++
++describe("rippleTrim", () => {
++  it("takes the trimmed stretch out of every track, closing up after it", () => {
++    const shorter = applyOp(cut(), { op: "rippleTrim", clipId: "a", edge: "tail", delta: -2 });
++    expect(spans(shorter, 0)).toEqual([["a", 0, 8, 0, 8], ["b", 8, 18, 30, 40]]);
++    expect(shorter.tracks[1]!.clips.map(c => [c.timelineIn, clipEnd(c)])).toEqual([[0, 8], [8, 18]]);
++    expect(shorter.markers[0]!.time).toBe(13);
++    const head = applyOp(cut(), { op: "rippleTrim", clipId: "b", edge: "head", delta: 2 });
++    expect(spans(head, 0)).toEqual([["a", 0, 10, 0, 10], ["b", 10, 18, 32, 40]]);
++  });
++
++  it("lengthens a clip and pushes what follows later, opening a gap in the other tracks", () => {
++    const longer = applyOp(cut(), { op: "rippleTrim", clipId: "a", edge: "tail", delta: 2 });
++    expect(spans(longer, 0)).toEqual([["a", 0, 12, 0, 12], ["b", 12, 22, 30, 40]]);
++    expect(longer.tracks[1]!.clips.map(c => [c.timelineIn, clipEnd(c)])).toEqual([[0, 10], [12, 22]]);
++    expect(longer.markers[0]!.time).toBe(17);
++    const head = applyOp(cut(), { op: "rippleTrim", clipId: "b", edge: "head", delta: -3 });
++    expect(spans(head, 0)).toEqual([["a", 0, 10, 0, 10], ["b", 10, 23, 27, 40]]);
++  });
++
++  it("ripples only the tracks it names, which must hold the clip", () => {
++    const one = applyOp(cut(), { op: "rippleTrim", clipId: "a", edge: "tail", delta: -2, trackIds: ["v1"] });
++    expect(spans(one, 0)).toEqual([["a", 0, 8, 0, 8], ["b", 8, 18, 30, 40]]);
++    expect(spans(one, 1)).toEqual(spans(cut(), 1));
++    expect(() => applyOp(cut(), { op: "rippleTrim", clipId: "a", edge: "tail", delta: -2, trackIds: ["a1"] })).toThrow("must include track v1");
++    expect(() => applyOp(cut(), { op: "rippleTrim", clipId: "a", edge: "head", delta: -1 })).toThrow("needs 1.000 s more footage");
++    expect(() => applyOp(cut(), { op: "rippleTrim", clipId: "a", edge: "tail", delta: -10 })).toThrow("no length left");
++  });
++});
++
++describe("three-point edits", () => {
++  const shot = (id: string) => makeMediaClip("cam", 50, 53, 10, { id });
++
++  it("inserts a clip, pushing everything after its start later on every track", () => {
++    const tl = applyOp(cut(), { op: "insertClip", trackId: "v1", clip: shot("ins") });
++    expect(spans(tl, 0)).toEqual([["a", 0, 10, 0, 10], ["ins", 10, 13, 50, 53], ["b", 13, 23, 30, 40]]);
++    expect(tl.tracks[1]!.clips.map(c => [c.timelineIn, clipEnd(c)])).toEqual([[0, 10], [13, 23]]);
++    expect(tl.markers[0]!.time).toBe(18);
++    const inside = applyOp(cut(), { op: "insertClip", trackId: "v1", clip: makeMediaClip("cam", 50, 53, 4, { id: "ins" }), trackIds: ["v1"] });
++    expect(spans(inside, 0).map(s => s.slice(0, 3))).toEqual([["a", 0, 4], ["ins", 4, 7], [expect.any(String), 7, 13], ["b", 13, 23]]);
++    expect(spans(inside, 1)).toEqual(spans(cut(), 1));
++  });
++
++  it("overwrites what plays on its track, trimming or splitting it, with nothing moving", () => {
++    const tl = applyOp(cut(), { op: "overwriteClip", trackId: "v1", clip: makeMediaClip("cam", 50, 54, 8, { id: "ow" }) });
++    expect(spans(tl, 0)).toEqual([["a", 0, 8, 0, 8], ["ow", 8, 12, 50, 54], ["b", 12, 20, 32, 40]]);
++    expect(spans(tl, 1)).toEqual(spans(cut(), 1));
++    const within = applyOp(cut(), { op: "overwriteClip", trackId: "v1", clip: makeMediaClip("cam", 50, 52, 3, { id: "ow" }) });
++    expect(spans(within, 0).map(s => s.slice(0, 3))).toEqual([["a", 0, 3], ["ow", 3, 5], [expect.any(String), 5, 10], ["b", 10, 20]]);
++  });
++
++  it("refuses a clip that is already there or doesn't fit the track", () => {
++    expect(() => applyOp(cut(), { op: "insertClip", trackId: "v1", clip: makeMediaClip("cam", 0, 1, 0, { id: "a" }) })).toThrow("clip a already exists");
++    const tl = cut();
++    tl.tracks.push({ id: "cap", kind: "caption", name: "Captions", muted: false, hidden: false, clips: [] });
++    expect(() => applyOp(tl, { op: "overwriteClip", trackId: "cap", clip: shot("x") })).toThrow("cannot go on caption track");
++  });
++});
++
++describe("merging with other edits", () => {
++  /** An intro (cam 100–104) before a and b, and another edit that took 1–3 out of every track since the trims were asked for. */
++  const withIntro = () => {
++    const tl = cut();
++    tl.tracks[0]!.clips = [makeMediaClip("cam", 100, 104, 0, { id: "intro" }), makeMediaClip("cam", 0, 10, 4, { id: "a" }), makeMediaClip("cam", 30, 40, 14, { id: "b" })];
++    tl.tracks[1]!.clips = [makeMediaClip("music", 0, 24, 0, { id: "music" })];
++    return tl;
++  };
++  const cutSince = () => applyOp(withIntro(), { op: "rippleDelete", start: 1, end: 3 });
++
++  it("carries each trim onto a cut that moved, by the same amount", () => {
++    const base = withIntro(), head = cutSince();
++    const rolled = replayOps(base, [{ op: "rollEdit", leftClipId: "a", rightClipId: "b", delta: 1 }], head);
++    expect(spans(rolled, 0).filter(([id]) => id === "a" || id === "b")).toEqual([["a", 2, 13, 0, 11], ["b", 13, 22, 31, 40]]);
++    const slip: TimelineOp = { op: "slipClip", clipId: "b", delta: 2 };
++    expect(replayOps(base, [slip], head)).toEqual(applyOp(head, slip));
++    const trimmed = replayOps(base, [{ op: "rippleTrim", clipId: "b", edge: "tail", delta: -3 }], head);
++    expect(clipEnd(findClip(trimmed, "b")!)).toBe(19);
++    expect(media(trimmed, "b").sourceOut).toBe(37);
++  });
++
++  it("places an insert and an overwrite where their footage moved", () => {
++    const base = withIntro();
++    const inserted = replayOps(base, [{ op: "insertClip", trackId: "v1", clip: makeMediaClip("cam", 50, 53, 14, { id: "ins" }) }], cutSince());
++    expect(findClip(inserted, "ins")!.timelineIn).toBe(12);
++    expect(findClip(inserted, "b")!.timelineIn).toBe(15);
++    const over = replayOps(base, [{ op: "overwriteClip", trackId: "v1", clip: makeMediaClip("cam", 50, 52, 16, { id: "ow" }) }], cutSince());
++    expect(findClip(over, "ow")!.timelineIn).toBe(14);
++  });
++
++  it("refuses a trim of a clip whose footage changed since", () => {
++    const base = cut();
++    const head = applyOp(base, { op: "updateClip", clipId: "b", patch: { sourceIn: 31 } });
++    expect(() => replayOps(base, [{ op: "rollEdit", leftClipId: "a", rightClipId: "b", delta: 1 }], head)).toThrow("the footage under clip b changed since");
++    expect(() => replayOps(base, [{ op: "slipClip", clipId: "b", delta: 1 }], head)).toThrow("the footage under clip b changed since");
++  });
++
++  it("refuses a slide whose neighbours changed since", () => {
++    const base = cut();
++    base.tracks[0]!.clips.push(makeMediaClip("cam", 60, 70, 20, { id: "c" }));
++    const head = applyOp(base, { op: "removeClip", clipId: "c" });
++    expect(() => replayOps(base, [{ op: "slideClip", clipId: "b", delta: 1 }], head)).toThrow("the clips beside clip b changed since");
++  });
++});
++
++describe("diffs", () => {
++  it("reports each trim as the clip fields it changed, around the place it changed", () => {
++    const base = cut();
++    const rolled = diffTimelines(base, applyOp(base, { op: "rollEdit", leftClipId: "a", rightClipId: "b", delta: 1 }));
++    expect(rolled.clips.map(c => c.type === "modified" ? [c.after.id, c.fields.sort()] : c.type)).toEqual([["a", ["sourceOut"]], ["b", ["sourceIn", "timelineIn"]]]);
++    expect(rolled.ranges).toEqual([{ start: 10, end: 11 }]);
++    const slipped = diffTimelines(base, applyOp(base, { op: "slipClip", clipId: "b", delta: 1 }));
++    expect(slipped.ranges).toEqual([{ start: 10, end: 20 }]);
++    expect(slipped.durationAfter).toBe(slipped.durationBefore);
++  });
++});
++
++it("applies a batch of trims in order as one at a time does", () => {
++  const ops: TimelineOp[] = [
++    { op: "rollEdit", leftClipId: "a", rightClipId: "b", delta: 1 },
++    { op: "slipClip", clipId: "b", delta: -2 },
++    { op: "rippleTrim", clipId: "b", edge: "tail", delta: -1 },
++  ];
++  expect(applyOps(cut(), ops)).toEqual(ops.reduce(applyOp, cut()));
++});
+diff --git a/packages/timeline/src/trimOps.ts b/packages/timeline/src/trimOps.ts
+new file mode 100644
+index 000000000..579434d52
+--- /dev/null
++++ b/packages/timeline/src/trimOps.ts
+@@ -0,0 +1,186 @@
++/**
++ * The trim family (roll, slip, slide, ripple trim) and three-point insert and overwrite. Each is one stored op, so a
++ * change keeps the edit the editor made, and a rebase carries that edit onto a cut that moved since, rather than the
++ * clip updates it comes to: those name times and footage the other edit may have changed.
++ */
++import { Clip as ClipSchema } from "./timelineSchema.js";
++import type { Clip, Timeline, Track } from "./timelineSchema.js";
++import { clipDuration, clipEnd, findClipLocation, meets, sourceAt } from "./time.js";
++import {
++  CROSSFADE_TOL, MEET, OpError, SLIVER, clipFitsTrack, cutPieces, keysFromStart, shiftClip, sortClips, straightenCrossfades, trimHead,
++  trimTail, withoutSplitAt, type PieceId, type TimelineOp,
++} from "./ops.js";
++
++export type EditOp = Extract<TimelineOp, { op: "rollEdit" | "slipClip" | "slideClip" | "rippleTrim" | "insertClip" | "overwriteClip" }>;
++
++/** Two clips of a track that play one after the other: they meet, or overlap by exactly the centred crossfade they carry. */
++export function playsInto(left: Clip, right: Clip): boolean {
++  const end = clipEnd(left);
++  if (right.timelineIn <= left.timelineIn + MEET) return false;
++  if (meets(end, right.timelineIn)) return true;
++  const overlap = end - right.timelineIn;
++  return overlap > 0 && left.kind === "media" && right.kind === "media" &&
++    Math.abs(left.audioFadeOut - overlap) <= CROSSFADE_TOL && Math.abs(right.audioFadeIn - overlap) <= CROSSFADE_TOL;
++}
++
++/** The clips either side of `clip` on its track that it plays out of and into, as a slide moves them. */
++export function slideNeighbours(track: Track, clip: Clip): { before?: Clip; after?: Clip } {
++  return {
++    before: track.clips.find(c => c !== clip && c.enabled !== false && playsInto(c, clip)),
++    after: track.clips.find(c => c !== clip && c.enabled !== false && playsInto(clip, c)),
++  };
++}
++
++/** The clip starting at `at`: trimmed when that is later, given more of its footage when earlier. */
++export function withHeadAt<T extends Clip>(clip: T, at: number): T {
++  if (at >= clip.timelineIn) return trimHead(clip, at);
++  if (clip.kind === "caption") return { ...clip, timelineIn: at };
++  // Keyframe times count from the clip's start, which is now `more` seconds earlier.
++  const more = clip.timelineIn - at;
++  const keys = keysFromStart(clip, -more);
++  if (clip.kind !== "media") return { ...clip, timelineIn: at, ...keys };
++  const footage = clip.freezeFrame ? { sourceOut: clip.sourceOut + more * (clip.speed ?? 1) }
++    : clip.reverse ? { sourceOut: sourceAt(clip, at) } : { sourceIn: sourceAt(clip, at) };
++  return withoutSplitAt({ ...clip, timelineIn: at, ...footage, ...keys }, "leads") as T;
++}
++
++/** The clip ending at `at`: trimmed when that is earlier, given more of its footage when later. */
++export function withTailAt<T extends Clip>(clip: T, at: number): T {
++  if (at <= clipEnd(clip)) return trimTail(clip, at);
++  if (clip.kind !== "media") return { ...clip, timelineOut: at };
++  const footage = clip.freezeFrame ? { sourceOut: clip.sourceIn + (at - clip.timelineIn) * (clip.speed ?? 1) }
++    : clip.reverse ? { sourceIn: sourceAt(clip, at) } : { sourceOut: sourceAt(clip, at) };
++  return withoutSplitAt({ ...clip, ...footage }, "trails") as T;
++}
++
++/**
++ * A clip an edit made must still play something, and footage from the start of its recording on. How long the recording
++ * runs isn't known here: the server checks the end against the media.
++ */
++function checked<T extends Clip>(clip: T, op: TimelineOp): T {
++  if (clipDuration(clip) < SLIVER) throw new OpError(`clip ${clip.id} would have no length left`, op);
++  if (clip.kind === "media" && !clip.freezeFrame && clip.sourceIn < -MEET) {
++    throw new OpError(`clip ${clip.id} needs ${(-clip.sourceIn).toFixed(3)} s more footage before its recording starts`, op);
++  }
++  return clip;
++}
++
++function located(tl: Timeline, clipId: string, op: TimelineOp) {
++  const found = findClipLocation(tl, clipId);
++  if (!found) throw new OpError(`clip ${clipId} not found`, op);
++  return found;
++}
++
++function replace(track: Track, before: Clip, after: Clip) {
++  track.clips[track.clips.indexOf(before)] = after;
++}
++
++function overlap(a: Clip, b: Clip): number {
++  return Math.min(clipEnd(a), clipEnd(b)) - Math.max(a.timelineIn, b.timelineIn);
++}
++
++/**
++ * Apply one op of the trim family to a timeline the caller owns. `apply` runs a stored op on the same timeline: a ripple
++ * trim and an insert make their room as rippleDelete and rippleInsertGap do, so every track moves the same way.
++ */
++export function applyEditOp(tl: Timeline, op: EditOp, splitId: PieceId, apply: (step: TimelineOp) => Timeline): Timeline {
++  switch (op.op) {
++    case "rollEdit": {
++      const left = located(tl, op.leftClipId, op), right = located(tl, op.rightClipId, op);
++      if (left.track !== right.track) throw new OpError(`clips ${op.leftClipId} and ${op.rightClipId} are on different tracks`, op);
++      if (!playsInto(left.clip, right.clip)) throw new OpError(`clip ${op.leftClipId} doesn't play into ${op.rightClipId}, so there is no cut between them to roll`, op);
++      const out = checked(withTailAt(left.clip, clipEnd(left.clip) + op.delta), op);
++      const into = checked(withHeadAt(right.clip, right.clip.timelineIn + op.delta), op);
++      replace(left.track, left.clip, out);
++      replace(left.track, right.clip, into);
++      sortClips(left.track);
++      return tl;
++    }
++    case "slipClip": {
++      const { track, clip } = located(tl, op.clipId, op);
++      if (clip.kind !== "media") throw new OpError(`clip ${op.clipId} is a ${clip.kind} clip, and only footage slips`, op);
++      replace(track, clip, checked({ ...clip, sourceIn: clip.sourceIn + op.delta, sourceOut: clip.sourceOut + op.delta }, op));
++      return tl;
++    }
++    case "slideClip": {
++      const { track, clip } = located(tl, op.clipId, op);
++      if (clip.timelineIn + op.delta < -MEET) throw new OpError(`clip ${op.clipId} can't slide before the start of the video`, op);
++      const { before, after } = slideNeighbours(track, clip);
++      const moved = shiftClip(clip, op.delta);
++      for (const other of track.clips) {
++        if (other === clip || other === before || other === after || other.enabled === false) continue;
++        if (overlap(moved, other) > Math.max(0, overlap(clip, other)) + MEET) {
++          throw new OpError(`clip ${op.clipId} would slide over clip ${other.id}`, op);
++        }
++      }
++      if (before) replace(track, before, checked(withTailAt(before, clipEnd(before) + op.delta), op));
++      if (after) replace(track, after, checked(withHeadAt(after, after.timelineIn + op.delta), op));
++      replace(track, clip, moved);
++      sortClips(track);
++      return tl;
++    }
++    case "rippleTrim": {
++      const found = located(tl, op.clipId, op);
++      if (op.trackIds && !op.trackIds.includes(found.track.id)) {
++        throw new OpError(`the ripple must include track ${found.track.id}, which holds clip ${op.clipId}`, op);
++      }
++      // A centred crossfade at the edge goes back to its straight cut first, as a ripple's does: the edge is the cut.
++      const edge = op.edge === "head" ? found.clip.timelineIn : clipEnd(found.clip);
++      straightenCrossfades(found.track, edge, edge);
++      const { clip } = located(tl, op.clipId, op);
++      const { trackIds } = op;
++      if (op.edge === "tail") {
++        const end = clipEnd(clip);
++        if (op.delta < 0) {
++          checked(withTailAt(clip, end + op.delta), op);
++          return apply({ op: "rippleDelete", start: end + op.delta, end, ...(trackIds && { trackIds }) });
++        }
++        if (op.delta === 0) return tl;
++        const longer = checked(withTailAt(clip, end + op.delta), op);
++        apply({ op: "rippleInsertGap", at: end, duration: op.delta, ...(trackIds && { trackIds }) });
++        const now = located(tl, op.clipId, op);
++        replace(now.track, now.clip, longer);
++        sortClips(now.track);
++        return tl;
++      }
++      const start = clip.timelineIn;
++      if (op.delta > 0) {
++        checked(withHeadAt(clip, start + op.delta), op);
++        return apply({ op: "rippleDelete", start, end: start + op.delta, ...(trackIds && { trackIds }) });
++      }
++      if (op.delta === 0) return tl;
++      // The gap pushes the clip along by the footage it gets, and that footage fills the gap back to where it started.
++      const longer = checked(withHeadAt(clip, start + op.delta), op);
++      apply({ op: "rippleInsertGap", at: start, duration: -op.delta, ...(trackIds && { trackIds }) });
++      const now = located(tl, op.clipId, op);
++      replace(now.track, now.clip, shiftClip(longer, -op.delta));
++      sortClips(now.track);
++      return tl;
++    }
++    case "insertClip":
++    case "overwriteClip": {
++      const track = tl.tracks.find(t => t.id === op.trackId);
++      if (!track) throw new OpError(`track ${op.trackId} not found`, op);
++      if (findClipLocation(tl, op.clip.id)) throw new OpError(`clip ${op.clip.id} already exists`, op);
++      if (!clipFitsTrack(op.clip, track)) throw new OpError(`clip kind ${op.clip.kind} cannot go on ${track.kind} track`, op);
++      const clip = checked(ClipSchema.parse(op.clip), op);
++      const start = clip.timelineIn, end = clipEnd(clip);
++      if (op.op === "insertClip") {
++        if (op.trackIds && !op.trackIds.includes(track.id)) throw new OpError(`the insert must include track ${track.id}, which the clip goes on`, op);
++        apply({ op: "rippleInsertGap", at: start, duration: end - start, ...(op.trackIds && { trackIds: op.trackIds }) });
++      } else {
++        straightenCrossfades(track, start, end);
++        const kept: Clip[] = [];
++        for (const under of track.clips) {
++          const [left, right] = cutPieces(under, { op: "rippleDelete", start, end }, splitId);
++          if (left) kept.push(left);
++          if (right) kept.push(right);
++        }
++        track.clips = kept;
++      }
++      track.clips.push(clip);
++      sortClips(track);
++      return tl;
++    }
++  }
++}

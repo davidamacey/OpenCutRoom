@@ -1,0 +1,1228 @@
+Scarlet fixes from lane render-out (branch ocr/render-out), merged into opencutroom/fixes at a656ce071.
+Commits:
+  94610b6a1 feat(api): full-size PNG still of any frame (F5)
+  74b7b8743 feat(export): MP4 chapters from chapter markers (F6)
+  69a98b7a6 feat(export): H.265, AV1, ProRes, DNxHR, sound only, PNG sequence and GIF (F4)
+  d6330d56b fix(export): write NTSC frame rates as exact fractions (B5)
+---
+diff --git a/apps/server/src/devices/export.ts b/apps/server/src/devices/export.ts
+index dc1c18cb7..f3b9a2a13 100644
+--- a/apps/server/src/devices/export.ts
++++ b/apps/server/src/devices/export.ts
+@@ -1,15 +1,15 @@
+ import { constants, existsSync, type BigIntStats } from "node:fs";
+ import { copyFile, lstat, open, unlink, type FileHandle } from "node:fs/promises";
+ import { homedir } from "node:os";
+-import { basename, join } from "node:path";
++import { basename, extname, join } from "node:path";
+ import { randomUUID } from "node:crypto";
+ import { fileInDirectoryAsync } from "@scarlet/render";
+ import type { Render } from "@scarlet/shared";
+-import { handoffFileNames } from "@scarlet/timeline";
++import { EXPORT_EXTENSIONS, handoffFileNames } from "@scarlet/timeline";
+ import { z } from "zod/v3";
+ import type { Ctx } from "../context.js";
+ import { HttpError, notFound } from "../errors.js";
+-import { serveOpenVideo } from "../files.js";
++import { contentTypeFor, serveOpenVideo } from "../files.js";
+ import { isOutOfDiskError } from "../services/diskSpace.js";
+ import { shortFileName } from "../services/fileName.js";
+ import { foldersInReach, makeFolder, takeName } from "../services/videoFolderAccess.js";
+@@ -18,6 +18,7 @@ import { Id } from "./files.js";
+ 
+ type Saved = { path: string; downloadId?: string };
+ const savingHostExports = new WeakMap<Ctx, Map<string, Promise<Saved>>>();
++const exportName = new RegExp(`\\.(?:${[...new Set(Object.values(EXPORT_EXTENSIONS))].join("|")})$`, "i");
+ const readFlags = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0);
+ 
+ /** The folders exports go in: the system's own Movies or Videos folder, then the one in the home folder used before it was known. */
+@@ -70,7 +71,7 @@ function savedExport(ctx: Ctx, peer: string, owner: string) {
+ /** Only the computer that requested this export may read the original published file. */
+ export async function downloadHostExport(ctx: Ctx, peer: string, owner: string, req: Request): Promise<Response> {
+   const saved = savedExport(ctx, peer, owner);
+-  if (!saved || !/^[^/\\:]+\.mp4$/i.test(saved.name)) throw notFound("Exported video");
++  if (!saved || /[/\\:]/.test(saved.name) || !exportName.test(saved.name)) throw notFound("Exported video");
+   const path = await findSaved(ctx, saved);
+   if (!path) throw notFound("Exported video");
+   let file: FileHandle | undefined;
+@@ -78,7 +79,7 @@ export async function downloadHostExport(ctx: Ctx, peer: string, owner: string,
+     file = await open(path, readFlags);
+     const info = await file.stat({ bigint: true });
+     if (!isSaved(info, saved.stamp)) throw notFound("Exported video");
+-    return serveOpenVideo(req, file, Number(info.size));
++    return serveOpenVideo(req, file, Number(info.size), contentTypeFor(saved.name));
+   } catch {
+     await file?.close().catch(() => {});
+     throw notFound("Exported video");
+@@ -109,8 +110,9 @@ export async function saveOnDevice(ctx: Ctx, peer: string, input: unknown): Prom
+     const source = await fileInDirectoryAsync(ctx.paths.renders(render.projectId), render.path!);
+     if (!source) throw notFound("Rendered video");
+     const folder = await makeFolder(await exportFolders(ctx));
+-    const asked = basename(render.export!.name).replace(/[<>:"/\\|?*\x00-\x1f]/g, "_").replace(/\.mp4$/i, "");
+-    const short = shortFileName(asked + ".mp4").slice(0, -4) || "Scarlet";
++    const asked = basename(render.export!.name).replace(/[<>:"/\\|?*\x00-\x1f]/g, "_").replace(exportName, "");
++    const extension = extname(render.path!);
++    const short = shortFileName(asked + extension).slice(0, -extension.length) || "Scarlet";
+     // Windows opens no file named after one of its devices, such as CON or AUX, whatever its ending.
+     const name = process.platform === "win32" ? handoffFileNames([short])[0]! : short;
+     const partial = join(folder, "." + randomUUID() + ".partial");
+@@ -121,7 +123,7 @@ export async function saveOnDevice(ctx: Ctx, peer: string, input: unknown): Prom
+       const original = await lstat(partial, { bigint: true });
+       if (!original.isFile() || original.nlink !== 1n) throw notFound("Exported video");
+       for (let n = 1; ; n++) {
+-        const path = join(folder, name + (n === 1 ? "" : " (" + n + ")") + ".mp4");
++        const path = join(folder, name + (n === 1 ? "" : " (" + n + ")") + extension);
+         const published = await publish(partial, path);
+         if (!published) continue;
+         staged = false;
+diff --git a/apps/server/src/files.ts b/apps/server/src/files.ts
+index 37f8c7228..86e5f525d 100644
+--- a/apps/server/src/files.ts
++++ b/apps/server/src/files.ts
+@@ -59,6 +59,7 @@ const TYPES: Record<string, string> = {
+   ".jpeg": "image/jpeg",
+   ".png": "image/png",
+   ".gif": "image/gif",
++  ".tar": "application/x-tar",
+   ".webp": "image/webp",
+   ".svg": "image/svg+xml",
+   ".ico": "image/x-icon",
+@@ -208,8 +209,8 @@ function streamResponse(req: Request, stream: Readable, { status, headers, start
+ }
+ 
+ /** Stream the same descriptor the caller verified. Reopening the path could serve a replacement file. */
+-export function serveOpenVideo(req: Request, file: FileHandle, size: number): Response {
+-  const selection = fileRange(req, size, "video/mp4", "private, no-store");
++export function serveOpenVideo(req: Request, file: FileHandle, size: number, type = "video/mp4"): Response {
++  const selection = fileRange(req, size, type, "private, no-store");
+   if (selection instanceof Response) {
+     void file.close().catch(() => {});
+     return selection;
+diff --git a/apps/server/src/render/adapter.ts b/apps/server/src/render/adapter.ts
+index 087027766..49bd2b2df 100644
+--- a/apps/server/src/render/adapter.ts
++++ b/apps/server/src/render/adapter.ts
+@@ -18,7 +18,7 @@
+  * from those clips and from audio tracks, mixed. No transforms, fades, captions
+  * or colour clips (gaps render black/silent).
+  */
+-import { audioMapArgs, LOCAL_MEDIA_INPUT, extractWaveformFull as decodeWaveform, hashFile, logReason, logRender, mediaFilePath, renderPlaybackSegment, type LogConversion, type SdrLook, type WaveformCache as BinaryWaveformCache } from "@scarlet/render";
++import { audioMapArgs, LOCAL_MEDIA_INPUT, extractWaveformFull as decodeWaveform, hashFile, logReason, logRender, mediaFilePath, renderPlaybackSegment, type ExportOutput, type LogConversion, type SdrLook, type WaveformCache as BinaryWaveformCache } from "@scarlet/render";
+ import type { RenderEngine } from "@scarlet/shared";
+ import type { MediaAsset, MediaClip, MediaKind, Project, Timeline, TimeRange } from "@scarlet/timeline";
+ import { clipEnd, pictureOrder, timelineDuration, timelineToSource } from "@scarlet/timeline";
+@@ -75,6 +75,10 @@ export interface RenderOptions {
+   /** Original quality preserves HDR and uses 320 kb/s sound. */
+   best?: boolean;
+   accelerateHdrExports?: boolean;
++  /** An export's format, frame rate and bitrate, when it asks for other than H.264. */
++  output?: ExportOutput;
++  /** Write the timeline's chapter markers into the finished file. */
++  chapters?: boolean;
+   /** Output height in px (width follows the project aspect). Defaults to project height. */
+   height?: number;
+   /** Extra font directories searched before OS defaults (e.g. style guide and attachment fonts). */
+diff --git a/apps/server/src/render/scarletRender.ts b/apps/server/src/render/scarletRender.ts
+index d456b6bed..52be33cab 100644
+--- a/apps/server/src/render/scarletRender.ts
++++ b/apps/server/src/render/scarletRender.ts
+@@ -8,7 +8,7 @@ import { previewPictures, previewSound } from "../services/previewPictures.js";
+ import { copyFile, stat } from "node:fs/promises";
+ import * as R from "@scarlet/render";
+ import { originalPlaybackType } from "../files.js";
+-import { clipRange, rangesOverlap, sha256, type Project, type Timeline, type TimeRange } from "@scarlet/timeline";
++import { clipRange, rangesOverlap, sha256, timelineDuration, type Project, type Timeline, type TimeRange } from "@scarlet/timeline";
+ import type { ProbeResult, RenderAdapter, RenderOptions, WaveformCache, WaveformData } from "./adapter.js";
+ 
+ /** Where the renderer's own diagnostic lines go: the engine sets it to its log at startup. */
+@@ -189,7 +189,10 @@ export const scarletRenderAdapter: RenderAdapter = {
+         opts.onWarning?.("Could not copy the mixed sound. Trying the video preview.");
+       }
+     }
+-    const { encoder, rendered, warnings, captionFallback } = await R.renderFullCached(inputs, timeline, cacheDir, outputPath, {
++    // Another format is made from the same sections (`renderExport`). The plain H.264 export stays as it was.
++    const render = opts.output && R.needsExportConversion(opts.output) ? R.renderExport : R.renderFullCached;
++    const { encoder, rendered, warnings, captionFallback } = await render(inputs, timeline, cacheDir, outputPath, {
++      ...opts.output,
+       temporaryLevels: opts.temporaryLevels,
+       exportHeight: opts.exportHeight,
+       exportRange: opts.exportRange,
+@@ -223,6 +226,9 @@ export const scarletRenderAdapter: RenderAdapter = {
+     });
+     if (captionFallback) opts.onCaptionFallback?.();
+     for (const warning of warnings) opts.onWarning?.(warning);
++    if (opts.chapters && /\.(mp4|mov|m4a)$/i.test(outputPath)) {
++      await R.addChapters(outputPath, R.chapterList(timeline, opts.exportRange ?? { start: 0, end: timelineDuration(timeline) }), { signal: opts.signal });
++    }
+     return { encoder, rendered };
+   },
+ };
+diff --git a/apps/server/src/routes/renders.test.ts b/apps/server/src/routes/renders.test.ts
+index 0b1949e03..a193ee08b 100644
+--- a/apps/server/src/routes/renders.test.ts
++++ b/apps/server/src/routes/renders.test.ts
+@@ -1370,3 +1370,48 @@ it("pins active preview reads and reuses an idle slot when more versions arrive"
+   const expected = packets(Buffer.from(await next.arrayBuffer()));
+   for (const active of open) expect(packets(Buffer.from(await active.arrayBuffer()))).toEqual(expected);
+ });
++
++/** A 320x180 project of one second of real footage, with a chapter marker. */
++function footage() {
++  const { ctx } = workspace;
++  const small = ctx.repos.projects.insert(createProject("Exports", { width: 320, height: 180, fps: 30, aspect: "custom" }));
++  mkdirSync(ctx.paths.media(small.id), { recursive: true });
++  execFileSync(FFMPEG, ["-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=30:duration=1",
++    "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=1", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac",
++    "-y", join(ctx.paths.media(small.id), "camera.mp4")]);
++  ctx.repos.projects.putMedia(small.id, { id: "camera", kind: "video", name: "Camera", path: "camera.mp4", duration: 1, fps: 30, width: 320, height: 180, hasAudio: true }, "ready");
++  const timeline = timelineFromKeepRanges(small.id, "camera", [{ start: 0, end: 1 }]);
++  timeline.markers = [{ id: "mk1", time: 0, text: "Opening", kind: "chapter", resolved: false }];
++  return { project: small, version: storeVersion(ctx, small.id, timeline, { parent: null }).version };
++}
++const headers = () => ({ Authorization: `Bearer ${accessToken(workspace.ctx)}`, "Content-Type": "application/json" });
++
++it("exports the asked format with the timeline's chapters, and refuses options the format doesn't take", async () => {
++  const { project: small, version } = footage();
++  const post = (exportOptions: object) => workspace.app.request(`/api/projects/${small.id}/renders`, {
++    method: "POST", headers: headers(), body: JSON.stringify({ kind: "export", quality: "delivery", version, exportOptions }),
++  });
++  for (const refused of [{ format: "prores422", crf: 20 }, { format: "h264", crf: 60 }, { crf: 20, videoBitrateKbps: 2000 }, { format: "wav", fps: 30 }, { format: "avi" }]) {
++    expect((await post(refused)).status, JSON.stringify(refused)).toBe(400);
++  }
++  const response = await post({ format: "prores422" });
++  expect(response.status).toBe(201);
++  const { render: queued } = await response.json() as { render: Render };
++  await settle();
++  const { body } = await read(`/renders/${queued.id}`);
++  expect(body.render).toMatchObject({ state: "done", path: `${queued.id}.mov`, exportOptions: { format: "prores422" } });
++  const file = join(workspace.ctx.paths.renders(small.id), body.render.path!);
++  const probed = JSON.parse(execFileSync(resolveFfprobe(), ["-v", "error", "-show_chapters", "-show_entries", "stream=codec_name", "-of", "json", file]).toString()) as
++    { streams: { codec_name: string }[]; chapters: { tags: { title: string } }[] };
++  expect(probed.streams.map(s => s.codec_name)).toEqual(expect.arrayContaining(["prores", "pcm_s24le"]));
++  expect(probed.chapters.map(c => c.tags.title)).toEqual(["Opening"]);
++});
++
++it("serves a full-size PNG still of one frame", async () => {
++  const { project: small, version } = footage();
++  const response = await workspace.app.request(`/api/projects/${small.id}/versions/${version}/frame?frame=12&w=full`, { headers: headers() });
++  expect(response.status).toBe(200);
++  expect(response.headers.get("Content-Type")).toBe("image/png");
++  const png = Buffer.from(await response.arrayBuffer());
++  expect([png.subarray(1, 4).toString(), png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual(["PNG", 320, 180]);
++});
+diff --git a/apps/server/src/routes/renders.ts b/apps/server/src/routes/renders.ts
+index 8985202d6..1124b2a6c 100644
+--- a/apps/server/src/routes/renders.ts
++++ b/apps/server/src/routes/renders.ts
+@@ -1,7 +1,7 @@
+ import { resolve } from "node:path";
+ import { stat } from "node:fs/promises";
+ import { createHash, randomUUID } from "node:crypto";
+-import { TRANSITION_RENDER_REVISION, effectKind, extractFrame, extractFilmstrip, fileInDirectory, fileInDirectoryAsync, graphicFileStamp, isStillAsset, lutFileStamps, mediaFilePath, nativePictureKey, packFiles, parseRate, probeMedia, renderTimelineFrame, timelinePreviewDecoder, transitionPackStamps, webmAlpha, webmAlphaPacks, type CaptionFonts } from "@scarlet/render";
++import { TRANSITION_RENDER_REVISION, effectKind, extractFrame, extractFilmstrip, fileInDirectory, fileInDirectoryAsync, graphicFileStamp, isStillAsset, lutFileStamps, mediaFilePath, nativePictureKey, packFiles, parseRate, probeMedia, renderTimelineFrame, renderTimelineFrameFFmpeg, timelinePreviewDecoder, transitionPackStamps, webmAlpha, webmAlphaPacks, type CaptionFonts } from "@scarlet/render";
+ import { clipEnd, intervalCandidates, isPlaybackWindow, previewPixelHeight, FILMSTRIP_SEEK_BATCH, MAX_CUT_PLAYBACK_SECONDS, planTransitions, snapToFrame, timelineDuration, type MediaAsset, type Project, type Timeline, type TimeRange, type TransitionMotion } from "@scarlet/timeline";
+ import { Hono } from "hono";
+ import { z } from "zod/v3";
+@@ -130,7 +130,7 @@ export function renderRoutes(ctx: Ctx) {
+   const frames = new FrameCache();
+   // A GPU or a preview copy that fails does so for every frame of a scrub, so the retry is logged once a minute.
+   const retried = throttledLog(line => ctx.log(line));
+-  async function requestFrame(request: Request, projectId: string, key: string, priority: PicturePriority, cacheControl: string, decode: (signal: AbortSignal) => Promise<Buffer>, etag?: string) {
++  async function requestFrame(request: Request, projectId: string, key: string, priority: PicturePriority, cacheControl: string, decode: (signal: AbortSignal) => Promise<Buffer>, etag?: string, type = "image/jpeg") {
+     try {
+       const headers = { "Cache-Control": cacheControl, ...(etag ? { ETag: etag } : {}) };
+       // Only the editor's window asks for a cut's pictures: background work yields while they look (editorFirst.ts).
+@@ -139,7 +139,7 @@ export function renderRoutes(ctx: Ctx) {
+       // Frames share the engine's picture lane with the agent's contact sheets. The editor's own requests go first.
+       const job = frames.get(ctx, projectId, key, priority, request.signal, signal => editorFirst.making(() => decode(signal)));
+       const jpeg = await ctx.track(job, projectId);
+-      return new Response(new Uint8Array(jpeg), { headers: { ...headers, "Content-Type": "image/jpeg" } });
++      return new Response(new Uint8Array(jpeg), { headers: { ...headers, "Content-Type": type } });
+     } catch (error) {
+       if (ctx.shutdown.aborted || request.signal.aborted) return new Response(null, { status: ctx.shutdown.aborted ? 503 : 499 });
+       throw error;
+@@ -180,8 +180,10 @@ export function renderRoutes(ctx: Ctx) {
+     if (!Number.isSafeInteger(frame) || frame < 0 || frame >= Math.ceil(sampledDuration * fps - 1e-6))
+       throw badRequest("outside_timeline", "Choose a frame within the timeline.");
+     const range = { start: frame / fps, end: (frame + 1) / fps };
+-    const monitor = c.req.query("view") === "monitor";
+-    const size = monitor ? 960 : c.req.query("w") === "640" ? 640 : 160;
++    // `w=full` is a still to keep: a PNG at the video's own size, drawn from the originals.
++    const full = c.req.query("w") === "full";
++    const monitor = full || c.req.query("view") === "monitor";
++    const size = full ? Math.max(width, height) : monitor ? 960 : c.req.query("w") === "640" ? 640 : 160;
+     const { read, transitionsAt } = sourcesAt;
+     const moves = transitionsAt(range.start, range.end).filter(m => m.start < range.end && m.end > range.start);
+     const transitions = moves.length > 0;
+@@ -195,7 +197,7 @@ export function renderRoutes(ctx: Ctx) {
+     const { hwaccel: accel, engine } = ctx.settings().render;
+     const plain = transitions ? undefined : source;
+     const frameMedia = plain?.inputs ?? inputs;
+-    const pictureInputs = nativePictureKey(frameMedia, { engine, hwaccel: accel });
++    const pictureInputs = full ? ["png", frameMedia] : nativePictureKey(frameMedia, { engine, hwaccel: accel });
+     const root = ctx.paths.media(project.id);
+     const packs = transitionPackStamps(moves, root);
+     const key = plain
+@@ -203,6 +205,11 @@ export function renderRoutes(ctx: Ctx) {
+       : frameKey([project.id, composition, frame, size, pictureInputs, [...dependencies, ...webmAlphaPacks(moves, root), ...packs]], transitions);
+     const sameFormat = c.req.query("format") === `${width}x${height}@${fps}`;
+     return requestFrame(c.req.raw, project.id, key, monitor ? "monitor" : framePriority(c.req.query("priority")), sameFormat ? "private, no-cache" : "no-store", async signal => {
++      const lutRoots = ctx.paths.lutRoots;
++      const fontDirs = [ctx.paths.styleGuidesLibrary, ctx.paths.attachments(project.id)];
++      const chromePath = ctx.options.env?.SCARLET_CHROME || undefined;
++      const transitionPacks = packFiles(packs);
++      if (full) return renderTimelineFrameFFmpeg(project, timeline, range, root, signal, size, { lutRoots, fontDirs, chromePath, transitionPacks, format: "png" });
+       const time = frame / fps;
+       const targetHeight = Math.min(previewPixelHeight({ width, height }, ctx.settings().render.previewHeight), Math.ceil(size * height / Math.max(width, height)));
+       const preview = await ctx.renders.coveringPreview(project, version, range, targetHeight);
+@@ -219,10 +226,6 @@ export function renderRoutes(ctx: Ctx) {
+           retried(`cached-frame/${preview.id}`, `[render] frame_fallback render=${logId(preview.id)} project=${logId(project.id)} version=${version} reason=cached_preview frame=${frame}: ${clip((error as Error)?.message ?? String(error))}`);
+         }
+       }
+-      const lutRoots = ctx.paths.lutRoots;
+-      const fontDirs = [ctx.paths.styleGuidesLibrary, ctx.paths.attachments(project.id)];
+-      const chromePath = ctx.options.env?.SCARLET_CHROME || undefined;
+-      const transitionPacks = packFiles(packs);
+       const pictures = previewPictures(root, { signal });
+       let usedProxy = false;
+       // The editor waits on this picture: the CPU decodes it while the machine has room (`timelinePreviewDecoder`).
+@@ -247,7 +250,7 @@ export function renderRoutes(ctx: Ctx) {
+         retried(`frame/${project.id}`, `[render] frame_fallback project=${logId(project.id)} version=${version} reason=decode_retry frame=${frame}`);
+         return renderTimelineFrame(project, timeline, range, root, signal, size, { lutRoots, fontDirs, chromePath, transitionPacks });
+       }
+-    }, sameFormat ? `"${key}"` : undefined);
++    }, sameFormat ? `"${key}"` : undefined, full ? "image/png" : undefined);
+   });
+ 
+   const requireRender = (renderId: string, projectId?: string) => requireScoped(ctx.repos.renders, "render", renderId, projectId);
+@@ -514,7 +517,7 @@ export function renderRoutes(ctx: Ctx) {
+       // A wait that ends because Scarlet is quitting wasn't one: the tool pauses before it asks again.
+       return c.json({ render: await waitForRender(ctx, render, AbortSignal.any([ctx.shutdown, c.req.raw.signal, timeout])), waited: !ctx.shutdown.aborted });
+     }
+-    if (c.req.query("inspectFile") !== "true" || render.state !== "done") return c.json({ render });
++    if (c.req.query("inspectFile") !== "true" || render.state !== "done" || render.exportOptions?.format === "png") return c.json({ render });
+     const file = render.path && await fileInDirectoryAsync(ctx.paths.renders(render.projectId), render.path);
+     if (!file) throw notFound("render file");
+     const { duration, width, height, fps, bitrate, videoCodec, audioCodec, hasAudio, sampleRate, channels } = await probeMedia(file);
+diff --git a/apps/server/src/services/projectBackup.ts b/apps/server/src/services/projectBackup.ts
+index 76dbfd5e2..672503a5d 100644
+--- a/apps/server/src/services/projectBackup.ts
++++ b/apps/server/src/services/projectBackup.ts
+@@ -57,7 +57,7 @@ async function finalVideo(ctx: Ctx, projectId: string, name: string, head: strin
+   const row = ctx.db.prepare(`SELECT json_extract(json, '$.path') AS path FROM renders
+     WHERE project_id=? AND version=? AND state='done' AND kind IN ('full','export')
+       AND json_extract(json, '$.quality')='delivery' AND json_extract(json, '$.range') IS NULL
+-      AND json_extract(json, '$.audioOnly') IS NOT 1 AND json_extract(json, '$.path') IS NOT NULL
++      AND json_extract(json, '$.audioOnly') IS NOT 1 AND json_extract(json, '$.path') LIKE '%.mp4'
+     ORDER BY COALESCE(json_extract(json, '$.finishedAt'), created_at) DESC LIMIT 1`).get(projectId, head) as {path: string} | undefined;
+   if (!row || !/^[a-zA-Z0-9_-]+\.mp4$/i.test(row.path)) return;
+   const file = inside(checkedProjectDir(ctx, projectId), "renders/" + row.path);
+diff --git a/apps/server/src/services/renderKeys.ts b/apps/server/src/services/renderKeys.ts
+index e55063ef3..42288267a 100644
+--- a/apps/server/src/services/renderKeys.ts
++++ b/apps/server/src/services/renderKeys.ts
+@@ -578,6 +578,10 @@ export function computeRenderContentKey(
+     material.push(pictureInputs);
+     if (local) material.push(input.version, luts);
+     if (captions) material.push(captions);
++    // A delivered file carries the chapter markers, which change none of its picture or sound.
++    const chapters = input.quality === "delivery" && previousRevision === undefined
++      ? entry.timeline.markers.filter(marker => marker.kind === "chapter") : [];
++    if (chapters.length) material.push({ chapters: chapters.map(marker => [marker.time, marker.text]) });
+     // A loudness on the whole mix became one gain measured over the whole video: the program mixed with it as it was,
+     // changing over the video, isn't reused (`resolveLoudness`).
+     if (masterSoundEffects(timeline).some(effect => effect.type === "loudnorm")) material.push({ programAudio: 2 });
+diff --git a/apps/server/src/services/renderQueue.ts b/apps/server/src/services/renderQueue.ts
+index 68d80e670..4b64d6ee2 100644
+--- a/apps/server/src/services/renderQueue.ts
++++ b/apps/server/src/services/renderQueue.ts
+@@ -3,7 +3,7 @@ import { join } from "node:path";
+ import { setTimeout as delay } from "node:timers/promises";
+ import { isLinkedMedia, mediaFilePath } from "@scarlet/render";
+ import type { Render, ResourcePressure, StorageDisk } from "@scarlet/shared";
+-import { newId, spanningSections, stableStringify, timelineDuration, type MediaAsset, type Project, type TimeRange } from "@scarlet/timeline";
++import { EXPORT_EXTENSIONS, newId, spanningSections, stableStringify, timelineDuration, type MediaAsset, type Project, type TimeRange } from "@scarlet/timeline";
+ import type { Ctx } from "../context.js";
+ import { now } from "../db.js";
+ import { conflict } from "../errors.js";
+@@ -153,6 +153,11 @@ function beforeRead(project: Project, unread: readonly MediaAsset[]): Project {
+   return { ...project, media: project.media.map(asset => colors.has(asset.id) ? { ...asset, color: colors.get(asset.id) } : asset) };
+ }
+ 
++/** The ending of the file a render writes: an MP4, unless an export asked for another format. */
++function outputExtension(render: Pick<Render, "exportOptions">): string {
++  return EXPORT_EXTENSIONS[render.exportOptions?.format ?? "h264"];
++}
++
+ function isFullPreview(render: Pick<Render, "kind" | "quality">): boolean {
+   return render.kind === "full" && render.quality === "preview";
+ }
+@@ -313,7 +318,7 @@ export class RenderQueue {
+           if (render.demandPid) {
+             // Windows refuses while another program holds the file. The render is given up either way.
+             try {
+-              rmSync(join(this.ctx.paths.renders(render.projectId), `${render.id}.mp4`), { force: true });
++              rmSync(join(this.ctx.paths.renders(render.projectId), `${render.id}.${outputExtension(render)}`), { force: true });
+             } catch (error) {
+               this.ctx.log(`[render] ${render.id} couldn’t remove the file its engine left unfinished: ${errorMessage(error)}`);
+             }
+@@ -843,13 +848,14 @@ export class RenderQueue {
+   /** A cached export needs the same host save as a freshly encoded one, even if the requesting computer drops out. */
+   private completeVideoExport(render: Render) {
+     if (render.export?.onHost) this.ctx.db.afterCommit(() => autoSaveHostRender(this.ctx, render));
++    const extension = outputExtension(render);
+     logActivity(this.ctx, {
+       projectId: render.projectId,
+       actor: { type: "scarlet", name: "Scarlet" },
+       type: "export.completed",
+-      summary: "Exported video (.mp4)",
++      summary: `Exported video (.${extension})`,
+       data: {
+-        format: "mp4",
++        format: extension,
+         renderId: render.id,
+         version: render.version,
+         kind: render.kind,
+@@ -1495,7 +1501,7 @@ export class RenderQueue {
+       const dir = this.ctx.paths.renders(project.id);
+       mkdirSync(dir, { recursive: true });
+       const uniqueOutput = render.demandPid || render.kind === "full" || render.kind === "export" || ((render.kind === "segment" || render.kind === "playback") && render.quality === "preview");
+-      const file = uniqueOutput ? `${render.id}.mp4` : `${render.key}.mp4`;
++      const file = `${uniqueOutput ? render.id : render.key}.${outputExtension(render)}`;
+       const output = join(dir, file);
+       if (uniqueOutput) unpublished = output;
+       let last = 0, lastBus = 0, progress = 0;
+@@ -1544,6 +1550,7 @@ export class RenderQueue {
+           exportHeight: render.height, exportRange: render.range ?? undefined, omitCaptions: render.exportOptions?.omitCaptions,
+           best: render.exportOptions?.bestQuality,
+           accelerateHdrExports: render.accelerateHdrExports,
++          output: render.exportOptions,
+         } : {};
+         const worker = this.running.get(id);
+         const fullPreview = isFullPreview(render);
+@@ -1557,6 +1564,7 @@ export class RenderQueue {
+         const fullConcurrency = fullPreview && !render.export ? (render.hdrPreview ? 1 : Math.min(most, BACKGROUND_SLOTS)) : most;
+         encoding = await this.ctx.render.renderFullCached(project, timeline, this.ctx.paths.segments(project.id), output, {
+           ...opts, ...custom, concurrency: fullConcurrency,
++          chapters: isVideoExport(render),
+           automaticConcurrency: !this.ctx.settings().render.concurrencyChosen,
+           shortPreviewRuns: this.priority(job) === Priority.FullCache && !!job.restartDelay,
+           beforePictureBatch: worker ? signal => this.acquirePictureBatch(worker, fullPreview, signal) : undefined,
+@@ -1627,7 +1635,7 @@ export class RenderQueue {
+         let mode: string;
+         if (encoding.encoder === "copy") mode = "copied original video";
+         else if (encoding.rendered === 0) mode = "assembled cached video";
+-        else mode = (["libx264", "libx265"].includes(encoding.encoder) ? "software encoder " : "hardware encoder ") + encoding.encoder;
++        else mode = (/_(nvenc|qsv|amf|videotoolbox|mf)$/.test(encoding.encoder) ? "hardware encoder " : "software encoder ") + encoding.encoder;
+         this.ctx.log(`[render] ${id} export video: ${mode}`);
+       }
+     } catch (e) {
+diff --git a/apps/server/src/services/storage.ts b/apps/server/src/services/storage.ts
+index 6376c9208..6c7ad1432 100644
+--- a/apps/server/src/services/storage.ts
++++ b/apps/server/src/services/storage.ts
+@@ -4,7 +4,7 @@ import { basename, join } from "node:path";
+ import { setImmediate as yieldToEditor } from "node:timers/promises";
+ import { packedGraphicPath, resolveMediaFileAsync, seekableGraphicsSupported } from "@scarlet/render";
+ import type { StorageCacheScope, StorageDisk, StorageProject, StorageSelection, UnusedGraphicFile } from "@scarlet/shared";
+-import type { MediaAsset } from "@scarlet/timeline";
++import { EXPORT_EXTENSIONS, type MediaAsset } from "@scarlet/timeline";
+ import { engineIsAlive, type Ctx, type ProjectWork } from "../context.js";
+ import { OWED_RENDER } from "../dbMigrations.js";
+ import { conflict } from "../errors.js";
+@@ -162,8 +162,12 @@ export async function missingSource(ctx: Ctx, id: string): Promise<boolean> {
+ // a mixed sound, and the loudness measured for the whole video (`resolveLoudness`).
+ const segmentName = /^(?:[a-f0-9]{64}\.mp4(?:\.flac-[0-9]+(?:-[0-9]+)?(?:\.section-[a-f0-9]{64})?\.mp4)?|(?:mix|program|section)-[a-f0-9]{64}\.m4a|loudness-[a-f0-9]{64}\.json)$/;
+ 
+-// Engine-written completed render outputs inside `renders/`: unique render IDs (`rnd_*.mp4`) or content-keyed `.mp4`s.
+-const renderFileName = /^(?:rnd_[A-Za-z0-9]+|[a-f0-9]{64}(?:-(?:mix\d+|pts\d+))*)\.mp4$/;
++// Engine-written completed render outputs inside `renders/`: unique render IDs (`rnd_*.mp4`) or content-keyed `.mp4`s,
++// and exports in the other formats.
++const renderExtensions = [...new Set(Object.values(EXPORT_EXTENSIONS))];
++const renderFileName = new RegExp(`^(?:rnd_[A-Za-z0-9]+|[a-f0-9]{64}(?:-(?:mix\\d+|pts\\d+))*)\\.(?:${renderExtensions.join("|")})$`);
++/** The names a render's file can go by, before it says which. */
++const renderNames = (stem: string) => renderExtensions.map(extension => `${stem}.${extension}`);
+ 
+ // Engine-written playback proxies, source pictures, recordings' decoded sound and chunk/checkpoint folders inside `proxies/`.
+ // Never matches `*.part.mp4` / `*.part.mov`.
+@@ -185,8 +189,7 @@ function protectedRenderNames(ctx: Ctx, id: string, keepExports = false): Set<st
+     stmt => stmt.all(id, keepExports, uploading, id)) as Array<{ id: string; key: string; path: string | null }>;
+   const keep = new Set<string>();
+   for (const row of rows) {
+-    keep.add(`${row.id}.mp4`);
+-    keep.add(`${row.key}.mp4`);
++    for (const name of [...renderNames(row.id), ...renderNames(row.key)]) keep.add(name);
+     if (row.path) keep.add(basename(row.path));
+   }
+   return keep;
+@@ -627,8 +630,7 @@ function keepCurrentPreview(ctx: Ctx, projectId: string, head: string | null, ke
+         AND COALESCE(json_extract(json, '$.quality'), 'preview') = 'preview'
+       ORDER BY created_at DESC LIMIT 1`).get(projectId, head) as { id: string; key: string; path: string | null } | undefined;
+     if (latestHead) {
+-      keep.add(`${latestHead.id}.mp4`);
+-      keep.add(`${latestHead.key}.mp4`);
++      for (const name of [...renderNames(latestHead.id), ...renderNames(latestHead.key)]) keep.add(name);
+       if (latestHead.path) keep.add(basename(latestHead.path));
+     }
+   }
+@@ -652,7 +654,7 @@ function renderRetention(ctx: Ctx, projectId: string, head: string | null) {
+     const isNewest = !newestByQuality.has(row.quality);
+     newestByQuality.add(row.quality);
+     const maxAge = isNewest ? 7 * DAY : 1 * DAY;
+-    for (const candidate of [`${row.id}.mp4`, `${row.key}.mp4`, ...(row.path ? [basename(row.path)] : [])]) {
++    for (const candidate of [...renderNames(row.id), ...renderNames(row.key), ...(row.path ? [basename(row.path)] : [])]) {
+       if (!exportRetention.has(candidate)) exportRetention.set(candidate, maxAge);
+     }
+   }
+diff --git a/apps/server/src/storage.test.ts b/apps/server/src/storage.test.ts
+index 60a8a0078..6b5e26916 100644
+--- a/apps/server/src/storage.test.ts
++++ b/apps/server/src/storage.test.ts
+@@ -135,6 +135,8 @@ it("clears reusable segments, finished renders, proxies, and unused graphics whi
+   for (const file of [
+     ...generated.map(f => join(paths.segments(id), f)),
+     join(paths.renders(id), clearableRender),
++    // An export of the sound alone is cleared like a video.
++    join(paths.renders(id), "rnd_sound001.wav"),
+     join(paths.proxies(id), clearableProxy),
+     ...protectedFiles,
+   ]) writeFileSync(file, "data");
+@@ -165,7 +167,7 @@ it("clears reusable segments, finished renders, proxies, and unused graphics whi
+   const snapshot = await (await api("GET", "/storage")).json();
+   expect(snapshot.disk?.totalBytes).toBeGreaterThan(0);
+   expect(snapshot.projects[0].segments.sort()).toEqual(generated.sort());
+-  expect(snapshot.projects[0].renders).toEqual([clearableRender]);
++  expect(snapshot.projects[0].renders.sort()).toEqual([clearableRender, "rnd_sound001.wav"]);
+   expect(snapshot.projects[0].proxies.sort()).toEqual([clearableProxy, clearableProxyDir].sort());
+   expect(snapshot.projects[0].unusedGraphics).toEqual([{ mediaId: "med_draft", mediaFile: "med_draft.mov", graphicDir: "gfx_draft" }]);
+ 
+@@ -183,6 +185,7 @@ it("clears reusable segments, finished renders, proxies, and unused graphics whi
+   expect((await clear()).status).toBe(200);
+   expect(generated.some(f => existsSync(join(paths.segments(id), f)))).toBe(false);
+   expect(existsSync(join(paths.renders(id), clearableRender))).toBe(false);
++  expect(existsSync(join(paths.renders(id), "rnd_sound001.wav"))).toBe(false);
+   expect(existsSync(join(paths.proxies(id), clearableProxy))).toBe(false);
+   expect(existsSync(join(paths.proxies(id), clearableProxyDir))).toBe(false);
+   expect(existsSync(join(paths.media(id), "med_draft.mov"))).toBe(false);
+diff --git a/changelog/2026-12-22-exact-frame-rate.md b/changelog/2026-12-22-exact-frame-rate.md
+new file mode 100644
+index 000000000..fa6752acd
+--- /dev/null
++++ b/changelog/2026-12-22-exact-frame-rate.md
+@@ -0,0 +1,3 @@
++## December 22, 2026
++
++- Videos at 29.97, 59.94 and 23.976 fps now export with their exact frame rate, so other editing apps no longer read them as a custom rate.
+diff --git a/changelog/2026-12-22-export-chapters.md b/changelog/2026-12-22-export-chapters.md
+new file mode 100644
+index 000000000..901500448
+--- /dev/null
++++ b/changelog/2026-12-22-export-chapters.md
+@@ -0,0 +1,3 @@
++## December 22, 2026
++
++- Chapter markers are now saved as chapters inside exported videos.
+diff --git a/changelog/2026-12-22-export-formats.md b/changelog/2026-12-22-export-formats.md
+new file mode 100644
+index 000000000..b6b34e005
+--- /dev/null
++++ b/changelog/2026-12-22-export-formats.md
+@@ -0,0 +1,3 @@
++## December 22, 2026
++
++- Exports can also be made as H.265, AV1, ProRes, DNxHR, sound alone (WAV or AAC), a PNG image sequence or a GIF, with a chosen frame rate and quality.
+diff --git a/changelog/2026-12-22-full-size-stills.md b/changelog/2026-12-22-full-size-stills.md
+new file mode 100644
+index 000000000..029d188a4
+--- /dev/null
++++ b/changelog/2026-12-22-full-size-stills.md
+@@ -0,0 +1,3 @@
++## December 22, 2026
++
++- Any frame of the video can be saved as a full-size PNG picture.
+diff --git a/packages/render/src/chapters.test.ts b/packages/render/src/chapters.test.ts
+new file mode 100644
+index 000000000..424dca343
+--- /dev/null
++++ b/packages/render/src/chapters.test.ts
+@@ -0,0 +1,41 @@
++import fs from "node:fs/promises";
++import os from "node:os";
++import path from "node:path";
++import { afterAll, beforeAll, expect, it } from "vitest";
++import type { Marker } from "@scarlet/timeline";
++import { addChapters, chapterList } from "./chapters.js";
++import { resolveFfmpeg, resolveFfprobe, runCapture } from "./exec.js";
++
++let dir: string;
++beforeAll(async () => { dir = await fs.mkdtemp(path.join(os.tmpdir(), "scarlet-chapters-")); });
++afterAll(async () => { await fs.rm(dir, { recursive: true, force: true }); });
++
++const marker = (time: number, text: string, kind: Marker["kind"] = "chapter"): Marker => ({ id: `mk${time}`, time, text, kind, resolved: false });
++const markers = [marker(6, "Third"), marker(0.5, "Intro"), marker(3, "Second; with = marks"), marker(1, "A note", "note")];
++
++it("starts the first chapter with the file and runs each to the next", () => {
++  expect(chapterList({ markers }, { start: 0, end: 8 })).toEqual([
++    { start: 0, end: 3, title: "Intro" }, { start: 3, end: 6, title: "Second; with = marks" }, { start: 6, end: 8, title: "Third" },
++  ]);
++});
++
++it("names the opening of a range by the chapter it starts inside", () => {
++  expect(chapterList({ markers }, { start: 4, end: 7 })).toEqual([
++    { start: 0, end: 2, title: "Second; with = marks" }, { start: 2, end: 3, title: "Third" },
++  ]);
++  expect(chapterList({ markers: [marker(1, "A note", "note")] }, { start: 0, end: 8 })).toEqual([]);
++});
++
++it("writes the chapters into the movie and keeps its HEVC tag", async () => {
++  const file = path.join(dir, "movie.mp4");
++  await runCapture(resolveFfmpeg(), ["-v", "error", "-f", "lavfi", "-i", "testsrc2=size=160x90:rate=10:duration=8",
++    "-f", "lavfi", "-i", "sine=duration=8", "-c:v", "libx265", "-preset", "ultrafast", "-x265-params", "log-level=error", "-tag:v", "hvc1", "-c:a", "aac", file]);
++  await addChapters(file, chapterList({ markers }, { start: 0, end: 8 }));
++  const { stdout } = await runCapture(resolveFfprobe(), ["-v", "error", "-show_chapters", "-show_entries", "stream=codec_tag_string", "-of", "json", file]);
++  const probed = JSON.parse(stdout.toString()) as { chapters: { start_time: string; end_time: string; tags: { title: string } }[]; streams: { codec_tag_string: string }[] };
++  expect(probed.chapters.map(c => [Number(c.start_time), Number(c.end_time), c.tags.title])).toEqual([
++    [0, 3, "Intro"], [3, 6, "Second; with = marks"], [6, 8, "Third"],
++  ]);
++  expect(probed.streams[0]!.codec_tag_string).toBe("hvc1");
++  expect(await fs.readdir(dir)).toEqual(["movie.mp4"]);
++}, 60_000);
+diff --git a/packages/render/src/chapters.ts b/packages/render/src/chapters.ts
+new file mode 100644
+index 000000000..978e8a509
+--- /dev/null
++++ b/packages/render/src/chapters.ts
+@@ -0,0 +1,46 @@
++/** The timeline's `chapter` markers as the chapters of an exported MP4, MOV or M4A. */
++import fs from "node:fs/promises";
++import path from "node:path";
++import type { Timeline, TimeRange } from "@scarlet/timeline";
++import { fnum, runFfmpeg } from "./exec.js";
++import { publishRenderFile, withStagedFile } from "./segmentUtils.js";
++
++export interface Chapter {
++  /** Seconds from the start of the exported file. */
++  start: number;
++  end: number;
++  title: string;
++}
++
++/**
++ * The chapters an export of `range` holds. Each runs to the next one, and the first starts the file: an MP4's chapter
++ * list has no gap before it, so one that began later would be read as starting at zero anyway.
++ */
++export function chapterList(timeline: Pick<Timeline, "markers">, range: TimeRange): Chapter[] {
++  const inside = timeline.markers
++    .filter(marker => marker.kind === "chapter" && marker.time < range.end)
++    .sort((a, b) => a.time - b.time);
++  // The chapter the range starts inside names its opening.
++  const open = inside.findLastIndex(marker => marker.time <= range.start);
++  const markers = inside.slice(Math.max(0, open));
++  const starts = markers.map((marker, i) => i === 0 ? 0 : marker.time - range.start);
++  return markers.map((marker, i) => ({ start: starts[i]!, end: starts[i + 1] ?? range.end - range.start, title: marker.text || `Chapter ${i + 1}` }))
++    .filter(chapter => chapter.end > chapter.start);
++}
++
++const escape = (text: string) => text.replace(/[\r\n]+/g, " ").replace(/[\\=;#]/g, "\\$&");
++
++/** Copy `file`'s streams into itself with these chapters. */
++export async function addChapters(file: string, chapters: Chapter[], opts: { ffmpegPath?: string; signal?: AbortSignal } = {}): Promise<void> {
++  if (!chapters.length) return;
++  const list = [";FFMETADATA1", ...chapters.flatMap(c =>
++    ["[CHAPTER]", "TIMEBASE=1/1000", `START=${fnum(c.start * 1000, 0)}`, `END=${fnum(c.end * 1000, 0)}`, `title=${escape(c.title)}`])];
++  await withStagedFile(file, "chapters.txt", async metadata => {
++    await fs.writeFile(metadata, list.join("\n") + "\n");
++    await withStagedFile(file, "chapters" + path.extname(file), async staged => {
++      await runFfmpeg(["-y", "-i", file, "-f", "ffmetadata", "-i", metadata, "-map", "0", "-map_metadata", "0", "-map_chapters", "1",
++        "-c", "copy", "-movflags", "+faststart", staged], opts);
++      await publishRenderFile(staged, file, "output", opts.signal);
++    });
++  });
++}
+diff --git a/packages/render/src/exec.ts b/packages/render/src/exec.ts
+index 36ce57e42..7115915b0 100644
+--- a/packages/render/src/exec.ts
++++ b/packages/render/src/exec.ts
+@@ -9,6 +9,7 @@ import { accessSync, constants, statSync } from "node:fs";
+ import { availableParallelism, homedir, loadavg } from "node:os";
+ import { basename, delimiter, dirname, isAbsolute, join } from "node:path";
+ import { isSea } from "node:sea";
++import { exactRate } from "@scarlet/timeline";
+ import { encoderRests, usesGraphicsChip, watchGraphicsChip } from "./chipWatch.js";
+ 
+ /** Quiet banner/stdin/error flags shared across ffmpeg invocations. */
+@@ -859,6 +860,16 @@ export function fnum(n: number, digits = 6): string {
+   return trimmed === "" || trimmed === "-" || trimmed === "-0" ? "0" : trimmed;
+ }
+ 
++/**
++ * A frame rate for FFmpeg's `-r` and `-framerate`. A standard NTSC rate goes as its exact fraction: written as a decimal,
++ * 29.97 becomes 979001/32666, which other apps read as a custom rate. Only a rate within a thousandth of a frame of a
++ * standard one is that rate, so footage measured at 29.975 keeps its own clock.
++ */
++export function rateArg(fps: number): string {
++  const { num, den } = exactRate(fps).rate;
++  return den !== 1 && Math.abs(num / den - fps) < 0.001 ? `${num}/${den}` : fnum(fps);
++}
++
+ /** A time to seek to (-ss). JavaScript writes anything under a microsecond as an exponent ("5.5e-17", which is
+  * what 0.1 + 0.2 - 0.3 leaves) and ffmpeg refuses that. It resolves nothing finer, so such a time is zero.
+  * Not for a length (-t): zero there means no limit. */
+diff --git a/packages/render/src/exportFormats.test.ts b/packages/render/src/exportFormats.test.ts
+new file mode 100644
+index 000000000..f3487c52c
+--- /dev/null
++++ b/packages/render/src/exportFormats.test.ts
+@@ -0,0 +1,91 @@
++import { execFileSync } from "node:child_process";
++import fs from "node:fs/promises";
++import os from "node:os";
++import path from "node:path";
++import { afterAll, beforeAll, expect, it } from "vitest";
++import { createProject, makeMediaClip, type Project, type Timeline } from "@scarlet/timeline";
++import { resolveFfmpeg, resolveFfprobe, runCapture } from "./exec.js";
++import { exportVideoArgs, needsExportConversion, renderExport, type ExportOutput } from "./exportFormats.js";
++
++let dir: string;
++let project: Project;
++let timeline: Timeline;
++
++beforeAll(async () => {
++  dir = await fs.mkdtemp(path.join(os.tmpdir(), "scarlet-export-formats-"));
++  await runCapture(resolveFfmpeg(), ["-v", "error", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=30:duration=2",
++    "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=2", "-c:v", "libx264", "-preset", "ultrafast",
++    "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", path.join(dir, "source.mp4")]);
++  project = createProject("Exports", { width: 320, height: 180, fps: 30, aspect: "custom" });
++  project.media.push({ id: "m1", kind: "video", name: "source.mp4", path: "source.mp4", duration: 2, fps: 30, width: 320, height: 180, hasAudio: true });
++  timeline = { version: "draft", parent: null, projectId: project.id, name: "Main", background: "#000000", markers: [],
++    tracks: [{ id: "v1", kind: "video", name: "V1", muted: false, hidden: false, clips: [makeMediaClip("m1", 0, 1, 0)] }] };
++}, 60_000);
++
++afterAll(async () => { await fs.rm(dir, { recursive: true, force: true }); });
++
++async function exported(name: string, output: ExportOutput) {
++  const file = path.join(dir, "out", name);
++  await renderExport(project, timeline, path.join(dir, "cache"), file, { ...output, mediaRoot: dir, quality: "delivery", hwaccel: "none" });
++  return file;
++}
++
++async function streams(file: string) {
++  const { stdout } = await runCapture(resolveFfprobe(), ["-v", "error", "-count_packets", "-show_entries",
++    "stream=codec_name,profile,pix_fmt,r_frame_rate,codec_tag_string,nb_read_packets:format=duration", "-of", "json", file]);
++  const probed = JSON.parse(stdout.toString()) as { streams: Record<string, string>[]; format: { duration: string } };
++  return { video: probed.streams.find(s => s.pix_fmt)!, audio: probed.streams.find(s => !s.pix_fmt)!, duration: Number(probed.format.duration) };
++}
++
++it.each([
++  ["h265.mp4", "h265", { codec_name: "hevc", pix_fmt: "yuv420p", codec_tag_string: "hvc1" }, "aac"],
++  ["av1.mp4", "av1", { codec_name: "av1", pix_fmt: "yuv420p" }, "aac"],
++  ["prores.mov", "prores422", { codec_name: "prores", profile: "Standard", pix_fmt: "yuv422p10le" }, "pcm_s24le"],
++  ["proreshq.mov", "prores422hq", { codec_name: "prores", profile: "HQ", pix_fmt: "yuv422p10le" }, "pcm_s24le"],
++  ["dnxhr.mov", "dnxhr", { codec_name: "dnxhd", profile: "DNXHR HQ", pix_fmt: "yuv422p" }, "pcm_s24le"],
++] as const)("exports %s", async (name, format, picture, sound) => {
++  const { video, audio, duration } = await streams(await exported(name, { format }));
++  expect(video).toMatchObject({ ...picture, r_frame_rate: "30/1", nb_read_packets: "30" });
++  expect(audio.codec_name).toBe(sound);
++  expect(duration).toBeCloseTo(1, 1);
++}, 120_000);
++
++it("exports H.264 at another frame rate and bitrate", async () => {
++  const { video } = await streams(await exported("slow.mp4", { fps: 24000 / 1001, videoBitrateKbps: 500 }));
++  expect(video).toMatchObject({ codec_name: "h264", r_frame_rate: "24000/1001", nb_read_packets: "24" });
++}, 120_000);
++
++it.each([
++  ["sound.wav", "wav", "pcm_s24le"],
++  ["sound.m4a", "aac", "aac"],
++] as const)("exports sound alone as %s", async (name, format, codec) => {
++  const { video, audio, duration } = await streams(await exported(name, { format }));
++  expect(video).toBeUndefined();
++  expect(audio.codec_name).toBe(codec);
++  expect(duration).toBeCloseTo(1, 1);
++}, 60_000);
++
++it("exports a GIF at 15 frames a second", async () => {
++  const { video } = await streams(await exported("clip.gif", { format: "gif" }));
++  expect(video).toMatchObject({ codec_name: "gif", nb_read_packets: "15" });
++}, 120_000);
++
++it("exports numbered PNG pictures in one tar, leaving nothing else behind", async () => {
++  const file = await exported("frames.tar", { format: "png", fps: 10 });
++  const names = execFileSync("tar", ["-tf", file]).toString().split("\n").filter(name => name.endsWith(".png")).sort();
++  expect(names).toEqual(Array.from({ length: 10 }, (_, i) => `./frame_${String(i + 1).padStart(6, "0")}.png`));
++  expect((await fs.readdir(path.join(dir, "out"))).filter(name => name.startsWith("export-"))).toEqual([]);
++}, 120_000);
++
++it("leaves a plain H.264 export to the section renderer", () => {
++  expect(needsExportConversion({})).toBe(false);
++  expect(needsExportConversion({ format: "h264" })).toBe(false);
++  expect(needsExportConversion({ crf: 20 })).toBe(true);
++});
++
++it("asks each graphics-chip encoder for a constant quality or a capped average", () => {
++  expect(exportVideoArgs("hevc_nvenc", "h265", { compressed: false })).toEqual(["-c:v", "hevc_nvenc", "-preset", "p6", "-tune", "hq", "-rc", "vbr",
++    "-cq", "21", "-b:v", "0", "-tag:v", "hvc1", "-pix_fmt", "yuv420p"]);
++  expect(exportVideoArgs("av1_nvenc", "av1", { compressed: false, videoBitrateKbps: 4000, hdr: true })).toEqual(["-c:v", "av1_nvenc", "-preset", "p6",
++    "-tune", "hq", "-rc", "vbr", "-b:v", "4000k", "-maxrate", "6000k", "-bufsize", "8000k", "-pix_fmt", "p010le"]);
++});
+diff --git a/packages/render/src/exportFormats.ts b/packages/render/src/exportFormats.ts
+new file mode 100644
+index 000000000..0fde837b7
+--- /dev/null
++++ b/packages/render/src/exportFormats.ts
+@@ -0,0 +1,209 @@
++/**
++ * Exports in other formats. A movie in another codec, frame rate or bitrate is encoded from a near-lossless copy of the
++ * edit, drawn by the same sections as any export, so every format shows the same pictures and plays the same mix.
++ */
++import { execFile } from "node:child_process";
++import fs from "node:fs/promises";
++import path from "node:path";
++import { promisify } from "node:util";
++import { timelineDuration, type ExportFormat, type Project, type Timeline } from "@scarlet/timeline";
++import { bestEncoder, hardwareEncoderFailure } from "./encoder.js";
++import { FFMPEG_BASE_ARGS, MissingFilterError, failureReason, ffmpegEncoders, rateArg, resolveFfmpeg, runCapture, runFfmpeg } from "./exec.js";
++import type { HdrTransfer } from "./hdr.js";
++import { transferTag } from "./hdrConversion.js";
++import { probeMedia } from "./probe.js";
++import { renderProgramAudio } from "./programAudio.js";
++import { outputSize } from "./render.js";
++import { renderFullCached, type CachedRenderOptions, type CachedRenderResult } from "./segments.js";
++import { publishRenderFile, withStagedFile, withTempDir } from "./segmentUtils.js";
++
++export interface ExportOutput {
++  format?: ExportFormat;
++  /** Frames a second of the exported picture. Default: the video's own, and at most 15 for a GIF. */
++  fps?: number;
++  /** An average bitrate for H.264, H.265 or AV1, in place of a constant quality. */
++  videoBitrateKbps?: number;
++  /** The constant quality for H.264, H.265 or AV1: lower is better. */
++  crf?: number;
++}
++
++/** Whether an export asks for something the joined H.264 (or HDR) sections don't already give. */
++export function needsExportConversion({ format = "h264", fps, videoBitrateKbps, crf }: ExportOutput): boolean {
++  return format !== "h264" || fps !== undefined || videoBitrateKbps !== undefined || crf !== undefined;
++}
++
++const KEEPS_HDR: readonly ExportFormat[] = ["h265", "av1", "prores422", "prores422hq", "dnxhr"];
++
++interface VideoSettings {
++  videoBitrateKbps?: number;
++  crf?: number;
++  /** A preview-quality export is the small file. */
++  compressed: boolean;
++  /** The picture is 10-bit HDR. */
++  hdr?: boolean;
++}
++
++/** FFmpeg's settings for one encoder, the codec and pixel format included. */
++export function exportVideoArgs(encoder: string, format: ExportFormat, s: VideoSettings): string[] {
++  const kbps = s.videoBitrateKbps;
++  const quality = (high: number, small: number) => String(s.crf ?? (s.compressed ? small : high));
++  const capped = () => ["-b:v", `${kbps}k`, "-maxrate", `${Math.round(kbps! * 1.5)}k`, "-bufsize", `${kbps! * 2}k`];
++  const crf = (high: number, small: number) => kbps ? capped() : ["-crf", quality(high, small)];
++  const nvenc = (high: number, small: number) => ["-preset", "p6", "-tune", "hq", "-rc", "vbr",
++    ...(kbps ? capped() : ["-cq", quality(high, small), "-b:v", "0"])];
++  const deep = (software: string) => s.hdr ? software : "yuv420p";
++  const pick = (args: string[], pixelFormat: string) => ["-c:v", encoder, ...args, "-pix_fmt", pixelFormat];
++  switch (encoder) {
++    case "libx264": return pick(["-preset", "medium", ...crf(18, 23)], "yuv420p");
++    case "h264_nvenc": return pick(nvenc(19, 28), "yuv420p");
++    case "libx265": return pick(["-preset", "medium", ...crf(20, 28), "-tag:v", "hvc1", "-x265-params", "log-level=error"], deep("yuv420p10le"));
++    case "hevc_nvenc": return pick([...nvenc(21, 29), "-tag:v", "hvc1"], deep("p010le"));
++    // SVT-AV1 takes a peak rate only beside a constant quality.
++    case "libsvtav1": return pick(["-preset", "8", ...(kbps ? ["-b:v", `${kbps}k`] : ["-crf", quality(28, 38)])], deep("yuv420p10le"));
++    case "libaom-av1": return pick(["-cpu-used", "6", "-row-mt", "1", ...(kbps ? ["-b:v", `${kbps}k`] : ["-crf", quality(28, 38), "-b:v", "0"])], deep("yuv420p10le"));
++    case "av1_nvenc": return pick(nvenc(28, 36), deep("p010le"));
++    case "prores_ks": return pick(["-profile:v", format === "prores422hq" ? "3" : "2", "-vendor", "apl0"], "yuv422p10le");
++    case "dnxhd": return pick(["-profile:v", s.hdr ? "dnxhr_hqx" : "dnxhr_hq"], s.hdr ? "yuv422p10le" : "yuv422p");
++    default: throw new Error(`No export settings for ${encoder}.`);
++  }
++}
++
++/** The master's Rec. 709 video-range picture as full-range RGB, for PNG and GIF. */
++const RGB = "scale=in_color_matrix=bt709:in_range=tv:out_range=pc,format=rgb24";
++
++/** A GIF's two passes: one finds its 256 colours, one draws with them. Together they would hold every picture in memory. */
++export function gifArgs(master: string, palette: string, output: string, fps: number): [string[], string[]] {
++  const picture = `fps=${rateArg(fps)},${RGB}`;
++  return [
++    ["-y", "-i", master, "-map", "0:v:0", "-vf", `${picture},palettegen=stats_mode=diff`, "-frames:v", "1", "-update", "1", palette],
++    ["-y", "-i", master, "-i", palette, "-filter_complex", `[0:v]${picture}[v];[v][1:v]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle`,
++      "-an", "-loop", "0", output],
++  ];
++}
++
++interface Encoding {
++  /** Encoders to try in turn: a graphics chip first when it can make this picture, software last. */
++  encoders: string[];
++  format: ExportFormat;
++}
++
++async function movieEncoders(format: ExportFormat, size: { width: number; height: number }, settings: VideoSettings,
++  opts: CachedRenderOptions): Promise<Encoding> {
++  if (format === "prores422" || format === "prores422hq") return { format, encoders: ["prores_ks"] };
++  if (format === "dnxhr") {
++    if (size.width < 256 || size.height < 120) throw new MissingFilterError("dnxhd", "DNxHR needs a picture of at least 256 by 120. Choose a larger size.");
++    return { format, encoders: ["dnxhd"] };
++  }
++  const available = await ffmpegEncoders(opts.ffmpegPath);
++  const software = format === "h264" ? ["libx264"] : format === "h265" ? ["libx265"] : ["libsvtav1", "libaom-av1"];
++  const chosen = software.find(name => available.has(name));
++  if (!chosen) throw new MissingFilterError(software[0]!, `This FFmpeg has no ${format} encoder. Choose another format.`);
++  const nvenc = format === "h264" ? "h264_nvenc" : format === "h265" ? "hevc_nvenc" : "av1_nvenc";
++  if ((opts.hwaccel !== "auto" && opts.hwaccel !== "nvenc" && opts.hwaccel !== undefined) || !available.has(nvenc)) return { format, encoders: [chosen] };
++  try {
++    // A listed encoder can have no device, or refuse this size or codec.
++    await runCapture(resolveFfmpeg(opts.ffmpegPath), [...FFMPEG_BASE_ARGS, "-f", "lavfi", "-i", `color=s=${size.width}x${size.height}`,
++      "-frames:v", "1", ...exportVideoArgs(nvenc, format, settings), "-f", "null", "-"], { signal: opts.signal });
++    return { format, encoders: [nvenc, chosen] };
++  } catch {
++    opts.signal?.throwIfAborted();
++    return { format, encoders: [chosen] };
++  }
++}
++
++/** A tar holds any number of pictures of any size, and every system opens one. */
++async function archive(folder: string, output: string, signal?: AbortSignal) {
++  // Relative names: GNU tar reads a Windows drive letter as another computer's name.
++  const cwd = path.dirname(path.resolve(output));
++  await promisify(execFile)("tar", ["-cf", path.basename(output), "-C", path.relative(cwd, folder), "."], { cwd, signal, windowsHide: true });
++}
++
++/**
++ * Render the whole edit, or `exportRange` of it, to `output` in the asked format. An H.264 export with nothing else
++ * asked is `renderFullCached`'s own.
++ */
++export async function renderExport(project: Project, timeline: Timeline, cacheDir: string, output: string,
++  opts: CachedRenderOptions & ExportOutput): Promise<CachedRenderResult> {
++  if (!needsExportConversion(opts)) return renderFullCached(project, timeline, cacheDir, output, opts);
++  const format = opts.format ?? "h264";
++  const warnings: string[] = [];
++  const warn = (message: string) => { if (!warnings.includes(message)) warnings.push(message); };
++  const range = opts.exportRange ?? { start: 0, end: timelineDuration(timeline) };
++  const done = (duration: number, encoder: string): CachedRenderResult => {
++    opts.onProgress?.(1);
++    return { output, duration, segments: [], rendered: 1, reused: 0, encoder, warnings };
++  };
++  await fs.mkdir(path.dirname(path.resolve(output)), { recursive: true });
++  // Beside the output: the copy a long video is made from doesn't fit a temporary folder held in memory.
++  return withTempDir(opts.tempDir ?? path.dirname(path.resolve(output)), "export-", async temp => {
++    const publish = (file: string) => publishRenderFile(file, output, "output", opts.signal);
++    const mix = (quality: "preview" | "delivery", wavDirectory?: string) => renderProgramAudio(project, timeline, cacheDir,
++      { ...opts, quality, concurrency: undefined, onProgress: undefined, onMixWarning: warn, wavDirectory });
++    if (format === "wav") {
++      await publish(await mix("delivery", temp));
++      return done(range.end - range.start, "pcm_s24le");
++    }
++    if (format === "aac") {
++      // A compressed export keeps its smaller AAC.
++      const sound = await mix(opts.quality ?? "delivery");
++      // The mix stays in the cache for the next export.
++      await withStagedFile(output, "export.m4a", async staged => { await fs.copyFile(sound, staged); await publish(staged); });
++      return done(range.end - range.start, "aac");
++    }
++
++    const keepsHdr = !!opts.best && KEEPS_HDR.includes(format);
++    const master = path.join(temp, "master.mp4");
++    const drawn = await renderFullCached(project, timeline, cacheDir, master, {
++      ...opts, quality: "delivery", videoEncoder: keepsHdr ? undefined : bestEncoder(),
++      onProgress: fraction => opts.onProgress?.(fraction * 0.7),
++    });
++    drawn.warnings.forEach(warn);
++    const probe = await probeMedia(master, { signal: opts.signal, ffprobePath: opts.ffprobePath });
++    const hdr: HdrTransfer | undefined = probe.color?.hdr;
++    const size = outputSize(project.settings, "delivery", opts.height, opts.exportHeight);
++    const fps = opts.fps ?? (format === "gif" ? Math.min(15, project.settings.fps) : project.settings.fps);
++    const run = (args: string[]) => runFfmpeg(args, {
++      ffmpegPath: opts.ffmpegPath, signal: opts.signal,
++      onProgress: seconds => opts.onProgress?.(0.7 + 0.3 * Math.min(1, seconds / drawn.duration)),
++    });
++
++    if (format === "gif") {
++      await withStagedFile(output, "export.gif", async staged => {
++        for (const args of gifArgs(master, path.join(temp, "palette.png"), staged, fps)) await run(args);
++        await publish(staged);
++      });
++      return done(drawn.duration, "gif");
++    }
++    if (format === "png") {
++      const frames = path.join(temp, "frames");
++      await fs.mkdir(frames);
++      await run(["-y", "-i", master, "-map", "0:v:0", "-vf", `fps=${rateArg(fps)},${RGB}`, "-f", "image2", path.join(frames, "frame_%06d.png")]);
++      await withStagedFile(output, "export.tar", async staged => { await archive(frames, staged, opts.signal); await publish(staged); });
++      return done(drawn.duration, "png");
++    }
++
++    const settings: VideoSettings = { videoBitrateKbps: opts.videoBitrateKbps, crf: opts.crf, compressed: opts.quality !== "delivery", hdr: !!hdr };
++    const { encoders } = await movieEncoders(format, size, settings, opts);
++    const mov = format.startsWith("prores") || format === "dnxhr";
++    // An editing format takes the mix before it was compressed.
++    const wav = mov ? await mix("delivery", temp) : undefined;
++    const tags = hdr ? ["-color_primaries", "bt2020", "-color_trc", transferTag(hdr), "-colorspace", "bt2020nc", "-color_range", "tv"] : [];
++    let used = "";
++    await withStagedFile(output, mov ? "export.mov" : "export.mp4", async staged => {
++      for (const [attempt, encoder] of encoders.entries()) {
++        try {
++          await run(["-y", "-i", master, ...(wav ? ["-i", wav] : []), "-map", "0:v:0", "-map", wav ? "1:a:0" : "0:a?", "-map_chapters", "-1",
++            ...exportVideoArgs(encoder, format, settings), ...tags, "-vf", `fps=${rateArg(fps)}`, "-c:a", "copy", "-movflags", "+faststart", staged]);
++          used = encoder;
++          break;
++        } catch (error) {
++          opts.signal?.throwIfAborted();
++          if (attempt === encoders.length - 1 || !hardwareEncoderFailure(error, encoder)) throw error;
++          warn(`${encoder} could not encode this export (${failureReason(error)}); encoded it in software.`);
++        }
++      }
++      await publish(staged);
++    });
++    return done(drawn.duration, used);
++  });
++}
+diff --git a/packages/render/src/graphicEncoder.ts b/packages/render/src/graphicEncoder.ts
+index 59572253a..d26605d54 100644
+--- a/packages/render/src/graphicEncoder.ts
++++ b/packages/render/src/graphicEncoder.ts
+@@ -1,6 +1,6 @@
+ import { spawn, type ChildProcess } from "node:child_process";
+ import { open, stat, type FileHandle } from "node:fs/promises";
+-import { FFMPEG_BASE_ARGS, fnum, resolveFfmpeg } from "./exec.js";
++import { FFMPEG_BASE_ARGS, rateArg, resolveFfmpeg } from "./exec.js";
+ import { removeTemporary } from "./heldFile.js";
+ import { embedPngText } from "./pngMeta.js";
+ 
+@@ -32,8 +32,8 @@ export class FrameEncoder {
+       ...FFMPEG_BASE_ARGS, "-y",
+       // Chrome supplies complete PNGs at a known rate. Probe only the first packet
+       // and decode as each arrives instead of queuing full-size pictures per core.
+-      "-f", "image2pipe", "-probesize", "32", "-c:v", "png", "-threads:v", "1", "-framerate", fnum(opts.fps), "-i", "pipe:0",
+-      ...opts.codecArgs, "-r", fnum(opts.fps), "-an", typeof output === "string" ? output : "pipe:1",
++      "-f", "image2pipe", "-probesize", "32", "-c:v", "png", "-threads:v", "1", "-framerate", rateArg(opts.fps), "-i", "pipe:0",
++      ...opts.codecArgs, "-r", rateArg(opts.fps), "-an", typeof output === "string" ? output : "pipe:1",
+     ], { stdio: ["pipe", typeof output === "string" ? "ignore" : "pipe", "pipe"], windowsHide: true });
+     if (typeof output !== "string") {
+       this.ffmpeg.stdout!.on("data", (chunk: Buffer) => {
+diff --git a/packages/render/src/index.ts b/packages/render/src/index.ts
+index 40af4f4fc..fe38e4c93 100644
+--- a/packages/render/src/index.ts
++++ b/packages/render/src/index.ts
+@@ -21,6 +21,8 @@ export { joinedSoundRevised, loudnessReady, renderProgramAudio, resolveLoudness
+ export * from "./graph.js";
+ export * from "./webmAlpha.js";
+ export * from "./render.js";
++export * from "./exportFormats.js";
++export * from "./chapters.js";
+ export * from "./renderEta.js";
+ export * from "./segments.js";
+ export { captionFaces, captionFontStamps, captionFonts, type CaptionFace, type CaptionFonts } from "./segmentKey.js";
+diff --git a/packages/render/src/nativeFrames.test.ts b/packages/render/src/nativeFrames.test.ts
+index 96dd90bf0..c23b43609 100644
+--- a/packages/render/src/nativeFrames.test.ts
++++ b/packages/render/src/nativeFrames.test.ts
+@@ -225,10 +225,11 @@ it("calibrates only the standard native 4K quality target", () => {
+ 
+ it.each([
+   [24, 12288, 512], [25, 12800, 512], [30, 15360, 512], [60, 15360, 256],
+-  [29.97, 11988, 400], [59.94, 11988, 200], [24000 / 1001, 991001, 41333],
+-  [30000 / 1001, 979001, 32666], [60000 / 1001, 979001, 16333],
+-  [29.970041698716653, 913367, 30476], [29.970062998295692, 632698, 21111],
+-  [29.970093478609375, 612289, 20430],
++  // NTSC rates reach FFmpeg as their exact fractions, also when a camera's measured rate is a hair off.
++  [29.97, 30000, 1001], [59.94, 60000, 1001], [24000 / 1001, 24000, 1001],
++  [30000 / 1001, 30000, 1001], [60000 / 1001, 60000, 1001],
++  [29.970041698716653, 30000, 1001], [29.970093478609375, 30000, 1001],
++  [29.975, 19184, 640],
+ ])("uses Scarlet’s MP4 clock for %f fps", (fps, scale, ticks) => {
+   expect(movieClock(fps)).toEqual({ scale, ticks });
+ });
+diff --git a/packages/render/src/nativeMovie.ts b/packages/render/src/nativeMovie.ts
+index e2b8ff362..b7bc43116 100644
+--- a/packages/render/src/nativeMovie.ts
++++ b/packages/render/src/nativeMovie.ts
+@@ -3,7 +3,7 @@ import { dirname, resolve } from "node:path";
+ import type { Project, Timeline, TimeRange } from "@scarlet/timeline";
+ import { writeAvcMovie } from "./avcMovie.js";
+ import type { VideoEncoder } from "./encoder.js";
+-import { fnum, logReason, logRender, runFfmpeg, settsClock } from "./exec.js";
++import { logReason, logRender, rateArg, runFfmpeg, settsClock } from "./exec.js";
+ import { CaptionPictures } from "./nativeCaptions.js";
+ import { nativeFrameBinary, readyWorker, renderFramePlan, UnsupportedPicture, type OutputPlan } from "./nativeFrames.js";
+ import { nativePlan, type NativeRequest } from "./nativePlan.js";
+@@ -90,13 +90,15 @@ export function deliveryRuns(todo: readonly Pending[], fps: number, workers: num
+ }
+ 
+ // FFmpeg parses a decimal video rate into a fraction with both terms
+-// bounded by 1,001,000, then doubles the MP4 clock until it is >= 10,000.
++// bounded by 1,001,000 (a fraction it takes as written), then doubles the MP4 clock until it is >= 10,000.
+ // Match that clock even when Scarlet uses a camera's measured average rate.
+ export function movieClock(fps: number) {
+-  const rate = Number(fnum(fps));
+-  if (rate < 1 || rate > 240) throw new UnsupportedPicture();
++  const [num, den] = rateArg(fps).split("/").map(Number) as [number, number | undefined];
++  const rate = num / (den ?? 1);
++  if (!(rate >= 1 && rate <= 240)) throw new UnsupportedPicture();
+   let scale = 0, ticks = 1, error = Infinity;
+-  for (let d = 1; d * rate <= 1_001_000.5; ++d) {
++  if (den) [scale, ticks, error] = [num, den, 0];
++  for (let d = 1; error && d * rate <= 1_001_000.5; ++d) {
+     const n = Math.round(d * rate);
+     const distance = Math.abs(rate - n / d);
+     if (distance < error) {
+@@ -201,17 +203,17 @@ export async function nativeMovie(project: Project, timeline: Timeline, range: T
+     // Hardware returns one complete access unit per picture. The elementary
+     // stream carries no container clock, so stamp HEVC on remux.
+     const encode = avc ? [] : hevc && hdr ? [
+-      "-y", "-f", "hevc", "-framerate", fnum(fps), "-i", "pipe:0", "-an", "-c:v", "copy", "-tag:v", "hvc1",
++      "-y", "-f", "hevc", "-framerate", rateArg(fps), "-i", "pipe:0", "-an", "-c:v", "copy", "-tag:v", "hvc1",
+       "-bsf:v", hdr.metadata + ",setts=ts=N*" + hevc.ticks + ":duration=" + hevc.ticks + ":time_base=1/" + hevc.scale + prescale,
+       "-video_track_timescale", String(hevc.scale),
+       ...(opts.cacheIntermediate ? [] : ["-movflags", "+faststart"]),
+     ] : [
+       "-y", "-f", "rawvideo", "-pix_fmt", "nv12", "-video_size", size.width + "x" + size.height,
+-      "-framerate", fnum(fps), "-i", "pipe:0", "-an",
++      "-framerate", rateArg(fps), "-i", "pipe:0", "-an",
+       "-vf", VIDEO_COLORS, ...outputArgs,
+     ];
+     const inputPicture = gradedPicture && { ffmpegPath: opts.ffmpegPath, args: [
+-      ...gradedPicture, "-an", "-r", fnum(fps), "-c:v", "rawvideo", "-threads", "1", "-pix_fmt", "yuv420p", "-f", "rawvideo", "pipe:1",
++      ...gradedPicture, "-an", "-r", rateArg(fps), "-c:v", "rawvideo", "-threads", "1", "-pix_fmt", "yuv420p", "-f", "rawvideo", "pipe:1",
+     ] };
+     const pictures = { ...size, fps, format: "bgra" as const, frames,
+       planarInput: gradedPicture ? true as const : undefined,
+diff --git a/packages/render/src/render.test.ts b/packages/render/src/render.test.ts
+index e17fd7bd1..c0aa2aaa3 100644
+--- a/packages/render/src/render.test.ts
++++ b/packages/render/src/render.test.ts
+@@ -179,6 +179,16 @@ function fixture(): { project: Project; timeline: Timeline } {
+   return { project, timeline };
+ }
+ 
++it("writes a 29.97 edit's frame rate as 30000/1001", async () => {
++  const { project, timeline } = fixture();
++  project.settings.fps = 30000 / 1001;
++  timeline.tracks = [{ ...timeline.tracks[0]!, clips: [makeMediaClip("m1", 0, 1, 0)] }];
++  const output = path.join(dir, "ntsc.mp4");
++  await renderRange(project, timeline, { start: 0, end: 1 }, output, { mediaRoot: dir, quality: "delivery", hwaccel: "none" });
++  const { stdout } = await runCapture(resolveFfprobe(), ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=r_frame_rate,avg_frame_rate", "-of", "json", output]);
++  expect(JSON.parse(stdout.toString()).streams[0]).toEqual({ r_frame_rate: "30000/1001", avg_frame_rate: "30000/1001" });
++});
++
+ async function probeOut(file: string) {
+   const p = await probeMedia(file);
+   return { duration: p.duration, width: p.width, height: p.height, hasAudio: p.hasAudio, fps: p.fps };
+diff --git a/packages/render/src/render.ts b/packages/render/src/render.ts
+index 42f837cd9..1685e8c66 100644
+--- a/packages/render/src/render.ts
++++ b/packages/render/src/render.ts
+@@ -8,7 +8,7 @@ import path from "node:path";
+ import { previewPixelHeight, snapToFrame } from "@scarlet/timeline";
+ import type { MediaAsset, Project, ProjectSettings, Timeline, TimeRange } from "@scarlet/timeline";
+ import { chipWatch } from "./chipWatch.js";
+-import { FfmpegError, even, failureReason, fnum, machineBusy, runFfmpeg, sampleCount, threadedAvcPreview, withStreamInfoFallback } from "./exec.js";
++import { FfmpegError, even, failureReason, machineBusy, rateArg, runFfmpeg, sampleCount, threadedAvcPreview, withStreamInfoFallback } from "./exec.js";
+ import type { FontOptions } from "./fonts.js";
+ import { buildFilterGraph, type GraphOptions } from "./graph.js";
+ import type { CaptionRendererMode } from "./chromeCaptions.js";
+@@ -246,7 +246,7 @@ export async function renderRange(
+     // Bound the amount of video a random seek must decode in an editor preview.
+     ...(quality === "preview" ? ["-g", String(Math.max(1, Math.round(settings.fps / 2)))] : []),
+     "-pix_fmt", pixelFormat,
+-    "-r", fnum(settings.fps),
++    "-r", rateArg(settings.fps),
+     ...(opts.pictureOnly ? [] : audioEncoding(settings, quality === "preview" && opts.exportHeight !== undefined)),
+     ...(quality === "preview" && !opts.pictureOnly && !opts.splits?.length ? previewClock(settings) : []),
+     ...(opts.cacheIntermediate ? [] : ["-movflags", "+faststart"]),
+diff --git a/packages/render/src/segmentKey.ts b/packages/render/src/segmentKey.ts
+index ee2b95935..ba5899f65 100644
+--- a/packages/render/src/segmentKey.ts
++++ b/packages/render/src/segmentKey.ts
+@@ -15,7 +15,7 @@ import { usesRampAudio } from "./stretchedSound.js";
+ import { toneMapRevision } from "./hdr.js";
+ import { renderSourceHash } from "./graphicKey.js";
+ import { clipLogConversion, LOG_CONVERSION_REVISION } from "./logConversion.js";
+-import { fnum } from "./exec.js";
++import { fnum, rateArg } from "./exec.js";
+ import { FRAME_CLOCKED, clipPlacement, endsAtCut, endsJustPastFrame, endsWithinFrameSlack, fadeOutLead, fillsFrames, hasAnimatedTransform, holdsFrame, holdsSample, needsEdgeRoom, needsTrimTail, offGrid, previewCopyHeight, proxyHeightForClip, ramps, stopsShort, usesExtendedMotion, videoClockStart, wholeFrameShift, type Placement } from "./graphTransform.js";
+ import { heldPictures, readPastEnd, sectionPictureClock, startsBetween } from "./graphOptimize.js";
+ import { lutStamp, usesLook } from "./nativeLooks.js";
+@@ -38,6 +38,7 @@ export const CAPTION_RENDER_REVISION = 1;
+ export const MOTION_TRANSFORM_REVISION = 2;
+ /** Captions, blend modes, color tables, shapes, transitions, plain colors, blurs and speed ramps drawn by the native worker. */
+ const NATIVE_LAYERS_REVISION = "native-layers-1";
++const EXACT_RATE_REVISION = "exact-rate-1";
+ 
+ export interface SegmentKeyOptions {
+   quality: RenderQuality;
+@@ -577,6 +578,8 @@ export function segmentInfo(project: Project, timeline: Timeline, range: TimeRan
+     if (format.encoder?.includes("-native-sdr-") && ((captionRenderer === "chrome" && faces.length > 0) || helperLayers(timeline, range, media, transitions))) {
+       key = sha256(stableStringify([key, NATIVE_LAYERS_REVISION]));
+     }
++    // Sections are joined without encoding them again, so ones clocked by a decimal NTSC rate never meet exact ones.
++    if (rateArg(project.settings.fps).includes("/")) key = sha256(stableStringify([key, EXACT_RATE_REVISION]));
+     return { key, file: path.join(cacheDir, `${key}.mp4`) };
+   };
+   return { range, ...place(renderer), cached: false, ...(faces.length > 0 && renderer === "chrome" && { drawtext: place("drawtext") }) };
+diff --git a/packages/shared/src/api.ts b/packages/shared/src/api.ts
+index 35ca90273..75b272b2a 100644
+--- a/packages/shared/src/api.ts
++++ b/packages/shared/src/api.ts
+@@ -148,6 +148,7 @@ import {
+   Author,
+   ChangeState,
+   DEFAULT_PREVIEW_HEIGHT,
++  EXPORT_FORMATS,
+   Id,
+   LocalTranscriptionModel,
+   MediaFolderPath,
+@@ -458,6 +459,23 @@ const ExportOptions = z.object({
+   omitCaptions: z.boolean().optional(),
+   /** Original quality preserves HDR and uses 320 kb/s sound. */
+   bestQuality: z.boolean().optional(),
++  /** Left out, H.264 in an MP4. */
++  format: z.enum(EXPORT_FORMATS).optional(),
++  /** Frames a second. Left out, the video's own, and at most 15 for a GIF. */
++  fps: z.number().min(1).max(120).optional(),
++  /** An average bitrate for H.264, H.265 or AV1. */
++  videoBitrateKbps: z.number().int().min(100).max(1_000_000).optional(),
++  /** A constant quality for H.264 and H.265 (0–51) or AV1 (0–63), in place of a bitrate. Lower is better. */
++  crf: z.number().int().min(0).max(63).optional(),
++}).superRefine(({ format = "h264", fps, videoBitrateKbps, crf }, issue) => {
++  const refuse = (path: string, message: string) => issue.addIssue({ code: "custom", path: [path], message });
++  const rated = format === "h264" || format === "h265" || format === "av1";
++  if (videoBitrateKbps !== undefined && !rated) refuse("videoBitrateKbps", "Only H.264, H.265 and AV1 take a bitrate.");
++  if (crf !== undefined && !rated) refuse("crf", "Only H.264, H.265 and AV1 take a quality.");
++  if (crf !== undefined && videoBitrateKbps !== undefined) refuse("crf", "Choose a quality or a bitrate, not both.");
++  if (crf !== undefined && crf > 51 && format !== "av1") refuse("crf", "H.264 and H.265 quality goes from 0 to 51.");
++  if (fps !== undefined && (format === "wav" || format === "aac")) refuse("fps", "Sound has no frame rate.");
++  if (fps !== undefined && fps > 50 && format === "gif") refuse("fps", "A GIF shows at most 50 frames a second.");
+ });
+ 
+ /** Where a desktop export saves its file. The ticket names a destination only the desktop app can resolve. */
+diff --git a/packages/timeline/src/exportFormat.ts b/packages/timeline/src/exportFormat.ts
+new file mode 100644
+index 000000000..db1bcb98a
+--- /dev/null
++++ b/packages/timeline/src/exportFormat.ts
+@@ -0,0 +1,9 @@
++/** The formats a video can be exported in, and the file each one is written as. */
++export const EXPORT_FORMATS = ["h264", "h265", "av1", "prores422", "prores422hq", "dnxhr", "wav", "aac", "png", "gif"] as const;
++export type ExportFormat = (typeof EXPORT_FORMATS)[number];
++
++/** An image sequence is one file too: a tar of its numbered PNGs. */
++export const EXPORT_EXTENSIONS: Record<ExportFormat, string> = {
++  h264: "mp4", h265: "mp4", av1: "mp4", prores422: "mov", prores422hq: "mov", dnxhr: "mov",
++  wav: "wav", aac: "m4a", png: "tar", gif: "gif",
++};
+diff --git a/packages/timeline/src/index.ts b/packages/timeline/src/index.ts
+index cbe7d8629..46095647a 100644
+--- a/packages/timeline/src/index.ts
++++ b/packages/timeline/src/index.ts
+@@ -38,6 +38,7 @@ export * from "./volume.js";
+ export * from "./history.js";
+ export * from "./mergeSave.js";
+ export * from "./handoff.js";
++export * from "./exportFormat.js";
+ export * from "./fcpxml.js";
+ export * from "./premiere.js";
+ export * from "./splitJoin.js";

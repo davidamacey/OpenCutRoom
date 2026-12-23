@@ -1,0 +1,2386 @@
+Scarlet fixes from lane interchange (branch ocr/interchange), merged into opencutroom/fixes at 743a6072b.
+Commits:
+  d21f68446 feat(import): bring an OTIO timeline back as a change to review (F10)
+  ecbc6314e test(export): expect no reverse-playback loss now the timeline files carry it (F9)
+  ff724aee6 feat(export): export a CMX 3600 EDL, in the hand-off folder and on its own (F10)
+  736a5387c feat(export): write reverse and speed ramps into FCPXML, Premiere XML and OTIO (F9)
+  c5d911515 fix(export): describe a variable-rate recording at its stream's own rate (B8)
+---
+diff --git a/apps/server/src/routes/timeline.routes.test.ts b/apps/server/src/routes/timeline.routes.test.ts
+index 08784096e..1c0cf973e 100644
+--- a/apps/server/src/routes/timeline.routes.test.ts
++++ b/apps/server/src/routes/timeline.routes.test.ts
+@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
+ import { join } from "node:path";
+ import { afterEach, beforeEach, expect, it } from "vitest";
+ import { ATTEMPT_HEADER, TASK_HEADER, type WsEvent } from "@scarlet/shared";
+-import { applyOps, createProject, makeMediaClip, makeTrack, timelineFromKeepRanges, type Change, type Project, type Timeline } from "@scarlet/timeline";
++import { applyOps, createProject, makeMediaClip, makeTrack, timelineFromKeepRanges, toOtio, type Change, type Project, type Timeline } from "@scarlet/timeline";
+ import { createApp, type ScarletApp } from "../app.js";
+ import { accessToken } from "../auth.js";
+ import { MAX_SPAWNED_VERSIONS } from "../services/branches.js";
+@@ -452,6 +452,42 @@ it("exports the timeline as OTIO named after the project and version, and logs t
+   expect(await api("GET", "/projects/prj_missing/versions/head/export.otio")).toMatchObject({ status: 404 });
+ });
+ 
++it("exports an EDL of the version's cuts, naming footage whose file is gone and counting it from zero", async () => {
++  const { cut } = twoVersions();
++  const res = await api("GET", path(`/versions/${cut.version}/export.edl`));
++  expect(res.status).toBe(200);
++  expect(res.headers.get("content-type")).toBe("text/plain; charset=utf-8");
++  expect(res.headers.get("content-disposition")).toBe(`attachment; filename="Weekly_interview-${cut.version}.edl"`);
++  expect(res.text.split("\n").slice(0, 4)).toEqual([
++    "TITLE: Weekly interview - Main", "FCM: NON-DROP FRAME",
++    "001  AX       B     C        00:00:00:00 00:00:10:00 00:00:00:00 00:00:10:00", "* FROM CLIP NAME: interview.mov",
++  ]);
++  expect(res.text).toContain("002  AX       B     C        00:00:12:00 00:01:00:00 00:00:10:00 00:00:58:00");
++  expect(activity("export.completed")[0]).toMatchObject({ data: { format: "edl", version: cut.version, duration: 58 } });
++  expect(await api("GET", path("/versions/v_missing/export.edl"))).toMatchObject({ status: 404 });
++  expect(await api("GET", path("/versions/head/export.edl"), undefined, { [TASK_HEADER]: "tsk_none" })).toMatchObject({ status: 400, code: "invalid_task" });
++});
++
++it("brings an OTIO edited elsewhere back as the editor's own change from the version it was exported from", async () => {
++  const { first, cut } = twoVersions();
++  // Trim the first shot of the older version to its first five seconds, as another editor would.
++  const otio = toOtio(workspace.ctx.repos.projects.get(project.id)!, workspace.ctx.repos.versions.get(project.id, first.version)!.timeline) as
++    { tracks: { children: Array<{ children: Array<{ source_range: { duration: { value: number } } }> }> } };
++  for (const track of otio.tracks.children) if (track.children.length) track.children[0]!.source_range.duration.value = 150;
++
++  const imported = await api("POST", path("/import/otio"), { otio });
++  expect(imported.status).toBe(201);
++  expect(imported.json.change).toMatchObject({ fromVersion: first.version, description: "Timeline imported from OTIO", author: { type: "human" } });
++  expect(imported.json.timeline.tracks[0].clips).toMatchObject([{ mediaId: "camera", sourceIn: 0, sourceOut: 5 }]);
++  expect(activity("import.otio")[0]).toMatchObject({ data: { changeId: imported.json.change.id, fromVersion: first.version } });
++  expect(head()).toBe(cut.version);
++
++  expect(await api("POST", path("/import/otio"), { otio: { OTIO_SCHEMA: "Clip.2" } })).toMatchObject({ status: 400, code: "otio_import" });
++  expect(await api("POST", path("/import/otio"), {})).toMatchObject({ status: 400, code: "otio_import" });
++  expect(await api("POST", "/projects/prj_missing/import/otio", { otio })).toMatchObject({ status: 404 });
++  expect(await api("POST", path("/import/otio"), { otio }, { [TASK_HEADER]: "tsk_none" })).toMatchObject({ status: 403 });
++});
++
+ it("lets only a run at work in this project export, and logs a caption export's range and track", async () => {
+   twoVersions();
+   expect(await api("GET", path("/versions/head/export.otio"), undefined, { [TASK_HEADER]: "tsk_none" })).toMatchObject({ status: 400, code: "invalid_task" });
+@@ -494,7 +530,7 @@ it("lists the handoff folder for the version and logs the export", async () => {
+   const folder = join(directory, "Exports", "Weekly interview");
+   const res = await api("POST", path("/versions/head/handoff"), { folder });
+   expect(res.status).toBe(200);
+-  expect(res.json.files.map((f: { path: string }) => f.path)).toEqual(expect.arrayContaining(["Weekly interview.otio", "Read me.txt", "Media/interview.mov"]));
++  expect(res.json.files.map((f: { path: string }) => f.path)).toEqual(expect.arrayContaining(["Weekly interview.otio", "Weekly interview.edl", "Read me.txt", "Media/interview.mov"]));
+   expect(activity("export.completed")[0]).toMatchObject({ data: { format: "folder", version: head(), duration: 58 } });
+ });
+ 
+diff --git a/apps/server/src/routes/timeline.ts b/apps/server/src/routes/timeline.ts
+index be4cc0429..100205484 100644
+--- a/apps/server/src/routes/timeline.ts
++++ b/apps/server/src/routes/timeline.ts
+@@ -2,21 +2,21 @@ import { z } from "zod/v3";
+ import { startDecisionCheck } from "../services/learnings.js";
+ import { adjustAppliedCut, adjustAppliedEdit, checkoutVersion, recordHistoryEdit, rejectEdits } from "../services/cutHistory.js";
+ import { Hono } from "hono";
+-import { CaptionExportError, hasInitialTimeline, captionExportHttpStatus, captionExportRange, clipById, describeDiff, diffTimelines, handoffFileNames, ProjectSettings, timelineDuration, toCaptions, toOtio, usedMedia } from "@scarlet/timeline";
++import { CaptionExportError, hasInitialTimeline, captionExportHttpStatus, captionExportRange, clipById, describeDiff, diffTimelines, fromOtio, handoffFileNames, OtioImportError, otioSourceVersion, ProjectSettings, timelineDuration, toCaptions, toEdl, toOtio, usedMedia } from "@scarlet/timeline";
+ import type { AppEnv } from "../auth.js";
+ import { PEER_HEADER, peerFileName } from "../devices/origin.js";
+ import type { Ctx } from "../context.js";
+ import { requestAttempt, requireDecisionAttempt, requireProjectEditAttempt, requireProjectLocalPauseTarget } from "../services/taskAttempt.js";
+ import { now } from "../db.js";
+-import { badRequest, conflict, HttpError, notFound } from "../errors.js";
++import { badRequest, conflict, forbidden, HttpError, notFound } from "../errors.js";
+ import { refuseHeadlessPath } from "../headless.js";
+ import { branchForAttempt, createVersionBranch, ensureBranchHead, listBranches, moveBranchHistory, publishBranches, resolveBranchHeader, resolveBranchSettings, saveBranchSettings } from "../services/branches.js";
+-import { ensureProjectHead, resolveTimeline } from "../services/timeline.js";
+-import { jsonBody, optionalNumberParam, requireProject, requireProjectHeader } from "./util.js";
++import { ensureHead, ensureProjectHead, resolveTimeline } from "../services/timeline.js";
++import { jsonBody, optionalNumberParam, requireProject, requireProjectHeader, TIMELINE_JSON_BYTES } from "./util.js";
+ import { actorFor, logActivity } from "../services/activity.js";
+-import { applyChoicesWhenDone } from "../services/changes.js";
++import { applyChoicesWhenDone, proposeChange } from "../services/changes.js";
+ import { PROJECT_EDIT_KINDS } from "../services/tasks.js";
+-import { buildHandoff, HandoffRequest } from "../services/handoff.js";
++import { buildHandoff, edlSources, HandoffRequest } from "../services/handoff.js";
+ import { keepGraphicsReady, warmProjectGraphics } from "../services/graphicArchive.js";
+ import { recordExportFinished } from "../telemetry/events.js";
+ 
+@@ -360,6 +360,62 @@ export function timelineRoutes(ctx: Ctx) {
+     });
+   });
+ 
++  r.get("/projects/:id/versions/:v/export.edl", async (c) => {
++    requireProjectEditAttempt(ctx, requestAttempt(c.req.raw), c.req.param("id"));
++    const project = requireProject(ctx, c.req.param("id"));
++    const timeline = resolveTimeline(ctx, project, c.req.param("v"));
++    const sources = await edlSources(ctx, project, timeline, AbortSignal.any([c.req.raw.signal, ctx.shutdown]));
++    logActivity(ctx, {
++      projectId: project.id,
++      actor: actorFor(c.var.user),
++      type: "export.completed",
++      summary: `${c.var.user.name} exported an edit decision list (.edl)`,
++      data: { format: "edl", version: timeline.version, duration: timelineDuration(timeline) },
++    });
++    const safeName = project.name.replace(/[^a-zA-Z0-9-_]+/g, "_");
++    return new Response(toEdl(project, timeline, sources), {
++      headers: {
++        "Content-Type": "text/plain; charset=utf-8",
++        "Content-Disposition": `attachment; filename="${safeName}-${timeline.version}.edl"`,
++      },
++    });
++  });
++
++  /**
++   * A timeline edited by hand in another editor comes back as a change by the person who imported it: reviewed with
++   * before and after like any other change, against the version the file says it was exported from.
++   */
++  r.post("/projects/:id/import/otio", async (c) => {
++    if (requestAttempt(c.req.raw)) throw forbidden("Only the editor can import a timeline.");
++    const body = await jsonBody(c, z.object({ otio: z.unknown(), autoApprove: z.boolean().optional() }), TIMELINE_JSON_BYTES);
++    const { project, head } = ensureHead(ctx, c.req.param("id"));
++    const exported = otioSourceVersion(body.otio);
++    const fromVersion = exported && ctx.repos.versions.exists(project.id, exported) ? exported : head;
++    const base = resolveTimeline(ctx, project, fromVersion);
++    let timeline;
++    try {
++      timeline = fromOtio(body.otio, project, base);
++    } catch (e) {
++      if (e instanceof OtioImportError) throw badRequest("otio_import", e.message, { missing: e.missing });
++      throw badRequest("otio_import", `Couldn't read that timeline: ${(e as Error).message}`);
++    }
++    const result = proposeChange(ctx, c.var.user, project.id, {
++      fromVersion,
++      timeline,
++      description: "Timeline imported from OTIO",
++      author: actorFor(c.var.user),
++      autoApprove: body.autoApprove,
++    });
++    logActivity(ctx, {
++      projectId: project.id,
++      actor: actorFor(c.var.user),
++      type: "import.otio",
++      summary: `${c.var.user.name} imported an OTIO timeline${fromVersion !== head ? " (exported from an earlier version)" : ""}`,
++      data: { changeId: result.change.id, fromVersion },
++    });
++    return c.json(result, 201);
++  });
++
+   for (const format of ["srt", "vtt"] as const) {
+     r.get(`/projects/:id/versions/:v/export.${format}`, (c) => {
+       requireProjectEditAttempt(ctx, requestAttempt(c.req.raw), c.req.param("id"));
+diff --git a/apps/server/src/services/handoff.test.ts b/apps/server/src/services/handoff.test.ts
+index a7787776e..1e0ea155d 100644
+--- a/apps/server/src/services/handoff.test.ts
++++ b/apps/server/src/services/handoff.test.ts
+@@ -414,3 +414,27 @@ it("hands off sample-aligned, processed tracks and a mastered mix only on reques
+     await rm(root, { recursive: true, force: true });
+   }
+ });
++
++it("describes a variable-rate recording to the other app at the rate it was recorded against", async () => {
++  const root = await mkdtemp(join(tmpdir(), "scarlet-handoff-vfr-"));
++  try {
++    // Every frame for the first second of 30 fps, then one in three: 30 by the stream, about 15 on average.
++    await runCapture("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "testsrc2=s=1920x1080:r=30:d=5",
++      "-vf", "select='lt(n,30)+not(mod(n,3))'", "-fps_mode", "vfr", "-c:v", "libx264", "-preset", "ultrafast", join(root, "phone.mp4")]);
++    const probe = await probeMedia(join(root, "phone.mp4"));
++    expect(probe.fps).toBeLessThan(20);
++    const ctx = { paths: { media: () => root, tmp: root }, log() {} } as unknown as Ctx;
++    const project = createProject("Handoff", { width: 1920, height: 1080, fps: 30 });
++    project.media = [{ id: "phone", kind: "video", name: "phone.mp4", path: "phone.mp4", ...probeToAssetFields(probe) }];
++    const timeline = emptyTimeline(project.id);
++    timeline.tracks[0]!.clips = [makeMediaClip("phone", 1, 3, 0)];
++    const { files } = await buildHandoff(ctx, project, timeline, join(root, "Transfer"));
++    const text = (path: string) => (files.find(file => file.path === path) as { text: string }).text;
++    expect(text("Transfer.fcpxml")).toContain('<format id="r1" name="FFVideoFormat1080p30" frameDuration="1/30s" width="1920" height="1080"/>');
++    expect(text("Transfer.fcpxml")).not.toContain("1001/24000s");
++    expect(text("Transfer Premiere.xml")).toMatch(/<file id="file-1">.*?<rate><timebase>30<\/timebase><ntsc>FALSE<\/ntsc><\/rate>/);
++    expect(text("Read me.txt")).toContain("variable frame rate");
++  } finally {
++    await rm(root, { recursive: true, force: true });
++  }
++}, 60_000);
+diff --git a/apps/server/src/services/handoff.ts b/apps/server/src/services/handoff.ts
+index a7635c30c..b9f10e715 100644
+--- a/apps/server/src/services/handoff.ts
++++ b/apps/server/src/services/handoff.ts
+@@ -7,10 +7,10 @@ import type { BigIntStats } from "node:fs";
+ import { mkdir, stat, writeFile } from "node:fs/promises";
+ import { basename, extname, join, posix, win32 } from "node:path";
+ import { pathToFileURL } from "node:url";
+-import { cachedMediaHeaders, extractFrame, isLinkedMedia, isStillAsset, LOCAL_MEDIA_INPUT, removeTemporary, renameWithRetry, resolveMediaFileAsync, restoredTransitionFile, type FfprobeOutput } from "@scarlet/render";
++import { cachedMediaHeaders, extractFrame, isLinkedMedia, isStillAsset, LOCAL_MEDIA_INPUT, removeTemporary, renameWithRetry, parseRate, resolveMediaFileAsync, restoredTransitionFile, type FfprobeOutput } from "@scarlet/render";
+ import {
+-  captionTracks, exactRate, handoffFileNames, handoffLosses, handoffRateWarnings, handoffReadMe, isDropFrameRate,
+-  styledCaptionFile, parseColor, timecodeFrames, timelineDuration, timelineToSrt, timeReferenceStart, toFcpxml, toOtio, toPremiereXml, usedMedia, type HandoffSource, type Project, type Timeline,
++  captionTracks, exactRate, handoffFileNames, handoffLosses, handoffRateWarnings, handoffReadMe, isDropFrameRate, recordingRate,
++  styledCaptionFile, parseColor, timecodeFrames, timelineDuration, timelineToSrt, timeReferenceStart, toEdl, toFcpxml, toOtio, toPremiereXml, usedMedia, type HandoffSource, type MediaAsset, type Project, type Timeline,
+ } from "@scarlet/timeline";
+ import type { HandoffFile, HandoffResponse } from "@scarlet/shared";
+ import { z } from "zod/v3";
+@@ -28,7 +28,12 @@ export const HandoffRequest = z.object({
+ });
+ 
+ /** What another app needs to know about a file that Scarlet's own record leaves out: its timecode and its sound. */
+-async function probeForHandoff(file: string, info: BigIntStats, signal?: AbortSignal, unreadable?: (reason: string) => void) {
++type Probe = {
++  timecode?: string; timeReference?: number; audioStreams?: number; channels?: number; sampleRate?: number;
++  audioStreamChannels?: number[]; baseRate?: number;
++};
++
++async function probeForHandoff(file: string, info: BigIntStats, signal?: AbortSignal, unreadable?: (reason: string) => void): Promise<Probe> {
+   signal?.throwIfAborted();
+   try {
+     let json = cachedMediaHeaders(file, info);
+@@ -45,13 +50,53 @@ async function probeForHandoff(file: string, info: BigIntStats, signal?: AbortSi
+     // A recorder writes when its sound starts in the WAV's Broadcast header instead.
+     const timeReference = timecode || json.format?.format_name !== "wav" ? undefined : Number(json.format.tags?.time_reference);
+     return { timecode, timeReference, audioStreams: audio.length, channels: audio[0]?.channels, sampleRate: Number(audio[0]?.sample_rate) || undefined,
+-      audioStreamChannels: audio.map(stream => stream.channels || 2) };
++      audioStreamChannels: audio.map(stream => stream.channels || 2), baseRate: parseRate(video?.r_frame_rate) || undefined };
+   } catch (error) {
+     signal?.throwIfAborted();
+     // A file ffprobe can't read still goes in the folder; it starts at zero.
+     unreadable?.((error as Error)?.message ?? String(error));
+-    return { audioStreams: undefined, channels: undefined, sampleRate: undefined, timecode: undefined, timeReference: undefined };
++    return {};
++  }
++}
++
++/** A footage file as the timeline files describe it: the project's record of it, and what `probeForHandoff` read. */
++function handoffSource(project: Project, asset: MediaAsset, fileName: string, url: string, probed: Probe): HandoffSource {
++  const rate = asset.kind === "video" || asset.kind === "graphic" ? recordingRate(asset.fps ?? project.settings.fps, probed.baseRate) : undefined;
++  const tcRate = rate ?? exactRate(project.settings.fps).rate;
++  const frames = probed.timecode ? timecodeFrames(probed.timecode, tcRate) : undefined;
++  return {
++    url, fileName,
++    timecode: frames ? { frames, rate: tcRate, dropFrame: /[;,]/.test(probed.timecode!) && isDropFrameRate(tcRate) }
++      : probed.timeReference && probed.sampleRate ? timeReferenceStart(probed.timeReference, probed.sampleRate, tcRate) : undefined,
++    rate, width: asset.width, height: asset.height,
++    hasVideo: asset.kind !== "audio",
++    // A transparent movie is kept as a graphic, and it can have sound of its own.
++    hasAudio: asset.kind === "audio" || (asset.kind === "video" && asset.hasAudio !== false) ||
++      (asset.kind === "graphic" && (asset.hasAudio ?? !!probed.audioStreams)),
++    audioChannels: probed.channels, audioRate: probed.sampleRate, audioStreams: probed.audioStreams, audioStreamChannels: probed.audioStreamChannels,
++    duration: asset.duration ?? 0, still: isStillAsset(asset) || (asset.kind === "graphic" && !asset.duration),
++  };
++}
++
++/** The names the hand-off's copies of the footage take, before anything else in the Media folder. */
++const footageNames = (assets: MediaAsset[]) => assets.map(a => extname(a.name) ? a.name : `${a.name}${extname(a.path)}`);
++
++/**
++ * The footage an EDL on its own names: each file's timecode and rate, with no copy and no link. A file that is missing
++ * is still named, counting from zero.
++ */
++export async function edlSources(ctx: Ctx, project: Project, timeline: Timeline, signal?: AbortSignal): Promise<Map<string, HandoffSource>> {
++  const assets = usedMedia(project, timeline);
++  const names = handoffFileNames(footageNames(assets));
++  const root = ctx.paths.media(project.id);
++  const sources = new Map<string, HandoffSource>();
++  for (const [i, asset] of assets.entries()) {
++    const file = await resolveMediaFileAsync(root, asset, signal, { retryMissing: true });
++    const info = file ? await stat(file, { bigint: true }).catch(() => undefined) : undefined;
++    const probed = file && info ? await probeForHandoff(file, info, signal) : {};
++    sources.set(asset.id, handoffSource(project, asset, names[i]!, "", probed));
+   }
++  return sources;
+ }
+ 
+ /** A frame-sized PNG of one colour, for a solid colour clip: every app reads a still, and none shares a solid generator. */
+@@ -86,7 +131,7 @@ export async function buildHandoff(ctx: Ctx, project: Project, timeline: Timelin
+   const holds = timeline.tracks.flatMap(track => track.kind !== "video" || track.hidden ? [] :
+     track.clips.flatMap(c => c.kind === "media" && c.enabled && c.freezeFrame ? [c] : []));
+   const names = handoffFileNames([
+-    ...assets.map(a => extname(a.name) ? a.name : `${a.name}${extname(a.path)}`),
++    ...footageNames(assets),
+     ...colors.map(color => `Solid ${color.replace(/^#/, "")}.png`),
+     ...packs.map(({ pack }) => extname(pack.fileName) ? pack.fileName : `${pack.name}${extname(pack.path)}`),
+     ...holds.map((_, i) => `Freeze ${i + 1}.png`),
+@@ -111,21 +156,7 @@ export async function buildHandoff(ctx: Ctx, project: Project, timeline: Timelin
+       unreadable++;
+       ctx.log(`[export] hand-off of ${logId(project.id)}: ffprobe couldn’t read ${logId(asset.id)}, so it starts at zero: ${clip(reason)}`);
+     });
+-    const rate = asset.kind === "video" || asset.kind === "graphic" ? exactRate(asset.fps ?? project.settings.fps).rate : undefined;
+-    const tcRate = rate ?? exactRate(project.settings.fps).rate;
+-    const frames = probed.timecode ? timecodeFrames(probed.timecode, tcRate) : undefined;
+-    sources.set(asset.id, {
+-      url: mediaUrl(names[i]!), fileName: names[i]!,
+-      timecode: frames ? { frames, rate: tcRate, dropFrame: /[;,]/.test(probed.timecode!) && isDropFrameRate(tcRate) }
+-        : probed.timeReference && probed.sampleRate ? timeReferenceStart(probed.timeReference, probed.sampleRate, tcRate) : undefined,
+-      rate, width: asset.width, height: asset.height,
+-      hasVideo: asset.kind !== "audio",
+-      // A transparent movie is kept as a graphic, and it can have sound of its own.
+-      hasAudio: asset.kind === "audio" || (asset.kind === "video" && asset.hasAudio !== false) ||
+-        (asset.kind === "graphic" && (asset.hasAudio ?? !!probed.audioStreams)),
+-      audioChannels: probed.channels, audioRate: probed.sampleRate, audioStreams: probed.audioStreams, audioStreamChannels: probed.audioStreamChannels,
+-      duration: asset.duration ?? 0, still: isStillAsset(asset) || (asset.kind === "graphic" && !asset.duration),
+-    });
++    sources.set(asset.id, handoffSource(project, asset, names[i]!, mediaUrl(names[i]!), probed));
+     files.push({ path: `Media/${names[i]}`, source: file, size });
+   }
+ 
+@@ -191,11 +222,12 @@ export async function buildHandoff(ctx: Ctx, project: Project, timeline: Timelin
+     mediaBytes += size;
+   }
+ 
+-  const fcpxml = `${base}.fcpxml`, otio = `${base}.otio`, premiere = `${base} Premiere.xml`;
++  const fcpxml = `${base}.fcpxml`, otio = `${base}.otio`, premiere = `${base} Premiere.xml`, edl = `${base}.edl`;
+   files.unshift(
+     { path: fcpxml, text: toFcpxml(project, timeline, sources, { colorStills }) },
+     { path: premiere, text: toPremiereXml(project, timeline, sources, colorStills, freezes) },
+     { path: otio, text: JSON.stringify(toOtio(project, timeline, { sources }), null, 2) },
++    { path: edl, text: toEdl(project, timeline, sources, colorStills) },
+   );
+   const captions = captionTracks(timeline);
+   const captionFiles = handoffFileNames(captions.map(({ track }) =>
+@@ -226,7 +258,7 @@ export async function buildHandoff(ctx: Ctx, project: Project, timeline: Timelin
+   files.push({ path: "Read me.txt", text: handoffReadMe({
+     processedPremiere,
+     processedAudio: audio?.files.map(file => file.path),
+-    projectName: project.name, timelineFiles: { fcpxml, otio, premiere }, captionFiles, styledFiles,
++    projectName: project.name, timelineFiles: { fcpxml, otio, premiere, edl }, captionFiles, styledFiles,
+     losses: handoffLosses(project, timeline, sources), warnings: handoffRateWarnings(project, timeline, sources),
+   }) });
+   ctx.log(`[export] hand-off of ${logId(project.id)} ready in ${humanDuration(Date.now() - started)}: ${assets.length} footage ${assets.length === 1 ? "file" : "files"}`
+diff --git a/apps/server/src/telemetry/featureUsage.test.ts b/apps/server/src/telemetry/featureUsage.test.ts
+index 78e468e09..a82a9e05d 100644
+--- a/apps/server/src/telemetry/featureUsage.test.ts
++++ b/apps/server/src/telemetry/featureUsage.test.ts
+@@ -14,6 +14,7 @@ it.each([
+   ["GET", "/projects/p1/versions/3/export.otio", "timeline.export_otio"],
+   ["GET", "/projects/p1/versions/3/export.srt", "timeline.export_srt"],
+   ["GET", "/projects/p1/versions/3/export.vtt", "timeline.export_vtt"],
++  ["POST", "/projects/p1/import/otio", "timeline.import_otio"],
+   ["POST", "/projects/p1/versions/3/handoff", "timeline.export_handoff"],
+   ["POST", "/changes/c1/approve", "change.approve"],
+   ["POST", "/projects/p1/media", "media.upload"],
+diff --git a/changelog/2026-12-22-edl-in-handoff.md b/changelog/2026-12-22-edl-in-handoff.md
+new file mode 100644
+index 000000000..62868b87c
+--- /dev/null
++++ b/changelog/2026-12-22-edl-in-handoff.md
+@@ -0,0 +1,3 @@
++## December 22, 2026
++
++- The hand-off folder now has an EDL (CMX 3600) of the main cuts, for Avid and other finishing tools.
+diff --git a/changelog/2026-12-22-phone-frame-rate.md b/changelog/2026-12-22-phone-frame-rate.md
+new file mode 100644
+index 000000000..fc0d767dc
+--- /dev/null
++++ b/changelog/2026-12-22-phone-frame-rate.md
+@@ -0,0 +1,3 @@
++## December 22, 2026
++
++- Phone and screen recordings with a changing frame rate now open in Resolve, Final Cut and Premiere at the rate they were recorded at.
+diff --git a/changelog/2026-12-22-reverse-and-ramps-in-handoff.md b/changelog/2026-12-22-reverse-and-ramps-in-handoff.md
+new file mode 100644
+index 000000000..e65cb51ae
+--- /dev/null
++++ b/changelog/2026-12-22-reverse-and-ramps-in-handoff.md
+@@ -0,0 +1,3 @@
++## December 22, 2026
++
++- Reversed clips and speed ramps now play that way in the files for Final Cut, Resolve and Premiere, instead of running forward at one speed.
+diff --git a/packages/shared/src/telemetry.ts b/packages/shared/src/telemetry.ts
+index ff6d43db2..bcea92876 100644
+--- a/packages/shared/src/telemetry.ts
++++ b/packages/shared/src/telemetry.ts
+@@ -114,6 +114,7 @@ const FEATURES = [
+   ["GET", "/projects/:id/versions/:v/export.srt", "timeline.export_srt"],
+   ["GET", "/projects/:id/versions/:v/export.vtt", "timeline.export_vtt"],
+   ["POST", "/projects/:id/versions/:v/handoff", "timeline.export_handoff"],
++  ["POST", "/projects/:id/import/otio", "timeline.import_otio"],
+   ["POST", "/projects/:id/branches", "branch.create"],
+   ["PATCH", "/projects/:id/branches/:name", "branch.rename"],
+   ["DELETE", "/projects/:id/branches/:name", "branch.delete"],
+diff --git a/packages/timeline/src/edl.test.ts b/packages/timeline/src/edl.test.ts
+new file mode 100644
+index 000000000..91d675b41
+--- /dev/null
++++ b/packages/timeline/src/edl.test.ts
+@@ -0,0 +1,135 @@
++import { describe, expect, it } from "vitest";
++import {
++  createProject, emptyTimeline, framesTimecode, makeMediaClip, makeTrack, timecodeFrames, toEdl, type HandoffSource, type MediaClip,
++} from "./index.js";
++
++const source = (over: Partial<HandoffSource> = {}): HandoffSource => ({
++  url: "file:///Users/me/Edit/Media/cam.mov", fileName: "cam.mov", hasVideo: true, hasAudio: true, rate: { num: 30, den: 1 },
++  width: 1920, height: 1080, duration: 600, timecode: { frames: 108_000, rate: { num: 30, den: 1 }, dropFrame: false }, ...over,
++});
++const sources = new Map([["cam", source()], ["mic", source({ fileName: "mic.wav", hasVideo: false, rate: undefined, timecode: undefined })]]);
++
++function project(fps = 30) {
++  const made = createProject("Interview", { fps });
++  made.media.push({ id: "cam", kind: "video", name: "cam.mov", path: "cam.mov", duration: 600, fps, hasAudio: true });
++  made.media.push({ id: "mic", kind: "audio", name: "mic.wav", path: "mic.wav", duration: 600 });
++  return made;
++}
++
++/** An edit with these clips on V1 and these on A1. */
++function edit(pictures: MediaClip[], sounds: MediaClip[] = []) {
++  const timeline = emptyTimeline("p");
++  timeline.tracks[0]!.clips = pictures;
++  timeline.tracks[1]!.clips = sounds;
++  return timeline;
++}
++
++/** The list's lines after its title and first `FCM`. */
++const body = (text: string) => text.trimEnd().split("\n").slice(2);
++
++describe("framesTimecode", () => {
++  it("names every frame as timecodeFrames reads it, dropping frame numbers where the rate does", () => {
++    expect(framesTimecode(1800, { num: 30000, den: 1001 }, true)).toBe("00:01:00;02");
++    expect(framesTimecode(17982, { num: 30000, den: 1001 }, true)).toBe("00:10:00;00");
++    expect(framesTimecode(1800, { num: 30000, den: 1001 }, false)).toBe("00:01:00:00");
++    expect(framesTimecode(90_000, { num: 25, den: 1 }, true)).toBe("01:00:00:00");
++    for (const rate of [{ num: 30000, den: 1001 }, { num: 60000, den: 1001 }]) {
++      for (let frame = 0; frame < 220_000; frame += 7) expect(timecodeFrames(framesTimecode(frame, rate, true), rate)).toBe(frame);
++    }
++  });
++});
++
++describe("toEdl", () => {
++  it("lists the picture cuts in the footage's timecode, with their sound, and a separate sound track beside them", () => {
++    const text = toEdl(project(), edit(
++      [makeMediaClip("cam", 10, 12, 0), makeMediaClip("cam", 30, 31, 3, { volume: 0 })],
++      [makeMediaClip("mic", 5, 9, 0)]), sources);
++    expect(text.split("\n").slice(0, 2)).toEqual(["TITLE: Interview - Main", "FCM: NON-DROP FRAME"]);
++    expect(body(text)).toEqual([
++      "001  AX       B     C        01:00:10:00 01:00:12:00 00:00:00:00 00:00:02:00",
++      "* FROM CLIP NAME: cam.mov",
++      "002  AX       A2    C        00:00:05:00 00:00:09:00 00:00:00:00 00:00:04:00",
++      "* FROM CLIP NAME: mic.wav",
++      "003  AX       V     C        01:00:30:00 01:00:31:00 00:00:03:00 00:00:04:00",
++      "* FROM CLIP NAME: cam.mov",
++    ]);
++  });
++
++  it("writes speed, reverse, a hold and a ramp as M2 lines, each over the footage it uses", () => {
++    const text = toEdl(project(), edit([
++      makeMediaClip("cam", 10, 14, 0, { speed: 2, volume: 0 }),
++      makeMediaClip("cam", 20, 22, 2, { reverse: true, volume: 0 }),
++      makeMediaClip("cam", 30, 31, 4, { freezeFrame: true }),
++      makeMediaClip("cam", 40, 42, 5, { volume: 0, speedKeyframes: [{ time: 0, speed: 0.5, ease: "linear" }] }),
++    ]), sources);
++    expect(body(text)).toEqual([
++      "001  AX       V     C        01:00:10:00 01:00:14:00 00:00:00:00 00:00:02:00",
++      "M2   AX       060.0                01:00:10:00",
++      "* FROM CLIP NAME: cam.mov",
++      "002  AX       V     C        01:00:20:00 01:00:22:00 00:00:02:00 00:00:04:00",
++      "M2   AX       -030.0                01:00:20:00",
++      "* FROM CLIP NAME: cam.mov",
++      "003  AX       V     C        01:00:30:00 01:00:30:01 00:00:04:00 00:00:05:00",
++      "M2   AX       000.0                01:00:30:00",
++      "* FROM CLIP NAME: cam.mov FF",
++      "* * FREEZE FRAME",
++      "004  AX       V     C        01:00:40:00 01:00:42:00 00:00:05:00 00:00:09:00",
++      "M2   AX       015.0                01:00:40:00",
++      "* FROM CLIP NAME: cam.mov",
++      "* SPEED RAMP WRITTEN AT ITS AVERAGE SPEED",
++    ]);
++  });
++
++  it("writes a dissolve as two lines under one number, centred on the join where the footage allows", () => {
++    const transitionIn = { type: "dissolve" as const, duration: 0.5, direction: "left" as const };
++    const text = toEdl(project(), edit([
++      makeMediaClip("cam", 10, 12, 0), makeMediaClip("cam", 30, 32, 2, { transitionIn }),
++      // Nothing comes before the first frame of this one, so it dissolves in from the join.
++      makeMediaClip("cam", 0, 2, 4, { transitionIn: { ...transitionIn, type: "wipe" } }),
++    ]), sources);
++    expect(body(text)).toEqual([
++      "001  AX       B     C        01:00:10:00 01:00:11:23 00:00:00:00 00:00:01:23",
++      "* FROM CLIP NAME: cam.mov",
++      "002  AX       B     C        01:00:11:23 01:00:11:23 00:00:01:23 00:00:01:23",
++      "002  AX       B     D 015    01:00:29:23 01:00:32:00 00:00:01:23 00:00:04:00",
++      "* FROM CLIP NAME: cam.mov",
++      "* TO CLIP NAME: cam.mov",
++      "003  AX       B     C        01:00:32:00 01:00:32:00 00:00:04:00 00:00:04:00",
++      "003  AX       B     W001 015 01:00:00:00 01:00:02:00 00:00:04:00 00:00:06:00",
++      "* FROM CLIP NAME: cam.mov",
++      "* TO CLIP NAME: cam.mov",
++    ]);
++  });
++
++  it("counts a 29.97 edit drop-frame, and says where a source counts otherwise", () => {
++    const ntsc = { num: 30000, den: 1001 };
++    const tl = edit([makeMediaClip("cam", 0, 90, 0, { volume: 0 }), makeMediaClip("other", 0, 1, 90, { volume: 0 })]);
++    const made = project(30000 / 1001);
++    made.media.push({ id: "other", kind: "video", name: "b.mov", path: "b.mov", duration: 60, fps: 30000 / 1001 });
++    const text = toEdl(made, tl, new Map([
++      ["cam", source({ rate: ntsc, timecode: { frames: 107_892, rate: ntsc, dropFrame: true } })],
++      ["other", source({ fileName: "b.mov", rate: ntsc, timecode: { frames: 0, rate: ntsc, dropFrame: false } })],
++    ]));
++    expect(text.trimEnd().split("\n").slice(1)).toEqual([
++      "FCM: DROP FRAME",
++      "001  AX       V     C        01:00:00;00 01:01:29;29 00:00:00;00 00:01:29;29",
++      "* FROM CLIP NAME: cam.mov",
++      "FCM: NON-DROP FRAME",
++      "002  AX       V     C        00:00:00:00 00:00:01:00 00:01:29;29 00:01:30;29",
++      "* FROM CLIP NAME: b.mov",
++    ]);
++  });
++
++  it("names what an EDL has no room for, keeps black as its own reel, and keeps a name on one line", () => {
++    const tl = edit([makeMediaClip("cam", 0, 1, 0)], [makeMediaClip("mic", 0, 1, 0)]);
++    tl.tracks[0]!.clips.push({ id: "black", kind: "color", color: "#000000", timelineIn: 1, timelineOut: 2, enabled: true, opacity: 1 });
++    tl.tracks.push({ ...makeTrack("video", "Titles"), clips: [makeMediaClip("cam", 5, 6, 0)] });
++    tl.tracks.push({ ...makeTrack("audio", "Music"), clips: [makeMediaClip("mic", 0, 1, 0)] });
++    const made = { ...project(), name: "Two\nlines" };
++    const lines = toEdl(made, tl, sources).split("\n");
++    expect(lines[0]).toBe("TITLE: Two lines - Main");
++    expect(lines).toContain("* NOT IN THIS EDL: video above the main track, on Titles");
++    expect(lines).toContain("* NOT IN THIS EDL: sound on Music");
++    expect(lines.find(line => line.includes(" BL "))).toMatch(/^\d{3} {2}BL {7}V {5}C {8}00:00:00:00 00:00:01:00 00:00:01:00 00:00:02:00$/);
++  });
++});
+diff --git a/packages/timeline/src/edl.ts b/packages/timeline/src/edl.ts
+new file mode 100644
+index 000000000..6c4c82cbe
+--- /dev/null
++++ b/packages/timeline/src/edl.ts
+@@ -0,0 +1,167 @@
++/**
++ * A CMX 3600 edit decision list, which Resolve, Premiere, Avid and most finishing tools read: the cuts of the main
++ * picture track and up to two channels of sound. An event names its footage, where it reads from and where it lands,
++ * in timecode. A speed change is an `M2` line giving the source frames played a second (negative backward, zero for a
++ * held frame) and, as Avid writes it, the source range is the footage used, longer or shorter than the event. A
++ * dissolve or wipe is a pair of lines under one number. Everything else an EDL has no place for is named in comments at
++ * the top.
++ */
++import { plays } from "./audible.js";
++import {
++  exactRate, framesTimecode, isDropFrameRate, recordingRate, type ExactRate, type HandoffSource,
++} from "./handoff.js";
++import type { MediaAsset } from "./mediaSchema.js";
++import { trackLayers } from "./otio.js";
++import type { Project } from "./projectSchema.js";
++import { wholeFrame } from "./rational.js";
++import { sourceOffsetAt } from "./speedRamp.js";
++import { clipEnd } from "./time.js";
++import type { ColorClip, MediaClip, Timeline, Track } from "./timelineSchema.js";
++
++/** CMX 3600's channel codes: the picture, its sound with it (`B`), and the first and second sound channels. */
++type Channel = "V" | "B" | "A" | "A2";
++
++/** One clip on its way into the list: where it lands in record frames, and where it reads in source frames. */
++type Event = {
++  clip: MediaClip | ColorClip; channel: Channel; reel: "AX" | "BL"; name: string;
++  from: number; to: number; rate: ExactRate; drop: boolean; sourceIn: number;
++  /** Source seconds a record second plays, negative backward and zero for a held frame. */
++  speed: number;
++  /** The dissolve or wipe in from the event before it on the picture, in record frames. */
++  transition?: { out: Event; frames: number; code: string };
++};
++
++/** Names and notes are one line each: a line break would start another event. */
++const oneLine = (text: string) => text.replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, " ").trim();
++
++export function toEdl(project: Project, timeline: Timeline, sources: ReadonlyMap<string, HandoffSource> = new Map(),
++  colorStills: ReadonlyMap<string, HandoffSource> = new Map()): string {
++  const rate = exactRate(project.settings.fps).rate, fps = rate.num / rate.den;
++  const recordDrop = isDropFrameRate(rate);
++  const frameOf = (seconds: number) => wholeFrame(seconds * fps);
++  const media = new Map<string, MediaAsset>(project.media.map(asset => [asset.id, asset]));
++
++  const event = (clip: MediaClip | ColorClip, channel: Channel): Event | undefined => {
++    const from = frameOf(clip.timelineIn), to = frameOf(clipEnd(clip));
++    if (to <= from) return;
++    if (clip.kind === "color") {
++      // Black is CMX's own reel; any other solid is a source to make again.
++      const black = /^#?0{6}(ff)?$|^black$/i.test(clip.color);
++      return { clip, channel, reel: black ? "BL" : "AX", name: black ? "" : colorStills.get(clip.color)?.fileName ?? `Solid ${clip.color}`, from, to, rate,
++        drop: recordDrop, sourceIn: 0, speed: 1 };
++    }
++    const source = sources.get(clip.mediaId), asset = media.get(clip.mediaId);
++    const own = source?.rate ?? (asset && asset.kind !== "audio" && asset.fps ? recordingRate(asset.fps) : rate);
++    const drop = source?.timecode?.dropFrame ?? (recordDrop && isDropFrameRate(own));
++    const seconds = (to - from) / fps;
++    const ramp = !!clip.speedKeyframes?.length;
++    const average = ramp ? sourceOffsetAt(clip, seconds) / seconds : clip.speed;
++    const still = source?.still || asset?.kind === "image";
++    return { clip, channel, reel: "AX", name: source?.fileName ?? asset?.name ?? clip.mediaId, from, to, rate: own, drop,
++      // A reversed clip's range starts at its lowest frame too: the `M2` line says it plays backward.
++      sourceIn: still ? 0 : (source?.timecode?.frames ?? 0) + wholeFrame(clip.sourceIn * own.num / own.den),
++      speed: still ? 1 : clip.freezeFrame ? 0 : clip.reverse ? -average : average };
++  };
++
++  const missing: string[] = [];
++  const pictureTracks = timeline.tracks.filter(t => t.kind === "video" && !t.hidden && t.clips.length);
++  const soundTracks = timeline.tracks.filter(t => t.kind === "audio" && !t.muted && t.clips.length);
++  const layers = (track: Track) => trackLayers(track.clips, false, track.kind === "audio").filter(lane => lane.length);
++  const [main, ...overlays] = pictureTracks.flatMap(track => layers(track).map(clips => ({ track, clips })));
++  for (const { track } of overlays) missing.push(`video above the main track, on ${track.name}`);
++
++  const heard = (track: Track, clip: MediaClip | ColorClip): boolean => {
++    if (clip.kind !== "media" || clip.freezeFrame || !plays(track, clip)) return false;
++    const source = sources.get(clip.mediaId), asset = media.get(clip.mediaId);
++    return source ? source.hasAudio && !source.still : asset?.kind !== "image" && asset?.hasAudio !== false;
++  };
++  const events: Event[] = [];
++  let previous: Event | undefined;
++  for (const clip of [...main?.clips ?? []].sort((a, b) => a.timelineIn - b.timelineIn)) {
++    if (clip.kind === "caption") continue;
++    const next = event(clip, heard(main!.track, clip) ? "B" : "V");
++    if (!next) continue;
++    const transition = clip.kind === "media" ? clip.transitionIn : undefined;
++    if (transition && previous?.to === next.from) {
++      // Three digits of frames, and no longer than either side has room for.
++      const length = Math.min(999, frameOf(transition.duration), (previous.to - previous.from) * 2 - 2, (next.to - next.from) * 2 - 2);
++      if (length >= 2) {
++        // It sits centred on the join, as Scarlet plays it, where the incoming footage has something before the cut.
++        const half = Math.floor(length / 2);
++        const before = wholeFrame(half / fps * next.speed * next.rate.num / next.rate.den);
++        const centred = clip.kind === "media" && !clip.reverse && !clip.speedKeyframes?.length && next.speed > 0 &&
++          clip.sourceIn >= half / fps * next.speed - 1e-6;
++        if (centred) {
++          previous.to -= half;
++          next.from -= half;
++          next.sourceIn -= before;
++        }
++        next.transition = { out: previous, frames: length, code: transition.type === "wipe" ? "W001" : "D" };
++      }
++    }
++    events.push(next);
++    previous = next;
++  }
++
++  // Picture sound takes the first channel where there is any; separate sound tracks take what is left.
++  const channels: Channel[] = events.some(e => e.channel === "B") ? ["A2"] : ["A", "A2"];
++  for (const track of soundTracks) {
++    for (const clips of layers(track)) {
++      const channel = channels.shift();
++      if (!channel) {
++        missing.push(`sound on ${track.name}`);
++        continue;
++      }
++      for (const clip of clips) {
++        if (clip.kind !== "media" || !heard(track, clip)) continue;
++        const next = event(clip, channel);
++        if (next) events.push(next);
++      }
++    }
++  }
++  events.sort((a, b) => a.from - b.from);
++
++  const lines = [
++    `TITLE: ${oneLine(`${project.name} - ${timeline.name}`)}`,
++    `FCM: ${recordDrop ? "DROP FRAME" : "NON-DROP FRAME"}`,
++    ...[...new Set(missing)].map(what => `* NOT IN THIS EDL: ${oneLine(what)}`),
++  ];
++  // A later `FCM` line changes how the source timecodes after it count, so one is written wherever that changes.
++  let counting = recordDrop;
++  const record = (frame: number) => framesTimecode(frame, rate, recordDrop);
++  events.forEach((e, i) => {
++    const number = String(i + 1).padStart(3, "0");
++    // The source frames an event uses over a length counted on the timeline: a held frame is one.
++    const used = (of: Event, length: number) => of.speed === 0 ? Math.min(1, length)
++      : wholeFrame(length / fps * Math.abs(of.speed) * of.rate.num / of.rate.den);
++    const source = (of: Event, frame: number) => framesTimecode(frame, of.rate, of.drop);
++    const line = (of: Event, code: string, sourceIn: number, length: number, recordIn: number) =>
++      `${number}  ${of.reel.padEnd(8)} ${e.channel.padEnd(5)} ${code.padEnd(9)}${source(of, sourceIn)} ` +
++      `${source(of, sourceIn + used(of, length))} ${record(recordIn)} ${record(recordIn + length)}`;
++    if (isDropFrameRate(e.rate) && e.drop !== counting) {
++      counting = e.drop;
++      lines.push(`FCM: ${counting ? "DROP FRAME" : "NON-DROP FRAME"}`);
++    }
++    const out = e.transition?.out;
++    if (e.transition && out) {
++      // The outgoing shot as a cut of no length where the dissolve begins, then the incoming one dissolving in.
++      lines.push(line(out, "C", out.sourceIn + (out.speed > 0 ? used(out, out.to - out.from) : 0), 0, e.from));
++      lines.push(line(e, `${e.transition.code} ${String(e.transition.frames).padStart(3, "0")}`, e.sourceIn, e.to - e.from, e.from));
++    } else {
++      lines.push(line(e, "C", e.sourceIn, e.to - e.from, e.from));
++    }
++    if (e.speed !== 1) {
++      // Speed in frames a second on the timeline's whole-number base, then the source timecode it starts from. An `M2`
++      // timecode is read with colons, its drop-frame counting set by `FCM`.
++      const framesPerSecond = e.speed * Math.round(fps);
++      const speed = `${framesPerSecond < 0 ? "-" : ""}${Math.abs(framesPerSecond).toFixed(1).padStart(5, "0")}`;
++      lines.push(`M2   ${e.reel.padEnd(8)} ${speed}                ${source(e, e.sourceIn).replace(/;/g, ":")}`);
++    }
++    const held = e.clip.kind === "media" && e.speed === 0;
++    if (out?.name) lines.push(`* FROM CLIP NAME: ${oneLine(out.name)}`);
++    if (e.name) lines.push(`* ${out ? "TO" : "FROM"} CLIP NAME: ${oneLine(e.name)}${held ? " FF" : ""}`);
++    if (held) lines.push("* * FREEZE FRAME");
++    if (e.clip.kind === "media" && e.clip.speedKeyframes?.length) lines.push("* SPEED RAMP WRITTEN AT ITS AVERAGE SPEED");
++  });
++  return `${lines.join("\n")}\n`;
++}
+diff --git a/packages/timeline/src/fcpxml.ts b/packages/timeline/src/fcpxml.ts
+index 2b9091136..bd3e2a445 100644
+--- a/packages/timeline/src/fcpxml.ts
++++ b/packages/timeline/src/fcpxml.ts
+@@ -5,7 +5,7 @@
+  * drift against the sound. A recorder's sound can start between two frames, so times inside its file can fall there too:
+  * where it sits and how long it lasts are still whole frames.
+  */
+-import { exactRate, holdsInFootage, isDropFrameRate, sourceStartQ, type ExactRate, type HandoffSource } from "./handoff.js";
++import { exactRate, holdsInFootage, isDropFrameRate, isRetimed, retimeMap, sourceStartQ, type ExactRate, type HandoffSource } from "./handoff.js";
+ import { firstIndexBy } from "./intervals.js";
+ import { trackLayers } from "./otio.js";
+ import { poseAt, poseKeys, poseOf, type PoseKey } from "./premiereMotion.js";
+@@ -269,7 +269,13 @@ export function toFcpxml(project: Project, timeline: Timeline, sources: Map<stri
+     let localStart = clip.kind === "media" && !source.still ? add(sourceStartQ(source), secondsQ(Math.min(clip.sourceIn, latest), sourceRate)) : q(0);
+     // Final Cut places a still image as a `video`, an asset with no length of its own.
+     const node = el(source.still ? "video" : "asset-clip", { ref, lane: laneAttr, offset: fmt(offset), name, start: undefined, duration: fmt(duration) });
+-    if (speed !== 1 && clip.kind === "media" && !source.still) {
++    if (clip.kind === "media" && !source.still && isRetimed(clip)) {
++      // The time map turns the clip's own clock into the footage's, point by point: backward, or along its ramp.
++      const map = retimeMap(clip, to - from, source.duration, rate, seconds(sourceStartQ(source)));
++      localStart = frames(map.start, rate);
++      node.add(el("timeMap", {}, map.points.map(point => el("timept", {
++        time: fmt(frames(point.at, rate)), value: fmt(fraction(point.source, 1_000_000)), interp: "linear" }))));
++    } else if (speed !== 1 && clip.kind === "media" && !source.still) {
+       // A retimed clip's own clock runs at its speed: the time map turns that clock back into the footage's. Its start
+       // is on the sequence's frames like every other time, and the map uses the same speed the duration was counted at.
+       // A speed that corrects two clocks' drift is millionths from 1, and Final Cut's denominators hold 32 bits.
+diff --git a/packages/timeline/src/handoff.test.ts b/packages/timeline/src/handoff.test.ts
+index ae4a08563..d6e75cc75 100644
+--- a/packages/timeline/src/handoff.test.ts
++++ b/packages/timeline/src/handoff.test.ts
+@@ -1,7 +1,7 @@
+ import { describe, expect, it } from "vitest";
+ import {
+   applyOps, createProject, emptyTimeline, exactRate, handoffFileNames, handoffLosses, handoffReadMe, makeMediaClip,
+-  makeTrack, timecodeFrames, timeReferenceStart, toFcpxml, toOtio, toPremiereXml, timelineFromKeepRanges, trackLayers, type HandoffSource,
++  makeTrack, recordingRate, sourceOffsetAt, timecodeFrames, timeReferenceStart, toFcpxml, toOtio, toPremiereXml, timelineFromKeepRanges, trackLayers, type HandoffSource,
+   type MediaClip, type Timeline,
+ } from "./index.js";
+ 
+@@ -29,6 +29,24 @@ describe("rates and timecode", () => {
+     expect(exactRate(29.83).standard).toBe(false);
+   });
+ 
++  it("describes a variable-rate recording at its stream's own rate, not the one nearest its average", () => {
++    // A phone recording made at 30 fps that dropped frames averages 20.149.
++    expect(recordingRate(20.149, 30)).toEqual({ num: 30, den: 1 });
++    // A steady recording keeps its average, whatever tick rate the container names.
++    expect(recordingRate(30000 / 1001, 90000)).toEqual({ num: 30000, den: 1001 });
++    expect(recordingRate(25, 50)).toEqual({ num: 25, den: 1 });
++    // Neither is a rate an editing app makes: the nearest to the average, as before.
++    expect(recordingRate(29.83, 1000)).toEqual({ num: 30000, den: 1001 });
++    expect(recordingRate(20.149)).toEqual({ num: 24000, den: 1001 });
++
++    const project = project30();
++    project.media[0]!.fps = 20.149;
++    const otio = toOtio(project, timelineFromKeepRanges(project.id, "cam", [{ start: 1, end: 3 }]),
++      { sources: new Map([["cam", source({ rate: { num: 30, den: 1 } })]]) }) as {
++      tracks: { children: Array<{ children: Array<{ media_references: { DEFAULT_MEDIA: { available_range: { duration: { rate: number } } } } }> }> } };
++    expect(otio.tracks.children[0]!.children[0]!.media_references.DEFAULT_MEDIA.available_range.duration.rate).toBe(30);
++  });
++
+   it("counts timecode in frames, dropping frame numbers for drop-frame", () => {
+     expect(timecodeFrames("01:00:00:00", { num: 25, den: 1 })).toBe(90000);
+     expect(timecodeFrames("00:01:00;02", { num: 30000, den: 1001 })).toBe(1800);
+@@ -557,8 +575,9 @@ describe("a hold near the end of its recording", () => {
+     const longer = { ...project, media: [{ ...project.media[0]!, duration: 20.01 }] };
+     expect(placed(only(makeMediaClip("cam", 0, 20.01, 0.01)), longer, new Map([["cam", source({ rate: { num: 30, den: 1 }, duration: 20.01 })]])))
+       .toMatchObject({ finalCut: [[0, 0, 601]], otio: [[0, 0, 601]] });
++    // Final Cut counts it on the ramp's own clock, where 15 s of footage at half speed is 30 s: frame 900.
+     expect(placed(only(makeMediaClip("cam", 15, 20, 0, { speedKeyframes: [{ time: 0, speed: 0.5, ease: "linear" }] }))))
+-      .toMatchObject({ finalCut: [[0, 450, 300]], otio: [[0, 450, 300]] });
++      .toMatchObject({ finalCut: [[0, 900, 300]], otio: [[0, 450, 300]] });
+     const unknown = { ...project, media: [{ ...project.media[0]!, duration: undefined }] };
+     expect(placed(last, unknown, new Map([["cam", source({ rate: { num: 30, den: 1 }, duration: 0 })]])))
+       .toMatchObject({ finalCut: [[0, 331, 270]], otio: [[0, 331, 270]] });
+@@ -746,3 +765,99 @@ describe("overlapping clips on one track", () => {
+     expect(clip.media_references?.DEFAULT_MEDIA?.target_url).toBe("file:///Volumes/Drive/Shoot/interview.mov");
+   });
+ });
++
++describe("reverse and speed ramps", () => {
++  const project = createProject("Interview", { fps: 30 });
++  project.media.push({ id: "cam", kind: "video", name: "cam.mov", path: "cam.mov", duration: 600, fps: 30, hasAudio: true });
++  const footage = (over: Partial<HandoffSource> = {}) => new Map([["cam", source({ rate: { num: 30, den: 1 }, ...over })]]);
++  const timecode = { frames: 108_000, rate: { num: 30, den: 1 }, dropFrame: false };
++  const one = (clip: MediaClip): Timeline => ({ ...emptyTimeline(project.id), tracks: [{ ...makeTrack("video", "V1"), clips: [clip] }] });
++  const reversed = makeMediaClip("cam", 10, 14, 0, { reverse: true });
++  // From 1x to 3x over the first two seconds, then 3x: 4 s for the ramp and 2 s more of footage.
++  const ramp = makeMediaClip("cam", 10, 16, 0, { speedKeyframes: [{ time: 0, speed: 1, ease: "linear" }, { time: 2, speed: 3, ease: "linear" }] });
++  const rampSeconds = 2 + 2 / 3;
++
++  /** The first clip of a Final Cut file: its start on its own clock, its length, and its time map as [clock, footage]. */
++  const finalCut = (xml: string) => {
++    const [, start = "0s", duration] = /<asset-clip [^>]*?name="[^"]*"(?: start="([^"]+)")? duration="([^"]+)"/.exec(xml)!;
++    const points = [...xml.matchAll(/<timept time="([^"]+)" value="([^"]+)" interp="linear"\/>/g)].map(m => [time(m[1]!), time(m[2]!)] as const);
++    /** Where the map puts a moment of the clip, straight from point to point as Final Cut reads it. */
++    const at = (clock: number) => {
++      const i = Math.max(1, points.findIndex(([t]) => t >= clock - 1e-9));
++      const [[t0, v0], [t1, v1]] = [points[i - 1]!, points[i]!];
++      return v0 + (v1 - v0) * (clock - t0) / (t1 - t0);
++    };
++    return { start: time(start), duration: time(duration!), points, at };
++  };
++
++  it("maps a reversed clip backward through its footage in Final Cut, from its timecode", () => {
++    for (const [sources, origin] of [[footage(), 0], [footage({ timecode }), 3600]] as const) {
++      const clip = finalCut(toFcpxml(project, one(reversed), sources));
++      expect(clip.duration).toBeCloseTo(4, 9);
++      expect(clip.at(clip.start)).toBeCloseTo(origin + 14, 5);
++      expect(clip.at(clip.start + 1)).toBeCloseTo(origin + 13, 5);
++      expect(clip.at(clip.start + 4)).toBeCloseTo(origin + 10, 5);
++      // The whole recording, reversed, so the other app has its handles.
++      expect(clip.points[0]).toEqual([0, origin + 600]);
++      expect(clip.points.at(-1)![1]).toBeCloseTo(origin, 5);
++    }
++  });
++
++  it("follows a speed ramp in Final Cut to within half a frame of where Scarlet plays it", () => {
++    const clip = finalCut(toFcpxml(project, one(ramp), footage()));
++    expect(clip.duration).toBeCloseTo(rampSeconds, 1);
++    for (let frame = 0; frame <= Math.round(rampSeconds * 30); frame++) {
++      expect(Math.abs(clip.at(clip.start + frame / 30) - (10 + sourceOffsetAt(ramp, frame / 30))) * 30, `frame ${frame}`).toBeLessThan(0.5);
++    }
++  });
++
++  /** The picture's clip item in a Premiere file, and its Time Remap filter. */
++  const premiere = (xml: string) => {
++    const item = /<clipitem id="clipitem-1"[^>]*>([\s\S]*?)<\/clipitem>/.exec(xml)![1]!;
++    const number = (tag: string) => Number(new RegExp(`<${tag}>(-?[\\d.]+)</${tag}>`).exec(item)![1]);
++    const parameter = (id: string) => new RegExp(`<parameterid>${id}</parameterid><name>${id}</name><value>([^<]+)</value>`).exec(item)?.[1];
++    const keys = [...item.matchAll(/<keyframe><when>(\d+)<\/when><value>([\d.]+)<\/value>(?:<speed\w+>TRUE<\/speed\w+>)*<\/keyframe>/g)]
++      .map(m => [Number(m[1]), Number(m[2])] as const);
++    return { item, in: number("in"), out: number("out"), duration: number("duration"), start: number("start"), end: number("end"),
++      speed: parameter("speed"), reverse: parameter("reverse"), variable: parameter("variablespeed"), keys };
++  };
++
++  it("plays a reversed clip at -100% in Premiere, counting its in and out from the recording's end", () => {
++    const item = premiere(toPremiereXml(project, one(reversed), footage()));
++    expect(item).toMatchObject({ start: 0, end: 120, in: 586 * 30, out: 590 * 30, duration: 18_000, speed: "-100", reverse: "TRUE", variable: "0", keys: [] });
++  });
++
++  it("gives Premiere the source frame at each step of a speed ramp", () => {
++    const item = premiere(toPremiereXml(project, one(ramp), footage()));
++    expect(item).toMatchObject({ start: 0, end: 80, in: 300, out: 380, reverse: "FALSE", variable: "1" });
++    // The average: 6 s of footage in 80 frames.
++    expect(Number(item.speed)).toBeCloseTo(225, 1);
++    const value = new Map(item.keys);
++    expect(value.get(0)).toBe(0);
++    expect(value.get(item.in)).toBe(300);
++    expect(value.get(item.out)).toBeCloseTo(480, 0);
++    expect(value.get(item.duration)).toBe(18_000);
++    expect(item.keys.length).toBeGreaterThan(8);
++    for (const [when, frame] of item.keys.filter(([at]) => at >= item.in && at <= item.out)) {
++      expect(Math.abs(frame - (300 + sourceOffsetAt(ramp, (when - item.in) / 30) * 30))).toBeLessThan(0.01);
++    }
++    expect(item.item).toContain("<speedkfin>TRUE</speedkfin>");
++    expect(item.item).toContain("<speedkfout>TRUE</speedkfout>");
++  });
++
++  it("warps time backward in OTIO for a reversed clip, and at its average speed for a ramp", () => {
++    type Clip = { source_range: Record<"start_time" | "duration", { value: number }>; effects: Array<{ OTIO_SCHEMA: string; time_scalar: number }> };
++    const written = (clip: MediaClip) => (toOtio(project, one(clip), { sources: footage() }) as { tracks: { children: Array<{ children: Clip[] }> } })
++      .tracks.children[0]!.children[0]!;
++    expect(written(reversed).source_range).toMatchObject({ start_time: { value: 300 }, duration: { value: 120 } });
++    expect(written(reversed).effects).toMatchObject([{ OTIO_SCHEMA: "LinearTimeWarp.1", time_scalar: -1 }]);
++    expect(written(ramp).source_range).toMatchObject({ start_time: { value: 300 }, duration: { value: 80 } });
++    expect(written(ramp).effects[0]!.time_scalar).toBeCloseTo(2.25, 9);
++  });
++
++  it("says only OTIO loses a ramp, and no longer says a reversed clip is lost", () => {
++    expect(handoffLosses(project, one(reversed), footage())).toEqual([]);
++    expect(handoffLosses(project, one(ramp), footage()).map(l => l.what))
++      .toEqual(["Speed ramp on “cam.mov” in the OTIO file (it plays at one average speed there)"]);
++  });
++});
+diff --git a/packages/timeline/src/handoff.ts b/packages/timeline/src/handoff.ts
+index 47c748903..ba7dc910e 100644
+--- a/packages/timeline/src/handoff.ts
++++ b/packages/timeline/src/handoff.ts
+@@ -9,6 +9,7 @@ import type { CaptionClip, Clip, MediaClip, Timeline, Track, Transition } from "
+ import type { Project } from "./projectSchema.js";
+ import { frames, q, seconds, wholeFrame, type Q } from "./rational.js";
+ import { captionExportHasCues } from "./captions.js";
++import { sourceOffsetAt, speedAt, speedRampSlices } from "./speedRamp.js";
+ import { trackLayers } from "./otio.js";
+ import { clipEnd, clock } from "./time.js";
+ import { transitionKindLabel } from "./transitions.js";
+@@ -32,6 +33,17 @@ export function exactRate(fps: number): { rate: ExactRate; standard: boolean } {
+   return { rate: best, standard: Math.abs(best.num / best.den - fps) < 0.01 };
+ }
+ 
++/**
++ * The rate to describe a recording at. A phone or screen recording of variable frame rate averages a rate no camera
++ * runs at; `base`, the stream's own rate (ffprobe's `r_frame_rate`), is the one it was recorded against.
++ */
++export function recordingRate(average: number, base?: number): ExactRate {
++  const measured = exactRate(average);
++  if (measured.standard || !base) return measured.rate;
++  const own = exactRate(base);
++  return own.standard ? own.rate : measured.rate;
++}
++
+ /** Drop-frame timecode is counted at 29.97 and 59.94 (and their doubles). */
+ export function isDropFrameRate(rate: ExactRate): boolean {
+   return rate.den === 1001 && rate.num % 30000 === 0;
+@@ -54,6 +66,21 @@ export function timecodeFrames(timecode: string, rate: ExactRate): number | unde
+   return frames;
+ }
+ 
++/** The timecode naming frame `count`, the other way from `timecodeFrames`. Drop-frame is written with a `;`. */
++export function framesTimecode(count: number, rate: ExactRate, dropFrame: boolean): string {
++  const nominal = Math.round(rate.num / rate.den);
++  const drop = dropFrame && isDropFrameRate(rate);
++  let frame = Math.max(0, count);
++  if (drop) {
++    const dropped = Math.round(nominal / 15), minute = nominal * 60 - dropped, tenMinutes = nominal * 600 - dropped * 9;
++    const rest = frame % tenMinutes;
++    frame += dropped * 9 * Math.floor(frame / tenMinutes) + (rest >= dropped ? dropped * Math.floor((rest - dropped) / minute) : 0);
++  }
++  const two = (value: number) => String(value).padStart(2, "0");
++  const total = Math.floor(frame / nominal);
++  return `${two(Math.floor(total / 3600) % 24)}:${two(Math.floor(total / 60) % 60)}:${two(total % 60)}${drop ? ";" : ":"}${two(frame % nominal)}`;
++}
++
+ /**
+  * When a recorder's Broadcast WAV starts. Its header counts the samples since midnight, where a camera writes a
+  * timecode, so it can start between two frames.
+@@ -161,6 +188,46 @@ export function usedMedia(project: Project, timeline: Timeline): MediaAsset[] {
+   return [...seen.values()];
+ }
+ 
++/** A clip that plays backward or changes speed as it goes, which takes more than one speed to write. */
++export function isRetimed(clip: MediaClip): boolean {
++  return !clip.freezeFrame && (!!clip.reverse || !!clip.speedKeyframes?.length);
++}
++
++/** How long a piece of a ramp is written as a straight line. Over this, a ramp strays well under a frame from one. */
++const RAMP_STEP_SECONDS = 0.2;
++
++/**
++ * A retimed clip as the files map it: the whole recording on the clip's own clock, running at the clip's first speed
++ * before it and at its last speed after it, so the other app has its handles. `at` counts frames on that clock and
++ * `source` seconds of the footage; straight lines join the points. The clip starts on frame `start` and lasts `length`.
++ * `origin` is where the file's own clock starts, such as its timecode.
++ */
++export function retimeMap(clip: MediaClip, length: number, footageSeconds: number, rate: ExactRate, origin = 0):
++{ start: number; points: Array<{ at: number; source: number }> } {
++  const fps = rate.num / rate.den, duration = Math.max(footageSeconds, clip.sourceOut);
++  /** Where the clip reads in the footage `frame` frames in. */
++  const read = (frame: number) => {
++    const offset = sourceOffsetAt(clip, frame / fps);
++    return Math.max(0, clip.reverse ? clip.sourceOut - offset : clip.sourceIn + offset);
++  };
++  const first = read(0), last = read(length);
++  // From the recording's first frame, or for a reversed clip its last, to where the clip starts reading.
++  const lead = (clip.reverse ? duration - first : origin + first) / speedAt(clip, 0);
++  const tail = Math.max(0, clip.reverse ? last : duration - last) / speedAt(clip, length / fps);
++  const start = Math.max(0, wholeFrame(lead * fps));
++  const steps = new Set([0, length]);
++  if (clip.speedKeyframes?.length) {
++    for (const slice of speedRampSlices(clip, 0, length / fps, RAMP_STEP_SECONDS)) {
++      steps.add(Math.min(length, Math.max(0, wholeFrame(slice.outStart * fps))));
++    }
++  }
++  const points = [...steps].sort((a, b) => a - b).map(frame => ({ at: start + frame, source: origin + read(frame) }));
++  if (start > 0) points.unshift({ at: 0, source: clip.reverse ? origin + duration : 0 });
++  const after = wholeFrame(tail * fps);
++  if (after > 0) points.push({ at: start + length + after, source: clip.reverse ? origin : origin + duration });
++  return { start, points };
++}
++
+ /**
+  * The timeline as its files can carry it. They play a hold as the footage from the held frame on, and near the end of a
+  * recording there is less of that than the hold lasts: it stops there, on a whole frame, and leaves a gap. One written
+@@ -308,12 +375,13 @@ export function handoffLosses(project: Project, timeline: Timeline, sources?: Ma
+     if (clip.transform?.borderWidth) losses.push({ at: clip.timelineIn, what: `Layer border on “${name}”` });
+     if (clip.transform?.shadow) losses.push({ at: clip.timelineIn, what: `Drop shadow on “${name}”` });
+     if (clip.blendMode && clip.blendMode !== "normal") losses.push({ at: clip.timelineIn, what: `${clip.blendMode} blend mode on “${name}”` });
+-    if (clip.reverse) losses.push({ at: clip.timelineIn, what: `Reverse playback on “${name}”` });
+     if (clip.freezeFrame) {
+       const stops = frameOf(clipEnd(inFile)) < frameOf(clipEnd(clip)) ? "; in the others it stops where its footage ends, and leaves a gap" : "";
+       losses.push({ at: clip.timelineIn, what: `Freeze frame on “${name}” (included as a still in Premiere XML${stops})` });
+     }
+-    if (clip.speedKeyframes?.length) losses.push({ at: clip.timelineIn, what: `Speed ramp on “${name}”` });
++    if (clip.speedKeyframes?.length && !clip.freezeFrame) {
++      losses.push({ at: clip.timelineIn, what: `Speed ramp on “${name}” in the OTIO file (it plays at one average speed there)` });
++    }
+     if (clip.keyframes?.some(k => k.ease !== "linear")) {
+       losses.push({ at: clip.timelineIn, what: `The easing of the move on “${name}” (it moves at an even pace)` });
+     }
+@@ -377,7 +445,7 @@ export function handoffRateWarnings(project: Project, timeline: Timeline, source
+ 
+ export interface ReadMeInput {
+   projectName: string;
+-  timelineFiles: { fcpxml: string; otio: string; premiere: string };
++  timelineFiles: { fcpxml: string; otio: string; premiere: string; edl?: string };
+   captionFiles: string[];
+   styledFiles?: string[];
+   /** The final mix first and then the audible tracks. Empty when requested for a silent edit. */
+@@ -408,6 +476,12 @@ export function handoffReadMe(input: ReadMeInput): string {
+     `  Premiere Pro 26.5 or later can also import ${input.timelineFiles.otio}. That version keeps tracks and speed changes but drops clip links, zooms and volume.`,
+     ...(input.captionFiles.length ? ["  Captions: File > Import… the .srt file, then drag it onto the timeline."] : []),
+     "",
++    ...(input.timelineFiles.edl ? [
++      "Avid and other tools that take an EDL",
++      `  Import ${input.timelineFiles.edl} (CMX 3600). It holds the main picture track, up to two channels of sound, cuts,`,
++      "  dissolves and even speed changes.",
++      "",
++    ] : []),
+     "The footage is in the Media folder. If you move this folder and an app can't find a clip, relink it to the Media folder: the files keep their names.",
+   ];
+   if (input.captionFiles.length) lines.push("", `Captions: ${input.captionFiles.join(", ")}`);
+diff --git a/packages/timeline/src/index.ts b/packages/timeline/src/index.ts
+index 46095647a..d29710b1b 100644
+--- a/packages/timeline/src/index.ts
++++ b/packages/timeline/src/index.ts
+@@ -19,6 +19,7 @@ export * from "./diff.js";
+ export * from "./rebase.js";
+ export * from "./leftOut.js";
+ export * from "./otio.js";
++export * from "./otioImport.js";
+ export * from "./captions.js";
+ export * from "./builders.js";
+ export * from "./cutReview.js";
+@@ -41,6 +42,7 @@ export * from "./handoff.js";
+ export * from "./exportFormat.js";
+ export * from "./fcpxml.js";
+ export * from "./premiere.js";
++export * from "./edl.js";
+ export * from "./splitJoin.js";
+ export { stepPieces } from "./stepPieces.js";
+ export * from "./multicam.js";
+diff --git a/packages/timeline/src/otio.ts b/packages/timeline/src/otio.ts
+index f0e175fc6..5cfe7f8cd 100644
+--- a/packages/timeline/src/otio.ts
++++ b/packages/timeline/src/otio.ts
+@@ -4,11 +4,12 @@
+  * Resolve understands: Timeline → Stack → Track → Clip/Gap with
+  * ExternalReference media.
+  */
+-import { holdsInFootage, sourceStart, type HandoffSource } from "./handoff.js";
++import { exactRate, holdsInFootage, isRetimed, sourceStart, type HandoffSource } from "./handoff.js";
+ import type { MediaAsset } from "./mediaSchema.js";
+ import type { Clip, MediaClip, Timeline, Track } from "./timelineSchema.js";
+ import type { Project } from "./projectSchema.js";
+ import { wholeFrame } from "./rational.js";
++import { sourceOffsetAt } from "./speedRamp.js";
+ import { carriesAudio, clipDuration, clipEnd, pictureOrder } from "./time.js";
+ import { transitionKindLabel } from "./transitions.js";
+ 
+@@ -232,7 +233,8 @@ function otioClip(clip: Clip, frames: number, rate: number, media: Map<string, M
+     const copy = opts.sources?.get(clip.mediaId);
+     const url = copy ? copy.url : asset ? toFileUrl(asset.path, opts.mediaRoot) : "";
+     const availableDuration = asset?.duration ?? clip.sourceOut;
+-    const footageRate = asset?.fps ?? rate;
++    // A variable-rate recording averages no rate another app can count in, so its hand-off copy's own rate stands in.
++    const footageRate = asset?.fps && copy?.rate && !exactRate(asset.fps).standard ? copy.rate.num / copy.rate.den : asset?.fps ?? rate;
+     // Another app counts a file's times from its timecode, such as 01:00:00:00. A camera's file starts on one of its own
+     // frames, but a recorder's sound can start between two. The file and its shots then count from the same one, or
+     // rounding could put a shot a frame out.
+@@ -245,23 +247,28 @@ function otioClip(clip: Clip, frames: number, rate: number, media: Map<string, M
+       available_range: tr(origin, availableDuration, footageRate),
+       metadata: { scarlet: { mediaId: clip.mediaId, hash: asset?.hash ?? null } },
+     };
++    // OTIO has one linear time warp and no ramp: a ramp goes at its average speed, which covers the same footage in the
++    // same time. A negative scalar plays the same range backward.
++    const seconds = frames / rate;
++    const speed = clip.speedKeyframes?.length && !clip.freezeFrame && seconds > 0 ? sourceOffsetAt(clip, seconds) / seconds : clip.speed ?? 1;
++    const scalar = clip.reverse && !clip.freezeFrame ? -speed : speed;
+     // OTIO plays children end to end. Counting each cut in camera frames lets rounding drift accumulate
+     // against the audio. Keep genuine subframes when the footage clock or playback speed differs.
+-    const preserveSubframes = footageRate !== rate || (clip.speed ?? 1) !== 1;
++    const preserveSubframes = footageRate !== rate || scalar !== 1;
+     // A cut ending on the last available frame can round one past the end of the file, so it starts that much sooner. One
+     // that really outlasts the file keeps its start: only its end has nothing to play.
+-    const latest = asset?.duration && (clip.speed ?? 1) === 1 && !clip.speedKeyframes?.length &&
++    const latest = asset?.duration && (clip.speed ?? 1) === 1 && !isRetimed(clip) &&
+       clip.sourceOut <= asset.duration + 1 / rate + 1e-6
+       ? Math.max(0, wholeFrame(asset.duration * footageRate) / footageRate - frames / rate) : Infinity;
+     // An OTIO item's length on its track is its range's duration, before any time warp: the timeline length. A
+     // LinearTimeWarp then plays that length times its scalar of footage from the range's start.
+     sourceRange = framesRange(origin + Math.min(clip.sourceIn, latest), frames, rate, preserveSubframes);
+-    if ((clip.speed ?? 1) !== 1) {
++    if (scalar !== 1) {
+       effects.push({
+         OTIO_SCHEMA: "LinearTimeWarp.1",
+         name: "speed",
+         effect_name: "LinearTimeWarp",
+-        time_scalar: clip.speed,
++        time_scalar: scalar,
+         metadata: {},
+       });
+     }
+@@ -303,7 +310,10 @@ function otioClip(clip: Clip, frames: number, rate: number, media: Map<string, M
+         // A split edit's sound is already where it plays, on its own track; this only names what moved it.
+         ...(clip.kind === "media" && clip.splitEdit ? { splitEdit: clip.splitEdit } : {}),
+         // Files from before this was written gave a retimed clip's range the footage's length instead.
+-        ...(clip.kind === "media" && (clip.speed ?? 1) !== 1 ? { retimedLength: "timeline" } : {}),
++        ...(clip.kind === "media" && ((clip.speed ?? 1) !== 1 || isRetimed(clip)) ? { retimedLength: "timeline" } : {}),
++        // What another app's time warp can't say, for Scarlet's import.
++        ...(clip.kind === "media" && clip.reverse ? { reverse: true } : {}),
++        ...(clip.kind === "media" && clip.speedKeyframes?.length ? { speedKeyframes: clip.speedKeyframes } : {}),
+       },
+     },
+   };
+diff --git a/packages/timeline/src/otioImport.test.ts b/packages/timeline/src/otioImport.test.ts
+new file mode 100644
+index 000000000..017760bfd
+--- /dev/null
++++ b/packages/timeline/src/otioImport.test.ts
+@@ -0,0 +1,622 @@
++import { describe, expect, it } from "vitest";
++import { applyOps, createProject, emptyTimeline, frameAligned, fromOtio, makeMediaClip, otioSourceVersion, OtioImportError, timelineDuration, toOtio, type MediaClip, type Timeline } from "./index.js";
++
++type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
++
++function setup() {
++  const project = createProject("Round trip");
++  project.media.push({ id: "m1", kind: "video", name: "interview.mp4", path: "m1.mp4", duration: 60, fps: 30, hasAudio: true });
++  project.media.push({ id: "m2", kind: "audio", name: "music.wav", path: "m2.wav", duration: 60, hasAudio: true });
++  let tl: Timeline = {
++    version: "v_export",
++    parent: null,
++    projectId: project.id,
++    name: "Main",
++    background: "#000000",
++    markers: [{ id: "mk", time: 9, kind: "chapter", text: "Part two", resolved: false }],
++    tracks: [
++      { id: "v1", kind: "video", name: "V1", muted: false, hidden: false, clips: [] },
++      { id: "a1", kind: "audio", name: "A1", muted: false, hidden: false, clips: [] },
++      { id: "cap", kind: "caption", name: "Captions", muted: false, hidden: false, clips: [] },
++    ],
++  };
++  tl = applyOps(tl, [
++    { op: "addClip", trackId: "v1", clip: { id: "open", kind: "media", mediaId: "m1", sourceIn: 2, sourceOut: 8, timelineIn: 0, label: "Cold open", videoFadeIn: 0.5, transform: { x: 0, y: 0, scale: 1.2, rotation: 0, cropLeft: 0, cropRight: 0, cropTop: 0, cropBottom: 0 } } as never },
++    { op: "addClip", trackId: "v1", clip: { id: "point", kind: "media", mediaId: "m1", sourceIn: 10, sourceOut: 16, timelineIn: 6, label: "Point one" } as never },
++    { op: "addClip", trackId: "a1", clip: { id: "bed", kind: "media", mediaId: "m2", sourceIn: 0, sourceOut: 12, timelineIn: 0, volume: 0.2, label: "Music" } as never },
++    { op: "addClip", trackId: "cap", clip: { id: "c1", kind: "caption", timelineIn: 1, timelineOut: 3, text: "Welcome back" } },
++    { op: "addClip", trackId: "cap", clip: { id: "c2", kind: "caption", timelineIn: 7, timelineOut: 9, text: "Point one" } },
++  ]);
++  return { project, tl };
++}
++
++/** What Resolve keeps: the edit, file paths and clip names — not Scarlet's metadata. */
++function stripScarlet(o: Json): Json {
++  return JSON.parse(JSON.stringify(o), (k, v) => (k === "metadata" ? {} : v));
++}
++
++describe("fromOtio", () => {
++  it("refuses durations outside the playback budget during import", () => {
++    const { project, tl } = setup();
++    const doc = toOtio(project, tl) as Json;
++    const clip = doc.tracks.children[0].children[0];
++    clip.source_range.duration = { value: 86_401, rate: 1 };
++    expect(() => fromOtio(doc, project, tl)).toThrow("24 hours");
++  });
++  it("round-trips an unedited timeline, keeping clip looks, captions and markers", () => {
++    const { project, tl } = setup();
++    const otio = toOtio(project, tl, { mediaRoot: "C:/scarlet/media" }) as Json;
++    expect(otioSourceVersion(otio)).toBe("v_export");
++    const back = fromOtio(stripScarlet(otio), project, tl);
++    const v = back.tracks.find((t) => t.id === "v1")!.clips as MediaClip[];
++    expect(v.map((c) => c.id)).toEqual(["open", "point"]);
++    expect(v[0]!.transform?.scale).toBe(1.2);
++    expect(v[0]!.videoFadeIn).toBe(0.5);
++    expect(back.tracks.find((t) => t.id === "a1")!.clips[0]!.kind).toBe("media");
++    expect((back.tracks.find((t) => t.id === "a1")!.clips[0] as MediaClip).volume).toBe(0.2);
++    expect(back.tracks.find((t) => t.id === "cap")!.clips).toHaveLength(2);
++    expect(back.markers.map((m) => m.text)).toEqual(["Part two"]);
++    expect(timelineDuration(back)).toBeCloseTo(12, 5);
++  });
++
++  it("keeps a one-frame caption at the project's frame rate and drops a shorter one", () => {
++    for (const [fps, kept] of [[60, true], [30, false]] as const) {
++      const { project, tl: exported } = setup();
++      project.settings.fps = fps;
++      const tl = applyOps(exported, [{ op: "addClip", trackId: "cap", clip: { id: "flash", kind: "caption", timelineIn: 4, timelineOut: 4 + 1 / 60, text: "Hi" } }]);
++      const back = fromOtio(stripScarlet(toOtio(project, tl, { mediaRoot: "C:/scarlet/media" }) as Json), project, tl);
++      expect(back.tracks.find((t) => t.id === "cap")!.clips.some((c) => c.id === "flash")).toBe(kept);
++    }
++  });
++
++  it.each([false, true])("keeps text-only captions on the surviving part of their shot (repeated take: %s)", repeated => {
++    const { project, tl } = setup();
++    const picture = tl.tracks[0]!, captions = tl.tracks[2]!;
++    tl.tracks = [picture, captions];
++    picture.clips = [makeMediaClip("m1", 0, 5, 0, { id: "take" })];
++    const caption = (text: string, timelineIn: number, timelineOut: number) => ({
++      kind: "caption" as const, id: text, text, timelineIn, timelineOut, enabled: true,
++    });
++    captions.clips = [caption("Removed", 0.25, 0.75), caption("Start trimmed", 0.75, 1.75), caption("End trimmed", 3.5, 4.5)];
++    if (repeated) {
++      picture.clips.push(makeMediaClip("m1", 0, 5, 5, { id: "repeat" }));
++      captions.clips.push(caption("Second take", 5.25, 5.75));
++    }
++
++    // In Resolve, trim one second from each end of the first shot.
++    const doc = stripScarlet(toOtio(project, tl) as Json);
++    const range = doc.tracks.children[0].children[0].source_range;
++    range.start_time.value += range.start_time.rate;
++    range.duration.value -= 2 * range.duration.rate;
++    const restored = fromOtio(doc, project, tl).tracks.find(t => t.id === captions.id)!.clips;
++    expect(restored).toMatchObject([
++      caption("Start trimmed", 0, 0.75), caption("End trimmed", 2.5, 3),
++      ...(repeated ? [caption("Second take", 3.25, 3.75)] : []),
++    ]);
++  });
++
++  it("retimes caption words through speed changes and drops words cut from the middle in Resolve", () => {
++    const { project, tl } = setup();
++    const picture = tl.tracks[0]!;
++    const captions = tl.tracks[2]!;
++    tl.tracks = [picture, captions];
++    picture.clips = [makeMediaClip("m1", 0, 5, 0, { id: "take" })];
++    captions.clips = [{ id: "line", kind: "caption", enabled: true, timelineIn: 0, timelineOut: 5, text: "One two three.",
++      words: [{ text: "One", start: 0, end: 1 }, { text: "two", start: 2, end: 3 }, { text: "three.", start: 4, end: 5 }] }];
++    const changed = applyOps(tl, [{ op: "rippleDelete", start: 2, end: 3 }, { op: "updateClip", clipId: "take", patch: { speed: 2 } }]);
++    // Close the gap made by playing the first two seconds at double speed.
++    changed.tracks[0]!.clips[1]!.timelineIn = 1;
++    const doc = stripScarlet(toOtio(project, changed) as Json);
++    const restored = fromOtio(doc, project, tl).tracks.find(track => track.id === captions.id)!.clips;
++    expect(restored).toMatchObject([{ timelineIn: 0, timelineOut: 3, text: "One three.",
++      words: [{ text: "One", start: 0, end: 0.5 }, { text: "three.", start: 2, end: 3 }] }]);
++
++    // Trim inside the first and last words. An unrelated repetition of the source later still has its own caption.
++    picture.clips.push(makeMediaClip("m1", 0, 5, 8, { id: "repeat" }));
++    const caption = captions.clips[0]!;
++    if (caption.kind !== "caption") throw new Error("Missing caption");
++    captions.clips.push({ ...caption, id: "again", timelineIn: 8, timelineOut: 13,
++      words: caption.words!.map(w => ({ ...w, start: w.start + 8, end: w.end + 8 })) });
++    const trimmed = applyOps(tl, [{ op: "rippleDelete", start: 4.5, end: 5 }, { op: "rippleDelete", start: 0, end: 0.5 }]);
++    const kept = fromOtio(toOtio(project, trimmed), project, tl).tracks.find(track => track.id === captions.id)!.clips;
++    expect(kept).toMatchObject([{ timelineIn: 0, timelineOut: 4, words: [
++      { text: "One", start: 0, end: 0.5 }, { text: "two", start: 1.5, end: 2.5 }, { text: "three.", start: 3.5, end: 4 }] },
++      { timelineIn: 7, timelineOut: 12 }]);
++  });
++
++  it.each(["video", "audio"] as const)("keeps caption pieces on their own %s shots through a reorder or an inserted gap", kind => {
++    const { project, tl } = setup();
++    const track = tl.tracks.find(t => t.kind === kind)!, music = tl.tracks[1]!, captions = tl.tracks[2]!;
++    // With picture present, its cuts lead over the unchanged music bed. Also exercise an audio-only edit.
++    tl.tracks = kind === "video" ? [track, music, captions] : [track, captions];
++    track.clips = [makeMediaClip("m1", 0, 2, 0, { id: "a" }), makeMediaClip("m1", 10, 12, 2, { id: "b" })];
++    const words = [{ text: "Left", start: 1.5, end: 2 }, { text: "right.", start: 2, end: 2.5 }];
++    const line = { kind: "caption" as const, id: "line", timelineIn: 1.5, timelineOut: 2.5, enabled: true, text: "Left\nright.", words };
++    captions.clips = [line, { ...line, id: "title", text: "A title", words: undefined }];
++    const original = structuredClone(tl);
++    const importClips = () => fromOtio(stripScarlet(toOtio(project, tl) as Json), project, original)
++      .tracks.find(t => t.kind === "caption")!.clips;
++    expect(importClips()).toMatchObject([line, { id: "title", text: "A title" }]);
++
++    for (const mode of ["reorder", "gap"] as const) {
++      const [a, b] = original.tracks[0]!.clips;
++      track.clips = mode === "reorder" ? [{ ...b!, timelineIn: 0 }, { ...a!, timelineIn: 2 }] : [a!, { ...b!, timelineIn: 3 }];
++      const clips = importClips();
++      const expected = mode === "reorder"
++        ? [{ text: "right.", start: 0, end: 0.5 }, { text: "Left", start: 3.5, end: 4 }]
++        : [{ text: "Left", start: 1.5, end: 2 }, { text: "right.", start: 3, end: 3.5 }];
++      expect(clips).toMatchObject([
++        ...expected.map(w => ({ text: w.text, timelineIn: w.start, timelineOut: w.end, words: [w] })),
++        ...expected.map(w => ({ text: "A title", timelineIn: w.start, timelineOut: w.end })),
++      ]);
++      expect(new Set(clips.map(c => c.id)).size).toBe(4);
++    }
++  });
++
++  it("exports overlapping clips on parallel tracks at their original times and in stacking order", () => {
++    const { project, tl } = setup();
++    const clip = (id: string, color: string, start: number, end: number) => ({
++      kind: "color" as const, id, color, timelineIn: start, timelineOut: end, opacity: 1, enabled: true,
++    });
++    const track = tl.tracks[0]!;
++    tl.tracks = [{ ...track, clips: [clip("bed", "red", 0, 4), clip("overlay", "blue", 1, 3), clip("top", "green", 2, 4)] }];
++    const otio = toOtio(project, tl) as Json;
++    expect(otio.tracks.children).toHaveLength(3);
++    for (const doc of [otio, stripScarlet(otio)]) {
++      const back = fromOtio(doc, project, tl);
++      expect(timelineDuration(back)).toBe(4);
++      expect(back.tracks.flatMap((t) => t.clips)).toMatchObject([
++        { color: "red", timelineIn: 0, timelineOut: 4 },
++        { color: "blue", timelineIn: 1, timelineOut: 3 },
++        { color: "green", timelineIn: 2, timelineOut: 4 },
++      ]);
++    }
++  });
++
++  it("retains a solid overlay's appearance and identity when the round trip splits it", () => {
++    const { project, tl } = setup();
++    const overlay = { id: "band", kind: "color" as const, timelineIn: 1, timelineOut: 3, color: "#FFFFFF",
++      enabled: true, opacity: 0.4, label: "Title backing",
++      transform: { x: 0, y: 0.5, scale: 0.4, rotation: 0, cropLeft: 0, cropRight: 0, cropTop: 0, cropBottom: 0 } };
++    tl.tracks[0]!.clips.push(overlay);
++    const otio = toOtio(project, tl) as Json;
++    for (const doc of [structuredClone(otio), stripScarlet(otio)]) {
++      const lane = doc.tracks.children[1];
++      const item = lane.children.at(-1);
++      item.source_range.duration.value = 30;
++      lane.children.push(structuredClone(item));
++      const solids = fromOtio(doc, project, tl).tracks.flatMap(t => t.clips).filter(c => c.kind === "color");
++      expect(solids).toMatchObject([
++        { ...overlay, timelineOut: 2 },
++        { label: overlay.label, transform: overlay.transform, opacity: overlay.opacity, timelineIn: 2, timelineOut: 3 },
++      ]);
++      expect(solids[0]!.id).not.toBe(solids[1]!.id);
++    }
++  });
++
++  it("keeps picture and sound together through a cut whose footage isn't at the project's frame rate", () => {
++    // A 30 fps project: a 23.976 camera on V1 and its microphone on A1.
++    const project = createProject("Mixed rates");
++    project.media.push({ id: "cam", kind: "video", name: "cam.mov", path: "cam.mov", duration: 3600, fps: 23.976 },
++      { id: "mic", kind: "audio", name: "mic.wav", path: "mic.wav", duration: 3600 });
++    const base = emptyTimeline(project.id);
++    base.tracks[0]!.clips = [makeMediaClip("cam", 0, 600, 0, { volume: 0 })];
++    base.tracks[1]!.clips = [makeMediaClip("mic", 0, 600, 0)];
++    // A dialogue pass: forty removals on whole frames of the project, applied back to front.
++    const cut = applyOps(base, Array.from({ length: 40 }, (_, n) => {
++      const i = 39 - n, start = 5 + i * 11.37 + (i % 7) * 0.211;
++      return { op: "rippleDelete" as const, ...frameAligned({ start, end: start + 0.4 + (i % 9) * 0.173 }, 30) };
++    }));
++    const placed = cut.tracks[0]!.clips.map((c) => c.timelineIn);
++    expect(placed).toHaveLength(41);
++    const doc = toOtio(project, cut) as Json;
++    // A track's clips play end to end, so each starts where the lengths before it add up to.
++    const starts = (track: Json) => {
++      let at = 0;
++      return track.children.map((c: Json) => { const start = at; at += c.source_range.duration.value / c.source_range.duration.rate; return start; });
++    };
++    // The furthest any time is from the one it should equal, in frames of the project.
++    const apart = (a: number[], b: number[]) => Math.max(...a.map((t, i) => Math.abs(t - b[i]!))) * 30;
++    const [picture, sound] = doc.tracks.children;
++    expect(apart(starts(picture), starts(sound))).toBeLessThan(0.001);
++    expect(apart(starts(picture), placed)).toBeLessThan(0.001);
++    // How much footage there is stays in the camera's own frames.
++    expect(picture.children[0].media_references.DEFAULT_MEDIA.available_range.duration).toMatchObject({ value: 86314, rate: 23.976 });
++    // Brought back untouched, it is the cut that was exported: every clip in its place, playing the same footage.
++    const times = (tl: Timeline) => tl.tracks.slice(0, 2).flatMap((t) => (t.clips as MediaClip[]).flatMap((c) => [c.timelineIn, c.sourceIn, c.sourceOut]));
++    for (const input of [doc, stripScarlet(doc)]) {
++      const back = fromOtio(input, project, cut);
++      expect(times(back)).toHaveLength(2 * 41 * 3);
++      expect(apart(times(back), times(cut))).toBeLessThan(0.001);
++    }
++  });
++
++  it("rejects filter syntax in an imported solid while retaining legitimate colors", () => {
++    const { project, tl } = setup();
++    const doc = toOtio(project, tl) as Json;
++    const item = doc.tracks.children[0].children[0];
++    const ref = { OTIO_SCHEMA: "GeneratorReference.1", generator_kind: "SolidColor", parameters: { color: "red@0.4" } };
++    item.media_references.DEFAULT_MEDIA = ref;
++    expect(fromOtio(doc, project, tl).tracks[0]?.clips[0]).toMatchObject({ kind: "color", color: "red@0.4" });
++    for (const invalid of ["red,negate", "red@1;null", "#12345", "red@1.01", "unknowncolor"]) {
++      ref.parameters.color = invalid;
++      expect(() => fromOtio(doc, project, tl)).toThrow(/invalid color/);
++    }
++  });
++
++  it("preserves the look of every imported split fragment with separate clip IDs", () => {
++    const { project, tl } = setup();
++    const otio = stripScarlet(toOtio(project, tl, { mediaRoot: "C:/media" }) as Json);
++    const track = otio.tracks.children[0];
++    const clip = track.children[0];
++    const next = structuredClone(clip);
++    const n = Math.floor(clip.source_range.duration.value / 2);
++    clip.source_range.duration.value -= n;
++    next.source_range.start_time.value += clip.source_range.duration.value;
++    next.source_range.duration.value = n;
++    track.children.splice(1, 0, next);
++    const parts = fromOtio(otio, project, tl).tracks[0]!.clips.slice(0, 2) as MediaClip[];
++    expect(parts.map((c) => c.transform?.scale)).toEqual([1.2, 1.2]);
++    expect(parts[0]!.id).not.toBe(parts[1]!.id);
++  });
++
++  it("breaks equal source-overlap ties with the first unused clip of the same name", () => {
++    const { project, tl } = setup();
++    const track = tl.tracks[0]!;
++    const first = track.clips[0] as MediaClip;
++    track.clips = [first, { ...first, id: "later", timelineIn: 6, opacity: 0.4 }];
++    const doc = stripScarlet(toOtio(project, tl) as Json);
++    const clips = fromOtio(doc, project, tl).tracks[0]!.clips as MediaClip[];
++    expect(clips.map(c => [c.id, c.opacity])).toEqual([[first.id, first.opacity], ["later", 0.4]]);
++  });
++
++  it("prefers the first matching file path over display-name aliases and accepts literal percent signs", () => {
++    const { project, tl } = setup();
++    const camera = project.media[0]!;
++    camera.path = "100%camera.mp4";
++    const doc = stripScarlet(toOtio(project, tl) as Json);
++    const alias = { ...camera, id: "alias", path: "other.mp4", name: camera.path };
++    project.media.unshift(alias);
++    project.media.push({ ...camera, id: "later" });
++    const clip = fromOtio(doc, project, tl).tracks[0]!.clips[0] as MediaClip;
++    expect(clip.mediaId).toBe(camera.id);
++  });
++
++  it("exports usable file URLs and relinks literal percent escapes after an editor drops Scarlet metadata", () => {
++    const { project, tl } = setup();
++    const camera = project.media[0]!;
++    camera.path = "takes/cam%20A #1.mov";
++    project.media.unshift({ ...camera, id: "other", path: "takes/cam A #1.mov" });
++    for (const [mediaRoot, expected] of [
++      ["/Volumes/Edit #1", "file:///Volumes/Edit%20%231/takes/cam%2520A%20%231.mov"],
++      ["C:/Edit #1", "file:///C:/Edit%20%231/takes/cam%2520A%20%231.mov"],
++      ["//studio/Media library", "file://studio/Media%20library/takes/cam%2520A%20%231.mov"],
++    ]) {
++      const doc = stripScarlet(toOtio(project, tl, { mediaRoot }) as Json);
++      expect(doc.tracks.children[0].children[0].media_references.DEFAULT_MEDIA.target_url).toBe(expected);
++      expect(fromOtio(doc, project, tl).tracks[0]!.clips[0]).toMatchObject({ mediaId: camera.id });
++    }
++  });
++
++  it("brings back a hand trim and re-times the captions after it", () => {
++    const { project, tl } = setup();
++    const otio = stripScarlet(toOtio(project, tl, { mediaRoot: "C:/scarlet/media" }) as Json);
++    // In Resolve: trim 2 s off the end of the cold open (rippling the rest earlier).
++    const v1 = otio.tracks.children[0];
++    v1.children[0].source_range.duration.value -= 60;
++    const back = fromOtio(otio, project, tl);
++    const v = back.tracks.find((t) => t.id === "v1")!.clips as MediaClip[];
++    expect(v[0]!.sourceOut).toBeCloseTo(6, 5);
++    expect(v[1]!.timelineIn).toBeCloseTo(4, 5);
++    const caps = back.tracks.find((t) => t.id === "cap")!.clips;
++    expect(caps.map((c) => c.timelineIn)).toEqual([1, 5]); // "Point one" moved 2 s earlier with its footage
++    expect(back.markers[0]!.time).toBeCloseTo(7, 5);
++  });
++
++  it("drops Resolve's linked audio twins of video clips", () => {
++    const { project, tl } = setup();
++    const otio = toOtio(project, tl, { mediaRoot: "C:/media" }) as Json;
++    const video = otio.tracks.children[0];
++    otio.tracks.children.push({ ...JSON.parse(JSON.stringify(video)), kind: "Audio", name: "A2" });
++    const back = fromOtio(stripScarlet(otio), project, tl);
++    const audioClips = back.tracks.filter((t) => t.kind === "audio").flatMap((t) => t.clips);
++    expect(audioClips.map((c) => (c as MediaClip).mediaId)).toEqual(["m2"]);
++  });
++
++  it.each(["trim", "mute", "remove clip", "remove track"])("honors a %s on an exported camera sound lane", edit => {
++    const { project, tl } = setup();
++    tl.tracks = [tl.tracks[0]!];
++    tl.tracks[0]!.clips = [makeMediaClip("m1", 0, 10, 0, { id: "take", audioTrack: 1 })];
++    const pan = { type: "pan", params: { value: -1 }, enabled: true };
++    tl.tracks[0]!.effects = [pan];
++    const doc = toOtio(project, tl) as Json;
++    const sound = doc.tracks.children[1];
++    if (edit === "trim") sound.children[0].source_range.duration.value /= 2;
++    if (edit === "mute") sound.enabled = false;
++    if (edit === "remove clip") sound.children = [];
++    if (edit === "remove track") doc.tracks.children.pop();
++    for (const input of edit === "remove track" ? [doc] : [doc, stripScarlet(doc)]) {
++      const restored = fromOtio(input, project, tl);
++      expect(restored.tracks[0]!.clips[0]).toMatchObject({ volume: 0 });
++      expect(restored.tracks[0]!.effects).toEqual([pan]);
++      if (edit === "trim") expect(restored.tracks[1]!.effects).toEqual([pan]);
++      const audible = restored.tracks.filter(t => t.kind === "audio" && !t.muted).flatMap(t => t.clips);
++      expect(audible).toMatchObject(edit === "trim" ? [{ sourceIn: 0, sourceOut: 5, volume: 1, audioTrack: 1 }] : []);
++    }
++  });
++
++  it("matches generated sound across overlapping picture lanes after Resolve strips metadata", () => {
++    const { project, tl } = setup();
++    tl.tracks = [tl.tracks[0]!];
++    tl.tracks[0]!.clips = [makeMediaClip("m1", 0, 5, 0), makeMediaClip("m1", 20, 25, 1)];
++    const doc = stripScarlet(toOtio(project, tl) as Json);
++    const last = doc.tracks.children.at(-1);
++    last.children.at(-1).source_range.duration.value /= 2;
++    const restored = fromOtio(doc, project, tl);
++    expect(restored.tracks.filter(t => t.kind === "video").flatMap(t => t.clips)).toMatchObject([{ volume: 1 }, { volume: 0 }]);
++    expect(restored.tracks.filter(t => t.kind === "audio").flatMap(t => t.clips)).toMatchObject([{ sourceIn: 20, sourceOut: 22.5 }]);
++  });
++
++  it("recovers reordered, overlapping and repeated takes after Resolve renames them all", () => {
++    const { project, tl } = setup();
++    tl.tracks = [tl.tracks[0]!];
++    tl.markers = [];
++    const clips = [
++      makeMediaClip("m1", 20, 25, 0, { id: "later-in-source" }),
++      makeMediaClip("m1", 0, 8, 5, { id: "wide" }),
++      makeMediaClip("m1", 2, 7, 13, { id: "first-take", volume: 0.5 }),
++      makeMediaClip("m1", 2, 7, 18, { id: "second-take", volume: 0.25 }),
++    ];
++    tl.tracks[0]!.clips = clips;
++    const doc = stripScarlet(toOtio(project, tl) as Json);
++    for (const item of doc.tracks.children[0].children) item.name = "Camera footage";
++    const back = fromOtio(doc, project, tl);
++    expect(back).toMatchObject({ version: "draft", parent: tl.version });
++    expect((back.tracks[0]!.clips as MediaClip[]).map(c => [c.id, c.volume])).toEqual(clips.map(c => [c.id, c.volume]));
++  });
++
++  it("matches linked sound strictly within half a frame on the timeline and at both source edges", () => {
++    const { project, tl } = setup();
++    project.settings.fps = 32;
++    tl.tracks[0]!.clips = [makeMediaClip("m1", 4, 5, 2)];
++    const doc = stripScarlet(toOtio(project, tl) as Json);
++    const picture = doc.tracks.children[0];
++    const halfFrame = 0.5 / project.settings.fps;
++    for (const [timelineOffset, startOffset, endOffset, expected] of [
++      [-0.9, 0.9, -0.9, 0], [0.9, -0.9, 0.9, 0],
++      [-1, 0, 0, 2], [1, 0, 0, 2], [0, 1, 0, 2], [0, 0, -1, 2], [10, 0, 0, 2],
++    ] as const) {
++      const linked = { ...structuredClone(picture), kind: "Audio", name: "Linked" };
++      const [gap, clip] = linked.children;
++      gap.source_range.duration = { rate: 1, value: 2 + timelineOffset * halfFrame };
++      clip.source_range.start_time = { rate: 1, value: 4 + startOffset * halfFrame };
++      clip.source_range.duration = { rate: 1, value: 1 + (endOffset - startOffset) * halfFrame };
++      doc.tracks.children = [picture, linked, { ...linked, name: "Second copy" }];
++      const audio = fromOtio(doc, project, tl).tracks.filter(t => t.kind === "audio");
++      expect(audio.flatMap(t => t.clips)).toHaveLength(expected);
++    }
++  });
++
++  it("keeps an independently edited audio clip from the same recording", () => {
++    const { project, tl } = setup();
++    const video = tl.tracks[0]!.clips[0] as MediaClip;
++    for (const [muted, trim] of [[true, 2], [false, 2], [false, 0]] as const) {
++      tl.tracks[0]!.muted = muted;
++      tl.tracks[1]!.clips = [{ ...video, id: "dialogue", volume: 0.4, sourceOut: video.sourceOut - trim }];
++      const doc = toOtio(project, tl) as Json;
++      for (const input of [doc, stripScarlet(doc)]) {
++        expect(fromOtio(input, project, tl).tracks[1]!.clips).toMatchObject([
++          { id: "dialogue", mediaId: video.mediaId, sourceOut: video.sourceOut - trim, volume: 0.4 },
++        ]);
++      }
++    }
++  });
++
++  it("distinguishes independent audio from a linked camera twin when Resolve strips metadata", () => {
++    const { project, tl } = setup();
++    const video = { ...(tl.tracks[0]!.clips[0] as MediaClip), label: "Interview", sourceIn: 1, sourceOut: 11 };
++    tl.tracks[0]!.clips = [video];
++    tl.tracks[1]!.name = "Dialogue";
++    for (const sourceOut of [9, 11]) {
++      tl.tracks[1]!.clips = [{ ...video, id: "dialogue", sourceOut, volume: 0.4 }];
++      const doc = stripScarlet(toOtio(project, tl) as Json);
++      const [picture, audio] = doc.tracks.children;
++      const linked = { ...structuredClone(picture), kind: "Audio", name: "Linked" };
++      for (const audioTracks of [[audio, linked], [linked, audio]]) {
++        doc.tracks.children = [picture, ...audioTracks];
++        const back = fromOtio(doc, project, tl).tracks.filter(track => track.kind === "audio");
++        expect(back.flatMap(track => track.clips)).toMatchObject([{ id: "dialogue", sourceOut, volume: 0.4 }]);
++        expect(back.find(track => track.clips.length)?.name).toBe("Dialogue");
++      }
++    }
++  });
++
++  it("reads a clip with no source range as all of its footage", () => {
++    const { project, tl } = setup();
++    const otio = stripScarlet(toOtio(project, tl) as Json);
++    otio.tracks.children[0].children[0].source_range = null;
++    const v = fromOtio(otio, project, tl).tracks.find((t) => t.id === "v1")!.clips as MediaClip[];
++    // The file's available range is the whole 60 s recording, and the next clip follows it.
++    expect(v[0]).toMatchObject({ mediaId: "m1", timelineIn: 0, sourceIn: 0, sourceOut: 60 });
++    expect(v[1]).toMatchObject({ id: "point", timelineIn: 60 });
++    // Another editor writes where the camera's timecode starts. All of the footage is still 0 to its length.
++    otio.tracks.children[0].children[0].media_references.DEFAULT_MEDIA.available_range.start_time = { value: 108000, rate: 30 };
++    expect((fromOtio(otio, project, tl).tracks.find((t) => t.id === "v1")!.clips as MediaClip[])[0]).toMatchObject({ sourceIn: 0, sourceOut: 60 });
++  });
++
++  it("reads a clip's range on its footage's own clock, which may start at a timecode", () => {
++    const { project, tl } = setup();
++    const otio = stripScarlet(toOtio(project, tl) as Json);
++    // Another editor counts this camera's frames from its timecode, 01:00:00:00, and the clip's range with them.
++    const clip = otio.tracks.children[0].children[0];
++    const footage = clip.media_references.DEFAULT_MEDIA.available_range;
++    footage.start_time.value = 108000;
++    clip.source_range.start_time.value += 108000;
++    const read = () => fromOtio(otio, project, tl).tracks.find((t) => t.id === "v1")!.clips as MediaClip[];
++    expect(read()[0]).toMatchObject({ id: "open", timelineIn: 0, sourceIn: 2, sourceOut: 8 });
++    // The next clip's footage is counted from 0 in the file, and is read as before.
++    expect(read()[1]).toMatchObject({ id: "point", timelineIn: 6, sourceIn: 10, sourceOut: 16 });
++    // One start written at two rates can differ by a rounding error: here the clip's comes out a hair before its
++    // footage's. That is still the footage's first frame.
++    footage.start_time = { value: 93093, rate: 24 };
++    clip.source_range.start_time = { value: 93000, rate: 24000 / 1001 };
++    expect(93000 / (24000 / 1001)).toBeLessThan(93093 / 24);
++    expect(read()[0]).toMatchObject({ sourceIn: 0, sourceOut: 6 });
++    // A range that starts before its footage does can't be read.
++    clip.source_range.start_time = { value: 93093 - 24, rate: 24 };
++    expect(() => read()).toThrow(/clip \(Cold open\) whose start or length isn't a time Scarlet can use/);
++  });
++
++  it("leaves a disabled clip out and keeps its place in the track", () => {
++    const { project, tl } = setup();
++    const otio = stripScarlet(toOtio(project, tl) as Json);
++    otio.tracks.children[0].children[0].enabled = false;
++    const v = fromOtio(otio, project, tl).tracks.find((t) => t.id === "v1")!.clips as MediaClip[];
++    expect(v.map((c) => [c.id, c.timelineIn])).toEqual([["point", 6]]);
++  });
++
++  it("brings back a speed change, steps over transitions and other items, and keeps gaps", () => {
++    const { project, tl } = setup();
++    const fast = applyOps(tl, [{ op: "updateClip", clipId: "point", patch: { speed: 2, timelineIn: 8 } }]);
++    const otio = stripScarlet(toOtio(project, fast) as Json);
++    const v1 = otio.tracks.children[0];
++    expect(v1.children.map((c: Json) => c.OTIO_SCHEMA)).toEqual(["Clip.2", "Gap.1", "Clip.2"]);
++    // Resolve writes a dissolve between clips, and a nested timeline it can't flatten, as items of their own.
++    v1.children.splice(1, 0, { OTIO_SCHEMA: "Transition.1", in_offset: { value: 12, rate: 30 }, out_offset: { value: 12, rate: 30 } },
++      { OTIO_SCHEMA: "Stack.1", source_range: { start_time: { value: 0, rate: 30 }, duration: { value: 300, rate: 30 } } });
++    const v = fromOtio(otio, project, fast).tracks.find((t) => t.id === "v1")!.clips as MediaClip[];
++    expect(v.map((c) => [c.id, c.timelineIn, c.sourceIn, c.sourceOut, c.speed])).toEqual([["open", 0, 2, 8, 1], ["point", 8, 10, 16, 2]]);
++    // A time warp that isn't a positive number is ignored.
++    v1.children.at(-1).effects[0].time_scalar = 0;
++    expect((fromOtio(otio, project, fast).tracks.find((t) => t.id === "v1")!.clips as MediaClip[])[1]!.speed).toBe(1);
++  });
++
++  it("reads a standard OTIO retime: the item's length is its time on the track, and its time warp plays more footage", () => {
++    const { project, tl } = setup();
++    tl.tracks = [tl.tracks[0]!];
++    // Two seconds of footage at 2× from 0 s, then 3–4 s at normal speed from 1 s.
++    tl.tracks[0]!.clips = [makeMediaClip("m1", 0, 2, 0, { id: "first", speed: 2 }), makeMediaClip("m1", 3, 4, 1, { id: "second" })];
++    const clips = (doc: Json) => (fromOtio(doc, project, tl).tracks[0]!.clips as MediaClip[]).map(c => [c.id, c.timelineIn, c.sourceIn, c.sourceOut, c.speed]);
++    const expected = [["first", 0, 0, 2, 2], ["second", 1, 3, 4, 1]];
++    // As written by another app, with none of Scarlet's metadata.
++    const frames = (value: number) => ({ OTIO_SCHEMA: "RationalTime.1", value, rate: 30 });
++    const media = { OTIO_SCHEMA: "ExternalReference.1", target_url: "file:///footage/interview.mp4",
++      available_range: { OTIO_SCHEMA: "TimeRange.1", start_time: frames(0), duration: frames(1800) } };
++    const item = (name: string, start: number, duration: number, speed?: number) => ({
++      OTIO_SCHEMA: "Clip.2", name, media_references: { DEFAULT_MEDIA: media }, active_media_reference_key: "DEFAULT_MEDIA",
++      source_range: { OTIO_SCHEMA: "TimeRange.1", start_time: frames(start), duration: frames(duration) },
++      effects: speed ? [{ OTIO_SCHEMA: "LinearTimeWarp.1", time_scalar: speed }] : [],
++    });
++    const standard = { OTIO_SCHEMA: "Timeline.1", tracks: { OTIO_SCHEMA: "Stack.1", children: [
++      { OTIO_SCHEMA: "Track.1", name: "V1", kind: "Video", children: [item("first", 0, 30, 2), item("second", 90, 30)] }] } };
++    expect(clips(standard)).toEqual(expected);
++    // Scarlet's own file, with its metadata and without, reads back as it was.
++    expect(clips(toOtio(project, tl) as Json)).toEqual(expected);
++    expect(clips(stripScarlet(toOtio(project, tl) as Json))).toEqual(expected);
++    // A Scarlet file from before gave the retimed item the footage's length, and still reads back as it was.
++    const older = toOtio(project, tl) as Json;
++    const first = older.tracks.children[0].children[0];
++    first.source_range.duration.value = 60;
++    delete first.metadata.scarlet.retimedLength;
++    expect(clips(older)).toEqual(expected);
++  });
++
++  it("keeps the source frames of slow motion footage between project frame boundaries", () => {
++    const { project, tl } = setup();
++    project.media[0]!.fps = 120;
++    tl.tracks = [tl.tracks[0]!];
++    tl.tracks[0]!.clips = [makeMediaClip("m1", 1 / 120, 2 / 120, 0, { speed: 0.25 })];
++    const back = fromOtio(stripScarlet(toOtio(project, tl) as Json), project, tl);
++    expect(back.tracks[0]!.clips[0]).toMatchObject({ sourceIn: 1 / 120, sourceOut: 2 / 120, speed: 0.25 });
++    expect(timelineDuration(back)).toBeCloseTo(1 / 30, 10);
++  });
++
++  it("brings back reversed clips, speed ramps, holds and blend modes, and reads another app's reverse", () => {
++    const made = createProject("Interview", { fps: 30 });
++    made.media.push({ id: "cam", kind: "video", name: "cam.mov", path: "cam.mov", duration: 600, fps: 30, hasAudio: true });
++    const base = emptyTimeline(made.id);
++    base.tracks[0]!.clips = [
++      makeMediaClip("cam", 10, 14, 0, { id: "back", reverse: true, blendMode: "screen" }),
++      makeMediaClip("cam", 20, 26, 4, { id: "ramp", speedKeyframes: [{ time: 0, speed: 1, ease: "linear" }, { time: 2, speed: 3, ease: "linear" }] }),
++      makeMediaClip("cam", 30, 33, 7, { id: "hold", freezeFrame: true }),
++    ];
++    const clips = (timeline: Timeline) => timeline.tracks[0]!.clips as MediaClip[];
++    const back = fromOtio(toOtio(made, base), made, base);
++    expect(clips(back)).toHaveLength(3);
++    const plays = ({ id, sourceIn, sourceOut, speed, reverse, freezeFrame, speedKeyframes, blendMode }: MediaClip) =>
++      ({ id, sourceIn, sourceOut, speed, reverse, freezeFrame, speedKeyframes, blendMode });
++    expect(clips(back).map(plays)).toEqual(clips(base).map(plays));
++    // Its sound lane is cut the same way, so it folds back into the picture and leaves no second copy.
++    expect(back.tracks.filter(t => t.kind === "audio").flatMap(t => t.clips)).toEqual([]);
++
++    // A ramp trimmed in the other app keeps the file's even speed; a reverse written there needs no Scarlet data.
++    type Doc = { tracks: { children: Array<{ children: Array<{ OTIO_SCHEMA: string; source_range: { duration: { value: number } };
++      effects: Array<Record<string, unknown>>; metadata: unknown }> }> }; metadata: unknown };
++    const edited = toOtio(made, base) as Doc;
++    edited.tracks.children = [edited.tracks.children[0]!];
++    edited.metadata = {};
++    const items = edited.tracks.children[0]!.children.filter(item => item.OTIO_SCHEMA === "Clip.2");
++    items[1]!.source_range.duration.value = 40;
++    for (const item of items) item.metadata = {};
++    items[2]!.effects = [{ OTIO_SCHEMA: "LinearTimeWarp.1", time_scalar: -2 }];
++    const [, trimmed, foreign] = clips(fromOtio(edited, made, base));
++    expect(trimmed!.speedKeyframes).toBeUndefined();
++    expect(trimmed!.speed).toBeCloseTo(2.25, 9);
++    expect(foreign).toMatchObject({ reverse: true, speed: 2 });
++    expect(foreign!.sourceOut - foreign!.sourceIn).toBeCloseTo(6, 9);
++  });
++
++  it("reads which version a file was exported from, when Scarlet wrote it", () => {
++    const { project, tl } = setup();
++    expect(otioSourceVersion(toOtio(project, tl))).toBe("v_export");
++    expect(otioSourceVersion(stripScarlet(toOtio(project, tl) as Json))).toBeUndefined();
++    expect(otioSourceVersion({ metadata: { scarlet: { version: 7 } } })).toBeUndefined();
++    expect(otioSourceVersion(null)).toBeUndefined();
++    expect(otioSourceVersion("not a document")).toBeUndefined();
++  });
++
++  it("explains a file it can't read instead of failing on its shape", () => {
++    const { project, tl } = setup();
++    const damaged: Array<[string, (doc: Json) => void]> = [
++      ["a clip that starts before its footage", (doc) => { doc.tracks.children[0].children[0].source_range.start_time.value = -30; }],
++      ["a clip of negative length", (doc) => { doc.tracks.children[0].children[0].source_range.duration.value = -30; }],
++      ["a length that isn't a real number", (doc) => { doc.tracks.children[0].children[0].source_range.duration.value = Infinity; }],
++      ["tracks that aren't a list", (doc) => { doc.tracks.children = { V1: doc.tracks.children[0] }; }],
++      ["clips that aren't a list", (doc) => { doc.tracks.children[0].children = 5; }],
++      ["effects that aren't a list", (doc) => { doc.tracks.children[0].children[0].effects = { speed: 2 }; }],
++    ];
++    for (const [what, damage] of damaged) {
++      const doc = toOtio(project, tl) as Json;
++      damage(doc);
++      expect(() => fromOtio(doc, project, tl), what).toThrow(OtioImportError);
++    }
++    expect(() => fromOtio({ OTIO_SCHEMA: "Clip.2" }, project, tl)).toThrow(/isn't an OpenTimelineIO timeline/);
++    expect(() => fromOtio(null, project, tl)).toThrow(OtioImportError);
++    // A start no footage is read from doesn't matter: a gap's, a solid colour's and a disabled clip's still import.
++    const early = { start_time: { value: -30, rate: 30 }, duration: { value: 60, rate: 30 } };
++    const doc = toOtio(project, tl) as Json;
++    doc.tracks.children[0].children[0].enabled = false;
++    doc.tracks.children[0].children[0].source_range.start_time.value = -30;
++    doc.tracks.children[0].children.push({ OTIO_SCHEMA: "Gap.1", source_range: early },
++      { OTIO_SCHEMA: "Clip.2", name: "Black", source_range: early, media_reference: { OTIO_SCHEMA: "GeneratorReference.1", generator_kind: "SolidColor", parameters: {} } });
++    const v = fromOtio(doc, project, tl).tracks.find((t) => t.id === "v1")!.clips;
++    expect(v.map((c) => [c.kind, c.timelineIn])).toEqual([["media", 6], ["color", 14]]);
++    // Footage Scarlet doesn't have is the thing to say, whatever the clip's start.
++    const lost = toOtio(project, tl) as Json;
++    const clip = lost.tracks.children[0].children[0];
++    clip.source_range.start_time.value = -30;
++    Object.assign(clip.media_references[clip.active_media_reference_key], { target_url: "file:///media/zzz.mov", metadata: {} });
++    expect(() => fromOtio(lost, project, tl)).toThrow(/footage Scarlet doesn't have: zzz\.mov/);
++    // A timeline with no tracks at all is still a timeline: it imports empty rather than failing.
++    const bare = fromOtio({ OTIO_SCHEMA: "Timeline.1" }, project, tl);
++    expect(bare.tracks.flatMap((t) => t.clips.filter((c) => c.kind !== "caption"))).toEqual([]);
++  });
++
++  it("explains missing footage instead of guessing", () => {
++    const { project, tl } = setup();
++    const otio = stripScarlet(toOtio(project, tl, { mediaRoot: "C:/media" }) as Json);
++    otio.tracks.children[0].children[1].media_references.DEFAULT_MEDIA.target_url = "file:///D:/footage/broll-drone.mov";
++    expect(() => fromOtio(otio, project, tl)).toThrow(OtioImportError);
++    expect(() => fromOtio(otio, project, tl)).toThrow(/broll-drone\.mov/);
++  });
++});
+diff --git a/packages/timeline/src/otioImport.ts b/packages/timeline/src/otioImport.ts
+new file mode 100644
+index 000000000..409fda5c0
+--- /dev/null
++++ b/packages/timeline/src/otioImport.ts
+@@ -0,0 +1,522 @@
++/**
++ * OpenTimelineIO import: bring a timeline edited by hand in DaVinci Resolve
++ * back into Scarlet as a new version of the cut.
++ *
++ * Resolve keeps the edit (which footage, which part, where) but drops
++ * Scarlet's own clip data. So each imported clip is matched to a clip in the
++ * version that was exported — by Scarlet id when it survived, then by clip
++ * name, then by the footage and the part of it used — and inherits that
++ * clip's transform, volume, fades and effects. A time warp says how fast a clip
++ * plays and which way; a speed ramp or a held frame, which OTIO can't say, comes
++ * back from the matched clip. Captions don't survive Resolve
++ * either; they are re-timed onto the edited cut through the footage, and
++ * captions on footage that was cut are dropped.
++ */
++import type { TimeRange } from "./schemaBase.js";
++import type { MediaAsset } from "./mediaSchema.js";
++import type { CaptionClip, Clip, ColorClip, MediaClip, Timeline, Track, Transition } from "./timelineSchema.js";
++import type { Project } from "./projectSchema.js";
++import { RenderColor } from "./schemaBase.js";
++import { Timeline as TimelineSchema, Transition as TransitionSchema } from "./timelineSchema.js";
++import { makeMediaClip } from "./builders.js";
++import { newId } from "./ids.js";
++import { firstIndex, intervalCandidates } from "./intervals.js";
++import { makeTimeMap, type TimeMap } from "./rebase.js";
++import { clipDuration, clipEnd, MAX_TIMELINE_SECONDS, mergeRanges, timelinePlanningIssue } from "./time.js";
++
++type Json = Record<string, unknown>;
++
++export class OtioImportError extends Error {
++  constructor(
++    message: string,
++    public readonly missing: string[] = [],
++  ) {
++    super(message);
++    this.name = "OtioImportError";
++  }
++}
++
++const obj = (v: unknown): Json => (v && typeof v === "object" ? (v as Json) : {});
++const schemaOf = (v: unknown) => String(obj(v).OTIO_SCHEMA ?? "").split(".")[0];
++/** A list the file leaves out is empty. One that isn't a list means the file is damaged. */
++function list(v: unknown, what: string): unknown[] {
++  if (v === undefined || v === null) return [];
++  if (!Array.isArray(v)) throw new OtioImportError(`This timeline file is damaged: its ${what} aren't a list. Export it again and import the new file.`);
++  return v;
++}
++
++function seconds(rt: unknown): number {
++  const r = obj(rt);
++  const rate = Number(r.rate) || 1;
++  return (Number(r.value) || 0) / rate;
++}
++function range(tr: unknown): { start: number; duration: number } {
++  const r = obj(tr);
++  return { start: seconds(r.start_time), duration: seconds(r.duration) };
++}
++
++/** Which version of the cut this OTIO file was exported from (Scarlet writes it into metadata). */
++export function otioSourceVersion(otio: unknown): string | undefined {
++  const v = obj(obj(obj(otio).metadata).scarlet).version;
++  return typeof v === "string" ? v : undefined;
++}
++
++function mediaRef(clip: Json): Json {
++  const refs = obj(clip.media_references);
++  const key = String(clip.active_media_reference_key ?? "DEFAULT_MEDIA");
++  return obj(refs[key] ?? clip.media_reference);
++}
++
++function basename(path: string): string {
++  const clean = path.replace(/\\/g, "/");
++  return clean.slice(clean.lastIndexOf("/") + 1).toLowerCase();
++}
++
++function decodeFilename(name: string): string {
++  try { return decodeURIComponent(name).toLowerCase(); } catch { return name; }
++}
++
++/** Keep the same first-match priority as Resolve's path/name/stem fallback.
++ * Build filename indexes only when Scarlet media IDs did not survive export. */
++function matchProjectMedia(project: Project) {
++  const assets = [...project.media].reverse();
++  const index = (key: (m: MediaAsset) => string) => new Map(assets.map(m => [key(m), m]));
++  const byId = index(m => m.id);
++  const indexNames = () => ({
++    path: index(m => basename(m.path)), name: index(m => m.name.toLowerCase()),
++    idStem: index(m => m.id.toLowerCase()), nameStem: index(m => m.name.toLowerCase().replace(/\.[^.]+$/, "")),
++  });
++  let names: ReturnType<typeof indexNames> | undefined;
++  return (ref: Json) => {
++    const id = obj(obj(ref.metadata).scarlet).mediaId;
++    const exact = typeof id === "string" && byId.get(id);
++    if (exact) return exact;
++    const url = String(ref.target_url ?? "");
++    if (!url) return;
++    names ??= indexNames();
++    const raw = basename(url);
++    const file = decodeFilename(raw);
++    const stem = file.replace(/\.[^.]+$/, "");
++    // Older exports and some other editors write an unescaped filename.
++    return names.path.get(file) ?? names.path.get(raw) ?? names.name.get(file) ?? names.name.get(raw)
++      ?? names.idStem.get(stem) ?? names.nameStem.get(stem);
++  };
++}
++
++/** How fast the clip plays, and whether backward: its time warp's scalar, negative in reverse. */
++function speedOf(clip: Json): { speed: number; reverse: boolean } {
++  for (const e of list(clip.effects, "clip effects")) {
++    const fx = obj(e), scalar = Number(fx.time_scalar);
++    if (schemaOf(fx) === "LinearTimeWarp" && scalar) return { speed: Math.abs(scalar), reverse: scalar < 0 };
++  }
++  return { speed: 1, reverse: false };
++}
++
++/** What a hold or a speed ramp plays, which the file only approximates, taken back from the matched clip. */
++function exactRetime(match: MediaClip | undefined, played: { sourceIn: number; length: number; speed: number; reverse: boolean },
++  frame: number): Partial<MediaClip> {
++  const { sourceIn, length, speed, reverse } = played;
++  // A hold keeps its frame however long it was trimmed to, unless the other app set it moving.
++  if (match?.freezeFrame && !reverse && speed === match.speed) {
++    return { freezeFrame: true, sourceIn: match.sourceIn, sourceOut: match.sourceIn + length * match.speed, speed: match.speed };
++  }
++  // A ramp comes back where the other app left the shot alone; a trimmed one plays at the even speed the file gave it.
++  if (match?.speedKeyframes?.length && !!match.reverse === reverse && Math.abs(match.sourceIn - sourceIn) < frame &&
++      Math.abs(clipDuration(match) - length) < frame) {
++    return { speedKeyframes: match.speedKeyframes, sourceIn: match.sourceIn, sourceOut: match.sourceOut, speed: match.speed };
++  }
++  return {};
++}
++
++/** Index once for a round trip. Resolve can drop IDs, repeat names or split a
++ * take, so source overlap and unused-clip tie breaks still apply. */
++function indexBaseClips(base: Timeline) {
++  type Takes = { clips: MediaClip[]; inRange?: ReturnType<typeof intervalCandidates<MediaClip>> };
++  type Source = Takes & { ids: Map<string, MediaClip>; names: Map<string, Takes> };
++  const sources = new Map<string, Source>();
++  const colorsById = new Map<string, ColorClip>();
++  const colorsByName = new Map<string, ColorClip | null>();
++  for (const track of base.tracks) {
++    if (track.kind === "caption") continue;
++    for (const clip of track.clips) {
++      const name = clip.label ?? clip.id;
++      if (clip.kind === "color") {
++        colorsById.set(clip.id, clip);
++        // A name identifies a generator in a metadata-free export only if it is unique.
++        colorsByName.set(name, colorsByName.has(name) ? null : clip);
++      }
++      if (clip.kind !== "media") continue;
++      let source = sources.get(clip.mediaId);
++      if (!source) {
++        source = { clips: [], ids: new Map(), names: new Map() };
++        sources.set(clip.mediaId, source);
++      }
++      source.clips.push(clip);
++      if (!source.ids.has(clip.id)) source.ids.set(clip.id, clip);
++      const named = source.names.get(name);
++      if (named) named.clips.push(clip);
++      else source.names.set(name, { clips: [clip] });
++    }
++  }
++  return { sources, colorsById, colorsByName };
++}
++
++function matchBase(sources: ReturnType<typeof indexBaseClips>["sources"], used: Set<string>, preferredIds: Set<string>,
++  imported: { name: string; scarletId?: string; mediaId: string; sourceIn: number; sourceOut: number }): MediaClip | undefined {
++  const source = sources.get(imported.mediaId);
++  if (!source) return;
++  const exact = imported.scarletId && source.ids.get(imported.scarletId);
++  if (exact) return exact;
++  const named = source.names.get(imported.name);
++  if (named?.clips.length === 1) return named.clips[0];
++  // Resolve can rename every shot to its recording. Look up the overlapping takes
++  // in original stacking order, building the index only when names or IDs cannot settle the match.
++  const takes = named ?? source;
++  const inRange = takes.inRange ??= intervalCandidates(takes.clips, c => c.sourceIn, c => c.sourceOut);
++  let best: MediaClip | undefined;
++  let bestOverlap = 0;
++  let bestRank = -1;
++  for (const clip of inRange(imported.sourceIn, imported.sourceOut)) {
++    const overlap = Math.min(clip.sourceOut, imported.sourceOut) - Math.max(clip.sourceIn, imported.sourceIn);
++    if (overlap <= 0) continue;
++    // A linked camera twin may share both its name and its start with a
++    // shorter dialogue take. Rank a complete source match before track ties.
++    const sameRange = Math.abs(clip.sourceIn - imported.sourceIn) < 1e-6 && Math.abs(clip.sourceOut - imported.sourceOut) < 1e-6;
++    const rank = (sameRange ? 2 : 0) + (preferredIds.has(clip.id) ? 1 : 0);
++    if (rank < bestRank) continue;
++    if (rank > bestRank || overlap > bestOverlap || (overlap === bestOverlap && best && used.has(best.id) && !used.has(clip.id))) {
++      bestRank = rank;
++      bestOverlap = overlap;
++      best = clip;
++    }
++  }
++  return best ?? named?.clips.find(clip => !used.has(clip.id)) ?? named?.clips[0];
++}
++
++/** Map each stretch of a caption through its footage. A reordered shot, or a newly inserted gap,
++ * can put the surviving stretches in different places on the edited timeline. */
++function captionRangeMap(base: Timeline, draft: Timeline, fps: number, map: TimeMap) {
++  const back = makeTimeMap(draft, base, fps);
++  const edges = new Set<number>();
++  for (const timeline of [base, draft]) {
++    for (const track of timeline.tracks) for (const clip of track.clips) {
++      if (clip.kind !== "media" || clip.enabled === false) continue;
++      const start = timeline === base ? clip.timelineIn : back(clip.timelineIn, "right");
++      const end = timeline === base ? clipEnd(clip) : back(clipEnd(clip), "left");
++      if (start !== null) edges.add(start);
++      if (end !== null) edges.add(end);
++    }
++  }
++  const cuts = [...edges].sort((a, b) => a - b);
++  function retained(time: number, side: "left" | "right") {
++    const at = map(time, side);
++    // A repetition of the same take has the same source time. Keep only this occurrence.
++    const original = at === null ? null : back(at, side);
++    return original !== null && Math.abs(original - time) < 1e-6 ? at : null;
++  }
++  return (from: number, to: number): TimeRange[] => {
++    const spans: TimeRange[] = [];
++    let left = from;
++    for (let i = firstIndex(cuts, t => t > from); left < to; i++) {
++      const right = Math.min(cuts[i] ?? to, to);
++      const start = retained(left, "right"), end = retained(right, "left");
++      if (start !== null && end !== null && end > start) spans.push({ start, end });
++      left = right;
++    }
++    // Adjacent pieces of a ripple trim still make one caption. Keep disjoint pieces separate.
++    return mergeRanges(spans, 1e-6);
++  };
++}
++
++function retimeCaption(clip: CaptionClip, ranges: ReturnType<typeof captionRangeMap>, frame: number) {
++  const groups = ranges(clip.timelineIn, clip.timelineOut);
++  const words = clip.words?.flatMap((word, index) =>
++    ranges(Math.max(clip.timelineIn, word.start), Math.min(clip.timelineOut, word.end)).map(span => ({ ...span, text: word.text, index }))
++  ).sort((a, b) => a.start - b.start);
++  const clips: CaptionClip[] = [];
++  let nextWord = 0;
++  for (const { start, end } of groups) {
++    const first = nextWord;
++    while (words && nextWord < words.length && words[nextWord]!.start < end) nextWord++;
++    if (end - start < frame || (clip.words?.length && first === nextWord)) continue;
++    const piece = { ...clip, id: clips.length ? newId("clip") : clip.id, timelineIn: start, timelineOut: end };
++    if (words?.length) {
++      const picked = words.slice(first, nextWord);
++      piece.words = picked.map(({ index, ...word }) => word);
++      // Preserve manual punctuation and line breaks while the same words remain in order.
++      if (picked.length !== clip.words!.length || picked.some((word, i) => word.index !== i)) {
++        piece.text = picked.map(word => word.text).join(" ");
++      }
++    }
++    clips.push(piece);
++  }
++  return clips;
++}
++
++/** Keyframes timed from `from`'s start, timed instead from a clip of the same footage that reads from `sourceIn` at `speed`. */
++function retimedKeys<K extends { time: number }>(keys: K[] | undefined, from: MediaClip, sourceIn: number, speed: number) {
++  return keys?.map(k => ({ ...k, time: (from.sourceIn - sourceIn + k.time * from.speed) / speed }));
++}
++
++/** Parse OTIO tracks into Scarlet tracks, inheriting looks and IDs from `base`. */
++function importOtioTracks(otioTracks: Json[], project: Project, base: Timeline) {
++  const missing = new Set<string>();
++  const findMedia = matchProjectMedia(project);
++  const { sources, colorsById, colorsByName } = indexBaseClips(base);
++  const used = new Set<string>();
++  const idsTaken = new Set<string>();
++  function importedId(match?: Clip | null) {
++    const id = match && !idsTaken.has(match.id) ? match.id : newId("clip");
++    idsTaken.add(id);
++    return id;
++  }
++  const baseByKind = { video: base.tracks.filter((t) => t.kind === "video"), audio: base.tracks.filter((t) => t.kind === "audio") };
++  const audioIds = new Set(baseByKind.audio.flatMap(track => track.clips.map(clip => clip.id)));
++  const videoIds = new Set(baseByKind.video.flatMap(track => track.clips.map(clip => clip.id)));
++  const importedNames = new Set(otioTracks.map(t => `${String(t.kind ?? "Video").toLowerCase()}/${String(t.name)}`));
++  const independentAudio = new Set<string>();
++  const linkedOwners = new Map<Track, string>();
++  const pictureOwners = new Map<Track, string>();
++  const counters = { video: 0, audio: 0 };
++  const tracks: Track[] = [];
++
++  for (const ot of otioTracks) {
++    const kind = String(ot.kind ?? "Video").toLowerCase() === "audio" ? "audio" : "video";
++    const scarletTrack = obj(obj(ot.metadata).scarlet);
++    const positional = baseByKind[kind][counters[kind]];
++    const named = baseByKind[kind].filter(track => track.name === ot.name);
++    const baseTrack =
++      (typeof scarletTrack.id === "string" ? baseByKind[kind].find(t => t.id === scarletTrack.id) : undefined) ??
++      (named.length === 1 ? named[0] : undefined) ??
++      (positional && (positional.name === ot.name || !importedNames.has(`${kind}/${positional.name}`)) ? positional : undefined);
++    // Resolve may discard Scarlet metadata but retain the generated lane name.
++    const soundName = String(ot.name ?? "").replace(/ \(layer \d+\)$/, "");
++    const namedOwners = kind === "audio" && !named.length ? baseByKind.video.filter(t => soundName === `${t.name} sound`) : [];
++    const soundOf = kind !== "audio" ? undefined : typeof scarletTrack.soundOf === "string" ? scarletTrack.soundOf
++      : namedOwners.length === 1 ? namedOwners[0]!.id : undefined;
++    const original = soundOf ? baseByKind.video.find(t => t.id === soundOf) : baseTrack;
++    const preferredIds = original ? new Set(original.clips.map(c => c.id)) : videoIds;
++    counters[kind]++;
++    const track: Track = {
++      id: !soundOf && baseTrack && !tracks.some((t) => t.id === baseTrack.id) ? baseTrack.id : newId("trk"),
++      kind,
++      name: String(ot.name || baseTrack?.name || `${kind === "video" ? "V" : "A"}${counters[kind]}`),
++      // A track turned off in the file is a hidden picture track or a muted sound track; one turned on is shown or heard.
++      muted: kind === "audio" && typeof ot.enabled === "boolean" ? !ot.enabled : baseTrack?.muted ?? false,
++      hidden: kind === "video" && typeof ot.enabled === "boolean" ? !ot.enabled : baseTrack?.hidden ?? false,
++      ...(original?.effects && { effects: original.effects }),
++      clips: [],
++    };
++    if (soundOf) linkedOwners.set(track, soundOf);
++    if (kind === "video") {
++      const parent = baseByKind.video.filter(t => soundName === t.name);
++      pictureOwners.set(track, typeof scarletTrack.id === "string" ? scarletTrack.id
++        : named.length === 1 ? named[0]!.id : parent.length === 1 ? parent[0]!.id : track.id);
++    }
++    let cursor = 0;
++    let pendingTransition: { exact?: Transition; duration?: number } | undefined;
++    for (const raw of list(ot.children, "clips")) {
++      const item = obj(raw);
++      const schema = schemaOf(item);
++      if (schema === "Transition") {
++        // Transitions overlap neighbours and take no track time. Carry them onto the incoming video clip.
++        if (kind === "video") {
++          const parsed = TransitionSchema.safeParse(obj(obj(item.metadata).scarlet).transition);
++          if (parsed.success) {
++            pendingTransition = { exact: parsed.data };
++          } else {
++            const dur = seconds(item.in_offset) + seconds(item.out_offset);
++            if (Number.isFinite(dur) && dur > 0) {
++              pendingTransition = { duration: Math.min(3, Math.max(0.05, Math.round(dur * 1000) / 1000)) };
++            }
++          }
++        }
++        continue;
++      }
++      // A clip with no range of its own plays all of its footage, from the footage's own start.
++      const sr = item.source_range == null ? { start: 0, duration: seconds(obj(mediaRef(item).available_range).duration) } : range(item.source_range);
++      const unusable = () => new OtioImportError(`This timeline has a ${schema === "Gap" ? "gap" : "clip"}${item.name ? ` (${String(item.name)})` : ""} whose start or length isn't a time Scarlet can use. Export it again and import the new file.`);
++      // A length moves everything after it on the track. A start matters only where footage is read from it, below.
++      if ((schema === "Gap" || schema === "Clip") && !(sr.duration >= 0 && Number.isFinite(sr.duration))) throw unusable();
++      if (schema === "Gap") {
++        pendingTransition = undefined;
++        cursor += sr.duration;
++        if (cursor > MAX_TIMELINE_SECONDS) throw new OtioImportError("A Scarlet timeline can be up to 24 hours long.");
++        continue;
++      }
++      if (schema !== "Clip") continue;
++      const incomingTransition = kind === "video" ? pendingTransition : undefined;
++      pendingTransition = undefined;
++      const at = cursor;
++      const { speed, reverse } = speedOf(item);
++      const sc = obj(obj(item.metadata).scarlet);
++      // OTIO counts an item's length on its track before its time warp, so a retimed clip takes its range's duration
++      // and plays that times its speed of footage. Scarlet files from before `retimedLength` wrote the footage's length,
++      // and a clip with no range plays all of its footage.
++      const rangeIsFootage = speed !== 1 && (item.source_range == null || (typeof sc.clipId === "string" && sc.retimedLength !== "timeline"));
++      const length = rangeIsFootage ? sr.duration / speed : sr.duration;
++      const footage = rangeIsFootage ? sr.duration : sr.duration * speed;
++      cursor += length;
++      if (!Number.isFinite(speed) || !Number.isFinite(cursor) || cursor > MAX_TIMELINE_SECONDS) throw new OtioImportError("A Scarlet timeline can be up to 24 hours long and needs a finite playback speed.");
++      if (item.enabled === false) continue;
++      const ref = mediaRef(item);
++      const name = String(item.name ?? "");
++      const scarletId = typeof sc.clipId === "string" ? sc.clipId : undefined;
++      const refSchema = schemaOf(ref);
++      if (refSchema === "GeneratorReference") {
++        const params = obj(ref.parameters);
++        if (String(ref.generator_kind ?? "").toLowerCase().includes("solid") && kind === "video") {
++          const color = RenderColor.safeParse(params.color ?? "#000000");
++          if (!color.success) throw new OtioImportError("The solid-color generator contains an invalid color.");
++          const match = (scarletId && colorsById.get(scarletId)) || colorsByName.get(name);
++          track.clips.push({ ...match, id: importedId(match), kind: "color", timelineIn: at, timelineOut: cursor,
++            color: color.data, opacity: match?.opacity ?? 1, enabled: true });
++        }
++        continue;
++      }
++      const asset = findMedia(ref);
++      if (!asset) {
++        missing.add(decodeFilename(basename(String(ref.target_url ?? item.name ?? "unknown"))) || String(item.name ?? "unknown"));
++        continue;
++      }
++      // A clip's range is on its footage's own clock, and another editor starts that clock at the camera's timecode,
++      // such as 01:00:00:00. Scarlet counts from the footage's first frame. The two starts can be written at
++      // different rates, so a clip on the first frame may come out a rounding error before it.
++      const fromStart = item.source_range == null ? 0 : sr.start - seconds(obj(ref.available_range).start_time);
++      const sourceIn = Math.abs(fromStart) < 1e-6 ? 0 : fromStart;
++      if (!(sourceIn >= 0 && Number.isFinite(sourceIn + footage))) throw unusable();
++      const sourceOut = sourceIn + footage;
++      const match = matchBase(sources, used, preferredIds, { name, scarletId, mediaId: asset.id, sourceIn, sourceOut });
++      if (match) used.add(match.id);
++      const id = importedId(match);
++      if (kind === "audio" && match && audioIds.has(match.id)) independentAudio.add(id);
++      const transitionIn: Transition | undefined = incomingTransition?.exact
++        ?? (incomingTransition?.duration !== undefined
++          ? (match?.transitionIn
++            ? { ...match.transitionIn, duration: incomingTransition.duration }
++            : { type: "dissolve", duration: incomingTransition.duration, direction: "left" })
++          : undefined);
++      const inherited: Partial<MediaClip> = match
++        ? {
++            label: match.label,
++            transform: match.transform,
++            ...(match.mask ? { mask: match.mask } : {}),
++            keyframes: retimedKeys(match.keyframes, match, sourceIn, speed),
++            volumeKeyframes: retimedKeys(match.volumeKeyframes, match, sourceIn, speed),
++            opacity: match.opacity,
++            volume: match.volume,
++            audioTrack: match.audioTrack,
++            audioFadeIn: match.audioFadeIn,
++            audioFadeOut: match.audioFadeOut,
++            videoFadeIn: match.videoFadeIn,
++            videoFadeOut: match.videoFadeOut,
++            blendMode: match.blendMode,
++            pictureLayer: match.pictureLayer,
++            effects: match.effects,
++            ...(transitionIn ? { transitionIn } : {}),
++          }
++        : { label: name || undefined, ...(transitionIn ? { transitionIn } : {}) };
++      track.clips.push(makeMediaClip(asset.id, sourceIn, sourceOut, at, { ...inherited, id, speed, ...(reverse && { reverse }),
++        ...exactRetime(match, { sourceIn, length, speed, reverse }, 1 / project.settings.fps) }));
++    }
++    // Unedited Scarlet overflow lanes can share their original track again.
++    // Other editors may remove the metadata; the parallel tracks still play in place.
++    const previous = tracks.at(-1);
++    if (typeof scarletTrack.layer === "number" && previous && previous.id === scarletTrack.id && previous.kind === kind &&
++        track.name === `${previous.name} (layer ${scarletTrack.layer + 1})`) {
++      previous.clips.push(...track.clips);
++    } else {
++      tracks.push(track);
++    }
++  }
++
++  if (missing.size) {
++    throw new OtioImportError(`The timeline uses footage Scarlet doesn't have: ${[...missing].join(", ")}. Add those files under Media first, then import again.`, [...missing]);
++  }
++  return { tracks, independentAudio, linkedOwners, pictureOwners };
++}
++
++/** Drop audio-track clips that duplicate the linked sound already carried by an audible video clip. */
++function stripLinkedAudioTwins(tracks: Track[], base: Timeline, independentAudio: ReadonlySet<string>, linkedOwners: ReadonlyMap<Track, string>,
++  pictureOwners: ReadonlyMap<Track, string>, exportedOwners: string[], fps: number): Track[] {
++  const videoClips = tracks.filter((t) => t.kind === "video" && !t.muted).flatMap((t) => t.clips.filter((c): c is MediaClip => c.kind === "media" && c.volume > 0));
++  const halfFrame = 0.5 / fps;
++  const pictureStarts = intervalCandidates(videoClips, v => v.timelineIn, v => v.timelineIn);
++  const sameSound = (v: MediaClip, c: MediaClip) => v.mediaId === c.mediaId && v.speed === c.speed && !!v.reverse === !!c.reverse &&
++    Math.abs(v.timelineIn - c.timelineIn) < halfFrame && Math.abs(v.sourceIn - c.sourceIn) < halfFrame &&
++    Math.abs(v.sourceOut - c.sourceOut) < halfFrame;
++
++  // A generated sound lane is the authoritative mix after a hand edit. Fold only unmuted, unchanged twins back
++  // into their own picture. A removed, muted or trimmed twin must silence the picture's original embedded sound.
++  for (const owner of new Set([...exportedOwners, ...linkedOwners.values()])) {
++    const clips = tracks.filter(t => pictureOwners.get(t) === owner)
++      .flatMap(t => t.clips.filter((c): c is MediaClip => c.kind === "media" && c.volume > 0));
++    const at = intervalCandidates(clips, c => c.timelineIn, c => c.timelineIn);
++    const folded = new Set<string>();
++    for (const [lane, id] of linkedOwners) {
++      if (id !== owner || lane.muted) continue;
++      lane.clips = lane.clips.filter(c => {
++        if (c.kind !== "media") return true;
++        const twin = at(c.timelineIn - halfFrame, c.timelineIn + halfFrame).find(v => !folded.has(v.id) && v.volume === c.volume && sameSound(v, c));
++        if (!twin) return true;
++        folded.add(twin.id);
++        return false;
++      });
++    }
++    // A hold never had a sound of its own in the file, so its level stays as it was.
++    for (const c of clips) if (!folded.has(c.id) && !c.freezeFrame) c.volume = 0;
++  }
++  for (const t of tracks) {
++    if (t.kind !== "audio" || linkedOwners.has(t)) continue;
++    t.clips = t.clips.filter((c) => {
++      if (c.kind !== "media" || independentAudio.has(c.id)) return true;
++      return !pictureStarts(c.timelineIn - halfFrame, c.timelineIn + halfFrame).some(v => v.volume > 0 && sameSound(v, c));
++    });
++  }
++  return tracks.filter((t) => t.kind !== "audio" || t.clips.length || base.tracks.some((b) => b.id === t.id));
++}
++
++/** Re-time captions and markers from `base` onto `draft` through surviving footage. */
++function retimeCaptionsAndMarkers(base: Timeline, draft: Timeline, linked: ReadonlyMap<Track, string>, fps: number): Timeline {
++  const captions = base.tracks.filter(t => t.kind === "caption");
++  if (!captions.length && !base.markers.length) return draft;
++  // Captions and chapters follow the picture when its generated sound lane was hand-trimmed independently.
++  const linkedIds = new Set([...linked.keys()].map(track => track.id));
++  const timing = { ...draft, tracks: draft.tracks.filter(t => !linkedIds.has(t.id)) };
++  const map = makeTimeMap(base, timing, fps);
++  let captionRange: ReturnType<typeof captionRangeMap> | undefined;
++  // Shorter than a frame of this project can't show. Mapping can leave an exact frame a few ulps short.
++  const frame = 1 / fps - 1e-6;
++  const captionTracks: Track[] = captions.map((t) => ({
++    ...t,
++    clips: t.clips.flatMap(c => {
++      if (c.kind !== "caption") return [];
++      captionRange ??= captionRangeMap(base, timing, fps, map);
++      return retimeCaption(c, captionRange, frame);
++    }),
++  }));
++  const markers = base.markers.flatMap((m) => {
++    const time = map(m.time);
++    return time === null ? [] : [{ ...m, time, end: m.end !== undefined ? (map(m.end) ?? undefined) : undefined }];
++  });
++  return TimelineSchema.parse({ ...draft, tracks: [...draft.tracks, ...captionTracks], markers });
++}
++
++/**
++ * Build a Scarlet timeline from an OTIO document, using `base` (the version
++ * that was exported) for clip looks, track ids and captions.
++ */
++export function fromOtio(otio: unknown, project: Project, base: Timeline): Timeline {
++  const root = obj(otio);
++  if (schemaOf(root) !== "Timeline") throw new OtioImportError("This isn't an OpenTimelineIO timeline (.otio). In Resolve use File → Export → Timeline… and pick OpenTimelineIO.");
++  const stack = obj(root.tracks);
++  const otioTracks = list(stack.children, "tracks").map(obj).filter((t) => schemaOf(t) === "Track");
++  const { tracks, independentAudio, linkedOwners, pictureOwners } = importOtioTracks(otioTracks, project, base);
++  const owners = obj(obj(root.metadata).scarlet).soundTracks;
++  const audioTracks = stripLinkedAudioTwins(tracks, base, independentAudio, linkedOwners, pictureOwners,
++    Array.isArray(owners) ? owners.filter((o): o is string => typeof o === "string") : [], project.settings.fps);
++  const draft = TimelineSchema.parse({ ...base, version: "draft", parent: base.version, tracks: audioTracks, markers: [] });
++  const issue = timelinePlanningIssue(draft);
++  if (issue) throw new OtioImportError(issue);
++  return retimeCaptionsAndMarkers(base, draft, linkedOwners, project.settings.fps);
++}
+diff --git a/packages/timeline/src/premiere.ts b/packages/timeline/src/premiere.ts
+index 972cd06a7..0e2ba4d7b 100644
+--- a/packages/timeline/src/premiere.ts
++++ b/packages/timeline/src/premiere.ts
+@@ -4,11 +4,12 @@
+  * in/out points and absolute sequence boundaries, even when the two frame rates differ.
+  */
+ import { plays } from "./audible.js";
+-import { exactRate, holdsInFootage, PREMIERE_CHANNEL_LIMIT, type ExactRate, type HandoffSource } from "./handoff.js";
++import { exactRate, holdsInFootage, isRetimed, PREMIERE_CHANNEL_LIMIT, retimeMap, type ExactRate, type HandoffSource } from "./handoff.js";
+ import { trackLayers } from "./otio.js";
+ import { premiereFade, premiereMotion } from "./premiereMotion.js";
+ import type { Project } from "./projectSchema.js";
+ import { wholeFrame } from "./rational.js";
++import { sourceOffsetAt } from "./speedRamp.js";
+ import { clipDuration, clipEnd, timelineDuration } from "./time.js";
+ import type { ColorClip, MediaClip, Timeline } from "./timelineSchema.js";
+ import { levelLines, volumeCurve } from "./volume.js";
+@@ -25,6 +26,8 @@ type Cut = {
+   source: HandoffSource; clip?: MediaClip; color?: ColorClip; rate: ExactRate;
+   start: number; end: number; from: number; to: number;
+   group: Item[];
++  /** Set for a clip that plays backward or along a speed ramp: `from` and `to` count on its retimed clock. */
++  remap?: ReturnType<typeof retimeMap>;
+ };
+ /** `half`: which channel of a stereo stream this is. `mono`: the stream's only one. */
+ type Channel = { pair?: number; half?: number; mono?: boolean };
+@@ -70,6 +73,38 @@ function linkDialogue(pictures: Cut[], dialogue: Cut[], sequenceRate: ExactRate)
+   }
+ }
+ 
++const timeRemapParameter = (id: string, value: string | number) =>
++  `<parameter><parameterid>${id}</parameterid><name>${id}</name><value>${value}</value></parameter>`;
++
++/**
++ * Premiere's Time Remap filter, as Final Cut Pro 7 XML describes it: a speed in percent, negative backward, and for a
++ * ramp the source frame at points along the clip. A `speedkfin` and `speedkfout` key mark its in and out points.
++ */
++function timeRemap(cut: Cut, kind: Item["kind"]): string {
++  const { clip, source, remap, from, to } = cut;
++  if (!clip || source.still || (!remap && clip.speed === 1)) return "";
++  let parameters = timeRemapParameter("speed", clip.speed * 100);
++  if (remap) {
++    const fps = cut.rate.num / cut.rate.den, seconds = (to - from) / fps;
++    // A ramp's one speed is its average, for an app that reads no further.
++    const speed = clip.speedKeyframes?.length ? sourceOffsetAt(clip, seconds) / seconds : clip.speed;
++    parameters = timeRemapParameter("variablespeed", clip.speedKeyframes?.length ? 1 : 0) +
++      timeRemapParameter("speed", Number(((clip.reverse ? -speed : speed) * 100).toFixed(4))) +
++      timeRemapParameter("reverse", clip.reverse ? "TRUE" : "FALSE") + timeRemapParameter("frameblending", "FALSE");
++    if (clip.speedKeyframes?.length) {
++      const last = remap.points.length - 1;
++      const keys = remap.points.map((point, i) => {
++        const flag = point.at === from ? "speedkfin" : point.at === to ? "speedkfout" : i === 0 ? "speedkfstart" : i === last ? "speedkfend" : "";
++        return `<keyframe><when>${point.at}</when><value>${Number((point.source * fps).toFixed(3))}</value>` +
++          (flag ? `<${flag}>TRUE</${flag}>` : "") + "</keyframe>";
++      }).join("");
++      parameters += `<parameter><parameterid>graphdict</parameterid><name>graphdict</name>${keys}</parameter>`;
++    }
++  }
++  return "<filter><effect><name>Time Remap</name><effectid>timeremap</effectid>" +
++    `<effecttype>motion</effecttype><mediatype>${kind}</mediatype>${parameters}</effect></filter>`;
++}
++
+ function audioLevels(clip: MediaClip, cut: Cut) {
+   if (clip.volume === 1 && !clip.audioFadeIn && !clip.audioFadeOut && !clip.volumeKeyframes?.length) return "";
+   const length = clipDuration(clip);
+@@ -140,9 +175,11 @@ export function toPremiereXml(project: Project, timeline: Timeline, sources: Map
+         const length = source.still ? 0 : frames(source.duration / speed, sourceRate);
+         const span = Math.min(length || Infinity, Math.max(1, frames((end - start) * rate.den / rate.num, sourceRate)));
+         const requested = media && !source.still ? frames(media.sourceIn / speed, sourceRate) : 0;
+-        const from = length ? Math.min(requested, length - span) : requested;
++        // A reversed or ramped clip reads its in point off its own retimed clock, not off the footage.
++        const remap = media && !source.still && isRetimed(media) ? retimeMap(media, span, source.duration, sourceRate) : undefined;
++        const from = remap ? remap.start : length ? Math.min(requested, length - span) : requested;
+         const cut: Cut = { source, clip: media, color: clip.kind === "color" ? clip : undefined,
+-          rate: sourceRate, start, end, from, to: from + span, group: [] };
++          rate: sourceRate, start, end, from, to: from + span, group: [], remap };
+         const add = (kind: Item["kind"], row: number, channel: number, stream?: Channel) => {
+           const items = ((kind === "video" ? video : audio)[row] ??= []);
+           const item = { cut, id: `clipitem-${next++}`, kind, track: row + 1, index: items.length + 1, channel, ...stream };
+@@ -195,10 +232,7 @@ export function toPremiereXml(project: Project, timeline: Timeline, sources: Map
+   function clipXml(item: Item, stereoTrack: boolean) {
+     const cut = item.cut;
+     const { clip, source, start, end, from, to } = cut;
+-    const duration = Math.max(to, frames(source.duration / (clip?.speed ?? 1), cut.rate));
+-    const speed = clip && !source.still && clip.speed !== 1 ? "<filter><effect><name>Time Remap</name><effectid>timeremap</effectid>" +
+-      `<effecttype>motion</effecttype><mediatype>${item.kind}</mediatype><parameter><parameterid>speed</parameterid>` +
+-      `<name>speed</name><value>${clip.speed * 100}</value></parameter></effect></filter>` : "";
++    const duration = Math.max(to, cut.remap ? cut.remap.points.at(-1)!.at : frames(source.duration / (clip?.speed ?? 1), cut.rate));
+     const fx = item.kind === "video" ? premiereMotion(clip ?? cut.color!, source, project.settings, from, cut.rate, to)
+       : clip ? audioLevels(clip, cut) : "";
+     const type = item.mono ? "mono" : stereoTrack ? "stereo" : undefined;
+@@ -206,7 +240,7 @@ export function toPremiereXml(project: Project, timeline: Timeline, sources: Map
+       `<duration>${duration}</duration>${rateXml(cut.rate)}<start>${start}</start><end>${end}</end><in>${from}</in><out>${to}</out>` +
+       (source.still ? "<stillframe>TRUE</stillframe>" : "") + fileXml(cut) +
+       (item.kind === "audio" ? `<sourcetrack><mediatype>audio</mediatype><trackindex>${item.channel}</trackindex></sourcetrack>` : "") +
+-      speed + fx + links(cut.group) + "</clipitem>";
++      timeRemap(cut, item.kind) + fx + links(cut.group) + "</clipitem>";
+   }
+   // Premiere writes a stereo track as two, a channel each, marks both and the sequence, and reads the two as one. A mono
+   // clip can sit on the first. Two tracks that hold halves of different pairs can't be one, so they stay as they are.
+diff --git a/packages/timeline/src/speedRamp.test.ts b/packages/timeline/src/speedRamp.test.ts
+index 896f9c9ad..49ff3c66d 100644
+--- a/packages/timeline/src/speedRamp.test.ts
++++ b/packages/timeline/src/speedRamp.test.ts
+@@ -231,7 +231,8 @@ describe("timeline ops with speedKeyframes, reverse, freezeFrame, track effects,
+     expect(joined).toContain("Layer border");
+     expect(joined).toContain("Drop shadow");
+     expect(joined).toContain("screen blend mode");
+-    expect(joined).toContain("Reverse playback");
++    // The timeline files carry reverse playback, so it is no longer a loss.
++    expect(joined).not.toContain("Reverse playback");
+     expect(joined).toContain("Speed ramp");
+     expect(joined).toContain("De-esser on track");
+     expect(joined).toContain("Master Limiter");
