@@ -1,0 +1,167 @@
+use super::*;
+use crate::testing::{FakeProvider, Folder, Log, MemoryTakes, engine, sent};
+
+struct Rig {
+    deps: JobDeps<MemoryTakes>,
+    provider: Arc<FakeProvider>,
+    log: Log,
+    folder: Folder,
+}
+
+async fn rig() -> Rig {
+    let (engine, log) = engine().await;
+    let provider = Arc::new(FakeProvider::default());
+    let folder = Folder::new();
+    let deps = JobDeps {
+        provider: Arc::clone(&provider) as Arc<dyn GenerationProvider>,
+        engine,
+        takes: MemoryTakes::default(),
+        data_dir: folder.path().to_path_buf(),
+        poll: PollPolicy { interval: Duration::from_millis(1), deadline: Duration::from_secs(5), max_failures: 2 },
+    };
+    Rig { deps, provider, log, folder }
+}
+
+fn quiet() -> JobControl {
+    JobControl { job_id: None, progress: Box::new(|_, _| {}), cancel: CancellationToken::new() }
+}
+
+fn job(video: bool, params: GenParams) -> GenJob {
+    GenJob { project_id: "p1".into(), video, params }
+}
+
+fn asking(prompt: &str) -> GenParams {
+    GenParams { prompt: prompt.into(), ..GenParams::default() }
+}
+
+fn generated(folder: &Folder) -> usize {
+    std::fs::read_dir(folder.path().join("generated/p1")).map_or(0, Iterator::count)
+}
+
+fn body(log: &Log, path: &str) -> Value {
+    serde_json::from_str(&sent(log, path).unwrap().body).unwrap()
+}
+
+#[tokio::test]
+async fn a_picture_is_saved_and_imported_with_its_provenance() {
+    let rig = rig().await;
+    let output = run(&job(false, asking("a red barn!")), &rig.deps, &quiet()).await.unwrap();
+    assert_eq!((output.media_id.as_str(), output.model.as_str()), ("new-media", "pic"));
+    assert_eq!((output.clip_id, output.take_id, output.change_id), (None, None, None));
+    let import = body(&rig.log, "/media/import");
+    let path = PathBuf::from(import["path"].as_str().unwrap());
+    assert_eq!(std::fs::read(&path).unwrap(), crate::testing::PNG);
+    assert!(path.starts_with(rig.folder.path().join("generated/p1")));
+    assert_eq!(import["name"], "Generated a red barn.png");
+    assert_eq!(import["provenance"]["by"], "agent");
+    assert_eq!(import["provenance"]["prompt"], "a red barn!");
+}
+
+#[tokio::test]
+async fn a_gap_fill_starts_from_the_frame_before_and_is_proposed() {
+    let rig = rig().await;
+    let gap = Gap { track_id: "V1".into(), start: 4.0, end: 7.0 };
+    let params = GenParams { gap: Some(gap), enhance: true, ..asking("the dog arrives") };
+    let output = run(&job(true, params), &rig.deps, &quiet()).await.unwrap();
+
+    // The last frame of clip a: (4 - 1/25) s is frame 99 of the head version.
+    assert!(sent(&rig.log, "/versions/v7/frame?frame=99&view=monitor").is_some());
+    let video = rig.provider.videos.lock().unwrap()[0].clone();
+    assert_eq!((video.model.as_str(), video.prompt.as_str(), video.seconds), ("vid", "rewritten", 3.0));
+    assert_eq!(video.first_frame.unwrap().content_type, "image/jpeg");
+    assert!(rig.provider.rewrites.lock().unwrap()[0].contains("fills a gap"));
+
+    let change = body(&rig.log, "/changes?summary=true");
+    let clip = &change["ops"][0]["clip"];
+    assert_eq!((change["ops"][0]["op"].as_str(), change["ops"][0]["trackId"].as_str()), (Some("addClip"), Some("V1")));
+    // The engine read 2.5 s, shorter than the 3 s gap.
+    assert_eq!((clip["timelineIn"].as_f64(), clip["sourceOut"].as_f64()), (Some(4.0), Some(2.5)));
+    assert_eq!(clip["id"].as_str(), output.clip_id.as_deref());
+    assert_eq!(output.change_id.as_deref(), Some("change-1"));
+    assert!(output.take_id.is_some());
+}
+
+#[tokio::test]
+async fn a_gap_is_filled_from_words_by_a_model_that_takes_no_picture() {
+    let rig = rig().await;
+    let gap = Gap { track_id: "V1".into(), start: 4.0, end: 7.0 };
+    let params = GenParams { gap: Some(gap), model: Some("words-only".into()), ..asking("x") };
+    run(&job(true, params), &rig.deps, &quiet()).await.unwrap();
+    assert_eq!(rig.provider.videos.lock().unwrap()[0].first_frame, None);
+    assert!(sent(&rig.log, "/frame?").is_none());
+
+    // A frame the person asked for is not dropped.
+    let frame = FromFrame { media_id: None, version: None, time: 1.0 };
+    let params = GenParams { from_frame: Some(frame), model: Some("words-only".into()), ..asking("x") };
+    assert_eq!(run(&job(true, params), &rig.deps, &quiet()).await.unwrap_err().code(), "invalid_request");
+}
+
+#[tokio::test]
+async fn a_job_can_run_on_its_own_task() {
+    let rig = rig().await;
+    let deps = rig.deps;
+    let task = tokio::spawn(async move { run(&job(false, asking("x")), &deps, &quiet()).await });
+    assert_eq!(task.await.unwrap().unwrap().media_id, "new-media");
+}
+
+#[tokio::test]
+async fn a_new_take_keeps_the_clip_as_it_is() {
+    let rig = rig().await;
+    let params = GenParams { clip_id: Some("a".into()), seconds: Some(30.0), ..asking("again") };
+    let control = JobControl { job_id: Some(Uuid::nil()), ..quiet() };
+    let output = run(&job(true, params.clone()), &rig.deps, &control).await.unwrap();
+    assert!(sent(&rig.log, "/changes").is_none());
+    assert_eq!(rig.provider.videos.lock().unwrap()[0].seconds, 10.0);
+    let takes = rig.deps.takes.of("a");
+    let listed: Vec<(&str, &str)> = takes.iter().map(|t| (t.media_id.as_str(), t.provider.as_str())).collect();
+    assert_eq!(listed, [("new-media", "hearth"), ("m1", "original")]);
+    assert_eq!((output.take_id, takes[0].job), (Some(takes[0].id), Some(Uuid::nil())));
+    // The original is recorded once.
+    run(&job(true, params), &rig.deps, &quiet()).await.unwrap();
+    assert_eq!(rig.deps.takes.of("a").len(), 3);
+}
+
+#[tokio::test]
+async fn a_cancelled_job_imports_nothing_and_leaves_no_file() {
+    let mut rig = rig().await;
+    // Cancelled once the video is on disk: the file must go again and nothing reaches the project.
+    let cancel = CancellationToken::new();
+    let provider = Arc::new(FakeProvider { cancel_on_save: Some(cancel.clone()), ..FakeProvider::default() });
+    rig.deps.provider = provider;
+    let control = JobControl { cancel, ..quiet() };
+    let error = run(&job(true, asking("x")), &rig.deps, &control).await.unwrap_err();
+    assert_eq!(error.code(), "cancelled");
+    assert!(sent(&rig.log, "/media/import").is_none());
+    assert_eq!(generated(&rig.folder), 0);
+}
+
+#[tokio::test]
+async fn a_missing_clip_fails_before_anything_is_generated() {
+    let rig = rig().await;
+    let params = GenParams { clip_id: Some("gone".into()), ..asking("x") };
+    let error = run(&job(true, params), &rig.deps, &quiet()).await.unwrap_err();
+    assert_eq!(error.code(), "not_found");
+    assert!(rig.provider.videos.lock().unwrap().is_empty());
+}
+
+#[test]
+fn validation_refuses_bad_requests() {
+    let bad = [
+        job(true, asking("  ")),
+        job(true, GenParams { size: Some("big".into()), ..asking("x") }),
+        job(true, GenParams { seconds: Some(-1.0), ..asking("x") }),
+        job(false, GenParams { seconds: Some(5.0), ..asking("x") }),
+        job(true, GenParams { clip_id: Some("a/../b".into()), ..asking("x") }),
+        job(
+            true,
+            GenParams { from_frame: Some(FromFrame { media_id: None, version: None, time: -1.0 }), ..asking("x") },
+        ),
+        GenJob { project_id: "../p".into(), video: true, params: asking("x") },
+    ];
+    for job in bad {
+        assert!(job.validate().is_err(), "{job:?}");
+    }
+    assert!(
+        job(true, GenParams { size: Some("544x960".into()), seconds: Some(4.0), ..asking("x") }).validate().is_ok()
+    );
+}
