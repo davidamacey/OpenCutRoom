@@ -31,7 +31,7 @@ export const RANGES = {
   crop: spec(0, 0.95, 0.01, 0),
   corner: spec(0, 0.5, 0.01, 0),
   opacity: spec(0, 1, 0.01, 1),
-  /** Opacity as the inspector shows it. */
+  /** Opacity as the inspector shows it: see `toPercent`. */
   percent: spec(0, 100, 1, 100),
   /** SpeedKeyframe.speed */
   speed: spec(0.1, 32, 0.05, 1),
@@ -39,8 +39,12 @@ export const RANGES = {
   transition: spec(0.1, 10, 0.1, 0.5),
   /** How far the sound cuts from the picture at a J or L cut (the engine takes 0 to 5 s). */
   splitJoin: spec(0, 5, 0.1, 0.5),
-  unit: spec(0, 1, 0.01, 0),
 } satisfies Record<string, NumberSpec>;
+
+/** A share from 0 to 1, as the whole percentage shown. */
+export const toPercent = (share: number): number => Math.round(share * 100);
+/** A typed percentage back as the share the engine keeps. */
+export const fromPercent = (percent: number): number => percent / 100;
 
 /** `value` inside the spec, or its fallback when it is not a number. */
 export function clamp(value: number, range: NumberSpec): number {

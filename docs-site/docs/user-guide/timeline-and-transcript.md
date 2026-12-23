@@ -81,6 +81,8 @@ chosen words from every track, as it does elsewhere.
 
 Select a clip and open the **Clip** tab. It covers sound (volume, level keys, fades, mute, loudness, ducking under speech), picture (position, size, opacity, speed, reverse, freeze frame, effects and looks), transitions and caption style.
 
+In the **Captions** tab, the background and the spoken word colour each have an opacity, set as a percentage like a clip's opacity.
+
 ### Effects
 
 Under **Clean-up and sound effects**, switch on what a clip needs: voice clean-up, noise, click and sibilance removal, an equaliser with any number of bands, high-pass and low-pass filters, a compressor, an expander, a limiter, reverb and pan. Loudness targets, for one clip or the whole video, also take a true peak and a loudness range.

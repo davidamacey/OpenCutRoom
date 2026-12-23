@@ -10,6 +10,7 @@
     type StyleScope,
   } from '#lib/inspector/captions.js';
   import type { Inspector } from '#lib/inspector/inspector.svelte.js';
+  import { readableName } from '#lib/inspector/labels.js';
   import type { NumberSpec } from '#lib/inspector/numbers.js';
   import Segmented from '#lib/components/ui/Segmented.svelte';
   import ColorField from './ColorField.svelte';
@@ -100,7 +101,9 @@
         value={style.fontWeight ?? 'normal'}
         onchange={(e) => set({ fontWeight: e.currentTarget.value as CaptionStyle['fontWeight'] })}
       >
-        {#each weights as weight (weight)}<option value={weight}>{weight}</option>{/each}
+        {#each weights as weight (weight)}
+          <option value={weight}>{readableName(weight)}</option>
+        {/each}
       </select>
     </label>
     <NumberField
@@ -128,7 +131,9 @@
         value={style.align}
         onchange={(e) => set({ align: e.currentTarget.value as CaptionStyle['align'] })}
       >
-        {#each aligns as align (align)}<option value={align}>{align}</option>{/each}
+        {#each aligns as align (align)}
+          <option value={align}>{readableName(align)}</option>
+        {/each}
       </select>
     </label>
     <ColorField
@@ -185,7 +190,9 @@
         onchange={(e) =>
           set({ highlightStyle: e.currentTarget.value as CaptionStyle['highlightStyle'] })}
       >
-        {#each highlights as item (item)}<option value={item}>{item}</option>{/each}
+        {#each highlights as item (item)}
+          <option value={item}>{readableName(item)}</option>
+        {/each}
       </select>
     </label>
     <label>
@@ -195,7 +202,9 @@
         value={style.animation ?? 'none'}
         onchange={(e) => set({ animation: e.currentTarget.value as CaptionStyle['animation'] })}
       >
-        {#each animations as item (item)}<option value={item}>{item}</option>{/each}
+        {#each animations as item (item)}
+          <option value={item}>{readableName(item)}</option>
+        {/each}
       </select>
     </label>
   </div>
