@@ -442,6 +442,7 @@ impl Providers {
         let program = self
             .search()
             .locate(CliId::Claude)
+            .await
             .ok_or_else(|| ProviderError::Unavailable("Claude Code is not installed.".into()))?;
         let home = self.claude_home();
         match action {
@@ -577,6 +578,34 @@ mod tests {
         // A new start reads what was saved.
         let again = open(dir.path(), Mode::Web).await;
         assert!(again.view(false).await.openrouter.key_set);
+    }
+
+    /// Looking along `PATH` reads the disk, so it belongs on the blocking pool: with that pool's one thread taken, a
+    /// sign-in action has to wait for it.
+    #[test]
+    fn looking_for_claude_is_done_off_the_async_threads() {
+        let runtime =
+            tokio::runtime::Builder::new_current_thread().enable_all().max_blocking_threads(1).build().unwrap();
+        runtime.block_on(async {
+            let dir = tempfile::tempdir().unwrap();
+            let program = dir.path().join("bin/claude");
+            std::fs::create_dir_all(dir.path().join("bin")).unwrap();
+            std::fs::write(&program, "#!/bin/sh\n").unwrap();
+            std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+            let providers = open(dir.path(), Mode::Web).await;
+            let (release, held) = std::sync::mpsc::channel::<()>();
+            let busy = tokio::task::spawn_blocking(move || held.recv());
+            let mut login = std::pin::pin!(providers.login(LoginAction::Cancel));
+            let finished = tokio::select! {
+                biased;
+                _ = &mut login => true,
+                () = std::future::ready(()) => false,
+            };
+            assert!(!finished, "the program was looked for on the async thread");
+            release.send(()).unwrap();
+            busy.await.unwrap().unwrap();
+            login.await.unwrap();
+        });
     }
 
     #[tokio::test]

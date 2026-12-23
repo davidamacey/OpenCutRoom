@@ -215,16 +215,22 @@ pub(crate) struct Search {
 }
 
 impl Search {
-    pub(crate) fn locate(&self, id: CliId) -> Option<PathBuf> {
-        let name = if id == CliId::Claude { self.claude.as_os_str() } else { OsStr::new(id.binary()) };
-        find_program(name, &self.path, self.home.as_deref())
+    /// Where `id`'s program is. Looked for on the blocking pool: it reads the disk once for each `PATH` folder.
+    pub(crate) async fn locate(&self, id: CliId) -> Option<PathBuf> {
+        let name = if id == CliId::Claude { self.claude.clone().into_os_string() } else { id.binary().into() };
+        let (path, home) = (self.path.clone(), self.home.clone());
+        let found = tokio::task::spawn_blocking(move || find_program(&name, &path, home.as_deref())).await;
+        found.unwrap_or_else(|error| {
+            tracing::warn!(%error, "looking for a program stopped");
+            None
+        })
     }
 }
 
 /// Every program with its version, asked side by side.
 pub(crate) async fn find_all(search: &Search, env: &CliEnv) -> Vec<Found> {
     let ask = |id: CliId| async move {
-        let program = search.locate(id);
+        let program = search.locate(id).await;
         let version = match &program {
             Some(p) => capture(p, &["--version"], env, VERSION_TIMEOUT)
                 .await
