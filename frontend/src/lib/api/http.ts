@@ -59,11 +59,3 @@ export async function login(password: string): Promise<void> {
   });
   if (!response.ok) throw await failure(response);
 }
-
-export async function logout(): Promise<void> {
-  const response = await fetch(`${ORIGIN}/auth/logout`, {
-    method: 'POST',
-    signal: AbortSignal.timeout(LOGIN_TIMEOUT_MS),
-  });
-  if (!response.ok) throw await failure(response);
-}
