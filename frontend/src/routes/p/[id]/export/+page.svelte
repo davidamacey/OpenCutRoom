@@ -1,0 +1,61 @@
+<script lang="ts">
+  import { page } from '$app/state';
+  import { captionTracks, type Project, type Timeline } from '@scarlet/timeline';
+  import CaptionLinks from '#lib/components/export/CaptionLinks.svelte';
+  import FilmExport from '#lib/components/export/FilmExport.svelte';
+  import HandoffExport from '#lib/components/export/HandoffExport.svelte';
+  import EmptyState from '#lib/components/ui/EmptyState.svelte';
+  import ErrorState from '#lib/components/ui/ErrorState.svelte';
+  import Icon from '#lib/components/ui/Icon.svelte';
+  import PageHeader from '#lib/components/ui/PageHeader.svelte';
+  import PageShell from '#lib/components/ui/PageShell.svelte';
+  import Skeleton from '#lib/components/ui/Skeleton.svelte';
+  import { engine, engineError } from '#lib/engine/client.js';
+
+  const projectId = $derived(page.params.id ?? '');
+
+  async function load(id: string) {
+    const workspace = await engine.workspace(id);
+    return {
+      project: workspace.project as Project,
+      timeline: workspace.timeline as Timeline | null,
+    };
+  }
+
+  let attempt = $state(0);
+  const loading = $derived.by(() => {
+    void attempt;
+    return load(projectId);
+  });
+</script>
+
+<PageShell title="Export">
+  <PageHeader title="Export" description="The current version of the cut.">
+    {#snippet actions()}
+      <a class="btn" href="/p/{projectId}"><Icon name="arrow-left" /> Back to the editor</a>
+    {/snippet}
+  </PageHeader>
+
+  {#await loading}
+    <Skeleton />
+  {:then { project, timeline }}
+    {#if timeline && timeline.tracks.some((track) => track.clips.length > 0)}
+      <p class="mb-3 text-body break-words text-fg-2">{project.name}</p>
+      {#key projectId}
+        <div class="card-grid items-start">
+          <FilmExport {projectId} version={timeline.version} />
+          <HandoffExport {projectId} version={timeline.version} />
+          <CaptionLinks
+            {projectId}
+            version={timeline.version}
+            tracks={captionTracks(timeline).map(({ track }) => track)}
+          />
+        </div>
+      {/key}
+    {:else}
+      <EmptyState title="Nothing to export yet" description="Add footage to the timeline first." />
+    {/if}
+  {:catch error}
+    <ErrorState message={engineError(error)} onretry={() => (attempt += 1)} />
+  {/await}
+</PageShell>
