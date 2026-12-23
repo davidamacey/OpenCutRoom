@@ -2,12 +2,10 @@
  * `pull_moments`: copies library items the editor named or approved into the project's media, through cutroom's pull
  * job. It never places anything: no span is sent with the pull, so the job proposes no timeline.
  */
-import type { createScarletMcpServer } from "@scarlet/mcp";
 import { z } from "zod/v3";
 import { ApiError, jobDone, jobErrorText, jobFailed, readJob, waitForJob } from "./api.js";
+import { failure, text, untrusted, type McpServer } from "./results.js";
 import type { ToolDeps } from "./tools.js";
-
-type McpServer = ReturnType<typeof createScarletMcpServer>;
 
 export const LIBRARY_PULL_TOOL_NAME = "pull_moments";
 
@@ -33,9 +31,7 @@ interface Pulled {
   warnings?: string[];
 }
 
-const text = (value: string) => ({ content: [{ type: "text" as const, text: value }] });
-const data = (value: unknown) => text(`${UNTRUSTED}\n${JSON.stringify(value)}`);
-const failure = (err: unknown) => ({ ...text(err instanceof Error ? err.message : String(err)), isError: true });
+const data = (value: unknown) => untrusted(UNTRUSTED, value);
 
 export function registerLibraryPullTools(server: Pick<McpServer, "registerTool">, deps: ToolDeps): void {
   const { api } = deps;
