@@ -4,6 +4,7 @@
 use std::path::Path;
 use std::time::Duration;
 
+use cutroom_core::id::safe_segment;
 use reqwest::{Method, RequestBuilder, multipart};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -55,8 +56,7 @@ impl MediaInfo {
 /// # Errors
 /// [`VoiceError::BadRequest`].
 pub fn safe_id(id: &str) -> Result<&str, VoiceError> {
-    let fine = !id.is_empty() && id.len() <= 128 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b));
-    fine.then_some(id).ok_or_else(|| VoiceError::BadRequest("That is not a usable id.".into()))
+    safe_segment(id).then_some(id).ok_or_else(|| VoiceError::BadRequest("That is not a usable id.".into()))
 }
 
 fn unreadable() -> VoiceError {
@@ -174,5 +174,20 @@ impl ProjectEngine {
             return Err(VoiceError::upstream(SERVICE, reason));
         }
         value["change"]["id"].as_str().map(str::to_owned).ok_or_else(unreadable)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::safe_id;
+
+    #[test]
+    fn an_id_is_a_plain_segment_of_at_most_128() {
+        let fine = |value: &str| safe_id(value).is_ok();
+        assert!(fine("a-B_9"));
+        assert!(fine(&"a".repeat(128)));
+        for bad in ["", &"a".repeat(129), ".", "..", "a.b", "a/b", "é"] {
+            assert!(!fine(bad), "{bad}");
+        }
     }
 }

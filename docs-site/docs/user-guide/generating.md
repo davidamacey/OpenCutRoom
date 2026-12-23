@@ -8,6 +8,6 @@ Choose **Generate** at the top of a project, or ask the assistant for a shot.
 2. Choose where it goes: a **New file** in the media bin, or **Fill a gap** between two clips. For a gap, the frames before and after it are shown.
 3. Choose the model, size and, for video, length. The list comes from Hearth; a model that can't run now says why.
 
-Jobs appear under **Queue**, where you can cancel or retry them. A finished job stays listed for 90 days; what it made is kept. Results appear under **Generated files** and in the media bin. A shot the assistant places on the timeline is a change like any other, and waits for your review.
+Jobs appear under **Queue**, where you can cancel or retry them. A finished job stays listed for 90 days. After that, its record is deleted when the next job is added; what it made is kept. Results appear under **Generated files** and in the media bin. A shot the assistant places on the timeline is a change like any other, and waits for your review.
 
 A first run can take minutes while the model loads.

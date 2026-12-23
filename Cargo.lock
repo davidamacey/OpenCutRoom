@@ -472,6 +472,7 @@ name = "cutroom-tools"
 version = "0.0.1"
 dependencies = [
  "axum",
+ "cutroom-core",
  "deadpool-sqlite",
  "getrandom 0.4.4",
  "reqwest",

@@ -4,6 +4,8 @@ OpenCutRoom can use other self-hosted apps. Each is optional. Set its address an
 
 **Test** on the OpenProcessor, Hearth, OpenTranscribe and OpenSpeakers cards tries what is typed before you save it, and saves nothing. It says whether the service answers and takes the key. A saved key is sent only to the address it was saved with, so type the key again to test a new address, and again when you save one: saving a new address without it removes the saved key.
 
+OpenCutRoom connects to OpenProcessor, OpenTranscribe, Hearth and OpenSpeakers directly. It ignores `HTTP_PROXY` and `HTTPS_PROXY` for these connections, so each has to be reachable without a proxy.
+
 In Docker, use `docker-compose.suite.yml` to share a network with them (setup offers it when the network exists). See [installation](../installation/install.md#gpu-encoding-and-suite-services).
 
 ## OpenProcessor

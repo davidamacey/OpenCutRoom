@@ -63,6 +63,9 @@ impl JobState {
 /// How long a finished job stays listed. Adding a job removes the older ones, which bounds the table.
 pub const JOB_RETENTION_MS: i64 = 90 * 24 * 60 * 60 * 1000;
 
+/// What a job whose stored result cannot be read says instead of succeeding.
+const UNREADABLE_RESULT: &str = "The stored result of this job could not be read.";
+
 /// A job as the API shows it. Times are Unix milliseconds.
 #[derive(Clone, Debug, PartialEq, Serialize, utoipa::ToSchema)]
 pub struct Job {
@@ -111,6 +114,9 @@ pub(crate) const BY_KEY: &str = select_jobs!("WHERE id = ?1");
 pub(crate) const RECENT_OF_KIND: &str = select_jobs!("WHERE kind = ?1 ORDER BY id DESC LIMIT ?2");
 pub(crate) const RECENT_OF_KIND_IN_PROJECT: &str =
     select_jobs!("WHERE project = ?3 AND kind = ?1 ORDER BY id DESC LIMIT ?2");
+// The state list is the partial index's own, so that the planner can use it.
+pub(crate) const UNFINISHED_IN_PROJECT: &str =
+    select_jobs!("WHERE project = ?1 AND state IN ('queued', 'running') ORDER BY id DESC LIMIT ?2");
 pub(crate) const KEY_OF: &str = "SELECT id FROM jobs WHERE public_id = ?1";
 pub(crate) const FAIL_UNFINISHED: &str =
     "UPDATE jobs SET state = 'failed', error = ?1, updated_at = ?2 WHERE state IN ('queued', 'running')";
@@ -126,7 +132,7 @@ pub(crate) const FINISH: &str = "UPDATE jobs SET state = ?2, result = ?3, error 
 fn job_from_row(row: &Row<'_>) -> rusqlite::Result<Job> {
     let id: String = row.get(0)?;
     let result: Option<String> = row.get(6)?;
-    Ok(Job {
+    let mut job = Job {
         id: Uuid::parse_str(&id)
             .map_err(|e| rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(e)))?,
         kind: row.get(1)?,
@@ -134,11 +140,21 @@ fn job_from_row(row: &Row<'_>) -> rusqlite::Result<Job> {
         state: JobState::parse(&row.get::<_, String>(3)?)?,
         progress: row.get(4)?,
         message: row.get(5)?,
-        result: result.and_then(|r| serde_json::from_str(&r).ok()),
+        result: None,
         error: row.get(7)?,
         created_at: row.get(8)?,
         updated_at: row.get(9)?,
-    })
+    };
+    match result.map(|r| serde_json::from_str(&r)).transpose() {
+        Ok(result) => job.result = result,
+        // One bad row fails that job only, never the list it is in.
+        Err(error) => {
+            tracing::error!(job = %job.id, %error, "a stored job result could not be read");
+            job.state = JobState::Failed;
+            job.error = Some(UNREADABLE_RESULT.to_owned());
+        }
+    }
+    Ok(job)
 }
 
 /// A row of `select_jobs!` with its integer key, to order rows of several reads.
@@ -285,6 +301,21 @@ impl Store {
         .await
     }
 
+    /// A project's newest `limit` queued or running jobs, however many finished ones are newer.
+    ///
+    /// # Errors
+    /// [`Error::Db`].
+    pub async fn unfinished_jobs(&self, project: String, limit: u32) -> Result<Vec<Job>> {
+        self.run(move |c| {
+            let jobs = c
+                .prepare_cached(UNFINISHED_IN_PROJECT)?
+                .query_map(params![project, limit], job_from_row)?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            Ok(jobs)
+        })
+        .await
+    }
+
     /// Lists jobs newest first, by keyset.
     ///
     /// # Errors
@@ -349,6 +380,30 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_projects_unfinished_jobs_are_read_from_their_index_without_sorting() {
+        plan_uses(UNFINISHED_IN_PROJECT, "USING INDEX jobs_unfinished_project");
+        let plan = query_plan(&test_support::connection(), UNFINISHED_IN_PROJECT);
+        assert!(!plan.iter().any(|l| l.contains("TEMP B-TREE")), "{plan:?}");
+    }
+
+    #[tokio::test]
+    async fn unfinished_jobs_are_one_projects_queued_and_running_ones_newest_first() {
+        let (store, _dir) = test_support::store().await;
+        let add = |project: &str| store.insert_job("k".into(), Some(project.into()), serde_json::Value::Null);
+        let (_, queued) = add("p").await.unwrap();
+        let (running_key, running) = add("p").await.unwrap();
+        store.set_job_running(running_key).await.unwrap();
+        for state in [JobState::Succeeded, JobState::Failed, JobState::Cancelled] {
+            let (key, _) = add("p").await.unwrap();
+            store.finish_job(key, JobOutcome { state, result: None, error: None }).await.unwrap();
+        }
+        add("q").await.unwrap();
+        let of = |jobs: Vec<Job>| jobs.into_iter().map(|j| j.id).collect::<Vec<_>>();
+        assert_eq!(of(store.unfinished_jobs("p".into(), 10).await.unwrap()), [running.id, queued.id]);
+        assert_eq!(of(store.unfinished_jobs("p".into(), 1).await.unwrap()), [running.id]);
+    }
+
     #[tokio::test]
     async fn recent_jobs_of_several_kinds_are_newest_first() {
         let (store, _dir) = test_support::store().await;
@@ -381,6 +436,31 @@ mod tests {
         let p1 = store.list_jobs(JobFilter { project: Some("p1".into()) }, PageRequest::first()).await.unwrap();
         assert_eq!(p1.items.len(), 3);
         assert!(p1.next_cursor.is_none());
+    }
+
+    /// A result that no longer parses must not pass for "succeeded with nothing".
+    #[tokio::test]
+    async fn an_unreadable_result_shows_as_a_failed_job() {
+        let (store, _dir) = test_support::store().await;
+        let (key, job) = store.insert_job("k".into(), Some("p".into()), serde_json::Value::Null).await.unwrap();
+        let done =
+            JobOutcome { state: JobState::Succeeded, result: Some(serde_json::json!({"file": "a"})), error: None };
+        store.finish_job(key, done).await.unwrap();
+        store
+            .run(move |c| {
+                c.execute("UPDATE jobs SET result = '{\"file\":' WHERE id = ?1", [key])?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+
+        let (_, read) = store.job(job.id).await.unwrap();
+        let listed = store.list_jobs(JobFilter::default(), PageRequest::first()).await.unwrap().items;
+        for job in [&read, &listed[0]] {
+            assert_eq!(job.state, JobState::Failed);
+            assert_eq!(job.result, None);
+            assert_eq!(job.error.as_deref(), Some(UNREADABLE_RESULT));
+        }
     }
 
     #[test]

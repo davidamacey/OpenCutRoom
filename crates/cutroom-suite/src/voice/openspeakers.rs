@@ -5,6 +5,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use cutroom_core::FailedPolls;
+use cutroom_core::id::safe_dotted_segment;
 use reqwest::{Method, RequestBuilder, StatusCode};
 use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
@@ -52,7 +53,7 @@ struct Model {
 
 impl Model {
     fn usable(&self) -> bool {
-        self.enabled && self.status != "offline" && safe_segment(&self.id)
+        self.enabled && self.status != "offline" && safe_dotted_segment(&self.id)
     }
 
     fn max_chars(&self) -> usize {
@@ -106,14 +107,6 @@ struct Job {
     status: String,
     #[serde(default)]
     error_message: Option<String>,
-}
-
-fn safe_segment(id: &str) -> bool {
-    !id.is_empty()
-        && id.len() <= 128
-        && id != "."
-        && id != ".."
-        && id.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
 }
 
 impl OpenSpeakers {
@@ -218,7 +211,7 @@ impl OpenSpeakers {
         };
         let submit = self.request(Method::POST, "/api/tts/generate", http::REQUEST).json(&body);
         let accepted: Accepted = http::json(SERVICE, submit).await?;
-        if !safe_segment(&accepted.job_id) {
+        if !safe_dotted_segment(&accepted.job_id) {
             return Err(VoiceError::upstream(SERVICE, "it sent an unreadable job id."));
         }
         let job = format!("/api/tts/jobs/{}", accepted.job_id);
@@ -258,6 +251,25 @@ impl OpenSpeakers {
                 _ => {}
             }
             tokio::time::sleep(self.poll).await;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Model;
+
+    #[test]
+    fn a_model_is_used_only_when_its_id_is_one_url_segment() {
+        let usable = |id: &str| {
+            let model = serde_json::json!({"id": id, "name": "n", "enabled": true, "status": "available"});
+            serde_json::from_value::<Model>(model).unwrap().usable()
+        };
+        for fine in ["kokoro", "qwen3-tts_1.7b", &"a".repeat(128)] {
+            assert!(usable(fine), "{fine}");
+        }
+        for bad in ["", ".", "..", ".hidden", "a/b", "a?b", &"a".repeat(129)] {
+            assert!(!usable(bad), "{bad}");
         }
     }
 }

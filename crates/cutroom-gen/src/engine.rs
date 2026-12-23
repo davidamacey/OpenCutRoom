@@ -3,6 +3,7 @@
 
 use std::{sync::Arc, time::Duration};
 
+use cutroom_core::id::safe_segment;
 use reqwest::{Client, Method, RequestBuilder, Response};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -59,8 +60,7 @@ pub struct MediaInfo {
 /// # Errors
 /// [`GenError::Invalid`] naming `what`.
 pub fn safe_id<'a>(id: &'a str, what: &str) -> Result<&'a str, GenError> {
-    let fine = !id.is_empty() && id.len() <= 128 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b));
-    fine.then_some(id).ok_or_else(|| GenError::Invalid(format!("That is not a usable {what} id.")))
+    safe_segment(id).then_some(id).ok_or_else(|| GenError::Invalid(format!("That is not a usable {what} id.")))
 }
 
 impl HttpEngine {
@@ -213,4 +213,19 @@ async fn read(mut response: Response, max: usize) -> Result<Vec<u8>, GenError> {
         body.extend_from_slice(&chunk);
     }
     Ok(body)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::safe_id;
+
+    #[test]
+    fn an_id_is_a_plain_segment_of_at_most_128() {
+        let fine = |value: &str| safe_id(value, "clip").is_ok();
+        assert!(fine("a-B_9"));
+        assert!(fine(&"a".repeat(128)));
+        for bad in ["", &"a".repeat(129), ".", "..", "a.b", "a/b", "é"] {
+            assert!(!fine(bad), "{bad}");
+        }
+    }
 }

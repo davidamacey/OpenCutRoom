@@ -11,6 +11,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::config::{Config, Secret};
+use crate::id::safe_dotted_segment;
 use crate::{Error, Result, Store};
 
 /// The stored settings, keys included. Never sent to the browser; see [`SettingsView`].
@@ -437,8 +438,7 @@ fn check_url(key: &str, value: &str) -> Result<()> {
 }
 
 fn check_slug(key: &str, value: &str) -> Result<()> {
-    let plain = value.len() <= 128 && value.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'));
-    if plain && !value.starts_with('.') {
+    if safe_dotted_segment(value) {
         Ok(())
     } else {
         Err(Error::Invalid(format!("{key} must be a library id (letters, digits, - _ .)")))
@@ -489,6 +489,13 @@ mod tests {
         assert!(bad(r#"{"films_dir": "/a/../b"}"#));
         assert!(!bad(r#"{"hearth_url": "https://h", "hearth_key": ""}"#));
         assert!(bad(r#"{"op_project": "../x"}"#));
+        let slug = |value: &str| !bad(&format!(r#"{{"op_project": "{value}"}}"#));
+        for fine in ["a.b_c-9", &"a".repeat(128)] {
+            assert!(slug(fine), "{fine}");
+        }
+        for refused in [".", "..", ".hidden", "a/b", "é", &"a".repeat(129)] {
+            assert!(!slug(refused), "{refused}");
+        }
         assert!(bad(r#"{"openspeakers_url": "speakers"}"#));
         assert!(!bad(r#"{"op_project": "family", "op_films_dir": "/library/films", "openspeakers_key": "k"}"#));
         assert!(!bad(r#"{"films_dir": "C:\\Users\\o\\Videos\\OpenCutRoom"}"#));

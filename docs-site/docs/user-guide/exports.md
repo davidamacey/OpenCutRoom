@@ -12,6 +12,8 @@ Choose **Compressed**, **High** or **Original quality**, then **Export film**. T
 
 In the web app the films folder is `films` inside your data folder. You can change it in **Settings**.
 
+An export that is stopped abruptly, for example by a restart, can leave an unfinished `.film-*.part` file in the films folder. When the next film export starts, it removes the ones that have not changed for an hour.
+
 ## Download a file
 
 The engine makes a file of the cut and you download it in the browser. Choose a **Preset**:
