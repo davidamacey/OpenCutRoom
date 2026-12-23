@@ -1,18 +1,19 @@
 //! A read-only client for the `OpenTranscribe` backend's voice context, with a service token (`media:read`).
 //!
-//! Bounded on every side: connect and request timeouts, no redirects (the token goes to one address only), a size
-//! cap on each answer, and a page bound on each list.
+//! Bounded on every side: connect and request timeouts, no redirects and no proxy (the token goes to one address
+//! only), a size cap on each answer, and a page bound on each list.
 
 use std::fmt;
 use std::time::Duration;
 
-use reqwest::{Client, StatusCode, Url, redirect};
+use reqwest::{Client, StatusCode, Url};
 use serde::de::DeserializeOwned;
 use uuid::Uuid;
 
 use super::CueError;
 use super::model::Read;
 use super::wire::{SegmentsPage, VoiceEventPage};
+use crate::net;
 
 const CONNECT: Duration = Duration::from_secs(5);
 const REQUEST: Duration = Duration::from_secs(30);
@@ -55,12 +56,7 @@ impl TranscribeBackend {
             let path = format!("{}/", base.path());
             base.set_path(&path);
         }
-        let http = Client::builder()
-            .connect_timeout(CONNECT)
-            .timeout(REQUEST)
-            .redirect(redirect::Policy::none())
-            .build()
-            .map_err(CueError::Transport)?;
+        let http = net::client_builder(CONNECT).timeout(REQUEST).build().map_err(CueError::Transport)?;
         Ok(Self { http, base, token: token.trim().to_owned() })
     }
 

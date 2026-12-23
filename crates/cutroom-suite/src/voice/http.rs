@@ -19,12 +19,7 @@ pub(super) const TRANSFER: Duration = Duration::from_secs(1800);
 const MAX_JSON: usize = 32 * 1024 * 1024;
 
 pub(super) fn client(service: &'static str) -> Result<Client, VoiceError> {
-    Client::builder()
-        .connect_timeout(CONNECT)
-        .redirect(reqwest::redirect::Policy::none())
-        .no_proxy()
-        .build()
-        .map_err(|e| VoiceError::transport(service, e))
+    crate::net::client_builder(CONNECT).build().map_err(|e| VoiceError::transport(service, e))
 }
 
 /// The base URL without a trailing slash; only `http` and `https` are taken.

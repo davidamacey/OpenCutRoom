@@ -11,6 +11,7 @@ pub mod cues;
 mod error;
 pub mod http;
 pub mod ingest;
+mod net;
 pub mod op;
 pub mod privacy;
 pub mod pull;

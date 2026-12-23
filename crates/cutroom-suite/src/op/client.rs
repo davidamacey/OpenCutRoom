@@ -5,11 +5,11 @@ use std::path::Path;
 use std::time::Duration;
 
 use reqwest::header::{AUTHORIZATION, CONTENT_LENGTH, CONTENT_TYPE, RETRY_AFTER};
-use reqwest::{Method, RequestBuilder, Response, StatusCode, Url, redirect};
+use reqwest::{Method, RequestBuilder, Response, StatusCode, Url};
 use serde::de::DeserializeOwned;
 use tokio::io::AsyncWriteExt;
 
-use crate::SuiteError;
+use crate::{SuiteError, net};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// Whole-call limit for JSON and thumbnails.
@@ -53,7 +53,7 @@ impl fmt::Debug for OpClient {
 }
 
 impl OpClient {
-    /// Build a client. Redirects are not followed, so the key never goes to another address.
+    /// Build a client. Redirects are not followed and no proxy is used, so the key never goes to another address.
     ///
     /// # Errors
     /// [`SuiteError::BadBaseUrl`] when the address is not an http(s) URL.
@@ -62,12 +62,8 @@ impl OpClient {
         if !matches!(base.scheme(), "http" | "https") || base.host_str().is_none() {
             return Err(SuiteError::BadBaseUrl);
         }
-        let http = reqwest::Client::builder()
-            .connect_timeout(CONNECT_TIMEOUT)
-            .read_timeout(READ_TIMEOUT)
-            .redirect(redirect::Policy::none())
-            .build()
-            .map_err(SuiteError::Transport)?;
+        let http =
+            net::client_builder(CONNECT_TIMEOUT).read_timeout(READ_TIMEOUT).build().map_err(SuiteError::Transport)?;
         let key = config.api_key.clone().filter(|key| !key.is_empty());
         Ok(Self { http, base, key })
     }
