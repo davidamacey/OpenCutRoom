@@ -2,7 +2,7 @@
 
 [tier.unit]
 description = "Pure unit tests: Rust #[test] in crates, Vitest in frontend and cutroom-mcp. No engine, no network."
-runs = "cargo test --workspace --locked; cd frontend && npx vitest run; cd cutroom-mcp && npx vitest run; engine/prepare_test.sh; docker/entrypoint_test.sh; tests/shell/test_*.sh (each)"
+runs = "cargo test --workspace --locked; cd frontend && npx vitest run; cd cutroom-mcp && npx vitest run; engine/prepare_test.sh; docker/entrypoint_test.sh; tests/shell/test_*.sh (each; test_version.sh and test_build_push.sh also have their own hook)"
 needs = []
 paths = ["frontend/src/**/*.test.ts", "frontend/src/lib/test/**", "crates/*/tests/**", "cutroom-mcp/src/**/*.test.ts", "engine/prepare_test.sh", "docker/entrypoint_test.sh", "tests/shell/**"]
 markers = []
@@ -14,4 +14,11 @@ description = "Playwright against a throwaway stack: every user journey, failing
 runs = "scripts/e2e.sh"
 needs = ["Docker", "frontend npm install", "Playwright Chromium (npx playwright install chromium)", "ffprobe (optional: MP4 length)", "a model key and Hearth for the live specs"]
 paths = ["frontend/e2e/**"]
+markers = []
+
+[tier.release]
+description = "The release round: the hooks of both stages, the builds, the image checks, the stack, e2e and a fresh install, on one pinned commit. Pending its first wave run."
+runs = "scripts/test/round.sh --expect-head <sha> (ROUND_DESKTOP=1 adds the desktop packages)"
+needs = ["docker", "trivy", "engine/prepare.sh run once", ".venv", "ports 5673, 5674 and 6673 free"]
+paths = ["scripts/test/**"]
 markers = []

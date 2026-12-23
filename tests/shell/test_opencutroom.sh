@@ -117,8 +117,20 @@ check "and keeps the data folder" yes "$([[ -d "$tmp/data" ]] && echo yes)"
 run -- clean
 check_contains "clean is limited to this instance" "label=com.docker.compose.project=opencutroom" "$calls"
 
+# push hands over to scripts/build-push.sh with its options; its release checks are stubbed here (test_build_push.sh).
+mkdir -p "$project/scripts/release"
+cp "$ROOT/scripts/build-push.sh" "$project/scripts/"
+printf '#!/bin/sh\n' | tee "$project/scripts/release/check_image_contents.sh" > "$project/scripts/release/trivy_gate.sh"
+printf '#!/bin/sh\n' > "$tmp/bin/trivy"
+chmod +x "$project/scripts/release/"*.sh "$tmp/bin/trivy"
+run -- push --no-push --version=1.2.3
+check "push succeeds" 0 "$status"
+check "push builds with the options given, and --no-push pushes nothing" \
+    "build --target runtime --tag davidamacey/opencutroom:1.2.3 --tag davidamacey/opencutroom:latest ." "$calls"
+
 run -- help
 check_contains "help lists the commands" "restore FILE" "$output"
+check_contains "and push" "push [options]" "$output"
 run -- bogus
 check "an unknown command fails" 1 "$status"
 finish

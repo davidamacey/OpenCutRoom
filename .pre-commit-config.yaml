@@ -263,6 +263,15 @@ repos:
         language: system
         pass_filenames: false
         files: ^(opencutroom\.sh|setup-opencutroom\.sh|scripts/common\.sh|tests/shell/.*\.sh|\.env\.example)$
+      # One release number in every manifest and lock file; the image is built, checked and pushed as intended.
+      - id: release-scripts-test
+        name: VERSION agrees everywhere, scripts/build-push.sh and the image contents check (fake docker)
+        entry: >-
+          bash -c 'for t in tests/shell/test_version.sh tests/shell/test_build_push.sh; do
+          "$t" > /dev/null || { "$t" | grep FAIL; exit 1; }; done'
+        language: system
+        pass_filenames: false
+        files: ^(VERSION|(crates/[^/]+/|apps/desktop/src-tauri/)?Cargo\.(toml|lock)|(frontend|cutroom-mcp|docs-site)/package(-lock)?\.json|scripts/(common|build-push)\.sh|scripts/release/[^/]*|tests/shell/(lib|test_version|test_build_push)\.sh)$
       # Every overlay resolves on top of the main file. Placeholder values only: .env is never read here.
       - id: compose-config
         name: docker compose config (each overlay)

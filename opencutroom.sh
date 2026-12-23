@@ -27,6 +27,7 @@ Usage: ./opencutroom.sh COMMAND
   health            The app's health; exit 1 when it is not healthy
   build [options]   Build the image from this checkout (docker compose build options)
   update            Pull the published image, or rebuild from this checkout, and restart
+  push [options]    Build the image, check and scan it, push it to Docker Hub (scripts/build-push.sh --help)
   backup            Stop, write backups/opencutroom_<time>.tar.gz of the data folder and a copy of .env, start again
   restore FILE      Replace the data folder's contents with a backup, then start
   shell             A shell in the app container
@@ -192,6 +193,7 @@ main() {
             docker compose build "$@"
             ;;
         update) update ;;
+        push) exec scripts/build-push.sh "$@" ;;
         backup) backup ;;
         restore) restore "$@" ;;
         shell)
