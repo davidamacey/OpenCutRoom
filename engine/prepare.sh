@@ -28,14 +28,21 @@ fetch() {
         curl -fsSL --max-time 300 "https://github.com/Forward-Future/scarlet/archive/$commit.tar.gz" \
             | tar -xz -C "$tree" --strip-components=1
     fi
+    local patch
     for patch in "$here"/patches/*.patch; do
         [[ -e "$patch" ]] || continue
-        git -C "$tree" apply --directory=. "$patch" 2> /dev/null || patch -d "$tree" -p1 < "$patch"
+        # A patch that does not apply whole stops the build: none is ever half applied.
+        (cd "$tree" && git apply -p1 --check "$patch") || {
+            echo "patch does not apply: $patch" >&2; exit 1
+        }
+        (cd "$tree" && git apply -p1 "$patch")
     done
-    echo "$tag $commit" > "$tree/.pinned"
+    echo "$stamp" > "$tree/.pinned"
 }
 
-if [[ ! -f "$tree/.pinned" || "$(cat "$tree/.pinned")" != "$tag $commit" ]]; then
+# The stamp names the tag, the commit and every patch's content, so adding or changing a patch rebuilds the tree.
+stamp="$tag $commit $(cat "$here"/patches/*.patch 2> /dev/null | sha256sum | cut -c1-16)"
+if [[ ! -f "$tree/.pinned" || "$(cat "$tree/.pinned")" != "$stamp" ]]; then
     fetch
 fi
 [[ $fetch_only == 1 ]] && {
