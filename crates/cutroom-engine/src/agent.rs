@@ -188,12 +188,21 @@ async fn supervise(
     status.send_replace(AgentStatus::Stopped);
 }
 
-fn command(launch: &AgentLaunch, server: &str, env: &[(String, String)]) -> Command {
+/// Whether a run of the host CLI loads the stdin watcher ([`AgentLaunch::exit_on_eof`]).
+#[derive(Clone, Copy)]
+enum Watch {
+    /// The long-lived `start`, whose stdin cutroom holds open.
+    Stdin,
+    /// A one-off command such as `connect`: it gets no stdin, so the watcher would end it before it does its work.
+    None,
+}
+
+fn command(launch: &AgentLaunch, server: &str, env: &[(String, String)], watch: Watch) -> Command {
     let mut cmd = Command::new(&launch.node);
     for name in &launch.env_remove {
         cmd.env_remove(name);
     }
-    if let Some(preload) = &launch.exit_on_eof {
+    if let (Watch::Stdin, Some(preload)) = (watch, &launch.exit_on_eof) {
         cmd.arg("--require").arg(preload);
     }
     process::isolate(&mut cmd);
@@ -214,7 +223,7 @@ fn command(launch: &AgentLaunch, server: &str, env: &[(String, String)]) -> Comm
 
 async fn connect(launch: &AgentLaunch, server: &str, env: &[(String, String)]) -> Result<(), String> {
     tokio::fs::create_dir_all(&launch.home).await.map_err(|e| format!("{}: {e}", launch.home.display()))?;
-    let mut cmd = command(launch, server, env);
+    let mut cmd = command(launch, server, env, Watch::None);
     cmd.args(["connect", "--server", server, "--token-file"]).arg(&launch.token_file).args(["--name", "server"]);
     let mut child = cmd.spawn().map_err(|e| format!("could not start the assistant host: {e}"))?;
     if let Some(out) = child.stdout.take() {
@@ -246,7 +255,7 @@ async fn run_once(
     if let Err(reason) = connect(launch, server, env).await {
         return RunEnd::Failed(reason);
     }
-    let mut cmd = command(launch, server, env);
+    let mut cmd = command(launch, server, env, Watch::Stdin);
     cmd.arg("start").stdin(Stdio::piped());
     let mut child = match cmd.spawn() {
         Ok(child) => child,
@@ -307,6 +316,49 @@ if [ "$1" = start ]; then exec sleep 30; fi
             .lines()
             .map(|l| l.trim_end().to_owned())
             .collect()
+    }
+
+    /// Records each whole command line (the preload included), so a test can see which runs load it.
+    const RECORDING_NODE: &str = r#"#!/bin/sh
+echo "$*" >> "$SCARLET_HOME/argv"
+for arg; do [ "$arg" = start ] && exec sleep 30; done
+exit 0
+"#;
+
+    #[tokio::test]
+    async fn only_the_long_lived_host_loads_the_stdin_watcher() {
+        // `connect` runs with no stdin; with the watcher loaded it would end at once, report success and save nothing.
+        let dir = tempfile::tempdir().unwrap();
+        let node = dir.path().join("node");
+        cutroom_core::fixtures::write_program(&node, RECORDING_NODE).unwrap();
+        let home = dir.path().join("home");
+        let launch = AgentLaunch {
+            node,
+            cli: "cli.js".into(),
+            work_dir: dir.path().to_path_buf(),
+            home: home.clone(),
+            token_file: dir.path().join("access-token"),
+            mcp_cli: None,
+            env_remove: Vec::new(),
+            exit_on_eof: Some(dir.path().join("watch-stdin.cjs")),
+        };
+        let (engine_tx, engine_rx) = watch::channel(EngineStatus::Starting);
+        let shutdown = CancellationToken::new();
+        let (_agent, task) = spawn(launch, EngineHandle::from_receiver(engine_rx), Vec::new(), shutdown.clone());
+        engine_tx.send_replace(ready(4000));
+        let mut lines = Vec::new();
+        for _ in 0..300 {
+            let text = std::fs::read_to_string(home.join("argv")).unwrap_or_default();
+            lines = text.lines().map(str::to_owned).collect();
+            if lines.len() >= 2 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        shutdown.cancel();
+        task.await.unwrap();
+        assert!(lines[0].contains(" connect ") && !lines[0].contains("--require"), "{lines:?}");
+        assert!(lines[1].ends_with(" start") && lines[1].starts_with("--require "), "{lines:?}");
     }
 
     #[tokio::test]
