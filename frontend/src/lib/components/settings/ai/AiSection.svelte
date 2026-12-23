@@ -6,7 +6,7 @@
   import { onMount } from 'svelte';
   import ErrorState from '#lib/components/ui/ErrorState.svelte';
   import Skeleton from '#lib/components/ui/Skeleton.svelte';
-  import { errorText } from '../api.js';
+  import { errorMessage } from '#lib/api/http.js';
   import ClaudeCard from './ClaudeCard.svelte';
   import ClisCard from './ClisCard.svelte';
   import DefaultModelCard from './DefaultModelCard.svelte';
@@ -36,7 +36,7 @@
     try {
       view = await aiApi.assistant(refresh);
     } catch (err) {
-      loadError = errorText(err);
+      loadError = errorMessage(err);
     } finally {
       refreshing = false;
     }
@@ -54,7 +54,7 @@
         reachable: false,
         signed_in: null,
         models: [],
-        message: errorText(err),
+        message: errorMessage(err),
       };
     } finally {
       testing[provider] = false;

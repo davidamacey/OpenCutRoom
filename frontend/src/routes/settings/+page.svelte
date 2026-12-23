@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { errorMessage } from '#lib/api/http.js';
   import AboutCard from '#lib/components/settings/AboutCard.svelte';
   import AiSection from '#lib/components/settings/ai/AiSection.svelte';
   import CuesCard from '#lib/components/settings/CuesCard.svelte';
@@ -6,12 +7,7 @@
   import GenModels from '#lib/components/settings/GenModels.svelte';
   import SuiteCard from '#lib/components/settings/SuiteCard.svelte';
   import ToolKeysCard from '#lib/components/settings/ToolKeysCard.svelte';
-  import {
-    errorText,
-    settingsApi,
-    type Settings,
-    type Status,
-  } from '#lib/components/settings/api.js';
+  import { settingsApi, type Settings, type Status } from '#lib/components/settings/api.js';
   import { SUITE_SERVICES } from '#lib/components/settings/forms.js';
   import ErrorState from '#lib/components/ui/ErrorState.svelte';
   import PageHeader from '#lib/components/ui/PageHeader.svelte';
@@ -30,7 +26,7 @@
     settingsApi
       .settings()
       .then((value) => (settings = value))
-      .catch((err: unknown) => (settingsError = errorText(err)));
+      .catch((err: unknown) => (settingsError = errorMessage(err)));
   }
   function loadStatus() {
     settingsApi

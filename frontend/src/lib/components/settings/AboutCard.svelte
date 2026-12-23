@@ -3,6 +3,7 @@
   every third-party licence the build ships. Each file opens here as text.
 -->
 <script lang="ts">
+  import { errorMessage } from '#lib/api/http.js';
   import Modal from '#lib/components/Modal.svelte';
   import ErrorState from '#lib/components/ui/ErrorState.svelte';
   import Icon from '#lib/components/ui/Icon.svelte';
@@ -26,7 +27,7 @@
     error = '';
     loadLicences()
       .then((value) => (licences = value))
-      .catch((err: unknown) => (error = err instanceof Error ? err.message : String(err)));
+      .catch((err: unknown) => (error = errorMessage(err)));
   }
 
   async function show(file: string) {
@@ -36,8 +37,7 @@
       const text = await readLicence(licences, file);
       if (open?.file === file) open = { file, text, error: '' };
     } catch (err) {
-      if (open?.file === file)
-        open = { file, text: null, error: err instanceof Error ? err.message : String(err) };
+      if (open?.file === file) open = { file, text: null, error: errorMessage(err) };
     }
   }
 

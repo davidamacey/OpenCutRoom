@@ -1,6 +1,6 @@
 <script lang="ts">
   import { page } from '$app/state';
-  import { logout, type AuthSession } from '#lib/api/http.js';
+  import { errorMessage, logout, type AuthSession } from '#lib/api/http.js';
   import { currentEntry, NAV } from '#lib/navEntries.js';
   import { toast } from '#lib/stores/toast.svelte.js';
   import Icon from '../ui/Icon.svelte';
@@ -17,7 +17,7 @@
     try {
       await logout();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'Could not sign out.');
+      toast.error(errorMessage(e));
       signingOut = false;
     }
   }

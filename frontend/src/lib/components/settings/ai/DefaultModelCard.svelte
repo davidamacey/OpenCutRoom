@@ -4,7 +4,7 @@
 -->
 <script lang="ts">
   import { toast } from '#lib/stores/toast.svelte.js';
-  import { errorText } from '../api.js';
+  import { errorMessage } from '#lib/api/http.js';
   import { aiApi, type AssistantView, type ProviderCheck, type ProviderId } from './api.js';
   import { choiceKey, defaultReasonText, parseChoiceKey } from './forms.js';
   import { agentLabel, choiceLabel } from './labels.js';
@@ -59,7 +59,7 @@
       onchange(await aiApi.save({ default_model: parseChoiceKey(key) }));
       toast.success('Default model saved');
     } catch (err) {
-      error = errorText(err);
+      error = errorMessage(err);
     } finally {
       busy = false;
     }

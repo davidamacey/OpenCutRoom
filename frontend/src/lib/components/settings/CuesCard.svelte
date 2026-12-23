@@ -3,9 +3,10 @@
   engine), read with a service token that has media:read. Emotion is a guess about a person and has its own switch.
 -->
 <script lang="ts">
+  import { errorMessage } from '#lib/api/http.js';
   import { untrack } from 'svelte';
   import { toast } from '#lib/stores/toast.svelte.js';
-  import { errorText, settingsApi, type Settings } from './api.js';
+  import { settingsApi, type Settings } from './api.js';
   import { cuesDraft, cuesPatch, urlError } from './forms.js';
 
   let { settings, onsaved }: { settings: Settings; onsaved: (settings: Settings) => void } =
@@ -31,7 +32,7 @@
       onsaved(next);
       toast.success('Cues saved');
     } catch (err) {
-      error = errorText(err);
+      error = errorMessage(err);
     } finally {
       busy = false;
     }

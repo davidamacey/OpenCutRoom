@@ -1,12 +1,11 @@
 // The generation queue of one project: submit, follow while anything is running, cancel and retry.
+import { errorMessage } from '#lib/api/http.js';
 import { toast } from '#lib/stores/toast.svelte.js';
 import { cancelJob, generate, listJobs } from './api.js';
 import { finished, generationJobs, isActive, readRequests, remember } from './jobs.js';
 import type { GenRequest, Job } from './types.js';
 
 const POLL_MS = 2000;
-
-const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 export class GenQueue {
   jobs = $state.raw<Job[]>([]);
@@ -49,7 +48,7 @@ export class GenQueue {
       this.jobs = next;
       this.error = null;
     } catch (e) {
-      this.error = message(e);
+      this.error = errorMessage(e);
     }
     if (!this.#stopped && (this.error !== null || this.jobs.some(isActive))) {
       clearTimeout(this.#timer);
@@ -67,7 +66,7 @@ export class GenQueue {
       void this.refresh();
       return true;
     } catch (e) {
-      toast.error(message(e));
+      toast.error(errorMessage(e));
       return false;
     }
   }
@@ -76,7 +75,7 @@ export class GenQueue {
     try {
       await cancelJob(jobId);
     } catch (e) {
-      toast.error(message(e));
+      toast.error(errorMessage(e));
     }
     await this.refresh();
   }

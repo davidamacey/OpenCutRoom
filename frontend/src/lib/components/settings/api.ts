@@ -41,15 +41,6 @@ export interface Status {
   suite?: Partial<Record<SuiteId, ServiceStatus>>;
 }
 
-export interface GenModel {
-  id: string;
-  name?: string;
-  kind?: string;
-  state?: string;
-  available?: boolean;
-  reason?: string | null;
-}
-
 const TIMEOUT_MS = 20_000;
 
 /** One call to cutroom's `/api`: JSON in and out, a deadline, and the server's error message on failure. */
@@ -74,7 +65,4 @@ export const settingsApi = {
   saveSettings: (patch: SettingsPatch) => request<Settings>('PATCH', '/settings', patch),
   /** Test a suite connection with the typed values, else what is saved. */
   check: (body: SuiteCheckRequest) => request<ServiceCheck>('POST', '/settings/check', body),
-  genModels: () => request<{ items: GenModel[] }>('GET', '/gen/models').then((r) => r.items),
 };
-
-export const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));

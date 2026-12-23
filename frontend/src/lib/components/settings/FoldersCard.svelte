@@ -1,8 +1,9 @@
 <!-- Where films are written, and how server paths are rewritten for Final Cut on the Mac. -->
 <script lang="ts">
+  import { errorMessage } from '#lib/api/http.js';
   import { untrack } from 'svelte';
   import { toast } from '#lib/stores/toast.svelte.js';
-  import { errorText, settingsApi, type Settings } from './api.js';
+  import { settingsApi, type Settings } from './api.js';
   import { filmsError, folderDraft, folderError, folderPatch } from './forms.js';
 
   let { settings, onsaved }: { settings: Settings; onsaved: (settings: Settings) => void } =
@@ -30,7 +31,7 @@
       onsaved(next);
       toast.success('Folders saved');
     } catch (err) {
-      error = errorText(err);
+      error = errorMessage(err);
     } finally {
       busy = false;
     }

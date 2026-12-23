@@ -7,8 +7,9 @@
   import Skeleton from '#lib/components/ui/Skeleton.svelte';
   import Tabs from '#lib/components/ui/Tabs.svelte';
   import { plural } from '#lib/format.js';
+  import { ApiError, errorMessage } from '#lib/api/http.js';
   import { engineError } from '#lib/engine/client.js';
-  import { suite, SuiteApiError } from '#lib/suite/api.js';
+  import { suite } from '#lib/suite/api.js';
   import { createFromLibrary } from '#lib/suite/create.js';
   import { pullRequest } from '#lib/suite/pick.js';
   import type { Item, Library, Memory } from '#lib/suite/types.js';
@@ -27,7 +28,7 @@
 
   let libraries = $state<Library[] | null>(null);
   let library = $state('');
-  let failure = $state<SuiteApiError | null>(null);
+  let failure = $state<ApiError | null>(null);
   let tab = $state('albums');
   const picked = new SvelteMap<string, Item>();
   let memory = $state<Memory | null>(null);
@@ -47,8 +48,7 @@
       libraries = (await suite.libraries()).items;
       library = libraries[0]?.id ?? '';
     } catch (error) {
-      failure =
-        error instanceof SuiteApiError ? error : new SuiteApiError('unknown', String(error));
+      failure = error instanceof ApiError ? error : new ApiError(0, 'unknown', errorMessage(error));
     }
   }
 

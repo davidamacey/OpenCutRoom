@@ -2,7 +2,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { toast } from '#lib/stores/toast.svelte.js';
-  import { errorText } from '../api.js';
+  import { errorMessage } from '#lib/api/http.js';
   import { TypedTest } from '../typedTest.svelte.js';
   import { urlError } from '../forms.js';
   import CheckLine from './CheckLine.svelte';
@@ -73,7 +73,7 @@
       toast.success(`${spec.title} saved. The assistant restarted.`);
       if (configured(next, spec.id)) ontest();
     } catch (err) {
-      error = errorText(err);
+      error = errorMessage(err);
     } finally {
       busy = false;
     }

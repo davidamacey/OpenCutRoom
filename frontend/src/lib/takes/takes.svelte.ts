@@ -1,4 +1,5 @@
 // The takes of one clip, newest first, and putting one on the timeline.
+import { errorMessage } from '#lib/api/http.js';
 import { engineEvents } from '#lib/engine/events.svelte.js';
 import { listTakes, useTake } from '#lib/gen/api.js';
 import type { TakeView } from '#lib/gen/types.js';
@@ -6,8 +7,6 @@ import { toast } from '#lib/stores/toast.svelte.js';
 
 /** A job records its take just after the engine announces the imported file. */
 const SETTLE_MS = 1500;
-
-const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 export class ClipTakes {
   items = $state.raw<TakeView[]>([]);
@@ -43,7 +42,7 @@ export class ClipTakes {
       this.nextCursor = page.next_cursor;
       this.error = null;
     } catch (e) {
-      this.error = message(e);
+      this.error = errorMessage(e);
     }
   }
 
@@ -54,7 +53,7 @@ export class ClipTakes {
       this.items = [...this.items, ...page.items];
       this.nextCursor = page.next_cursor;
     } catch (e) {
-      this.error = message(e);
+      this.error = errorMessage(e);
     }
   }
 
@@ -65,7 +64,7 @@ export class ClipTakes {
       if (change_id) toast.success('Take put in the cut; review the change.');
       await this.refresh();
     } catch (e) {
-      toast.error(message(e));
+      toast.error(errorMessage(e));
     }
     this.busy = null;
   }

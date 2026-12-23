@@ -3,6 +3,7 @@
   Each proposes a change to review. Unavailable actions say why.
 -->
 <script lang="ts">
+  import { errorMessage } from '#lib/api/http.js';
   import { onDestroy, onMount } from 'svelte';
   import { editorSession, type EditorSession } from '#lib/editor/session.svelte.js';
   import { capabilities, startClean, startSeparate, type Capabilities } from '#lib/api/voice.js';
@@ -29,7 +30,7 @@
     try {
       can = await capabilities();
     } catch (e) {
-      loadError = e instanceof Error ? e.message : String(e);
+      loadError = errorMessage(e);
     }
   }
 
