@@ -1,6 +1,7 @@
 <!--
   The editor of one project: media on the left, the player and the review in the middle, the assistant, the
-  transcript and quick edits on the right, the timeline below. The page makes a fresh one per project.
+  transcript, quick edits and the clip inspector on the right, the mixes bar and the timeline below. The page makes
+  a fresh one per project.
 -->
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
@@ -11,6 +12,8 @@
   import ReviewList from '#lib/components/review/ReviewList.svelte';
   import Timeline from '#lib/components/timeline/Timeline.svelte';
   import TranscriptPanel from '#lib/components/transcript/TranscriptPanel.svelte';
+  import ClipInspector from '#lib/components/inspector/ClipInspector.svelte';
+  import MixesBar from '#lib/components/mixes/MixesBar.svelte';
   import ErrorState from '#lib/components/ui/ErrorState.svelte';
   import Icon from '#lib/components/ui/Icon.svelte';
   import Tabs from '#lib/components/ui/Tabs.svelte';
@@ -26,6 +29,7 @@
     { id: 'chat', label: 'Assistant' },
     { id: 'transcript', label: 'Transcript' },
     { id: 'quick', label: 'Quick edits' },
+    { id: 'clip', label: 'Clip' },
   ];
   let side = $state('chat');
 
@@ -89,11 +93,13 @@
           <div class="h-full" hidden={side !== 'chat'}><ChatPanel /></div>
           <div class="h-full" hidden={side !== 'transcript'}><TranscriptPanel /></div>
           <div class="h-full" hidden={side !== 'quick'}><QuickActions /></div>
+          <div class="h-full" hidden={side !== 'clip'}><ClipInspector /></div>
         </div>
       </div>
       <div
         class="order-2 min-h-56 min-w-0 overflow-auto border-t border-line lg:order-none lg:col-span-3 lg:min-h-0"
       >
+        <MixesBar />
         <Timeline />
       </div>
     </div>
