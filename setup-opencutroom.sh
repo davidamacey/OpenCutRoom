@@ -298,7 +298,14 @@ setup_folders() {
     else
         log_success "Data folder: $data"
     fi
-    [[ -d "$media" ]] || mkdir -p "$media"
+    # Only the default folder is made. Any other that is missing may be a drive that is not mounted: an empty folder in
+    # its place would pass Compose's create_host_path: false.
+    if [[ ! -d "$media" ]]; then
+        case "$media" in
+            "$PWD/media" | ./media | media) mkdir -p "$media" ;;
+            *) die "the footage folder $media does not exist: mount or make it, or change CUTROOM_MEDIA_DIR in .env" ;;
+        esac
+    fi
     log_success "Footage folder: $media (mounted read-only)"
 }
 

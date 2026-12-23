@@ -85,6 +85,7 @@ check "--new-password replaces it" yes \
 
 # Settings from the environment, and a password from a file.
 rm -rf "$env_file" "$project/data"
+mkdir "$tmp/footage"
 setup NO_GPU=1 CUTROOM_DATA_DIR="$tmp/appdata" CUTROOM_MEDIA_DIR="$tmp/footage" CUTROOM_BIND_ADDR=0.0.0.0 \
     CUTROOM_PASSWORD_FILE=/data/secrets/password -- --env-only
 check "the data folder from the environment" "$tmp/appdata" "$(get_env_value CUTROOM_DATA_DIR "$env_file")"
@@ -125,6 +126,20 @@ named="$(grep 'from your environment' <<< "$output" || true)"
 check_contains "the set one" "CUTROOM_PORT" "$named"
 check_contains "and the commented-out one" "ANTHROPIC_API_KEY" "$named"
 check "without their values" "" "$(grep -E 'not-a-real-key|6001' <<< "$named" || true)"
+
+# A footage folder the user names must exist: making it would hide an unmounted drive behind an empty folder.
+rm -f "$env_file"
+setup NO_GPU=1 CUTROOM_MEDIA_DIR="$tmp/unmounted/footage" -- --env-only
+check "a named footage folder that is missing fails setup" 1 "$status"
+check "and is not made" no "$([[ -e "$tmp/unmounted" ]] && echo yes || echo no)"
+check_contains "and is named" "$tmp/unmounted/footage" "$output"
+setup NO_GPU=1 -- --env-only
+check "as is one that .env already names" 1 "$status"
+check "and it is still not made" no "$([[ -e "$tmp/unmounted" ]] && echo yes || echo no)"
+rm -rf "$env_file" "${project:?}/media"
+setup NO_GPU=1 CUTROOM_MEDIA_DIR=./media -- --env-only
+check "the default folder, also written ./media, is made" yes \
+    "$([[ "$status" == 0 && -d "$project/media" ]] && echo yes)"
 
 # The modes.
 setup NO_GPU=1 -- --env-only --dev
