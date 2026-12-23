@@ -27,8 +27,9 @@ The **Quick edits** tab has the common ones as buttons, with options such as len
 
 ## Review every change
 
-Nothing the assistant does is final. Changes are listed under **Needs review**, **Working** and **Done**. Edits you
-make by hand are not listed there; [undo](timeline-and-transcript.md#timeline) takes them back.
+Nothing the assistant does is final. Changes are listed in the **Review** tab on the right, which shows how many wait
+for you, under **Needs review**, **Working** and **Done**. Edits you make by hand are not listed there;
+[undo](timeline-and-transcript.md#timeline) takes them back.
 
 - **Before** and **After** play the same stretch with and without the change.
 - **Keep** accepts it.

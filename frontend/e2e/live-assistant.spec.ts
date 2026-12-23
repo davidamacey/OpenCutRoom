@@ -1,4 +1,5 @@
 /** With a real model (E2E_ASSISTANT=1): a request makes a change that is reviewed, kept or taken back. */
+import { openReview } from './support/editor';
 import { expect, test } from './support/test';
 
 const ANSWER_MS = 5 * 60_000;
@@ -17,8 +18,10 @@ test('a request makes a change to review, which Keep saves and Reject takes back
   if (await cheap.count()) await model.selectOption((await cheap.getAttribute('value')) ?? '');
 
   const ask = async (request: string) => {
+    await page.getByRole('tab', { name: 'Assistant', exact: true }).click();
     await assistant.getByRole('combobox', { name: /^(Describe an edit|Reply)/ }).fill(request);
     await assistant.getByRole('button', { name: 'Send' }).click();
+    await openReview(page);
     await review.getByRole('tab', { name: /Needs review/ }).click();
     await expect(review.getByRole('button', { name: 'Keep' })).toBeVisible({ timeout: ANSWER_MS });
   };

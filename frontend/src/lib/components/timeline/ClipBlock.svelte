@@ -68,6 +68,12 @@
   function onpointerdown(e: PointerEvent) {
     if (e.button !== 0) return;
     e.preventDefault();
+    if (controller.tool === 'blade') {
+      const left = (e.currentTarget as HTMLElement).getBoundingClientRect().left;
+      const x = clip.timelineIn * controller.pps + e.clientX - left;
+      void controller.bladeAt(clip.id, x, e.altKey);
+      return;
+    }
     const edge = e.target instanceof HTMLElement ? e.target.dataset.edge : undefined;
     const left = (e.currentTarget as HTMLElement).getBoundingClientRect().left;
     pressed = edge
@@ -116,6 +122,7 @@
     selected && 'ring-2 ring-accent',
     !clip.enabled && 'opacity-40',
     locked && 'cursor-not-allowed saturate-50',
+    controller.tool === 'blade' && !locked && 'cursor-crosshair',
   ]}
   style:left="{clip.timelineIn * controller.pps}px"
   style:width="{Math.max(2, clipDuration(clip) * controller.pps)}px"
@@ -177,7 +184,7 @@
       style:left="{time * controller.pps}px"
     ></span>
   {/each}
-  {#if !locked}
+  {#if !locked && controller.tool !== 'blade'}
     <span data-edge="head" class="absolute inset-y-0 left-0 w-1.5 cursor-ew-resize hover:bg-accent"
     ></span>
     <span data-edge="tail" class="absolute inset-y-0 right-0 w-1.5 cursor-ew-resize hover:bg-accent"

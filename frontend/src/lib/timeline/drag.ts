@@ -11,7 +11,8 @@ import { apartFrom } from './linked';
 import { snapClipMove, snapToEdge } from './snap';
 import { rippleTrimOps, rollOps, slideOps, slipOps, trimOps, type EditContext } from './trim';
 
-export type Tool = 'select' | 'ripple' | 'roll' | 'slip' | 'slide';
+/** The blade cuts where it is clicked; the others drag. */
+export type Tool = 'select' | 'blade' | 'ripple' | 'roll' | 'slip' | 'slide';
 /** Where on the clip the drag began. */
 export type Zone = 'head' | 'body' | 'tail';
 

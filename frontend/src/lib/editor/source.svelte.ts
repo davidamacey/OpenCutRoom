@@ -4,6 +4,18 @@
 import { SvelteMap } from 'svelte/reactivity';
 import type { SourceMarks } from '#lib/timeline/placement.js';
 
+/**
+ * Whether the transport keys and marks act on the source monitor: it is open, and it is not beside the programme with
+ * the focus elsewhere.
+ */
+export function sourceHasKeys(session: {
+  sourceMediaId?: string | null;
+  sideBySide?: boolean;
+  sourceFocused?: boolean;
+}): boolean {
+  return !!session.sourceMediaId && (!session.sideBySide || !!session.sourceFocused);
+}
+
 export class SourceMonitorState {
   /** Seconds into the file shown in the source monitor. */
   time = $state(0);
@@ -37,8 +49,13 @@ export class SourceMonitorState {
 
   /** Shows `time` once the monitor is ready, and marks `time` to `end` on the file when there is an end. */
   cue(mediaId: string, time: number, end: number | null): void {
-    if (end !== null && end > time) this.#marks.set(mediaId, { in: time, out: end });
+    if (end !== null && end > time) this.mark(mediaId, time, end);
     this.#cued = Math.max(0, time);
+  }
+
+  /** Set both marks on a file. */
+  mark(mediaId: string, start: number, end: number): void {
+    this.#marks.set(mediaId, { in: start, out: end });
   }
 
   marksOf(mediaId: string): SourceMarks {

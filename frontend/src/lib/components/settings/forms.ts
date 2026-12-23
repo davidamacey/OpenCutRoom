@@ -46,6 +46,36 @@ export function typedSuiteValues(
   return { ...(url !== undefined && { url }), ...(key !== undefined && { key }) };
 }
 
+export interface CuesDraft {
+  enabled: boolean;
+  emotion: boolean;
+  url: string;
+  /** A new token; empty leaves the saved one. */
+  token: string;
+  removeToken: boolean;
+}
+
+export const cuesDraft = (settings: Settings): CuesDraft => ({
+  enabled: settings.cues_enabled,
+  emotion: settings.cues_emotion,
+  url: settings.transcribe_backend_url ?? '',
+  token: '',
+  removeToken: false,
+});
+
+/** Only what changed, so the saved token is never overwritten by an empty field. */
+export function cuesPatch(settings: Settings, draft: CuesDraft): SettingsPatch {
+  const patch: SettingsPatch = {};
+  if (draft.enabled !== settings.cues_enabled) patch.cues_enabled = draft.enabled;
+  if (draft.emotion !== settings.cues_emotion) patch.cues_emotion = draft.emotion;
+  const url = draft.url.trim();
+  if (url !== (settings.transcribe_backend_url ?? '')) patch.transcribe_backend_url = url;
+  const token = draft.token.trim();
+  if (draft.removeToken) patch.transcribe_backend_token = '';
+  else if (token) patch.transcribe_backend_token = token;
+  return patch;
+}
+
 export interface FolderDraft {
   films_dir: string;
   fcp_path_from: string;

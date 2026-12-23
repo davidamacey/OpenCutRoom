@@ -1,0 +1,33 @@
+FFmpeg (ffmpeg and ffprobe) in the macOS and Windows packages
+==============================================================
+
+The macOS and Windows packages carry ffmpeg and ffprobe 9.0.2, unchanged, as Scarlet's fetch script
+(apps/desktop/scripts/fetch-ffmpeg.mjs at the pinned tag) downloads them and checks their SHA-256 sums. The Linux
+packages use the distribution's ffmpeg and carry none.
+
+FFmpeg is free software: https://ffmpeg.org/legal.html. These builds enable GPL parts and are licensed under the GNU
+General Public License version 3 (GPL-3.0-or-later), in full in GPL-3.0.txt beside this file. They are separate
+programs that OpenCutRoom runs; they are not linked into it.
+
+macOS: static builds by Martin Riedl, https://ffmpeg.martin-riedl.de
+  arm64   build 1789931890_9.0.2 (ffmpeg.zip sha256 c8ed4c4e6978a03c485edbfe4e0a5dc2380f8a30bba5150531b31b094492d924)
+  x86_64  build 1789931006_9.0.2 (ffmpeg.zip sha256 7c6b4125b191cbf773832dc51f424cf2b6bb7da43007d1e066f95909e47cacd4)
+  Configured with --enable-gpl --enable-version3 and these libraries: libxml2, OpenSSL, FreeType, Fontconfig,
+  HarfBuzz, libbluray, Snappy, SRT, VMAF, libass, libklvanc, zimg, ZVBI, libaom, dav1d, OpenH264, OpenJPEG, rav1e,
+  SVT-AV1, libvpx, VVenC, libwebp, x264, x265, LAME, Opus, Vorbis, Theora. `ffmpeg -version` prints the full list.
+  The build scripts, which name each library's source and version: https://git.martin-riedl.de/ffmpeg/build-script
+
+Windows: the "essentials" static build by Gyan Doshi, https://www.gyan.dev/ffmpeg/builds/
+  ffmpeg-9.0.2-essentials_build.zip (sha256 60f467265b1e312373dbcd92200c2618a74850f98d3d078e94296bb3fa2047ba)
+  Its README names the FFmpeg source commit (https://github.com/FFmpeg/FFmpeg/commit/946fcce07b), the build
+  configuration and every library built in.
+
+FFmpeg 9.0.2 source: https://ffmpeg.org/releases/ffmpeg-9.0.2.tar.xz
+
+Written offer of the source
+---------------------------
+For at least three years after the last time we distribute a package that contains these programs, anyone who has
+the package may have the complete corresponding source code of the ffmpeg and ffprobe programs in it (FFmpeg and every
+library built into them, with the scripts that build them), at no charge beyond the cost of the medium if one is
+asked for. Ask through the issue tracker of OpenCutRoom's repository, https://github.com/davidamacey/OpenCutRoom/issues,
+naming the package and version you have.

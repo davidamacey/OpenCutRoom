@@ -1,6 +1,6 @@
 <!-- Time labels; pressing or dragging on it moves the playhead. -->
 <script lang="ts">
-  import { clock, formatTimecode } from '@scarlet/timeline';
+  import { timecode } from '#lib/player/timecode.js';
   import type { TimelineController } from '#lib/timeline/controller.svelte.js';
   import { rulerStep, ticks } from '#lib/timeline/view.js';
 
@@ -22,7 +22,7 @@
   aria-valuemin={0}
   aria-valuemax={controller.duration}
   aria-valuenow={session.playhead}
-  aria-valuetext={formatTimecode(session.playhead, controller.fps)}
+  aria-valuetext={timecode(session.playhead, controller.fps)}
   class="relative h-6 cursor-pointer touch-none border-b bg-surface-2 select-none"
   onpointerdown={(e) => {
     e.preventDefault();
@@ -44,7 +44,7 @@
       class="pointer-events-none absolute inset-y-0 border-l border-line-strong pl-1 font-mono text-caption text-fg-3"
       style:left="{mark * controller.pps}px"
     >
-      {step < 1 ? formatTimecode(mark, controller.fps) : clock(mark)}
+      {timecode(mark, controller.fps)}
     </span>
   {/each}
 </div>

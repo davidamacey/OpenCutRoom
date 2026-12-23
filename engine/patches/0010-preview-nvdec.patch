@@ -1,0 +1,157 @@
+Scarlet fixes from lane preview-nvdec (branch ocr/preview-nvdec), merged into opencutroom/fixes at a6c3571b5.
+Commits:
+  2a5c0a7c3 feat(render): decode other preview clips with NVDEC, frames back in memory
+  904ff359a feat(render): downscale colour-graded preview clips on the GPU
+---
+diff --git a/changelog/2026-12-23-colour-graded-previews-on-nvidia.md b/changelog/2026-12-23-colour-graded-previews-on-nvidia.md
+new file mode 100644
+index 000000000..23eaf6054
+--- /dev/null
++++ b/changelog/2026-12-23-colour-graded-previews-on-nvidia.md
+@@ -0,0 +1,3 @@
++## December 23, 2026
++
++- On a computer with an NVIDIA graphics card, previews of a clip with a colour effect (saturation, a grade, a look) are now decoded and shrunk on the graphics card, as clips without one were, instead of keeping the processor busy.
+diff --git a/changelog/2026-12-23-nvidia-decodes-every-preview-clip.md b/changelog/2026-12-23-nvidia-decodes-every-preview-clip.md
+new file mode 100644
+index 000000000..36b759d84
+--- /dev/null
++++ b/changelog/2026-12-23-nvidia-decodes-every-preview-clip.md
+@@ -0,0 +1,3 @@
++## December 23, 2026
++
++- On a computer with an NVIDIA graphics card, previews of a clip that is moved, cropped, blurred, keyframed, reversed or stored sideways are now decoded on the graphics card too, as on a Mac, so a busy processor no longer slows them down as much.
+diff --git a/packages/render/src/graph.ts b/packages/render/src/graph.ts
+index d624c748d..eaf430ff2 100644
+--- a/packages/render/src/graph.ts
++++ b/packages/render/src/graph.ts
+@@ -97,7 +97,7 @@ import {
+   type AnimatedTransform,
+   type Placement,
+ } from "./graphTransform.js";
+-import { CUDA_FRAMES_INPUT, KEPT_GRAPH_INPUT, knownSize, PRORES_INPUT, takesAnySize, TILES_INPUT, VIDEOTOOLBOX_INPUT, webmAlphaInput } from "./mediaInput.js";
++import { CUDA_FRAMES_INPUT, CUDA_INPUT, KEPT_GRAPH_INPUT, knownSize, PRORES_INPUT, takesAnySize, TILES_INPUT, VIDEOTOOLBOX_INPUT, webmAlphaInput } from "./mediaInput.js";
+ import { isPlatformDecoder, platformDecodeArgs, type PlatformDecoder } from "./platformDecode.js";
+ import { cudaDecodes, hasIndexedAvc, hasIndexedClock, hasPalette, isQuickTimeAvc, isStillAsset, parseRate, photoTiles, probeMedia, sampleAspectRatio, storedAsShown, unnamedMatrix, verifiedQuickTimeIndex, type ProbeResult } from "./probe.js";
+ import { applyJoinOverlays, applyLayerMotions, motionOffsets, motionsIn, planTransitions, type TransitionMotion } from "./transitions.js";
+@@ -1077,6 +1077,11 @@ async function writeFilterGraph(
+     const probe = await verifiedProbe(asset);
+     return !!probe && storedAsShown(probe) && cudaDecodes(probe);
+   };
++  /** A format CUDA reads, for frames that come back to memory, where FFmpeg turns them as it would any other. */
++  const assetCudaReads = async (asset: MediaAsset) => {
++    const probe = await verifiedProbe(asset);
++    return !!probe && cudaDecodes(probe);
++  };
+   // Older imports may predate colour detection.
+   const colorOf = async (asset: MediaAsset) => asset.color ?? (await verifiedProbe(asset))?.color;
+   let zscale: Promise<boolean> | undefined;
+@@ -1293,11 +1298,17 @@ async function writeFilterGraph(
+         const hardwareCodec = codec ?? (mkvCodec === "hevc" ? "hvc1" : mkvCodec === "h264" ? "avc1" : undefined);
+         const accelerate = !proxy && opts.decoder && asset.kind === "video" && hardwareCodec &&
+           (!opts.decoder.endsWith("-hevc") || hardwareCodec === "hvc1");
+-        // The last test reads the file: these frames stay on the GPU, where a clip stored sideways is not turned.
++        // The last test reads the file: these frames stay on the GPU, where a clip stored sideways is not turned. Colour
++        // effects follow on the small picture, as they do where the CPU shrinks a picture to half its size or less.
+         const cudaScale = !!accelerate && opts.decoder === "cuda" && !frameAspect && asset.hasAlpha === false &&
+           !!asset.width && !!asset.height && asset.height > H && asset.width * H === asset.height * W &&
+-          !clip.transform && !clip.mask && !clip.keyframes?.length && !clipEffects.length && !freeze && !heldStatic && !reversed && !ramped &&
++          !clip.transform && !clip.mask && !clip.keyframes?.length && !freeze && !heldStatic && !reversed && !ramped &&
++          (!clipEffects.length || (onlyColors(clipEffects) && 2 * W * H <= asset.width * asset.height)) &&
+           (!clip.blendMode || clip.blendMode === "normal") && !hdr && !logConversion && await assetOnCuda(asset);
++        // Any other clip NVDEC reads is decoded there and comes back to memory whole for the CPU's filters, as
++        // VideoToolbox's do on a Mac. Each 4 s preview section of a 4K H.264 clip moved on the canvas took 20 s of CPU
++        // when the CPU decoded it, and 4.6 s this way; with a blur, 33 s and 17 s (RTX A6000, FFmpeg 9.1, 2026-12-23).
++        const cudaFrames = !!accelerate && opts.decoder === "cuda" && !cudaScale && await assetCudaReads(asset);
+         const rowThreads = !proxy && !!opts.rowThreads && !still && codec === "hvc1" && (await verifiedProbe(asset))?.rowParallel === true;
+         if (indexedPicture && !proxy && isQuickTimeAvc(asset)) {
+           indexedOriginal = verifiedQuickTimeIndex(asset, await verifiedProbe(asset));
+@@ -1311,7 +1322,7 @@ async function writeFilterGraph(
+         const proRes = !still && asset.hasAlpha && (proxy || asset.kind === "graphic") && /\.mov$/i.test(proxy?.file ?? file);
+         // Graphics and preview copies are Scarlet's own and never change their size.
+         const resizes = asset.kind === "video" && !still && !proxy && !cudaScale && !opts.singleFrame;
+-        originalDecode = proRes ? PRORES_INPUT : cudaScale ? CUDA_FRAMES_INPUT :
++        originalDecode = proRes ? PRORES_INPUT : cudaScale ? CUDA_FRAMES_INPUT : cudaFrames ? CUDA_INPUT :
+           accelerate && isPlatformDecoder(opts.decoder) ? platformDecodeArgs(opts.decoder) :
+           accelerate && opts.decoder !== "cuda" ? VIDEOTOOLBOX_INPUT :
+           rowThreads ? ["-thread_type", "slice"] : shortAvc ? ["-threads", "8"] :
+diff --git a/packages/render/src/mediaInput.ts b/packages/render/src/mediaInput.ts
+index a98d2bb5d..25f87a282 100644
+--- a/packages/render/src/mediaInput.ts
++++ b/packages/render/src/mediaInput.ts
+@@ -9,6 +9,9 @@ import type { ProbeResult } from "./probe.js";
+ /** Decode on an NVIDIA GPU and keep the frames there, for `scale_cuda` to work on before they come back to memory. */
+ export const CUDA_FRAMES_INPUT = ["-hwaccel", "cuda", "-hwaccel_output_format", "cuda"] as const;
+ 
++/** Decode on an NVIDIA GPU and hand the frames back to memory, for filters that run on the CPU. */
++export const CUDA_INPUT = ["-hwaccel", "cuda"] as const;
++
+ // Frame threading can buffer a 64 MiB decoded 4K alpha picture for each core, per input.
+ // Decode slices of one picture in parallel instead. Keep the queue short even on large Macs.
+ export const PRORES_INPUT = ["-thread_type:v", "slice", "-threads:v", String(Math.min(8, availableParallelism()))] as const;
+diff --git a/packages/render/src/render.test.ts b/packages/render/src/render.test.ts
+index c0aa2aaa3..e91048873 100644
+--- a/packages/render/src/render.test.ts
++++ b/packages/render/src/render.test.ts
+@@ -59,6 +59,7 @@ import {
+   waveformFromCache,
+   wrapText,
+ } from "./index.js";
++import { cudaFailedOn, forgetCudaFormats } from "./cudaDecode.js";
+ 
+ /** Stands in for an FFmpeg built without libfreetype: real FFmpeg on PATH, without drawtext, which it refuses as such a build does. */
+ async function ffmpegWithoutText(dir: string): Promise<string> {
+@@ -993,6 +994,44 @@ describe("render", () => {
+     }
+   });
+ 
++  it("downscales a colour-graded preview layer on the GPU before its colours, as the CPU does", async () => {
++    const { project, timeline } = fixture();
++    Object.assign(project.media[0]!, { hasAlpha: false, originalPlaybackType: 'video/mp4; codecs="avc1,mp4a.40.2"' });
++    const graded = timeline.tracks[0]!.clips[1] as MediaClip;
++    graded.effects = [{ type: "saturation", params: { value: 1.3 }, enabled: true }];
++    // At least half the picture goes before the colours are changed, on the GPU here and on the CPU (`shrinksPicture`).
++    for (const [height, onGpu] of [[90, true], [144, false]] as const) {
++      const graph = await buildFilterGraph(project, timeline, { start: 3, end: 4 },
++        { mediaRoot: dir, width: height * 16 / 9, height, decoder: "cuda" });
++      try {
++        expect(graph.graph.includes("scale_cuda=")).toBe(onGpu);
++        expect(graph.graph.includes("eq=saturation=1.3")).toBe(true);
++        if (onGpu) expect(graph.graph.indexOf("hwdownload")).toBeLessThan(graph.graph.indexOf("eq=saturation"));
++      } finally { await graph.cleanup(); }
++    }
++  });
++
++  it("decodes a preview layer the GPU can't also downscale on the GPU, back in memory as on a Mac", async () => {
++    const { project, timeline } = fixture();
++    Object.assign(project.media[0]!, { hasAlpha: false, originalPlaybackType: 'video/mp4; codecs="avc1,mp4a.40.2"' });
++    // An effect that isn't only colour: the layer is filtered at its own size, after NVDEC decoded it.
++    const graph = await buildFilterGraph(project, timeline, { start: 3, end: 4 }, { mediaRoot: dir, width: 160, height: 90, decoder: "cuda" });
++    try {
++      expect(graph.graph.includes("scale_cuda=")).toBe(false);
++      const at = graph.args.indexOf("-hwaccel");
++      expect(graph.args[at + 1]).toBe("cuda");
++      expect(graph.args.includes("-hwaccel_output_format")).toBe(false);
++    } finally { await graph.cleanup(); }
++    // A format CUDA failed on goes to the CPU.
++    const probe = await probeMedia(src);
++    cudaFailedOn(probe, new Error("Impossible to convert between the formats"));
++    try {
++      const cpu = await buildFilterGraph(project, timeline, { start: 3, end: 4 }, { mediaRoot: dir, width: 160, height: 90, decoder: "cuda" });
++      try { expect(cpu.args.includes("-hwaccel")).toBe(false); }
++      finally { await cpu.cleanup(); }
++    } finally { forgetCudaFormats(); }
++  });
++
+   it("keeps a clip stored sideways off the GPU downscale, which would not turn it", async () => {
+     const { project, timeline } = fixture();
+     // A phone's portrait video: the same landscape stream, with a note to show it turned.
+@@ -1003,6 +1042,8 @@ describe("render", () => {
+     try {
+       expect(graph.graph.includes("scale_cuda=")).toBe(false);
+       expect(graph.args.includes("-hwaccel_output_format")).toBe(false);
++      // Its frames come back to memory, where FFmpeg turns them, so NVDEC still decodes it.
++      expect(graph.args[graph.args.indexOf("-hwaccel") + 1]).toBe("cuda");
+     } finally { await graph.cleanup(); }
+   });
+ 

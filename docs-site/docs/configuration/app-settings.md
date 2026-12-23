@@ -18,6 +18,10 @@ One card per service, each with an address and a key, a **Test** button that tri
 
 What each service does is in [suite integrations](../integrations/suite.md). The library's films project and folder (`CUTROOM_OP_PROJECT`, `CUTROOM_OP_FILMS_DIR`), narration (`CUTROOM_OPENSPEAKERS_URL`) and the audio engine's folders (`CUTROOM_AUDIO_SHARE_DIR`, `CUTROOM_AUDIO_ENGINE_SHARE_DIR`, `CUTROOM_AUDIO_GRPC_URL`) are settings too; their first values come from [environment variables](environment-variables.md).
 
+## Editing cues
+
+Off by default. **Show editing cues**, the OpenTranscribe backend address and service token, and **Include emotion** (off by default). See [editing cues](../user-guide/editing-cues.md).
+
 ## Exports
 
 | Field | What it is |
@@ -31,6 +35,10 @@ The path map rewrites media paths in a [Final Cut handoff](../user-guide/exports
 ## Open WebUI tools
 
 Make, list and revoke the keys of the tool server. See [Open WebUI](../integrations/open-webui.md).
+
+## About
+
+The version, the licence (GNU AGPL v3 or later), the notices and every third-party licence the build carries, each readable in the app, and a link to the source. The **About** link at the foot of the sidebar opens it. See [About and licences](../about.md).
 
 ## Through the API
 

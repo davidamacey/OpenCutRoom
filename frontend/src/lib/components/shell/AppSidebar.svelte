@@ -53,10 +53,18 @@
       {/each}
     </div>
   {/each}
+  <!-- The licence and the source are a click away on every page (AGPL-3.0 section 13). -->
+  <a
+    href="/settings#about"
+    class="flex min-h-11 items-center gap-2.5 rounded-control px-2 py-1.5 text-body text-fg-2 hover:bg-surface-2 hover:text-fg-1 md:mt-auto md:min-h-8"
+  >
+    <Icon name="info" />
+    About
+  </a>
   {#if canSignOut}
     <button
       type="button"
-      class="flex min-h-11 items-center gap-2.5 rounded-control px-2 py-1.5 text-body text-fg-2 hover:bg-surface-2 hover:text-fg-1 md:mt-auto md:min-h-8"
+      class="flex min-h-11 items-center gap-2.5 rounded-control px-2 py-1.5 text-body text-fg-2 hover:bg-surface-2 hover:text-fg-1 md:min-h-8"
       disabled={signingOut}
       onclick={() => void signOut()}
     >

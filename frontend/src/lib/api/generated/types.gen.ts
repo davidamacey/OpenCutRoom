@@ -211,6 +211,104 @@ export type CreateToolKey = {
 };
 
 /**
+ * One cue, in seconds of the media's own time.
+ */
+export type Cue = {
+  /**
+   * `OpenTranscribe`'s label or code, as it sent it (an open set).
+   */
+  code: string;
+  /**
+   * End, seconds.
+   */
+  end: number;
+  /**
+   * What it is about.
+   */
+  kind: CueKind;
+  /**
+   * `model`, or `person` when a person added or confirmed it.
+   */
+  origin: string;
+  /**
+   * The model's score, 0 to 1, when it gave one.
+   */
+  score?: number | null;
+  /**
+   * Start, seconds.
+   */
+  start: number;
+};
+
+/**
+ * What a cue is about.
+ */
+export type CueKind = 'event' | 'delivery' | 'emotion' | 'language';
+
+/**
+ * The body of `PUT .../cues/link` and its answer.
+ */
+export type CueLink = {
+  /**
+   * The `OpenTranscribe` file's uuid.
+   */
+  file_uuid: string;
+};
+
+/**
+ * The cues of one media item: hints with scores, never instructions.
+ */
+export type CueList = {
+  /**
+   * Whether emotion is among the cues.
+   */
+  emotion: EmotionShown;
+  /**
+   * The linked `OpenTranscribe` file.
+   */
+  file_uuid?: string | null;
+  /**
+   * The cues, in time order.
+   */
+  items: Array<Cue>;
+  /**
+   * What ran for the file.
+   */
+  slots: Array<CueSlot>;
+  /**
+   * Why the list holds what it holds.
+   */
+  state: CueState;
+  /**
+   * The read stopped at its bound; later cues are missing.
+   */
+  truncated: boolean;
+};
+
+/**
+ * How one part of voice context stands for the file, as `OpenTranscribe` reported it.
+ */
+export type CueSlot = {
+  /**
+   * Why it has nothing.
+   */
+  reason?: string | null;
+  /**
+   * `events`, `affect`, `quality`, `language`, `delivery`, or a newer one.
+   */
+  slot: string;
+  /**
+   * `done`, `partial`, `skipped` or `failed`.
+   */
+  state: string;
+};
+
+/**
+ * Why the list holds what it holds.
+ */
+export type CueState = 'off' | 'not_set_up' | 'unlinked' | 'withheld' | 'ready';
+
+/**
  * A change to the custom endpoint.
  */
 export type CustomPatch = {
@@ -288,6 +386,11 @@ export type DefaultView = {
    */
   reason: DefaultReason;
 };
+
+/**
+ * Whether emotion is among the cues.
+ */
+export type EmotionShown = 'shown' | 'off' | 'withheld';
 
 /**
  * The engine as `/api/status` shows it.
@@ -1431,6 +1534,14 @@ export type SettingsPatch = {
    */
   audio_share_dir?: string | null;
   /**
+   * Emotion among the cues on or off.
+   */
+  cues_emotion?: boolean | null;
+  /**
+   * Editing cues on or off.
+   */
+  cues_enabled?: boolean | null;
+  /**
    * Final Cut path map: from (an absolute server path).
    */
   fcp_path_from?: string | null;
@@ -1475,6 +1586,14 @@ export type SettingsPatch = {
    */
   openspeakers_url?: string | null;
   /**
+   * An `OpenTranscribe` service token (write-only).
+   */
+  transcribe_backend_token?: string | null;
+  /**
+   * The `OpenTranscribe` backend's base URL.
+   */
+  transcribe_backend_url?: string | null;
+  /**
    * `OpenTranscribe` key (write-only).
    */
   transcribe_key?: string | null;
@@ -1504,6 +1623,14 @@ export type SettingsView = {
    * The folder shared with the audio engine, as cutroom sees it.
    */
   audio_share_dir?: string | null;
+  /**
+   * Emotion among the cues.
+   */
+  cues_emotion: boolean;
+  /**
+   * Editing cues on.
+   */
+  cues_enabled: boolean;
   /**
    * Final Cut path map: from.
    */
@@ -1548,6 +1675,14 @@ export type SettingsView = {
    * `OpenSpeakers` base URL.
    */
   openspeakers_url?: string | null;
+  /**
+   * Whether an `OpenTranscribe` service token is saved.
+   */
+  transcribe_backend_token_set: boolean;
+  /**
+   * The `OpenTranscribe` backend's base URL.
+   */
+  transcribe_backend_url?: string | null;
   /**
    * Whether an `OpenTranscribe` key is saved.
    */
@@ -2305,6 +2440,78 @@ export type VideoResponses = {
 };
 
 export type VideoResponse = VideoResponses[keyof VideoResponses];
+
+export type List3Data = {
+  body?: never;
+  path: {
+    pid: string;
+    mid: string;
+    /**
+     * From, seconds of the media.
+     */
+    from: number | null;
+    /**
+     * To, seconds of the media.
+     */
+    to: number | null;
+  };
+  query?: never;
+  url: '/api/projects/{pid}/media/{mid}/cues';
+};
+
+export type List3Errors = {
+  400: unknown;
+  404: unknown;
+  409: unknown;
+  502: unknown;
+};
+
+export type List3Responses = {
+  200: CueList;
+};
+
+export type List3Response = List3Responses[keyof List3Responses];
+
+export type UnlinkData = {
+  body?: never;
+  path: {
+    pid: string;
+    mid: string;
+  };
+  query?: never;
+  url: '/api/projects/{pid}/media/{mid}/cues/link';
+};
+
+export type UnlinkErrors = {
+  400: unknown;
+  404: unknown;
+};
+
+export type UnlinkResponses = {
+  204: void;
+};
+
+export type UnlinkResponse = UnlinkResponses[keyof UnlinkResponses];
+
+export type LinkData = {
+  body: CueLink;
+  path: {
+    pid: string;
+    mid: string;
+  };
+  query?: never;
+  url: '/api/projects/{pid}/media/{mid}/cues/link';
+};
+
+export type LinkErrors = {
+  400: unknown;
+};
+
+export type LinkResponses = {
+  200: CueLink;
+};
+
+export type LinkResponse = LinkResponses[keyof LinkResponses];
 
 export type PullData = {
   body: PullRequest;

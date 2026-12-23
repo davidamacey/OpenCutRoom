@@ -1,9 +1,15 @@
 ﻿# Builds the Windows desktop app: an NSIS installer (x64), collected in apps\desktop\dist. The same steps as
-# build_desktop.sh; nothing is published.
+# build_desktop.sh. The installer's checksum goes beside it (SHA256SUMS-windows-x86_64.txt); nothing is published.
 #   powershell -ExecutionPolicy Bypass -File scripts\build_desktop.ps1              the whole build
 #   ... build_desktop.ps1 -Stage         only build and stage the bundled files (then `cargo check` or `tauri dev`)
 #   ... build_desktop.ps1 -SpeakerGpu    also build the DirectML speaker runtime (slow; needs cmake)
 #   ... build_desktop.ps1 -AllowDirty    build although tracked files have uncommitted changes
+#   ... build_desktop.ps1 -SignCommand '<program> <arguments> %1'    sign with your own command
+#
+# Without -SignCommand (or CUTROOM_WINDOWS_SIGN_COMMAND) nothing is signed. The command is handed to Tauri as
+# bundle.windows.signCommand (https://v2.tauri.app/distribute/sign/windows/): %1 stands for the file to sign, and the
+# string is split at spaces, so no part of it can contain one. Keep secrets out of it: let the program read them from
+# the environment.
 #
 # Needs: Rust (x86_64-pc-windows-msvc), Visual Studio's "Desktop development with C++" workload, Node 24 with npm, git
 # and cmake (https://v2.tauri.app/start/prerequisites/). With the Vulkan SDK installed (VULKAN_SDK set), whisper.cpp
@@ -16,7 +22,8 @@
 param(
     [switch]$Stage,
     [switch]$SpeakerGpu,
-    [switch]$AllowDirty
+    [switch]$AllowDirty,
+    [string]$SignCommand
 )
 
 Set-StrictMode -Version 3
@@ -164,6 +171,11 @@ if (-not $Stage -and -not $AllowDirty -and $dirty.Count -gt 0) {
     throw 'tracked files have uncommitted changes; commit them or pass -AllowDirty'
 }
 
+if (-not $SignCommand) { $SignCommand = $env:CUTROOM_WINDOWS_SIGN_COMMAND }
+if ($SignCommand -and -not $SignCommand.Contains('%1')) {
+    throw 'the sign command needs %1 where the file to sign goes'
+}
+
 Write-Step 'Scarlet engine, assistant host and MCP packages'
 Get-Scarlet
 # The pnpm version Scarlet's lock file is written for.
@@ -191,8 +203,6 @@ Invoke-Native 'node.exe' @("$repo\apps\desktop\scripts\bundle-node.mjs", $resour
 Copy-Folder "$scarlet\skills" "$resources\scarlet\skills"
 Copy-Folder "$scarlet\samples\first-project" "$resources\scarlet\samples\first-project"
 Copy-Folder "$repo\skills" "$resources\skills"
-Copy-Item -LiteralPath "$repo\NOTICE" -Destination "$resources\licenses\NOTICE"
-Copy-Item -LiteralPath "$scarlet\LICENSE" -Destination "$resources\licenses\scarlet.txt"
 # The engine looks for these two beside itself.
 Copy-Folder "$scarlet\build\uhm-runtime" "$resources\bin\uhm-runtime"
 Copy-Folder "$scarlet\build\speaker-runtime" "$resources\bin\speaker-runtime"
@@ -245,8 +255,16 @@ if ($SpeakerGpu) {
     Copy-Item -Path "$scarletBin\speaker-gpu\*" -Destination "$resources\bin\speaker-gpu" -Recurse
 }
 
+Write-Step 'licences: LICENSE, NOTICE and the notices of everything the package carries, checked against deny.toml'
+# The same script as on Linux and macOS, run by Git for Windows' bash (git is required above), with forward slashes.
+$bash = Join-Path (Split-Path -Parent (Split-Path -Parent (Get-Command git.exe).Source)) 'bin\bash.exe'
+if (-not (Test-Path -LiteralPath $bash)) { throw "no bash.exe beside git.exe (expected $bash)" }
+Invoke-Native $bash @("$repo\scripts\licenses\third_party.sh".Replace('\', '/'), 'desktop',
+    "$resources\licenses".Replace('\', '/'), $triple, "$sidecars\cutroom-node-$triple.exe".Replace('\', '/'))
+
 foreach ($file in @('page\index.html', 'mcp\dist\index.js', 'mcp\dist\scarlet-artifacts.exe',
-        'scarlet\apps\agent\dist\cli.js', 'chrome-headless-shell\chrome-headless-shell.exe')) {
+        'scarlet\apps\agent\dist\cli.js', 'chrome-headless-shell\chrome-headless-shell.exe', 'licenses\LICENSE',
+        'licenses\NOTICE', 'licenses\index.json')) {
     Assert-Filled "$resources\$file"
 }
 if ($Stage) {
@@ -263,12 +281,19 @@ $absent = @{}
 if (-not (Test-Filled "$resources\bin\whisper-gpu\whisper-cli.exe")) { $absent['resources/bin/whisper-gpu'] = $null }
 if (-not (Test-Filled "$resources\bin\speaker-gpu\DirectML.dll")) { $absent['resources/bin/speaker-gpu'] = $null }
 $override = "$app\resources\tauri.override.json"
-$patch = @{ bundle = @{ resources = $absent } } | ConvertTo-Json -Depth 5
+$bundlePatch = @{ resources = $absent }
+if ($SignCommand) { $bundlePatch['windows'] = @{ signCommand = $SignCommand } }
+$patch = @{ bundle = $bundlePatch } | ConvertTo-Json -Depth 5
 [IO.File]::WriteAllText($override, $patch, (New-Object System.Text.UTF8Encoding($false)))
 
 Write-Step 'Tauri bundle'
-Invoke-In "$repo\apps\desktop" 'npx.cmd' @('--yes', $tauriCli, 'build', '--config', $override, '--', '--locked',
-    '-j', $jobs)
+try {
+    Invoke-In "$repo\apps\desktop" 'npx.cmd' @('--yes', $tauriCli, 'build', '--config', $override, '--', '--locked',
+        '-j', $jobs)
+} finally {
+    # The sign command does not stay on disk.
+    Remove-Item -LiteralPath $override -Force
+}
 
 # target\ keeps older installers: only this version's goes into a fresh folder.
 $dist = "$repo\apps\desktop\dist"
@@ -281,3 +306,9 @@ foreach ($installer in $installers) {
     $signature = (Get-AuthenticodeSignature -LiteralPath $installer.FullName).Status
     Write-Host "$dist\$($installer.Name)  $([math]::Round($installer.Length / 1MB)) MB  signature: ${signature}"
 }
+# The lines sha256sum writes ("<hash>  <name>", LF), so `sha256sum -c` reads them too.
+$sums = @(Get-ChildItem -LiteralPath $dist -File | Sort-Object Name | ForEach-Object {
+        "$((Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant())  $($_.Name)"
+    })
+[IO.File]::WriteAllText("$dist\SHA256SUMS-windows-x86_64.txt", (($sums -join "`n") + "`n"),
+    (New-Object System.Text.UTF8Encoding($false)))

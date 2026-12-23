@@ -2,21 +2,50 @@
 
 ## Timeline
 
-The timeline has video, caption and audio tracks. Pick a tool, then drag:
+The timeline has video, caption and audio tracks. Pick a tool, then use it on a clip:
 
-- **Select:** move clips and trim their edges.
-- **Ripple:** trim an edge and move everything after it.
-- **Roll:** move a cut between two clips.
-- **Slip:** show other footage in the same place.
-- **Slide:** move a clip between its neighbours.
+- **Select (V or A):** move clips and trim their edges.
+- **Blade (B):** click a clip to split it there, with its linked sound. Hold **Alt** to split only the side you click.
+- **Ripple (T):** trim an edge and move everything after it.
+- **Roll (Shift+T):** move a cut between two clips.
+- **Slip (Y):** show other footage in the same place.
+- **Slide (U):** move a clip between its neighbours.
 
-Click anywhere in the timeline to move the playhead there, as in Final Cut: on the ruler, on an empty part of a
-track, or below the tracks; drag there to scrub. A click on empty space also clears the selection, a click on a gap
-selects the gap, and a click on a clip selects it and puts the playhead where you clicked. Dragging a clip or its
-edge leaves the playhead where it was.
+The keys follow Final Cut Pro where it has one: **T** is its Trim tool, which ripples. It has no key of its own for
+roll, so that is **Shift+T**.
 
-The preview shows the result as you drag. Split, delete, snap and zoom from the toolbar. Undo and redo step through
-the project's version history.
+The mouse works as in Final Cut:
+
+- **Click** an empty part of a track, or below the tracks, to move the playhead there and clear the selection.
+- **Drag** from empty space to draw a box that selects the clips it covers. Hold **Shift** or **Ctrl** to add them to
+  the selection. Locked tracks are left out.
+- **Drag along the ruler** to scrub.
+- Turn **Skim** on (**S**) to have the playhead follow the mouse over the timeline with no button held.
+
+A click on a gap selects the gap, and a click on a clip selects it and puts the playhead where you clicked. Dragging
+a clip or its edge leaves the playhead where it was.
+
+The preview shows the result as you drag. Split, delete, snap, skim and zoom from the toolbar; **Fit** (**Shift+Z**)
+shows the whole cut. Undo and redo step through the project's version history.
+
+**Up** and **Down** move the playhead to the previous and next edit point, where a picture or sound clip starts or
+ends. **X** marks the range of the clip under the playhead (the selected one, else the top picture), and **Alt+X**
+clears the marks. **F** (or **Shift+F**, Final Cut's Reveal in Browser) is match frame: it opens that clip's file in
+the source monitor at the frame under the playhead.
+
+## Monitors and timecode
+
+Times show as timecode, **HH:MM:SS:FF** (hours, minutes, seconds, frames). At 29.97 and 59.94 frames a second it is
+drop-frame, written with a `;` before the frames, as in the exported EDL.
+
+To go to a time, press the timecode under the player, or **Ctrl+P** or **=**, type it and press **Enter**. Digits fill
+from the frames up, as in Final Cut: `1:00` or `100` is one second, `1000` is ten seconds, `1:02:03:00` is an hour,
+two minutes and three seconds. Start with **+** or **-** to move from the playhead: `+10` is ten frames on, `-1:00`
+one second back. **Esc** leaves the playhead where it was.
+
+On a window 1600 pixels wide or more, the source monitor sits to the left of the player. Press either monitor to give
+it the keys (it gets a blue outline); pressing the timeline gives them back to the player. On a narrower window the
+source monitor lies over the player until you close it.
 
 The player plays a preview the engine renders a few seconds at a time, just ahead of the playhead. Where none is
 ready yet, the monitor shows a still of the cut at the playhead, and while playback waits for the engine it says
@@ -50,41 +79,65 @@ Picture and sound can be linked, so they move, split and trim together:
 - **Sound apart** in the toolbar places new footage as a picture clip plus its linked sound on an audio track.
 - **Detach sound** in the clip menu splits a clip you have already placed.
 
-| Key                  | Action                                                    |
-| -------------------- | --------------------------------------------------------- |
-| Space                | play or pause                                             |
-| J, K, L              | shuttle back, stop, forward                               |
-| Left, Right          | step                                                      |
-| Home, End            | go to the start or end                                    |
-| V, B, N, Y, U        | tools: select, ripple, roll, slip, slide                  |
-| C, Ctrl+K            | split at the playhead                                     |
-| [, ]                 | trim the start or end to the playhead                     |
-| Q, W                 | ripple trim the start or end to the playhead              |
-| I, O                 | mark in and out                                           |
-| X                    | clear the marks                                           |
-| M                    | add a marker at the playhead                              |
-| Shift+M              | go to the next marker                                     |
-| Ctrl+Shift+M         | go to the previous marker                                 |
-| ,                    | insert the source at the playhead, pushing the rest later |
-| .                    | overwrite at the playhead                                 |
-| E                    | append the source to the end of its track                 |
-| Delete               | delete, leaving a gap                                     |
-| Shift+Delete         | delete and close the gap                                  |
-| Ctrl+L               | link or unlink the selected clips                         |
-| S                    | snapping on or off                                        |
-| +, -                 | zoom                                                      |
-| Ctrl+Z, Ctrl+Shift+Z | undo, redo                                                |
-| ?                    | all keys                                                  |
+| Keys | Action |
+| --- | --- |
+| Space | Play or pause |
+| J | Play backwards, faster each press |
+| K | Stop |
+| L | Play forwards, faster each press |
+| Left | Back one frame |
+| Right | Forward one frame |
+| Shift+Left | Back one second |
+| Shift+Right | Forward one second |
+| Home | Go to the start |
+| End | Go to the end |
+| V, A | Select: move clips, trim edges |
+| B | Blade: click a clip to split it |
+| T | Ripple: trim an edge and move what follows |
+| Shift+T | Roll: move a cut, nothing else moves |
+| Y | Slip: show other footage in place |
+| U | Slide: move a clip between its neighbours |
+| Ctrl+B, C, Ctrl+K | Split at the playhead |
+| Delete, Backspace | Delete, leaving the gap |
+| Shift+Delete, Shift+Backspace | Delete and close up |
+| [ | Trim the start to the playhead |
+| ] | Trim the end to the playhead |
+| Q | Ripple trim the start to the playhead |
+| W | Ripple trim the end to the playhead |
+| Ctrl+L | Link or unlink the selected clips |
+| Ctrl+Z | Undo |
+| Ctrl+Shift+Z, Ctrl+Y | Redo |
+| Esc | Cancel a drag, else clear the selection |
+| Up, ; | Go to the previous edit point |
+| Down, ' | Go to the next edit point |
+| Ctrl+P, = | Type a timecode, or + or - to move by that much |
+| Shift+M | Go to the next marker |
+| Ctrl+Shift+M | Go to the previous marker |
+| I | Mark in (on the source while it has the keys) |
+| O | Mark out (on the source while it has the keys) |
+| X | Mark the range of the clip under the playhead |
+| Alt+X | Clear the marks |
+| F, Shift+F | Match frame: open the source at the frame under the playhead |
+| , | Insert the source at the playhead, pushing the rest later |
+| . | Overwrite at the playhead |
+| E | Append the source to the end of its track |
+| M | Add a marker at the playhead; on a marker, open the list |
+| S | Skimming on or off: the playhead follows the mouse |
+| N | Snapping on or off |
+| Shift+Z | Fit the timeline to the window |
+| + | Zoom in |
+| - | Zoom out |
+| ? | Show the keyboard shortcuts |
 
-On macOS, use Command in place of Ctrl.
+On macOS, use Command in place of Ctrl and Option in place of Alt. Press **?** in the editor for the same list.
 
-Click a file in **Media** to open it in the source monitor, over the player. While it is open, Space, J, K, L, the
-arrows, Home and End play and step the source file instead of the cut. I and O mark the stretch you want at the
-frame showing; then Insert (**,**), Overwrite (**.**) or Append (**E**) put it on the timeline, at the playhead or the
-timeline's in mark. The playhead then moves to the end of what you placed, so the next shot follows it.
+Click a file in **Media** to open it in the source monitor. While it has the keys, Space, J, K, L, Left, Right,
+Home and End play and step the source file instead of the cut. I and O mark the stretch you want at the frame showing
+(**X** marks the whole file); then Insert (**,**), Overwrite (**.**) or Append (**E**) put it on the timeline, at the
+playhead or the timeline's in mark. The playhead then moves to the end of what you placed, so the next shot follows it.
 
-The keys work wherever the focus is, except in a text field, a dialog or a menu. With the focus in the media bin or
-the review, Delete and Enter act there and not on the timeline.
+The keys work wherever the focus is, except in a text field, a dialog or a menu. With the focus in the media bin, the
+review or another panel beside the player, Delete, Enter, Up and Down act there and not on the timeline.
 
 ## Markers
 
@@ -99,9 +152,23 @@ The **Transcript** tab shows the words of the cut or of one media file. Click a 
 Where two tracks speak at once, each track's words are kept together under its name. **Cut** removes the time of the
 chosen words from every track, as it does elsewhere.
 
+A cut is an edit like any other: the words leave the video at once, and it is saved after the edits before it, as its
+own undo step. If it can't be saved, a message says why. Because a cut takes out a stretch of time, it is also dropped,
+with a message, when an edit before it was not saved and the chosen words are no longer where you chose them.
+
+## Review
+
+The **Review** tab, beside **Clip**, lists the assistant's changes. Its tab shows how many wait for you. See
+[editing with the assistant](editing-with-the-assistant.md#review-every-change).
+
 ## Clip inspector
 
 Select a clip and open the **Clip** tab. It covers sound (volume, level keys, fades, mute, loudness, ducking under speech), picture (position, size, opacity, speed, reverse, freeze frame, effects and looks), transitions and caption style.
+
+Speed, reverse, freeze frame and speed ramps change the clip and the clips linked to it that are selected with it, and
+later clips on those tracks move to fit. With **Linked** on, a click selects a picture and its linked sound, so both
+change together. To change one side alone, hold **Alt** as you click it, or turn **Linked** off. If that makes it
+shorter and the other side keeps the linked clips after it from moving up, a gap is left.
 
 In the **Captions** tab, the background and the spoken word colour each have an opacity, set as a percentage like a clip's opacity.
 

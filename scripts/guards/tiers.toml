@@ -2,7 +2,7 @@
 
 [tier.unit]
 description = "Pure unit tests: Rust #[test] in crates, Vitest in frontend and cutroom-mcp. No engine, no network."
-runs = "cargo test --workspace --locked; cd frontend && npx vitest run; cd cutroom-mcp && npx vitest run; engine/prepare_test.sh; docker/entrypoint_test.sh; tests/shell/test_*.sh (each)"
+runs = "cargo test --workspace --locked; cd frontend && npx vitest run; cd cutroom-mcp && npx vitest run; engine/prepare_test.sh; docker/entrypoint_test.sh; tests/shell/test_*.sh (each; test_version.sh and test_build_push.sh also have their own hook)"
 needs = []
 paths = ["frontend/src/**/*.test.ts", "frontend/src/lib/test/**", "crates/*/tests/**", "cutroom-mcp/src/**/*.test.ts", "engine/prepare_test.sh", "docker/entrypoint_test.sh", "tests/shell/**"]
 markers = []
@@ -21,4 +21,11 @@ description = "The editor's perf run (frontend/e2e/perf): one project of synthet
 runs = "cd frontend && npx vite build && npx vite preview --port 5188 --strictPort; then BASE_URL=http://127.0.0.1:5188 E2E_PASSWORD=... npx playwright test -c e2e/perf/playwright.perf.config.ts"
 needs = ["a running stack (cutroom on :5673)", "a production build served by vite preview", "Playwright Chromium", "ffmpeg (makes the clips once)"]
 paths = ["frontend/e2e/perf/**"]
+markers = []
+
+[tier.release]
+description = "The release round: the hooks of both stages, the builds, the image checks, the stack, e2e and a fresh install, on one pinned commit. Pending its first wave run."
+runs = "scripts/test/round.sh --expect-head <sha> (ROUND_DESKTOP=1 adds the desktop packages)"
+needs = ["docker", "trivy", "engine/prepare.sh run once", ".venv", "ports 5673, 5674 and 6673 free"]
+paths = ["scripts/test/**"]
 markers = []

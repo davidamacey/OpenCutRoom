@@ -484,3 +484,36 @@ async fn a_connection_test_needs_a_session_and_saves_nothing() {
     assert_eq!(saved["hearth_url"], serde_json::Value::Null);
     assert_eq!(saved["hearth_key_set"], false);
 }
+
+#[tokio::test]
+async fn licences_are_served_read_only_as_text_without_a_session() {
+    let h = harness(false).await;
+    let dir = h.state.config.licenses_dir();
+    assert_eq!(Some(dir.as_path()), h.state.config.static_dir.parent().map(|p| p.join("licenses")).as_deref());
+    std::fs::create_dir_all(dir.join("scarlet-runtime")).unwrap();
+    std::fs::write(dir.join("NOTICE"), "Scarlet — MIT").unwrap();
+    std::fs::write(dir.join("scarlet-runtime/whisper.txt"), "whisper.cpp").unwrap();
+    std::fs::write(dir.join("index.json"), r#"{"files":["NOTICE"]}"#).unwrap();
+    let get = |path: &str| Request::get(path).body(Body::empty()).unwrap();
+
+    let notice = h.call(get("/licenses/NOTICE")).await;
+    assert_eq!(notice.status(), StatusCode::OK);
+    assert_eq!(notice.headers()[header::CONTENT_TYPE], "text/plain; charset=utf-8");
+    let bytes = axum::body::to_bytes(notice.into_body(), 1 << 20).await.unwrap();
+    assert_eq!(std::str::from_utf8(&bytes).unwrap(), "Scarlet — MIT");
+
+    let nested = h.call(get("/licenses/scarlet-runtime/whisper.txt")).await;
+    assert_eq!(nested.status(), StatusCode::OK);
+    let index = h.call(get("/licenses/index.json")).await;
+    assert_eq!(index.headers()[header::CONTENT_TYPE], "application/json");
+    assert_eq!(json(index).await["files"][0], "NOTICE");
+
+    // No listing, no page fallback, no way out of the folder, no writes.
+    for path in
+        ["/licenses/", "/licenses/missing.txt", "/licenses/../static/index.html", "/licenses/%2e%2e/static/index.html"]
+    {
+        assert_eq!(h.call(get(path)).await.status(), StatusCode::NOT_FOUND, "{path}");
+    }
+    let put = h.call(Request::put("/licenses/NOTICE").body(Body::from("x")).unwrap()).await;
+    assert!(put.status().is_client_error(), "{}", put.status());
+}

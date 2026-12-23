@@ -1,8 +1,8 @@
 <!--
-  The editor of one project: media on the left, the player and the review in the middle, the assistant, the
-  transcript, quick edits and the clip inspector on the right, the mixes bar and the timeline below. On a wide screen it
-  fills the window and each panel scrolls on its own; a bar between the upper panels and the timeline resizes them.
-  The page makes a fresh one per project.
+  The editor of one project: media on the left, the player in the middle, the assistant, the transcript, quick edits,
+  the clip inspector and the review on the right, the mixes bar and the timeline below. On a wide screen it fills the
+  window and each panel scrolls on its own; a bar between the upper panels and the timeline resizes them. The page
+  makes a fresh one per project.
 -->
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
@@ -27,6 +27,7 @@
   import { engine } from '#lib/engine/client.js';
   import { engineEvents } from '#lib/engine/events.svelte.js';
   import { TimelineController } from '#lib/timeline/controller.svelte.js';
+  import { groupItems, listedItems } from '#lib/review/items.js';
   import { provideReview, ReviewState } from '#lib/review/review.svelte.js';
   import { parseEditorLink } from '#lib/suite/pick.js';
 
@@ -38,12 +39,17 @@
     chat: new ChatStore(session.projectId),
     timeline: new TimelineController(session, engine),
   });
-  const SIDE_TABS = [
+  /** How many edits wait to be kept or rejected. The chat's records tell hand edits apart, so it waits for them. */
+  const waiting = $derived(
+    chat.loading ? 0 : groupItems(listedItems(review.items, chat.data.changes)).needs_review.length
+  );
+  const sideTabs = $derived([
     { id: 'chat', label: 'Assistant' },
     { id: 'transcript', label: 'Transcript' },
     { id: 'quick', label: 'Quick edits' },
     { id: 'clip', label: 'Clip' },
-  ];
+    { id: 'review', label: 'Review', ...(waiting && { count: waiting, attention: true }) },
+  ]);
   let side = $state('chat');
   /** The timeline's share of the height below the header, in percent. */
   let timelineShare = $state(45);
@@ -108,7 +114,7 @@
   {:else}
     <div
       bind:this={panels}
-      class="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[15rem_minmax(0,1fr)_20rem] lg:grid-rows-[minmax(0,var(--upper))_auto_minmax(0,var(--lower))]"
+      class="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[15rem_minmax(0,1fr)_20rem] xl:grid-cols-[15rem_minmax(0,1fr)_22rem] lg:grid-rows-[minmax(0,var(--upper))_auto_minmax(0,var(--lower))]"
       style:--upper="{100 - timelineShare}fr"
       style:--lower="{timelineShare}fr"
     >
@@ -116,14 +122,13 @@
         <MediaBin />
       </div>
       <div class="order-1 flex min-h-0 min-w-0 flex-col lg:order-none">
-        <div class="flex min-h-0 flex-col lg:flex-[3]"><Player /></div>
-        <div class="min-h-0 lg:flex-[2] lg:overflow-y-auto"><ReviewList /></div>
+        <Player />
       </div>
       <div
         class="order-4 flex h-[70dvh] min-h-0 flex-col border-line lg:order-none lg:h-auto lg:border-l"
       >
         <Tabs
-          items={SIDE_TABS}
+          items={sideTabs}
           value={side}
           label="Side panel"
           idPrefix="side"
@@ -135,11 +140,12 @@
           aria-labelledby="side-tab-{side}"
           class="min-h-0 flex-1 overflow-y-auto"
         >
-          <!-- Both stay mounted so a half-written message and a search survive a tab change. -->
+          <!-- All stay mounted so a half-written message and a search survive a tab change. -->
           <div class="h-full" hidden={side !== 'chat'}><ChatPanel /></div>
           <div class="h-full" hidden={side !== 'transcript'}><TranscriptPanel /></div>
           <div class="h-full" hidden={side !== 'quick'}><QuickActions /></div>
           <div class="h-full" hidden={side !== 'clip'}><ClipInspector /></div>
+          <div class="h-full" hidden={side !== 'review'}><ReviewList /></div>
         </div>
       </div>
       <div class="hidden border-t border-line lg:col-span-3 lg:block">

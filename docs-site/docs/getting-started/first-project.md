@@ -26,7 +26,7 @@ Open the **Assistant** tab and describe what you want, for example "cut the dead
 
 ## 4. Review
 
-The change appears under **Needs review**. Play **Before** and **After**, then choose **Keep**, **Revise** (say what should change) or **Reject**.
+The change appears in the **Review** tab under **Needs review**. Play **Before** and **After**, then choose **Keep**, **Revise** (say what should change) or **Reject**.
 
 ## 5. Export
 

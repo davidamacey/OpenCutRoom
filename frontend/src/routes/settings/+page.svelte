@@ -1,5 +1,7 @@
 <script lang="ts">
+  import AboutCard from '#lib/components/settings/AboutCard.svelte';
   import AiSection from '#lib/components/settings/ai/AiSection.svelte';
+  import CuesCard from '#lib/components/settings/CuesCard.svelte';
   import FoldersCard from '#lib/components/settings/FoldersCard.svelte';
   import GenModels from '#lib/components/settings/GenModels.svelte';
   import SuiteCard from '#lib/components/settings/SuiteCard.svelte';
@@ -51,7 +53,7 @@
 <PageShell title="Settings">
   <PageHeader
     title="Settings"
-    description="The assistant's models, the suite, where films go and the Open WebUI tools."
+    description="The assistant's models, the suite, where films go, the Open WebUI tools and the licences."
   />
 
   <section class="mb-8" aria-labelledby="assistant-heading">
@@ -83,6 +85,11 @@
       </div>
     </section>
 
+    <section class="mb-8 max-w-2xl" aria-labelledby="cues-heading">
+      <h2 id="cues-heading" class="mb-3 text-title font-semibold">Editing cues</h2>
+      <CuesCard settings={current} onsaved={saved} />
+    </section>
+
     <section class="max-w-2xl" aria-labelledby="folders-heading">
       <h2 id="folders-heading" class="mb-3 text-title font-semibold">Exports</h2>
       <FoldersCard settings={current} onsaved={saved} />
@@ -95,4 +102,9 @@
   {:else}
     <Skeleton />
   {/if}
+
+  <section id="about" class="mt-8 max-w-2xl scroll-mt-4" aria-labelledby="about-heading">
+    <h2 id="about-heading" class="mb-3 text-title font-semibold">About</h2>
+    <AboutCard version={status.version} />
+  </section>
 </PageShell>

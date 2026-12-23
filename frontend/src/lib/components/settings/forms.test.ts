@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { Settings } from './api.js';
 import {
+  cuesDraft,
+  cuesPatch,
   folderDraft,
   folderError,
   folderPatch,
@@ -20,7 +22,33 @@ const settings: Settings = {
   fcp_path_from: null,
   fcp_path_to: null,
   films_dir: '/data/films',
+  transcribe_backend_url: null,
+  transcribe_backend_token_set: false,
+  cues_enabled: false,
+  cues_emotion: false,
 };
+
+describe('cues patch', () => {
+  it('sends only what changed, and a token only when typed or removed', () => {
+    expect(cuesPatch(settings, cuesDraft(settings))).toEqual({});
+    const draft = {
+      ...cuesDraft(settings),
+      enabled: true,
+      url: ' http://ot:8080 ',
+      token: ' otst_x ',
+    };
+    expect(cuesPatch(settings, draft)).toEqual({
+      cues_enabled: true,
+      transcribe_backend_url: 'http://ot:8080',
+      transcribe_backend_token: 'otst_x',
+    });
+    const saved = { ...settings, transcribe_backend_token_set: true, cues_emotion: true };
+    expect(cuesPatch(saved, { ...cuesDraft(saved), emotion: false, removeToken: true })).toEqual({
+      cues_emotion: false,
+      transcribe_backend_token: '',
+    });
+  });
+});
 
 describe('suite patch', () => {
   it('is empty when nothing changed, so a saved key is not overwritten', () => {

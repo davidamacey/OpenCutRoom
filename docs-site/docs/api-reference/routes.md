@@ -17,6 +17,8 @@ The routes of `/auth`, `/healthz` and `/api`, from `crates/cutroom-server/openap
 | `GET /api/status` | Engine, assistant host and suite reachability. |
 | `GET /healthz` | 200 when the engine is ready, else 503. |
 
+`GET /licenses/<file>` serves the licence files as plain text without a session; it is a static folder, not part of the OpenAPI document ([About and licences](../about.md)).
+
 ## Settings
 
 | Route | What |
@@ -57,6 +59,14 @@ The routes of `/auth`, `/healthz` and `/api`, from `crates/cutroom-server/openap
 | `POST /api/projects/{pid}/gen/video` | Generates a video into the project, for example to fill a gap; starts a job. |
 | `GET /api/projects/{pid}/takes` | The project's generated takes, newest first; `clip` narrows to one clip. |
 | `POST /api/projects/{pid}/takes/{take}/use` | Uses a take in the project. |
+
+## Editing cues
+
+| Route | What |
+| --- | --- |
+| `GET /api/projects/{pid}/media/{mid}/cues` | A media item's editing cues: hints with scores from audio models, never instructions. |
+| `PUT /api/projects/{pid}/media/{mid}/cues/link` | Links the OpenTranscribe file that holds this media item's voice context. |
+| `DELETE /api/projects/{pid}/media/{mid}/cues/link` | Forgets the link; the file stays in OpenTranscribe. |
 
 ## Library (OpenProcessor)
 

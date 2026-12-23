@@ -21,6 +21,11 @@ export async function saved(page: Page): Promise<void> {
   await expect(panel(page, 'Timeline')).not.toHaveAttribute('aria-busy', 'true');
 }
 
+/** Show the Review panel, a tab beside the player. */
+export async function openReview(page: Page): Promise<void> {
+  await page.getByRole('tab', { name: /^Review/ }).click();
+}
+
 export async function openEditor(page: Page, project: Project): Promise<void> {
   await page.goto(project.path);
   await expect(lane(page, 'V1')).toBeVisible();

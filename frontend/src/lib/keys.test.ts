@@ -10,6 +10,8 @@ describe('formatKey', () => {
     expect(formatKey('[')).toBe('[');
     expect(formatKey('shift+backspace')).toBe('Shift+Backspace');
     expect(formatKey('home')).toBe('Home');
+    expect(formatKey('alt+x')).toBe('Alt+X');
+    expect(formatKey('arrowup')).toBe('Up');
   });
 });
 
@@ -67,5 +69,14 @@ describe('timelineKeyTarget', () => {
     ]);
     expect([at('clip', 'Delete'), at('clip', 'Backspace')]).toEqual([true, true]);
     expect(timelineKeyTarget(document.body, 'Delete')).toBe(true);
+  });
+
+  it('leaves Up and Down to a list that has focus outside the timeline and player, so it still scrolls', () => {
+    document.body.innerHTML =
+      '<section data-timeline-keys><button id="clip">a</button></section>' +
+      '<section aria-label="Transcript"><button id="word">hello</button></section>';
+    const at = (id: string, key: string) => timelineKeyTarget(document.getElementById(id), key);
+    expect([at('word', 'ArrowUp'), at('word', 'ArrowDown')]).toEqual([false, false]);
+    expect([at('clip', 'ArrowUp'), at('clip', 'ArrowDown')]).toEqual([true, true]);
   });
 });

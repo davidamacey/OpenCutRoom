@@ -44,8 +44,11 @@ test('no page scrolls sideways at a phone width of 430 px', async ({ page, cut }
   // Narrowed after the clip is placed, so the fixture works in the desktop layout.
   await page.setViewportSize({ width: 430, height: 930 });
   await page.reload();
+  // Review is behind its side tab, so it is in the page but not shown.
   for (const name of ['Player', 'Review', 'Media', 'Timeline', 'Assistant']) {
-    await expect(page.getByRole('region', { name, exact: true })).toBeAttached();
+    await expect(
+      page.getByRole('region', { name, exact: true, includeHidden: true })
+    ).toBeAttached();
   }
   await expect
     .poll(() => overflow(page, 'Width'), { message: 'the editor' })

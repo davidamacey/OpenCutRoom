@@ -31,20 +31,32 @@ The desktop app is for Linux, Windows and macOS; see [its guide](docs-site/docs/
 
 ## Install
 
-From a clone, the setup script writes `.env` with a new password, makes the data and footage folders, checks Docker,
-the GPU, the disk and the suite network, and builds the image:
+One line, without a clone (it needs `curl`). It downloads the release's compose files and scripts into `./opencutroom`
+(or the folder `OPENCUTROOM_DIR` names), writes `.env` with a new password, makes the data and footage folders, checks
+Docker, the GPU, the disk and the suite network, and pulls the published image:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/davidamacey/OpenCutRoom/v0.0.1/setup-opencutroom.sh | bash
+cd opencutroom
+./opencutroom.sh start
+```
+
+Options go after `bash -s --`, for example `| bash -s -- --yes` to install without questions.
+
+The one-liner works from the first release on. No release is published yet, so for now install from a clone and build
+the image, which fetches and builds the editing engine at its pinned tag and takes a while:
 
 ```bash
 git clone https://github.com/davidamacey/OpenCutRoom.git
 cd OpenCutRoom
-./setup-opencutroom.sh
+./setup-opencutroom.sh --build
 ./opencutroom.sh start
 ```
 
-`./setup-opencutroom.sh --help` lists the options, for example `--yes` to install without questions, or settings given
-in the environment (`CUTROOM_DATA_DIR=/srv/opencutroom ./setup-opencutroom.sh`). The build fetches and builds the
-editing engine at its pinned tag, so it takes a while. No image is published yet; from the first release,
-`--prod` uses it. The full guide is in [installation](docs-site/docs/installation/install.md).
+Without `--build`, a new `.env` uses the published image of the checkout's `VERSION`. `./setup-opencutroom.sh --help`
+lists the options; any setting of `.env.example` can also be given in the environment
+(`CUTROOM_DATA_DIR=/srv/opencutroom ./setup-opencutroom.sh`). The full guide is in
+[installation](docs-site/docs/installation/install.md).
 
 ## First start
 
@@ -71,15 +83,21 @@ Every file is described in [compose files](docs-site/docs/configuration/compose-
 
 ## Update
 
-Make a [backup](#backup-and-restore) first. Then:
+Make a [backup](#backup-and-restore) first.
+
+With the published image, `./opencutroom.sh update` pulls the image of the installed release and restarts. To move to a
+newer release after a one-line install, first run that release's one-liner from the folder above `opencutroom`: it
+replaces the compose files and scripts and keeps `.env`. In a clone, check out the release's tag.
+
+A clone that builds the image:
 
 ```bash
 git pull
 ./opencutroom.sh update
 ```
 
-`update` rebuilds the image from the checkout with newer base images (or pulls the release's image with `--prod`) and
-restarts. See [update](docs-site/docs/operations/update.md).
+`update` then rebuilds the image from the checkout with newer base images and restarts. See
+[update](docs-site/docs/operations/update.md).
 
 ## Backup and restore
 
@@ -119,6 +137,10 @@ A cloud model receives what the assistant reads and looks at. A local model keep
 [GNU Affero General Public License v3.0 or later](LICENSE), the same as the other apps in the suite. If you run a
 changed copy as a service for other people, you must offer them your changes.
 
-Scarlet's code, used and copied here, stays under its own MIT licence.
+Every running copy links to its source in Settings > About and under the sign-in form. The source is this repository;
+a release's source is its tag.
 
-Third-party notices, including Scarlet's MIT licence, are in [NOTICE](NOTICE).
+Scarlet's code, used, patched (`engine/patches/`) and copied here, stays under its own MIT licence. [NOTICE](NOTICE)
+lists what OpenCutRoom includes and ships, with Scarlet's licence in full. The image and the desktop packages carry the
+licence, NOTICE and every third-party licence, shown in Settings > About and served at `/licenses/`; see
+[About and licences](docs-site/docs/about.md).

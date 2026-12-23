@@ -1,4 +1,4 @@
-//! Builds the router: auth, `/api`, the engine proxy, `/openapi.json` and the static page.
+//! Builds the router: auth, `/api`, the engine proxy, `/openapi.json`, `/licenses` and the static page.
 //!
 //! # Merging a domain crate
 //!
@@ -21,7 +21,7 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 use crate::state::AppState;
-use crate::{api, auth, proxy, security, trace};
+use crate::{api, auth, licenses, proxy, security, trace};
 
 #[derive(OpenApi)]
 #[openapi(
@@ -34,6 +34,7 @@ use crate::{api, auth, proxy, security, trace};
         (name = "files", description = "Media roots, read-only"),
         (name = "jobs", description = "Long work"),
         (name = "suite", description = "The OpenProcessor library"),
+        (name = "cues", description = "Editing cues from OpenTranscribe's voice context"),
         (name = "gen", description = "Generation and takes"),
         (name = "exports", description = "Film export and the Final Cut handoff"),
         (name = "tools", description = "Keys for the Open WebUI tool server"),
@@ -45,6 +46,7 @@ struct ApiDoc;
 fn api_routes() -> OpenApiRouter<AppState> {
     api::router()
         .merge(cutroom_suite::router())
+        .merge(cutroom_suite::cues::router())
         .merge(cutroom_gen::routes::router())
         .merge(cutroom_engine::exports::router())
 }
@@ -104,6 +106,7 @@ pub fn build(state: AppState) -> Router {
         .merge(public)
         .merge(api.route_layer(session))
         .merge(engine)
+        .merge(licenses::router(&state.config.licenses_dir()))
         .route(
             "/openapi.json",
             get(move || async move { ([(header::CONTENT_TYPE, "application/json")], (*doc).clone()).into_response() }),

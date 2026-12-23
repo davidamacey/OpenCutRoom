@@ -36,14 +36,41 @@ Needed on every system: Rust, Node with npm and cmake, plus:
 
 ## Signing
 
-Linux and Windows packages are unsigned; Windows shows a SmartScreen warning for the installer ("More info", "Run anyway"), and Smart App Control on Windows 11 can block it. macOS packages are signed ad hoc unless these are set when `build_desktop.sh` runs:
+Nothing is signed unless the builder supplies the means. Whether the v0.1.0 packages are signed on Windows and macOS is not decided yet; the release notes say what was done.
+
+| System | As the scripts build it | What a user sees with a downloaded copy |
+| --- | --- | --- |
+| Linux | not signed, no signing step | no warning; check the [checksum](#checksums) |
+| Windows | not signed, unless a sign command is given | a SmartScreen warning ("More info", "Run anyway"); Smart App Control on Windows 11 can block it |
+| macOS | signed ad hoc, unless the Apple variables are set | macOS blocks it: for testing only |
+
+Windows: `build_desktop.ps1 -SignCommand '<program> <arguments> %1'`, or the same string in `CUTROOM_WINDOWS_SIGN_COMMAND`, is handed to Tauri as [`bundle.windows.signCommand`](https://v2.tauri.app/distribute/sign/windows/) for that build only. `%1` stands for the file to sign. Tauri splits the string at spaces, so no part of it can contain one: put a program from `Program Files` on your `PATH` and name it alone. Let the program read its secrets from the environment. The script prints the installer's signature status; check that it says `Valid`.
+
+macOS, set when `build_desktop.sh` runs:
 
 | Variable | Effect |
 | --- | --- |
 | `APPLE_SIGNING_IDENTITY` | a "Developer ID Application" identity to sign the app and everything in it with |
 | `APPLE_ID`, `APPLE_PASSWORD`, `APPLE_TEAM_ID` | with the identity, notarise the app and the dmg |
 
-Without all four, the script says the dmg is not notarised: macOS blocks a downloaded copy, so hand it out for testing only. Sign from a terminal at the Mac; over SSH the login keychain is locked. `Entitlements.plist` lets Node and the engine compile JavaScript and use loopback under the hardened runtime. `ChromeEntitlements.plist` is for the headless browser.
+Without all four, the script says the dmg is not notarised: macOS blocks a downloaded copy, so hand it out for testing only. Before the long build the script signs a throwaway program and, with all four set, asks Apple for your notary history, and stops if either fails. A notarised build is then checked with `codesign`, `stapler` and `spctl`, app and dmg. Sign from a terminal at the Mac; over SSH the login keychain is locked (`errSecInternalComponent`). `Entitlements.plist` lets Node and the engine compile JavaScript and use loopback under the hardened runtime. `ChromeEntitlements.plist` is for the headless browser.
+
+## Checksums
+
+Each build writes `SHA256SUMS-<os>-<arch>.txt` beside its packages in `apps/desktop/dist/`: `linux-x86_64`, `windows-x86_64`, `macos-aarch64` or `macos-x86_64`. Publish the lists with the packages. To check a download, keep it and its list in one folder:
+
+```sh
+sha256sum -c --ignore-missing SHA256SUMS-linux-x86_64.txt    # Linux
+shasum -a 256 -c SHA256SUMS-macos-aarch64.txt                # macOS
+```
+
+```powershell
+Get-FileHash .\OpenCutRoom_*-setup.exe -Algorithm SHA256      # compare with SHA256SUMS-windows-x86_64.txt
+```
+
+A matching checksum shows the file is the one the list names, whole. It is not a signature: it says nothing about who made it.
+
+The per-system checks before a release are in [`docs/release/desktop_checklist.md`](../../docs/release/desktop_checklist.md).
 
 ## Install and run
 
