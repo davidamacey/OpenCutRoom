@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-import { Timeline as TimelineSchema } from '@scarlet/timeline';
+import { KEYABLE_EFFECT_PARAMS, Timeline as TimelineSchema } from '@scarlet/timeline';
 import { flushSync } from 'svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { PICTURE_DEFS } from '#lib/inspector/effects.js';
 import { mountUi } from '#lib/test/mountUi.js';
 import { TimelineController } from '#lib/timeline/controller.svelte.js';
 import { asset, caption, media, timeline, track } from '#lib/timeline/testFixtures.js';
@@ -62,6 +63,7 @@ function open(selected: string[], cut = tl) {
     playhead: 5,
     selectedClipIds: selected,
     range: null,
+    seek: vi.fn(),
     refresh: vi.fn().mockResolvedValue(undefined),
   };
   shared.timeline = new TimelineController(fake.session as never, fake.engine as never);
@@ -310,6 +312,153 @@ describe('ClipInspector', () => {
     expect(saved().ops[0].patch).toEqual({
       opacityKeyframes: [{ time: 1, opacity: 0.5, ease: 'linear' }],
     });
+  });
+
+  const graded = (keys: [number, number][] = []) =>
+    withEffects([
+      {
+        type: 'color',
+        params: { saturation: 1 },
+        enabled: true,
+        ...(keys.length && {
+          keyframes: {
+            saturation: keys.map(([time, value]) => ({ time, value, ease: 'linear' })),
+          },
+        }),
+      },
+    ]);
+  const button = (el: Element, name: string) =>
+    el.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`);
+  const sent = async () => {
+    await vi.waitFor(() => expect(fake.engine.proposeChangeSummary).toHaveBeenCalled());
+    return saved().ops[0].patch.effects[0];
+  };
+
+  it('keys a colour setting at the playhead', async () => {
+    const el = open(['b'], graded());
+    const diamond = button(el, 'Add a colour correction saturation key here')!;
+    expect(diamond.getAttribute('aria-pressed')).toBe('false');
+    diamond.click();
+    expect((await sent()).keyframes).toEqual({
+      saturation: [{ time: 1, value: 1, ease: 'linear' }],
+    });
+  });
+
+  it('shows the value at the playhead and writes a change of it as a key', async () => {
+    const el = open(
+      ['b'],
+      graded([
+        [0, 0],
+        [2, 1],
+      ])
+    );
+    const value = field(el, 'Saturation') as HTMLInputElement;
+    expect(value.value).toBe('0.5');
+    change(value, '2');
+    const effect = await sent();
+    expect(effect.params).toEqual({ saturation: 1 });
+    expect(
+      effect.keyframes.saturation.map((k: { time: number; value: number }) => [k.time, k.value])
+    ).toEqual([
+      [0, 0],
+      [1, 2],
+      [2, 1],
+    ]);
+  });
+
+  it('takes the key at the playhead off with the same diamond', async () => {
+    const el = open(['b'], graded([[1, 0]]));
+    const diamond = button(el, 'Remove the colour correction saturation key here')!;
+    expect(diamond.getAttribute('aria-pressed')).toBe('true');
+    diamond.click();
+    expect((await sent()).keyframes).toBeUndefined();
+  });
+
+  it('goes to the previous and next key', () => {
+    const el = open(
+      ['b'],
+      graded([
+        [0, 0],
+        [1, 1],
+        [3, 0],
+      ])
+    );
+    button(el, 'Previous colour correction saturation key')!.click();
+    button(el, 'Next colour correction saturation key')!.click();
+    // The clip starts 4 s into the cut.
+    expect(vi.mocked(fake.session.seek as (t: number) => void).mock.calls).toEqual([[4], [7]]);
+    const none = open(['b'], graded());
+    expect(button(none, 'Previous colour correction saturation key')!.disabled).toBe(true);
+    expect(button(none, 'Next colour correction saturation key')!.disabled).toBe(true);
+  });
+
+  it('lists the keys with their curve and moves one to the playhead', async () => {
+    const el = open(['b'], graded([[0, 0]]));
+    const list = el.querySelector('ul[aria-label="Colour correction Saturation keys"]')!;
+    const curve = list.querySelector<HTMLSelectElement>('select')!;
+    expect(curve.value).toBe('linear');
+    change(curve, 'easeIn');
+    expect((await sent()).keyframes.saturation).toEqual([{ time: 0, value: 0, ease: 'easeIn' }]);
+    press(list as HTMLElement, 'Move the key at 0:00.000 to the playhead');
+    await vi.waitFor(() => expect(fake.engine.proposeChangeSummary).toHaveBeenCalledTimes(2));
+    expect(saved(1).ops[0].patch.effects[0].keyframes.saturation[0].time).toBe(1);
+  });
+
+  it('gives a key button to the settings the engine can key, and to no other', () => {
+    const el = open(
+      ['b'],
+      withEffects([
+        ...['color', 'vignette', 'blur', 'saturation', 'brightness', 'contrast'].map((type) => ({
+          type,
+          params: {},
+          enabled: true,
+        })),
+      ])
+    );
+    for (const def of PICTURE_DEFS) {
+      const shown = el.querySelector(`[data-effect="${def.type}"]`);
+      if (!shown) continue;
+      expect(shown.querySelectorAll('button[aria-pressed]').length, def.type).toBe(
+        def.params.filter((p) => KEYABLE_EFFECT_PARAMS[def.type]?.includes(p.key)).length
+      );
+    }
+    // Every setting in the engine's table has a control to key it.
+    for (const [type, params] of Object.entries(KEYABLE_EFFECT_PARAMS)) {
+      const keys = PICTURE_DEFS.find((d) => d.type === type)?.params.map((p) => p.key);
+      expect(keys, type).toEqual(expect.arrayContaining([...params]));
+    }
+  });
+
+  it('offers a lone saturation, brightness or contrast effect only on a clip that has one', () => {
+    expect(open(['b']).querySelector('[data-effect="saturation"]')).toBeNull();
+    const el = open(['b'], withEffects([{ type: 'saturation', params: { value: 0.5 } }]));
+    const lone = el.querySelector<HTMLElement>('[data-effect="saturation"]')!;
+    expect((field(lone, 'Level') as HTMLInputElement).value).toBe('0.5');
+  });
+
+  it('can’t key or change a keyed setting while the playhead is off the clip', () => {
+    const el = open(
+      ['a'],
+      TimelineSchema.parse(
+        timeline([
+          track('v1', 'video', [
+            media('a', 0, 0, 4, {
+              effects: [
+                {
+                  type: 'vignette',
+                  params: {},
+                  enabled: true,
+                  keyframes: { amount: [{ time: 1, value: 0.9, ease: 'linear' }] },
+                },
+              ],
+            } as never),
+          ]),
+        ])
+      )
+    );
+    expect(button(el, 'Add a vignette amount key here')!.disabled).toBe(true);
+    expect((field(el, 'Amount') as HTMLInputElement).disabled).toBe(true);
+    expect(button(el, 'Previous vignette amount key')!.disabled).toBe(false);
   });
 
   it('names blend modes and curves in words, keeping their ids as the values', () => {

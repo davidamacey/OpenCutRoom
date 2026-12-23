@@ -186,6 +186,7 @@
     sound={false}
     setElsewhere={['lut']}
     onset={setEffect}
+    keying={{ inspector, clip }}
   />
 
   <label>

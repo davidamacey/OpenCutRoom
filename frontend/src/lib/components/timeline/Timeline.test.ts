@@ -212,6 +212,25 @@ describe('Timeline', () => {
     );
   });
 
+  it('marks the times a clip’s effect settings are keyed, once each', () => {
+    const keys = (...times: number[]) => times.map((time) => ({ time, value: 1, ease: 'linear' }));
+    const effects = [
+      { type: 'color', params: {}, keyframes: { saturation: keys(1, 2.5), contrast: keys(1, 9) } },
+      { type: 'vignette', params: {}, keyframes: { amount: keys(-1) } },
+      { type: 'brightness', params: {}, enabled: false, keyframes: { value: keys(3) } },
+    ];
+    fake.session.timeline = TimelineSchema.parse(
+      timeline([track('v1', 'video', [media('a', 0, 10, 14, { effects } as never)])])
+    );
+    fake.controller = new TimelineController(fake.session as never, fake.engine as never);
+    const el = mountUi(Timeline as never);
+    const marks = [...el.querySelectorAll<HTMLElement>('[data-clip="a"] [data-effect-key]')];
+    expect(marks.map((m) => m.style.left)).toEqual(['50px', '125px']);
+    expect(el.querySelector('[data-clip="a"]')?.getAttribute('aria-label')).toContain(
+      '2 effect keys'
+    );
+  });
+
   const press = (el: Element, name: string) =>
     [...el.querySelectorAll('button')]
       .find((b) => (b.getAttribute('aria-label') ?? b.textContent?.trim()) === name)!

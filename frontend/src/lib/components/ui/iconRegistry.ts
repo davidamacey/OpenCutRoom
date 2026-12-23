@@ -16,6 +16,7 @@ import Combine from '@lucide/svelte/icons/combine';
 import Copy from '@lucide/svelte/icons/copy';
 import Cpu from '@lucide/svelte/icons/cpu';
 import Crosshair from '@lucide/svelte/icons/crosshair';
+import Diamond from '@lucide/svelte/icons/diamond';
 import Download from '@lucide/svelte/icons/download';
 import EarOff from '@lucide/svelte/icons/ear-off';
 import ExternalLink from '@lucide/svelte/icons/external-link';
@@ -79,6 +80,7 @@ export const ICONS = {
   copy: Copy,
   cpu: Cpu,
   crosshair: Crosshair,
+  diamond: Diamond,
   download: Download,
   'ear-off': EarOff,
   'external-link': ExternalLink,
