@@ -262,7 +262,8 @@ repos:
         entry: bash -c 'for t in tests/shell/test_*.sh; do "$t" > /dev/null || { "$t" | grep FAIL; exit 1; }; done'
         language: system
         pass_filenames: false
-        files: ^(opencutroom\.sh|setup-opencutroom\.sh|scripts/common\.sh|tests/shell/.*\.sh|\.env\.example)$
+        # Also what those tests read: the release number, the documented installer URLs and the compose files.
+        files: ^(opencutroom\.sh|setup-opencutroom\.sh|scripts/common\.sh|scripts/test/fresh_install\.sh|tests/shell/.*\.sh|\.env\.example|VERSION|README\.md|docs-site/docs/.*|docker-compose[^/]*\.yml|\.pre-commit-config\.yaml)$
       # One release number in every manifest and lock file; the image is built, checked and pushed as intended.
       - id: release-scripts-test
         name: VERSION agrees everywhere, scripts/build-push.sh and the image contents check (fake docker)
