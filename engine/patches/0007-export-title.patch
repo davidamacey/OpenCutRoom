@@ -1,0 +1,380 @@
+Scarlet fixes from lane export-title (branch ocr/export-title), merged into opencutroom/fixes at fda4e9992.
+Commits:
+  5ea463220 fix(export): title timeline files after the mix they are exported for
+---
+diff --git a/apps/server/src/routes/timeline.routes.test.ts b/apps/server/src/routes/timeline.routes.test.ts
+index 1c0cf973e..9b6f1f556 100644
+--- a/apps/server/src/routes/timeline.routes.test.ts
++++ b/apps/server/src/routes/timeline.routes.test.ts
+@@ -468,6 +468,41 @@ it("exports an EDL of the version's cuts, naming footage whose file is gone and
+   expect(await api("GET", path("/versions/head/export.edl"), undefined, { [TASK_HEADER]: "tsk_none" })).toMatchObject({ status: 400, code: "invalid_task" });
+ });
+ 
++it("titles and names a timeline file after the mix asked for, where mixes share a version", async () => {
++  const { cut } = twoVersions();
++  expect((await api("POST", path("/branches"), { name: "9:16", switch: false })).status).toBeLessThan(300);
++  const exported = (format: string, query = "") => api("GET", path(`/versions/${cut.version}/export.${format}${query}`));
++  const file = (stem: string, format: string) => `attachment; filename="${stem}-${cut.version}.${format}"`;
++  const mix = `?branch=${encodeURIComponent("9:16")}`;
++
++  const otio = await exported("otio", mix);
++  expect(otio.json.name).toBe("Weekly interview — 9:16");
++  expect(otio.headers.get("content-disposition")).toBe(file("Weekly_interview-9_16", "otio"));
++  const edl = await exported("edl", mix);
++  expect(edl.text.split("\n")[0]).toBe("TITLE: Weekly interview - 9:16");
++  expect(edl.headers.get("content-disposition")).toBe(file("Weekly_interview-9_16", "edl"));
++
++  workspace.ctx.paths.ensureProject(project.id);
++  writeFileSync(join(workspace.ctx.paths.media(project.id), "camera.mov"), "take");
++  const handoff = await api("POST", path(`/versions/${cut.version}/handoff${mix}`), { folder: join(directory, "out") });
++  const written = (name: string) => handoff.json.files.find((f: { path: string }) => f.path === name).text as string;
++  expect(written("out.fcpxml")).toContain('<project name="Weekly interview — 9:16">');
++  expect(written("out Premiere.xml")).toContain("<name>Weekly interview — 9:16</name>");
++  expect(JSON.parse(written("out.otio")).name).toBe("Weekly interview — 9:16");
++  expect(written("out.edl").split("\n")[0]).toBe("TITLE: Weekly interview - 9:16");
++
++  // The main mix is the version's own "Main", so it reads as it did with no mix named.
++  for (const query of ["", "?branch=main", "?branch="]) {
++    const plain = await exported("edl", query);
++    expect(plain.text.split("\n")[0]).toBe("TITLE: Weekly interview - Main");
++    expect(plain.headers.get("content-disposition")).toBe(file("Weekly_interview", "edl"));
++  }
++
++  expect(await exported("otio", "?branch=Teaser")).toMatchObject({ status: 404 });
++  expect(await exported("edl", "?branch=Teaser")).toMatchObject({ status: 404 });
++  expect(await api("POST", path(`/versions/${cut.version}/handoff?branch=Teaser`), { folder: directory })).toMatchObject({ status: 404 });
++});
++
+ it("brings an OTIO edited elsewhere back as the editor's own change from the version it was exported from", async () => {
+   const { first, cut } = twoVersions();
+   // Trim the first shot of the older version to its first five seconds, as another editor would.
+diff --git a/apps/server/src/routes/timeline.ts b/apps/server/src/routes/timeline.ts
+index 100205484..895b22e86 100644
+--- a/apps/server/src/routes/timeline.ts
++++ b/apps/server/src/routes/timeline.ts
+@@ -23,6 +23,20 @@ import { recordExportFinished } from "../telemetry/events.js";
+ export function timelineRoutes(ctx: Ctx) {
+   const r = new Hono<AppEnv>();
+ 
++  /**
++   * The mix `?branch=` names, as the editor reads it: a timeline file is titled and named after it, since several mixes
++   * can share the version it is addressed by. Undefined where none is named or it reads the same as the version's own.
++   */
++  const exportedMix = (project: { id: string; branch?: string }, timeline: { name: string }, branch: string | undefined) => {
++    if (!branch) return undefined;
++    if (branch !== (project.branch ?? "main") &&
++        !ctx.db.prepare("SELECT 1 FROM cut_branches WHERE project_id = ? AND name = ?").get(project.id, branch)) throw notFound(`mix ${branch}`);
++    const name = branch === "main" ? "Main" : branch;
++    return name === timeline.name ? undefined : name;
++  };
++  const exportFileName = (project: { name: string }, mixName: string | undefined, version: string, extension: string) =>
++    `${[project.name, ...(mixName ? [mixName] : [])].map(part => part.replace(/[^a-zA-Z0-9-_]+/g, "_")).join("-")}-${version}.${extension}`;
++
+   r.get("/projects/:id/timeline", (c) => {
+     const id = c.req.param("id");
+     const version = c.req.query("version");
+@@ -336,13 +350,14 @@ export function timelineRoutes(ctx: Ctx) {
+     requireProjectEditAttempt(ctx, requestAttempt(c.req.raw), c.req.param("id"));
+     const project = requireProject(ctx, c.req.param("id"));
+     const timeline = resolveTimeline(ctx, project, c.req.param("v"));
++    const mixName = exportedMix(project, timeline, c.req.query("branch"));
+     // On another computer the host's file URLs are private and cannot locate footage. Use
+     // relative filenames there, keeping absolute references for exports on the host.
+     const names = c.req.header(PEER_HEADER) === "1" && handoffFileNames(project.media.map(m => peerFileName(m.path)));
+     if (!names) await warmProjectGraphics(ctx, project.id, usedMedia(project, timeline));
+     const otio = names
+-      ? toOtio({ ...project, media: project.media.map((m, i) => ({ ...m, path: names[i]! })) }, timeline)
+-      : toOtio(project, timeline, { mediaRoot: ctx.paths.media(project.id) });
++      ? toOtio({ ...project, media: project.media.map((m, i) => ({ ...m, path: names[i]! })) }, timeline, { mixName })
++      : toOtio(project, timeline, { mediaRoot: ctx.paths.media(project.id), mixName });
+     recordExportFinished(ctx, "otio");
+     logActivity(ctx, {
+       projectId: project.id,
+@@ -351,11 +366,10 @@ export function timelineRoutes(ctx: Ctx) {
+       summary: `${c.var.user.name} exported timeline (.otio)`,
+       data: { format: "otio", version: timeline.version, duration: timelineDuration(timeline) },
+     });
+-    const safeName = project.name.replace(/[^a-zA-Z0-9-_]+/g, "_");
+     return new Response(JSON.stringify(otio, null, 2), {
+       headers: {
+         "Content-Type": "application/json",
+-        "Content-Disposition": `attachment; filename="${safeName}-${timeline.version}.otio"`,
++        "Content-Disposition": `attachment; filename="${exportFileName(project, mixName, timeline.version, "otio")}"`,
+       },
+     });
+   });
+@@ -364,6 +378,7 @@ export function timelineRoutes(ctx: Ctx) {
+     requireProjectEditAttempt(ctx, requestAttempt(c.req.raw), c.req.param("id"));
+     const project = requireProject(ctx, c.req.param("id"));
+     const timeline = resolveTimeline(ctx, project, c.req.param("v"));
++    const mixName = exportedMix(project, timeline, c.req.query("branch"));
+     const sources = await edlSources(ctx, project, timeline, AbortSignal.any([c.req.raw.signal, ctx.shutdown]));
+     logActivity(ctx, {
+       projectId: project.id,
+@@ -372,11 +387,10 @@ export function timelineRoutes(ctx: Ctx) {
+       summary: `${c.var.user.name} exported an edit decision list (.edl)`,
+       data: { format: "edl", version: timeline.version, duration: timelineDuration(timeline) },
+     });
+-    const safeName = project.name.replace(/[^a-zA-Z0-9-_]+/g, "_");
+-    return new Response(toEdl(project, timeline, sources), {
++    return new Response(toEdl(project, timeline, sources, undefined, { mixName }), {
+       headers: {
+         "Content-Type": "text/plain; charset=utf-8",
+-        "Content-Disposition": `attachment; filename="${safeName}-${timeline.version}.edl"`,
++        "Content-Disposition": `attachment; filename="${exportFileName(project, mixName, timeline.version, "edl")}"`,
+       },
+     });
+   });
+@@ -458,9 +472,10 @@ export function timelineRoutes(ctx: Ctx) {
+     const body = await jsonBody(c, HandoffRequest);
+     const project = requireProject(ctx, c.req.param("id"));
+     const timeline = resolveTimeline(ctx, project, c.req.param("v"));
++    const mixName = exportedMix(project, timeline, c.req.query("branch"));
+     keepGraphicsReady(ctx, project.id);
+     const signal = AbortSignal.any([c.req.raw.signal, ctx.shutdown]);
+-    const result = await buildHandoff(ctx, project, timeline, body.folder, signal, body.includeProcessedAudio);
++    const result = await buildHandoff(ctx, project, timeline, body.folder, signal, body.includeProcessedAudio, mixName);
+     recordExportFinished(ctx, "handoff");
+     logActivity(ctx, {
+       projectId: project.id,
+diff --git a/apps/server/src/services/handoff.ts b/apps/server/src/services/handoff.ts
+index b9f10e715..c212152cd 100644
+--- a/apps/server/src/services/handoff.ts
++++ b/apps/server/src/services/handoff.ts
+@@ -111,7 +111,7 @@ async function solidPng(color: string, width: number, height: number, signal?: A
+  * link the copies by their full path, which every app opens without asking.
+  */
+ export async function buildHandoff(ctx: Ctx, project: Project, timeline: Timeline, folder: string,
+-  signal?: AbortSignal, includeProcessedAudio = false): Promise<HandoffResponse> {
++  signal?: AbortSignal, includeProcessedAudio = false, mixName?: string): Promise<HandoffResponse> {
+   // The folder is on the computer that asked. A linked one can run another system, so its path goes by its own rules.
+   const paths = posix.isAbsolute(folder) ? posix : win32;
+   if (!paths.isAbsolute(folder)) throw badRequest("handoff_folder", "Choose where to save the folder.");
+@@ -224,10 +224,10 @@ export async function buildHandoff(ctx: Ctx, project: Project, timeline: Timelin
+ 
+   const fcpxml = `${base}.fcpxml`, otio = `${base}.otio`, premiere = `${base} Premiere.xml`, edl = `${base}.edl`;
+   files.unshift(
+-    { path: fcpxml, text: toFcpxml(project, timeline, sources, { colorStills }) },
+-    { path: premiere, text: toPremiereXml(project, timeline, sources, colorStills, freezes) },
+-    { path: otio, text: JSON.stringify(toOtio(project, timeline, { sources }), null, 2) },
+-    { path: edl, text: toEdl(project, timeline, sources, colorStills) },
++    { path: fcpxml, text: toFcpxml(project, timeline, sources, { colorStills, mixName }) },
++    { path: premiere, text: toPremiereXml(project, timeline, sources, colorStills, freezes, undefined, mixName) },
++    { path: otio, text: JSON.stringify(toOtio(project, timeline, { sources, mixName }), null, 2) },
++    { path: edl, text: toEdl(project, timeline, sources, colorStills, { mixName }) },
+   );
+   const captions = captionTracks(timeline);
+   const captionFiles = handoffFileNames(captions.map(({ track }) =>
+@@ -253,7 +253,7 @@ export async function buildHandoff(ctx: Ctx, project: Project, timeline: Timelin
+     files.push({ path: processedPremiere, text: toPremiereXml(project, timeline, sources, colorStills, freezes, {
+       url: fileUrl(mix.path), fileName: basename(mix.path), hasVideo: false, hasAudio: true,
+       audioRate: project.settings.sampleRate, audioChannels: project.settings.audioChannels, duration: timelineDuration(timeline),
+-    }) });
++    }, mixName) });
+   }
+   files.push({ path: "Read me.txt", text: handoffReadMe({
+     processedPremiere,
+diff --git a/changelog/2026-12-23-mix-name-in-timeline-exports.md b/changelog/2026-12-23-mix-name-in-timeline-exports.md
+new file mode 100644
+index 000000000..baa6c10a7
+--- /dev/null
++++ b/changelog/2026-12-23-mix-name-in-timeline-exports.md
+@@ -0,0 +1,3 @@
++## December 23, 2026
++
++- A timeline file exported for a particular mix, such as a 9:16 one, can now be titled with that mix’s name instead of “Main”.
+diff --git a/packages/shared/src/api.ts b/packages/shared/src/api.ts
+index 2a1ce8d77..eadb1bc96 100644
+--- a/packages/shared/src/api.ts
++++ b/packages/shared/src/api.ts
+@@ -45,10 +45,11 @@
+  *   GET    /projects/:id/versions                        → { versions: VersionSummary[] }
+  *   GET    /projects/:id/versions/:a/diff/:b             → { diff: TimelineDiff, description: string[] }
+  *   POST   /projects/:id/versions/:v/checkout            → { project }        (set head to a past version; records a change)
+- *   GET    /projects/:id/versions/:v/export.otio         → application/json (OTIO)
++ *   GET    /projects/:id/versions/:v/export.otio         → application/json (OTIO); ?branch names the mix it is titled for
++ *   GET    /projects/:id/versions/:v/export.edl          → text/plain (CMX 3600 EDL); ?branch
+  *   GET    /projects/:id/versions/:v/export.srt          → application/x-subrip (SubRip); ?trackId&start&end
+  *   GET    /projects/:id/versions/:v/export.vtt          → text/vtt (WebVTT); ?trackId&start&end
+- *   POST   /projects/:id/versions/:v/handoff { folder, includeProcessedAudio? }  → HandoffResponse (the folder for finishing the edit in another app)
++ *   POST   /projects/:id/versions/:v/handoff { folder, includeProcessedAudio? }  → HandoffResponse (the folder for finishing the edit in another app); ?branch
+  *
+  *  Changes (the review loop)
+  *   POST   /projects/:id/changes    ProposeChangeInput → { change: Change, timeline: Timeline, steps? }   (ops may be ProposedOp steps, written out first; `steps` reports what they placed)
+diff --git a/packages/shared/src/client.test.ts b/packages/shared/src/client.test.ts
+index b3810c678..0d808f2b0 100644
+--- a/packages/shared/src/client.test.ts
++++ b/packages/shared/src/client.test.ts
+@@ -383,6 +383,14 @@ describe("a query", () => {
+     expect(await paths(c => c.waveform("m1", 0, 10, 200, true, true))).toEqual(["/media/m1/waveform?from=0&to=10&points=200&cachedOnly=1&speechActivity=1"]);
+   });
+ 
++  it("names the mix a timeline file is exported for, where one is given", async () => {
++    const { client } = engine();
++    expect(client.otioUrl("p1", "v3")).toBe("http://127.0.0.1:4000/api/projects/p1/versions/v3/export.otio?token=secret");
++    expect(client.otioUrl("p1", "v3", "9:16")).toBe("http://127.0.0.1:4000/api/projects/p1/versions/v3/export.otio?token=secret&branch=9%3A16");
++    expect(await paths(c => c.handoff("p1", "v3", "/tmp/out"))).toEqual(["/projects/p1/versions/v3/handoff"]);
++    expect(await paths(c => c.handoff("p1", "v3", "/tmp/out", false, undefined, "9:16"))).toEqual(["/projects/p1/versions/v3/handoff?branch=9%3A16"]);
++  });
++
+   it("encodes a version it puts in the path or the query", async () => {
+     expect(await paths(c => c.timeline("p1"))).toEqual(["/projects/p1/timeline?version=head"]);
+     expect(await paths(c => c.timeline("p1", "v&x=1"))).toEqual(["/projects/p1/timeline?version=v%26x%3D1"]);
+diff --git a/packages/shared/src/client.ts b/packages/shared/src/client.ts
+index 3731b9a2a..723051a54 100644
+--- a/packages/shared/src/client.ts
++++ b/packages/shared/src/client.ts
+@@ -508,8 +508,9 @@ export class ScarletClient extends ClientTransport {
+   checkout(projectId: string, version: string) {
+     return this.post<{ project: Project }>(`/projects/${projectId}/versions/${version}/checkout`);
+   }
+-  otioUrl(projectId: string, version: string) {
+-    return this.fileUrl(`/projects/${projectId}/versions/${version}/export.otio`);
++  /** `branch`: the mix it is exported for, which titles and names the file. Mixes can share a version. */
++  otioUrl(projectId: string, version: string, branch?: string) {
++    return this.fileUrl(`/projects/${projectId}/versions/${version}/export.otio`, { branch });
+   }
+   srtUrl(projectId: string, version: string, opts?: { trackId?: string; start?: number; end?: number }) {
+     return this.captionUrl(projectId, version, "srt", opts);
+@@ -1258,8 +1259,9 @@ export class ScarletClient extends ClientTransport {
+     return this.post<{ project: Project }>(`/projects/${projectId}/restore`);
+   }
+   /** What the folder for finishing the edit in another app holds, linked as it will sit at `folder`. */
+-  handoff(projectId: string, version: string, folder: string, includeProcessedAudio?: boolean, signal?: AbortSignal) {
+-    return this.request<HandoffResponse>("POST", `/projects/${apiPathId(projectId)}/versions/${apiPathId(version)}/handoff`,
++  /** `branch`: the mix it is exported for, which titles the timeline files. */
++  handoff(projectId: string, version: string, folder: string, includeProcessedAudio?: boolean, signal?: AbortSignal, branch?: string) {
++    return this.request<HandoffResponse>("POST", withQuery(`/projects/${apiPathId(projectId)}/versions/${apiPathId(version)}/handoff`, { branch }),
+       { folder, ...(includeProcessedAudio && { includeProcessedAudio }) }, { signal });
+   }
+ 
+diff --git a/packages/timeline/src/edl.test.ts b/packages/timeline/src/edl.test.ts
+index 91d675b41..aa023ecfd 100644
+--- a/packages/timeline/src/edl.test.ts
++++ b/packages/timeline/src/edl.test.ts
+@@ -55,6 +55,12 @@ describe("toEdl", () => {
+     ]);
+   });
+ 
++  it("is titled with the mix it is exported for, where one is named", () => {
++    const timeline = edit([makeMediaClip("cam", 10, 12, 0)]);
++    expect(toEdl(project(), timeline, sources, new Map(), { mixName: "9:16" }).split("\n")[0]).toBe("TITLE: Interview - 9:16");
++    expect(timeline.name).toBe("Main");
++  });
++
+   it("writes speed, reverse, a hold and a ramp as M2 lines, each over the footage it uses", () => {
+     const text = toEdl(project(), edit([
+       makeMediaClip("cam", 10, 14, 0, { speed: 2, volume: 0 }),
+diff --git a/packages/timeline/src/edl.ts b/packages/timeline/src/edl.ts
+index 6c4c82cbe..585610633 100644
+--- a/packages/timeline/src/edl.ts
++++ b/packages/timeline/src/edl.ts
+@@ -35,7 +35,9 @@ type Event = {
+ const oneLine = (text: string) => text.replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, " ").trim();
+ 
+ export function toEdl(project: Project, timeline: Timeline, sources: ReadonlyMap<string, HandoffSource> = new Map(),
+-  colorStills: ReadonlyMap<string, HandoffSource> = new Map()): string {
++  colorStills: ReadonlyMap<string, HandoffSource> = new Map(),
++  /** The mix it is exported for, which titles it in place of the timeline's own name: mixes can share a version. */
++  opts: { mixName?: string } = {}): string {
+   const rate = exactRate(project.settings.fps).rate, fps = rate.num / rate.den;
+   const recordDrop = isDropFrameRate(rate);
+   const frameOf = (seconds: number) => wholeFrame(seconds * fps);
+@@ -122,7 +124,7 @@ export function toEdl(project: Project, timeline: Timeline, sources: ReadonlyMap
+   events.sort((a, b) => a.from - b.from);
+ 
+   const lines = [
+-    `TITLE: ${oneLine(`${project.name} - ${timeline.name}`)}`,
++    `TITLE: ${oneLine(`${project.name} - ${opts.mixName ?? timeline.name}`)}`,
+     `FCM: ${recordDrop ? "DROP FRAME" : "NON-DROP FRAME"}`,
+     ...[...new Set(missing)].map(what => `* NOT IN THIS EDL: ${oneLine(what)}`),
+   ];
+diff --git a/packages/timeline/src/fcpxml.ts b/packages/timeline/src/fcpxml.ts
+index bd3e2a445..2ac323add 100644
+--- a/packages/timeline/src/fcpxml.ts
++++ b/packages/timeline/src/fcpxml.ts
+@@ -86,6 +86,8 @@ function formatName(r: ExactRate | undefined, width?: number, height?: number):
+ export interface FcpxmlOptions {
+   /** A still for each solid colour the timeline uses, keyed by the colour as written in the cut list. */
+   colorStills?: Map<string, HandoffSource>;
++  /** The mix it is exported for, which titles it in place of the timeline's own name: mixes can share a version. */
++  mixName?: string;
+ }
+ 
+ type Layer = { clips: Clip[]; kind: "video" | "audio"; muted: boolean; hidden: boolean; name: string };
+@@ -377,7 +379,7 @@ export function toFcpxml(project: Project, timeline: Timeline, sources: Map<stri
+   }, [el("spine", {}, spineNodes)]);
+   const doc = el("fcpxml", { version: "1.10" }, [
+     resources,
+-    el("library", {}, [el("event", { name: project.name }, [el("project", { name: `${project.name} — ${timeline.name}` }, [sequence])])]),
++    el("library", {}, [el("event", { name: project.name }, [el("project", { name: `${project.name} — ${opts.mixName ?? timeline.name}` }, [sequence])])]),
+   ]);
+   return `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE fcpxml>\n\n${doc.render()}\n`;
+ }
+diff --git a/packages/timeline/src/handoff.test.ts b/packages/timeline/src/handoff.test.ts
+index d6e75cc75..83f61e8cc 100644
+--- a/packages/timeline/src/handoff.test.ts
++++ b/packages/timeline/src/handoff.test.ts
+@@ -756,6 +756,17 @@ describe("overlapping clips on one track", () => {
+     expect([...lanes].sort()).toEqual(["-1", "-2"]);
+   });
+ 
++  it("titles FCPXML, Premiere XML and OTIO with the mix they are exported for, where one is named", () => {
++    const project = project30();
++    const tl = timelineFromKeepRanges(project.id, "cam", [{ start: 1, end: 3 }]);
++    const sources = new Map([["cam", source()]]);
++    const title = `${project.name} — 9:16`;
++    expect(toFcpxml(project, tl, sources, { mixName: "9:16" })).toContain(`<project name="${title}">`);
++    expect(toPremiereXml(project, tl, sources, new Map(), new Map(), undefined, "9:16")).toContain(`<name>${title}</name>`);
++    expect((toOtio(project, tl, { mixName: "9:16" }) as { name: string }).name).toBe(title);
++    expect(tl.name).toBe("Main");
++  });
++
+   it("keeps absolute linked media paths intact when exporting OTIO with mediaRoot", () => {
+     const project = project30();
+     project.media[0] = { ...project.media[0]!, path: "/Volumes/Drive/Shoot/interview.mov", storage: "linked" };
+diff --git a/packages/timeline/src/otio.ts b/packages/timeline/src/otio.ts
+index 5cfe7f8cd..632a59b5f 100644
+--- a/packages/timeline/src/otio.ts
++++ b/packages/timeline/src/otio.ts
+@@ -48,6 +48,8 @@ export interface OtioExportOptions {
+    * count source times from. Without it the timeline links to Scarlet's library and counts from zero.
+    */
+   sources?: Map<string, HandoffSource>;
++  /** The mix it is exported for, which titles it in place of the timeline's own name: mixes can share a version. */
++  mixName?: string;
+ }
+ 
+ export function toOtio(project: Project, timeline: Timeline, opts: OtioExportOptions = {}): unknown {
+@@ -110,7 +112,7 @@ export function toOtio(project: Project, timeline: Timeline, opts: OtioExportOpt
+ 
+   return {
+     OTIO_SCHEMA: "Timeline.1",
+-    name: `${project.name} — ${timeline.name}`,
++    name: `${project.name} — ${opts.mixName ?? timeline.name}`,
+     global_start_time: rt(0, rate),
+     metadata: {
+       scarlet: {
+diff --git a/packages/timeline/src/premiere.ts b/packages/timeline/src/premiere.ts
+index 0e2ba4d7b..fe8f287f6 100644
+--- a/packages/timeline/src/premiere.ts
++++ b/packages/timeline/src/premiere.ts
+@@ -131,7 +131,8 @@ function audioLevels(clip: MediaClip, cut: Cut) {
+ }
+ 
+ export function toPremiereXml(project: Project, timeline: Timeline, sources: Map<string, HandoffSource>,
+-  colorStills = new Map<string, HandoffSource>(), freezes = new Map<string, HandoffSource>(), processed?: HandoffSource): string {
++  colorStills = new Map<string, HandoffSource>(), freezes = new Map<string, HandoffSource>(), processed?: HandoffSource,
++  mixName?: string): string {
+   const { width, height, fps, sampleRate } = project.settings;
+   const rate = exactRate(fps).rate;
+   const assets = new Map(project.media.map(asset => [asset.id, asset]));
+@@ -257,7 +258,7 @@ export function toPremiereXml(project: Project, timeline: Timeline, sources: Map
+     `<in>${frames(mark.time, rate)}</in><out>${mark.end === undefined ? -1 : frames(mark.end, rate)}</out></marker>`).join("");
+   const exploded = audio.some((_, i) => stereoAt(audio, i));
+   return `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE xmeml>\n<xmeml version="5"><sequence id="sequence-1"${exploded ? ' explodedTracks="true"' : ""}>` +
+-    `<name>${xml(project.name)} — ${xml(timeline.name)}</name><duration>${Math.max(1, frames(timelineDuration(timeline), rate))}</duration>${rateXml(rate)}` +
++    `<name>${xml(project.name)} — ${xml(mixName ?? timeline.name)}</name><duration>${Math.max(1, frames(timelineDuration(timeline), rate))}</duration>${rateXml(rate)}` +
+     `<media><video><format>${raster(width, height, rate)}</format>${tracks(video)}</video>` +
+     `<audio><numOutputChannels>2</numOutputChannels><format>${sound(sampleRate)}</format>${tracks(audio)}</audio></media>${markers}</sequence></xmeml>\n`;
+ }
