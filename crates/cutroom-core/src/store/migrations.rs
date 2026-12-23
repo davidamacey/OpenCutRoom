@@ -92,8 +92,11 @@ CREATE TABLE transcribe_links (
 ) STRICT;
 ";
 
+/// The per-project list of `suite_links` had no caller, so the index that served it goes.
+const V4: &str = "DROP INDEX suite_links_project_id;";
+
 fn migrations() -> Migrations<'static> {
-    Migrations::new(vec![M::up(V1), M::up(V2), M::up(V3)])
+    Migrations::new(vec![M::up(V1), M::up(V2), M::up(V3), M::up(V4)])
 }
 
 /// Brings `conn`'s schema to the latest version.
@@ -150,6 +153,8 @@ mod tests {
         assert_eq!(one::<i64>(&conn, "SELECT job_id FROM takes"), 7);
         assert_eq!(one::<String>(&conn, "SELECT result FROM jobs"), "{}");
         assert_eq!(one::<String>(&conn, "SELECT op_project FROM suite_links"), "family");
+        let dropped = "SELECT COUNT(*) FROM sqlite_schema WHERE name = 'suite_links_project_id'";
+        assert_eq!(one::<i64>(&conn, dropped), 0);
     }
 
     #[test]
