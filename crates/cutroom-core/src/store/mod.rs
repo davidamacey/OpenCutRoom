@@ -1,4 +1,5 @@
-//! The `SQLite` store: every SQL statement of `OpenCutRoom` lives in this module tree.
+//! The `SQLite` store: every SQL statement of `OpenCutRoom` lives in this module tree, except `cutroom-tools`' own
+//! store (its separate key database; plan §5).
 //!
 //! - One file (`<data>/cutroom.sqlite`), WAL, foreign keys on, a busy timeout.
 //! - A bounded pool (`deadpool-sqlite`, <https://docs.rs/deadpool-sqlite/0.15.0>): each statement runs on Tokio's blocking pool

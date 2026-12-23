@@ -3,7 +3,7 @@
 //!
 //! - [`Config`] is read once from `CUTROOM_*` variables ([`Config::from_env`]).
 //! - [`Store`] owns the `SQLite` file: a bounded pool, WAL, migrations, and one repository module per table. All SQL in
-//!   `OpenCutRoom` lives in [`store`].
+//!   `OpenCutRoom` lives in [`store`], except `cutroom-tools`' own store (its separate key database; plan §5).
 //! - [`Jobs`] runs long work: a durable row per job, a bounded lane per kind, progress, cancel, and a restart that marks
 //!   unfinished jobs failed. See [`jobs`] for the API other crates use to register their job bodies.
 
