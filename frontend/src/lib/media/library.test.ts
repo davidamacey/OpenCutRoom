@@ -46,4 +46,16 @@ describe('MediaLibrary', () => {
     library.apply({ type: 'media.removed', projectId: 'project', mediaId: 'a' });
     expect(library.items).toEqual([]);
   });
+
+  it('keeps a newer state from the events over the older one an upload answers with', async () => {
+    const library = new MediaLibrary('project');
+    const ingesting = { ...asset('a').media, status: 'ingesting' as const };
+    api.uploadMedia.mockImplementation(async () => {
+      // The engine finishes the file and says so before it answers the upload.
+      library.apply({ type: 'media.updated', projectId: 'project', media: asset('a').media });
+      return { media: ingesting };
+    });
+    await library.upload([new File(['x'], 'a.mp4')]);
+    expect(library.items).toEqual([asset('a').media]);
+  });
 });
