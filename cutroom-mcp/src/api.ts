@@ -114,7 +114,11 @@ function delay(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
-/** Polls until the job ends or the wait is used up; then the job is returned as it stands. */
+/**
+ * Polls until the job ends or the wait is used up; then the job is returned as it stands, with its id, so the caller
+ * can wait on it again instead of starting another. No poll runs past the wait: each request is cut off at its end.
+ * Polls that keep failing on the server's side end the wait the same way; a refusal (4xx) or a cancel is thrown.
+ */
 export async function waitForJob(api: CutroomApi, first: Job, waiting: Waiting = {}, signal?: AbortSignal): Promise<Job> {
   const { waitMs = JOB_WAIT_MS, pollMs = JOB_POLL_MS, now = Date.now, sleep = delay } = waiting;
   const deadline = now() + waitMs;
@@ -122,12 +126,17 @@ export async function waitForJob(api: CutroomApi, first: Job, waiting: Waiting =
   let failedPolls = 0;
   while (!jobDone(job) && !jobFailed(job) && now() + pollMs <= deadline) {
     await sleep(pollMs, signal);
+    const left = deadline - now();
+    if (left <= 0) break;
+    const cutOff = AbortSignal.timeout(left);
     try {
-      job = readJob(await api.get(`/api/jobs/${encodeURIComponent(job.id)}`, signal));
+      job = readJob(
+        await api.get(`/api/jobs/${encodeURIComponent(job.id)}`, signal ? AbortSignal.any([signal, cutOff]) : cutOff),
+      );
       failedPolls = 0;
     } catch (err) {
       if (signal?.aborted || (err instanceof ApiError && err.status && err.status < 500)) throw err;
-      if (++failedPolls >= MAX_FAILED_POLLS) throw err;
+      if (cutOff.aborted || ++failedPolls >= MAX_FAILED_POLLS) break;
     }
   }
   return job;

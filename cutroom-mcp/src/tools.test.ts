@@ -5,7 +5,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createScarletMcpServer } from "@scarlet/mcp";
 import { SCARLET_TOOL_NAMES, ScarletClient } from "@scarlet/shared";
 import { afterEach, describe, expect, it } from "vitest";
-import type { CutroomApi } from "./api.js";
+import { ApiError, type CutroomApi } from "./api.js";
 import { CUTROOM_TOOL_NAMES, registerCutroomTools } from "./tools.js";
 
 type Call = [method: string, path: string, body?: unknown];
@@ -13,23 +13,23 @@ type Call = [method: string, path: string, body?: unknown];
 const open: Client[] = [];
 afterEach(async () => void (await Promise.all(open.splice(0).map((c) => c.close()))));
 
-async function connect(answers: (call: Call) => unknown, project: string | null = "p 1") {
+async function connect(answers: (call: Call, clock: { now: number }) => unknown, project: string | null = "p 1") {
   const projectId = project ?? undefined;
   const calls: Call[] = [];
+  const clock = { now: 0 };
   const api: CutroomApi = {
-    get: async (path) => (calls.push(["GET", path]), answers(["GET", path])),
-    post: async (path, body) => (calls.push(["POST", path, body]), answers(["POST", path, body])),
+    get: async (path) => (calls.push(["GET", path]), answers(["GET", path], clock)),
+    post: async (path, body) => (calls.push(["POST", path, body]), answers(["POST", path, body], clock)),
   };
   const server = createScarletMcpServer(new ScarletClient({ baseUrl: "http://127.0.0.1:1" }), {
     projectId,
     allowProjectSwitch: true,
     author: { type: "agent", id: "test", name: "test" },
   });
-  let now = 0;
   registerCutroomTools(server, {
     api,
     projectId,
-    waiting: { now: () => now, sleep: async (ms) => void (now += ms), pollMs: 10, waitMs: 30 },
+    waiting: { now: () => clock.now, sleep: async (ms) => void (clock.now += ms), pollMs: 10, waitMs: 30 },
   });
   const [local, remote] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: "test", version: "1" });
@@ -103,6 +103,28 @@ describe("calls", () => {
     calls.length = 0;
     expect((await call("generate_image", { job_id: "j1" })).text).toContain("m9");
     expect(calls.map((c) => c[0])).toEqual(["GET"]);
+  });
+
+  it("counts the start against the one wait the call has, so it ends before the host's tool timeout", async () => {
+    const { calls, call } = await connect((c, clock) => {
+      if (c[0] === "POST") clock.now += 25;
+      return c[0] === "POST" ? { job: { id: "j1", state: "queued" } } : { id: "j1", state: "running" };
+    });
+    expect(JSON.parse((await call("generate_image", { prompt: "a dog" })).text)).toMatchObject({
+      status: "running",
+      jobId: "j1",
+    });
+    expect(calls.map((c) => c[0])).toEqual(["POST"]);
+  });
+
+  it("returns the job id, not an error, when the polls keep failing", async () => {
+    const { call } = await connect((c) => {
+      if (c[0] === "GET") throw new ApiError("cutroom is restarting.", 503);
+      return { job: { id: "j1", state: "queued" } };
+    });
+    const result = await call("generate_image", { prompt: "a dog" });
+    expect(result.error).toBe(false);
+    expect(JSON.parse(result.text)).toMatchObject({ status: "running", jobId: "j1" });
   });
 
   it("reports a failed job as an error", async () => {

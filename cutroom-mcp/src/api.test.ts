@@ -106,7 +106,8 @@ describe("waitForJob", () => {
   it("stops when the wait is used up", async () => {
     const { api, paths } = jobs("running");
     expect((await waitForJob(api, queued, clock())).state).toBe("running");
-    expect(paths).toHaveLength(10);
+    // Polls at 10..90 ms; one at 100 ms would have no time left before the end of the wait.
+    expect(paths).toHaveLength(9);
   });
 
   it("reads a job wrapped or bare", () => {
