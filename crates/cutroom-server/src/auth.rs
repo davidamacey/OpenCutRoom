@@ -1,13 +1,17 @@
 //! Sign-in and request admission.
 //!
 //! - Web build: one password (`CUTROOM_PASSWORD`). `POST /auth/login` compares SHA-256 digests in constant time, as the
-//!   owner's web host does (`webhost/serve.mjs`), waits 1 s after a wrong password and lets one attempt run at a time.
-//!   A right one creates a session: a random token in an `HttpOnly; SameSite=Strict` cookie, stored only as its hash
-//!   in `sessions`, so sessions survive a restart and logout really ends one.
+//!   owner's web host does (`webhost/serve.mjs`), and waits 1 s after a wrong password. One attempt at a time is taken
+//!   from each address, a few in all, and the rest are answered 429 at once ([`crate::login_slots`]).
+//!   A right one creates a session: a random token in an `HttpOnly; SameSite=Strict` cookie. `sessions` holds only a
+//!   digest of the password and that token, so sessions survive a restart, end when the password changes, and logout
+//!   really ends one.
 //! - Desktop build: `CUTROOM_ACCESS_TOKEN`. The first URL carries `?access=<token>`; that request gets a session cookie
 //!   and a redirect to the same path without the token. There is no password.
 //! - Web build behind a home gate (`CUTROOM_GATE_SECRET_FILE`): a request with the gate's secret in `X-Gate-Secret`
 //!   and a `Remote-User` is signed in. No cookie is made: the gate adds both to every request, `WebSocket` upgrades too.
+//!   So signing out ends the gate's sign-in only at the gate: with `CUTROOM_GATE_LOGOUT_URL` set, a sign-out through the
+//!   gate answers with that page for the browser to go on to.
 //! - Under `/api` and `/engine`, a session or the gate counts only for requests this app's own page or the user made
 //!   (`Sec-Fetch-Site`, when the browser sends it). The gate's own cookie goes along with requests other pages make.
 //! - `cutroom-mcp` calls `/api` with `Authorization: Bearer <api token>` (random per run).
@@ -26,7 +30,7 @@ use axum::http::{Extensions, HeaderMap, HeaderName, HeaderValue, StatusCode, Uri
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Redirect, Response};
 use cutroom_core::config::read_secret_file;
-use cutroom_core::{Error, now_ms};
+use cutroom_core::{Error, Secret, now_ms};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
@@ -90,6 +94,8 @@ pub async fn admit_gate(State(state): State<AppState>, mut req: Request, next: N
 
 /// The variable naming the home gate's secret file. Only the web build's `cutroom serve` reads it.
 pub const GATE_SECRET_FILE_VAR: &str = "CUTROOM_GATE_SECRET_FILE";
+/// The variable naming the gate's sign-out page. Read with [`GATE_SECRET_FILE_VAR`], and only when that is set.
+pub const GATE_LOGOUT_URL_VAR: &str = "CUTROOM_GATE_LOGOUT_URL";
 
 /// The home gate: a proxy that signed the person in and proves it is the gate with a shared secret.
 pub struct Gate {
@@ -97,6 +103,8 @@ pub struct Gate {
     digest: Vec<u8>,
     file: PathBuf,
     logged: Mutex<PeerLog>,
+    /// The gate's own sign-out page.
+    logout_url: Option<String>,
 }
 
 impl Gate {
@@ -122,7 +130,25 @@ impl Gate {
         if open_to_others(&file) {
             tracing::warn!("other users can read the file named by {GATE_SECRET_FILE_VAR}; set its mode to 600");
         }
-        Ok(Self { digest: sha256(&secret), file, logged: Mutex::default() })
+        Ok(Self { digest: sha256(&secret), file, logged: Mutex::default(), logout_url: None })
+    }
+
+    /// Names the gate's sign-out page, where a sign-out through the gate goes on to; `None` or blank names none.
+    ///
+    /// # Errors
+    /// [`Error::Config`] when it is not an `https` address, or has a name or password in it.
+    pub fn with_logout_url(mut self, url: Option<&str>) -> cutroom_core::Result<Self> {
+        let Some(url) = url.map(str::trim).filter(|u| !u.is_empty()) else { return Ok(self) };
+        let page = reqwest::Url::parse(url)
+            .ok()
+            .filter(|u| u.scheme() == "https" && u.username().is_empty() && u.password().is_none());
+        let Some(page) = page else {
+            return Err(Error::Config(format!(
+                "{GATE_LOGOUT_URL_VAR} must be an https address, without a name or password in it"
+            )));
+        };
+        self.logout_url = Some(page.to_string());
+        Ok(self)
     }
 
     /// The secret's file, which the assistant's tools must not read.
@@ -140,7 +166,7 @@ impl Gate {
         if given.is_some_and(|g| sha256(g).ct_eq(&self.digest).into()) {
             return true;
         }
-        let peer = extensions.get::<ConnectInfo<SocketAddr>>().map(|c| c.0.ip());
+        let peer = peer_of(extensions);
         let mut logged = self.logged.lock().unwrap_or_else(PoisonError::into_inner);
         if logged.due(peer, Instant::now()) {
             tracing::warn!(?peer, "a request named a user without the gate's secret; the header is ignored");
@@ -159,6 +185,11 @@ fn open_to_others(file: &Path) -> bool {
 #[cfg(not(unix))]
 fn open_to_others(_file: &Path) -> bool {
     false
+}
+
+/// The address the request came from.
+fn peer_of(extensions: &Extensions) -> Option<IpAddr> {
+    extensions.get::<ConnectInfo<SocketAddr>>().map(|c| c.0.ip())
 }
 
 /// `POST /auth/login` body.
@@ -185,6 +216,13 @@ pub struct SessionView {
     pub signed_in: bool,
     /// How to sign in.
     pub mode: AuthMode,
+}
+
+/// `POST /auth/logout` answer, when the browser is to go on to another page.
+#[derive(Serialize, utoipa::ToSchema)]
+pub struct LogoutView {
+    /// The home gate's sign-out page.
+    pub redirect: String,
 }
 
 fn sha256(text: &str) -> Vec<u8> {
@@ -233,16 +271,23 @@ fn session_cookie(token: &str, max_age_secs: i64) -> Option<HeaderValue> {
     .ok()
 }
 
+/// What `sessions` holds for a cookie's token: a digest of the password and the token, so a session made under another
+/// password is not found. The token's 256 random bits keep the stored digest from giving the password away.
+fn session_key(state: &AppState, token: &str) -> Vec<u8> {
+    let password = state.config.password.as_ref().map_or("", Secret::expose);
+    Sha256::new().chain_update(sha256(password)).chain_update(token).finalize().to_vec()
+}
+
 async fn start_session(state: &AppState) -> ApiResult<HeaderValue> {
     let token = new_token().map_err(|e| ApiError::internal(&e))?;
     let max_age = SESSION_DAYS * 24 * 3600;
-    state.store.insert_session(sha256(&token), now_ms() + max_age * 1000).await?;
+    state.store.insert_session(session_key(state, &token), now_ms() + max_age * 1000).await?;
     session_cookie(&token, max_age).ok_or_else(|| ApiError::internal(&"bad cookie"))
 }
 
 async fn has_session(state: &AppState, headers: &HeaderMap) -> ApiResult<bool> {
     match cookie_value(headers, SESSION_COOKIE) {
-        Some(token) if !token.is_empty() => Ok(state.store.session_valid(sha256(token)).await?),
+        Some(token) if !token.is_empty() => Ok(state.store.session_valid(session_key(state, token)).await?),
         _ => Ok(false),
     }
 }
@@ -259,13 +304,25 @@ async fn signed_in(state: &AppState, headers: &HeaderMap, extensions: &Extension
         (status = 204, description = "Signed in; the session cookie is set"),
         (status = 401, description = "Wrong password", body = ErrorBody),
         (status = 404, description = "This build has no password (desktop)", body = ErrorBody),
+        (status = 429, description = "Another attempt is being checked; try again in a moment", body = ErrorBody),
     )
 )]
-pub(crate) async fn login(State(state): State<AppState>, Json(body): Json<LoginRequest>) -> ApiResult<Response> {
+pub(crate) async fn login(
+    State(state): State<AppState>,
+    extensions: Extensions,
+    Json(body): Json<LoginRequest>,
+) -> ApiResult<Response> {
     let Some(password) = state.config.password.as_ref() else {
         return Err(ApiError::new(StatusCode::NOT_FOUND, "no_password", "This app is opened without a password."));
     };
-    let _turn = state.login_gate.acquire().await.map_err(|e| ApiError::internal(&e))?;
+    // Held over the wrong password's delay, so the delay also limits guessing.
+    let Some(_turn) = state.login_slots.try_take(peer_of(&extensions)) else {
+        return Err(ApiError::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            "too_many_attempts",
+            "Another sign-in is being checked. Try again in a moment.",
+        ));
+    };
     if !same_secret(&body.password, password.expose()) {
         tokio::time::sleep(WRONG_PASSWORD_DELAY).await;
         return Err(ApiError::new(StatusCode::UNAUTHORIZED, "wrong_password", "That password is not right."));
@@ -275,13 +332,29 @@ pub(crate) async fn login(State(state): State<AppState>, Json(body): Json<LoginR
 }
 
 /// Signs out: ends this session.
-#[utoipa::path(post, path = "/auth/logout", tag = "auth", responses((status = 204, description = "Signed out")))]
-pub(crate) async fn logout(State(state): State<AppState>, headers: HeaderMap) -> ApiResult<Response> {
+#[utoipa::path(
+    post, path = "/auth/logout", tag = "auth",
+    responses(
+        (status = 200, description = "Signed out; go on to the home gate's sign-out page", body = LogoutView),
+        (status = 204, description = "Signed out"),
+    )
+)]
+pub(crate) async fn logout(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    extensions: Extensions,
+) -> ApiResult<Response> {
     if let Some(token) = cookie_value(&headers, SESSION_COOKIE) {
-        state.store.delete_session(sha256(token)).await?;
+        state.store.delete_session(session_key(&state, token)).await?;
     }
     let clear = session_cookie("", 0).ok_or_else(|| ApiError::internal(&"bad cookie"))?;
-    Ok((StatusCode::NO_CONTENT, [(header::SET_COOKIE, clear)]).into_response())
+    let cookie = [(header::SET_COOKIE, clear)];
+    // The gate signs in every request it sends on, so only its own page can end that sign-in.
+    let gate_page = extensions.get::<ThroughGate>().and(state.gate.as_ref()).and_then(|g| g.logout_url.clone());
+    Ok(match gate_page {
+        Some(redirect) => (cookie, Json(LogoutView { redirect })).into_response(),
+        None => (StatusCode::NO_CONTENT, cookie).into_response(),
+    })
 }
 
 /// Whether this browser is signed in, and how to sign in.
@@ -438,11 +511,31 @@ mod tests {
     fn a_gate_secret_open_to_others_is_warned_about() {
         for (mode, warnings) in [(0o600, 0), (0o400, 0), (0o640, 1), (0o604, 1)] {
             let (_dir, file) = gate_file(b"0123456789abcdef0123456789abcdef\n", mode);
-            let captured = crate::trace::tests::Captured::default();
-            let writer = captured.clone();
-            let subscriber = tracing_subscriber::fmt().with_writer(move || writer.clone()).with_ansi(false).finish();
-            tracing::subscriber::with_default(subscriber, || Gate::from_file(file).map(|_| ())).unwrap();
+            let (captured, _log) = crate::trace::tests::capture(tracing::Level::WARN);
+            Gate::from_file(file).unwrap();
             assert_eq!(captured.text().matches("set its mode to 600").count(), warnings, "{mode:o}");
+        }
+    }
+
+    #[test]
+    fn the_gates_sign_out_page_is_an_https_address_or_nothing() {
+        let (_dir, file) = gate_file(b"0123456789abcdef0123456789abcdef\n", 0o600);
+        let gate = || Gate::from_file(file.clone()).unwrap();
+        for good in ["https://auth.example.org/logout", "  https://auth.example.org:8443/logout?rd=x  "] {
+            assert!(gate().with_logout_url(Some(good)).unwrap().logout_url.is_some(), "{good}");
+        }
+        for unset in [None, Some(""), Some("   ")] {
+            assert!(gate().with_logout_url(unset).unwrap().logout_url.is_none(), "{unset:?}");
+        }
+        for bad in [
+            "http://auth.example.org/logout",
+            "/logout",
+            "auth.example.org",
+            "javascript:alert(1)",
+            "https://name:word@auth.example.org/logout",
+        ] {
+            let error = gate().with_logout_url(Some(bad)).err().unwrap().to_string();
+            assert!(error.contains("CUTROOM_GATE_LOGOUT_URL must be an https address"), "{bad}: {error}");
         }
     }
 

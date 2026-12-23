@@ -8,6 +8,14 @@ All notable changes to this project are documented here. The format follows
 ### Changed
 
 - Requests to `/api` and `/engine` that a browser marks as made by another page (`Sec-Fetch-Site`) are refused.
+- Changing `CUTROOM_PASSWORD` ends the sessions made with the old one. Upgrading ends the sessions there are now.
+- Sign-in attempts are no longer queued: one is checked at a time for each address (eight in all), and the rest are
+  answered 429. Every answer that is not a page carries a `Content-Security-Policy` that runs nothing.
+- The engine proxy accepts up to 32 MiB, the engine's own limit, for a proposed timeline change and an OTIO import
+  (it stopped them at 2 MiB). Other JSON stays at 2 MiB.
+- Behind the home gate, `CUTROOM_GATE_LOGOUT_URL` (optional, `https`) makes **Sign out** go on to the gate's sign-out.
+- Behind the home gate, `docker-compose.gate.yml` joins this app's own network, `gate_opencutroom`, instead of
+  `homelab_gate`, which every app shared. The gate makes it; `homelab_gate` is no longer used.
 - Licensed under the GNU AGPL-3.0-or-later, like the other suite apps. Scarlet's copied code keeps its MIT
   licence, and its copyright line now names its real holders.
 

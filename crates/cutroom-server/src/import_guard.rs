@@ -18,8 +18,11 @@ use std::path::{Path, PathBuf};
 use cutroom_core::paths::{resolved, resolved_all};
 use serde_json::Value;
 
-/// Largest JSON body the proxy reads to check: the engine's own JSON limit (`jsonBody`, 2 MiB).
+/// Largest JSON body the proxy reads to check on most routes: the engine's own JSON limit (`jsonBody`, 2 MiB).
 pub const BODY_MAX: usize = 2 * 1024 * 1024;
+/// Largest whole-timeline body: the engine's `TIMELINE_JSON_BYTES` (Scarlet `apps/server/src/routes/util.ts`), its limit
+/// on a proposed change and an OTIO import.
+pub const TIMELINE_BODY_MAX: usize = 32 * 1024 * 1024;
 /// Keys whose string values the engine reads as files or folders.
 const PATH_KEYS: [&str; 4] = ["path", "paths", "folder", "folders"];
 /// The engine settings the page writes (`frontend/src/lib/components/settings/ai/engineDefault.ts`).
@@ -101,9 +104,15 @@ pub async fn refused_path(body: &[u8], roots: &[PathBuf]) -> Option<Refused> {
     if starts_json(body) != Some(true) {
         return None;
     }
-    let json = match parsed(body) {
-        Ok(json) => json,
-        Err(refused) => return Some(refused),
+    // A whole timeline is up to 32 MiB: parsing it would hold an async thread too long.
+    let owned = body.to_vec();
+    let json = match tokio::task::spawn_blocking(move || parsed(&owned)).await {
+        Ok(Ok(json)) => json,
+        Ok(Err(refused)) => return Some(refused),
+        Err(error) => {
+            tracing::warn!(%error, "checking a request body stopped");
+            return Some(Refused::Unreadable);
+        }
     };
     let mut named = Vec::new();
     named_paths(&json, &mut named);

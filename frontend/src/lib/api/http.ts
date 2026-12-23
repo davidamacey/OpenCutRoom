@@ -1,6 +1,7 @@
 // Requests to cutroom: the session cookie travels by itself (same origin), and an expired session goes to the login page.
 import { API_BASE, ORIGIN } from '#lib/api/transport.js';
 import { loginPath } from '#lib/api/redirect.js';
+import type { LogoutView } from '#lib/api/generated/index.js';
 
 const LOGIN_TIMEOUT_MS = 15_000;
 const API_TIMEOUT_MS = 30_000;
@@ -114,12 +115,17 @@ export async function authSession(): Promise<AuthSession> {
   return (await response.json()) as AuthSession;
 }
 
-/** End this browser's session on the server, then show the login page. */
+/**
+ * End this browser's session on the server, then go where its answer says: the home gate's sign-out, when it names one,
+ * else the login page.
+ */
 export async function logout(): Promise<void> {
   const response = await fetch(`${ORIGIN}/auth/logout`, {
     method: 'POST',
     signal: AbortSignal.timeout(LOGIN_TIMEOUT_MS),
   });
   if (!response.ok) throw await failure(response);
-  window.location.assign('/login');
+  const next =
+    response.status === 200 ? ((await response.json()) as LogoutView).redirect : '/login';
+  window.location.assign(next);
 }

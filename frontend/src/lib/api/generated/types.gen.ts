@@ -880,6 +880,16 @@ export type LoginView = {
 };
 
 /**
+ * `POST /auth/logout` answer, when the browser is to go on to another page.
+ */
+export type LogoutView = {
+  /**
+   * The home gate's sign-out page.
+   */
+  redirect: string;
+};
+
+/**
  * A model: the agent that runs it and, when chosen, the model id (Scarlet's `ChatModel` without effort).
  */
 export type ModelChoice = {
@@ -3024,6 +3034,10 @@ export type LoginErrors = {
    * This build has no password (desktop)
    */
   404: ErrorBody;
+  /**
+   * Another attempt is being checked; try again in a moment
+   */
+  429: ErrorBody;
 };
 
 export type LoginError = LoginErrors[keyof LoginErrors];
@@ -3045,6 +3059,10 @@ export type LogoutData = {
 };
 
 export type LogoutResponses = {
+  /**
+   * Signed out; go on to the home gate's sign-out page
+   */
+  200: LogoutView;
   /**
    * Signed out
    */

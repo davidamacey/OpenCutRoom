@@ -20,10 +20,9 @@
       // A full load, so everything opens its connections with the new session.
       window.location.assign(safeNext(page.url.searchParams.get('next')));
     } catch (e) {
-      error =
-        e instanceof ApiError && e.status === 401
-          ? 'Wrong password.'
-          : 'The server did not answer.';
+      if (e instanceof ApiError && e.status === 429) error = e.message;
+      else if (e instanceof ApiError && e.status === 401) error = 'Wrong password.';
+      else error = 'The server did not answer.';
       busy = false;
     }
   }

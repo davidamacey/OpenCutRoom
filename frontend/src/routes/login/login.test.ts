@@ -30,4 +30,18 @@ describe('sign in', () => {
     expect(el.textContent).not.toContain('Wrong password.');
     expect(field.getAttribute('aria-invalid')).toBe('false');
   });
+
+  it('says why when another attempt is still being checked', async () => {
+    const busy = Object.assign(new fake.ApiError('Wait a moment, then try again.'), {
+      status: 429,
+    });
+    fake.login.mockRejectedValue(busy);
+    const el = mountUi(Login as never);
+    const field = el.querySelector<HTMLInputElement>('input[type="password"]')!;
+    field.value = 'right one';
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    flushSync();
+    el.querySelector('form')!.dispatchEvent(new SubmitEvent('submit', { cancelable: true }));
+    await vi.waitFor(() => expect(el.textContent).toContain('Wait a moment, then try again.'));
+  });
 });

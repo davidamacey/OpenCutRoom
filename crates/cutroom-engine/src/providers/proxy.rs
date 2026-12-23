@@ -70,10 +70,10 @@ async fn forward_request(State(proxy): State<Proxy>, request: Request) -> Respon
     if !list || reply.status() != StatusCode::OK {
         return forward::response(reply);
     }
-    let Ok(bytes) = reply.bytes().await else { return StatusCode::BAD_GATEWAY.into_response() };
-    if bytes.len() > LIST_MAX {
+    // Bounded while it is read: a list past the limit is dropped, however long it goes on.
+    let Ok(bytes) = axum::body::to_bytes(Body::from_stream(reply.bytes_stream()), LIST_MAX).await else {
         return StatusCode::BAD_GATEWAY.into_response();
-    }
+    };
     match serde_json::from_slice::<Value>(&bytes) {
         Ok(models) => {
             ([(header::CONTENT_TYPE, "application/json")], Body::from(with_inputs(models, &target).to_string()))
@@ -85,9 +85,44 @@ async fn forward_request(State(proxy): State<Proxy>, request: Request) -> Respon
 
 #[cfg(test)]
 mod tests {
+    use futures_util::StreamExt;
     use serde_json::json;
 
+    use super::super::{Mode, ProvidersOptions, Seed};
     use super::*;
+
+    async fn serve(app: Router) -> String {
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let address = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await });
+        address
+    }
+
+    #[tokio::test]
+    async fn a_model_list_past_the_limit_is_refused_before_it_ends() {
+        // A list that passes the limit and then never ends.
+        let model = Router::new().fallback(|| async {
+            let head = futures_util::stream::iter([Ok::<_, std::io::Error>(vec![b' '; LIST_MAX + 1])]);
+            Body::from_stream(head.chain(futures_util::stream::pending()))
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let providers = Providers::open(ProvidersOptions {
+            dir: dir.path().join("ai"),
+            agent_json: dir.path().join("agent.json"),
+            claude_program: dir.path().join("claude"),
+            mode: Mode::Web,
+            seed: Seed { local_url: Some(serve(model).await), local_inputs: vec!["text".into()], anthropic_key: None },
+            local_proxy: None,
+            search_path: Some(dir.path().as_os_str().to_owned()),
+            home: None,
+        })
+        .await
+        .unwrap();
+        let http = reqwest::Client::builder().no_proxy().build().unwrap();
+        let proxy = serve(model_proxy(providers, http.clone())).await;
+        let asked = http.get(format!("{proxy}/v1/models")).timeout(std::time::Duration::from_secs(20)).send().await;
+        assert_eq!(asked.expect("an answer before the list ends").status(), StatusCode::BAD_GATEWAY);
+    }
 
     #[test]
     fn models_without_inputs_get_the_configured_ones() {

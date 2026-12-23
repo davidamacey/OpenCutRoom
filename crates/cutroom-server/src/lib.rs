@@ -19,6 +19,7 @@ pub mod error;
 pub mod files;
 mod import_guard;
 pub mod licenses;
+pub mod login_slots;
 mod private_file;
 pub mod proxy;
 mod security;
@@ -252,7 +253,7 @@ pub async fn serve_behind_gate(
         api_token,
         api_url,
         gate: gate.map(Arc::new),
-        login_gate: Arc::new(tokio::sync::Semaphore::new(1)),
+        login_slots: login_slots::LoginSlots::default(),
         ws_slots: Arc::new(tokio::sync::Semaphore::new(proxy::WS_MAX)),
         settings_changed: Arc::new(tokio::sync::Notify::new()),
         settings: state::SettingsCache::new(settings),

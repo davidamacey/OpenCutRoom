@@ -64,6 +64,7 @@ Off by default. These apply when `docker-compose.gate.yml` is in `COMPOSE_FILE`;
 | --- | --- |
 | `CUTROOM_GATE_SECRET_HOST_FILE` | the file on the host that holds the gate's secret for this app: 32 or more printable ASCII characters without spaces, mode 600, owned by user 1000 |
 | `CUTROOM_PUBLIC_URL` | required here: `https://cutroom.home.<domain>` |
+| `CUTROOM_GATE_LOGOUT_URL` | optional: the gate's sign-out page, for example `https://auth.home.<domain>/logout`, where **Sign out** sends the browser after ending the app's session. `https` only; not set, **Sign out** ends the app's session alone. The web app reads it only with the gate's secret set |
 
 ## Advanced
 

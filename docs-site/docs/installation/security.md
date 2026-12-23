@@ -14,7 +14,9 @@ Whoever signs in can read the media folder, change and delete projects, run an a
 ## What protects it
 
 - `./setup-opencutroom.sh` generates a long random password and keeps `.env` and the data folder readable only by their owner.
-- The session is an `HttpOnly`, `SameSite=Strict` cookie, and a wrong password costs a delay.
+- The session is an `HttpOnly`, `SameSite=Strict` cookie, and changing the password ends every session made with the old one.
+- A wrong password costs a delay. One sign-in attempt is checked at a time for each address, and eight in all; the rest are turned away at once, not queued, so a flood from one computer does not hold up another. Behind a proxy that hides addresses, everyone counts as one.
+- Every answer that is not a page of the app carries `Content-Security-Policy: default-src 'none'; sandbox`, so a file such as an SVG thumbnail cannot run anything when opened by itself.
 - Requests from another origin are refused. So are requests to `/api` and `/engine` that the browser says another page made (`Sec-Fetch-Site` other than `same-origin` or `none`), another app on the same host or a sibling domain included. Browsers send that header over HTTPS and on `localhost`.
 - The editing engine listens on loopback only; its token is added by the server and never reaches the browser.
 - Suite and model keys stay on the server and are never sent back to the page.
@@ -38,11 +40,20 @@ To set it up:
 
 1. Put the gate's secret for this app in a file of 32 or more printable ASCII characters without spaces, mode 600, owned by user 1000. `secrets/` in the checkout is git-ignored.
 2. In `.env`, add `docker-compose.gate.yml` at the end of `COMPOSE_FILE` and set `CUTROOM_GATE_SECRET_HOST_FILE` to that file and `CUTROOM_PUBLIC_URL` to `https://cutroom.home.<domain>`.
-3. Point the gate at `opencutroom-app:5673` on the network `homelab_gate`, then run `./opencutroom.sh start`.
+3. In the gate, add the app with the id `opencutroom` and the upstream `opencutroom-app:5673` (the container name; it follows `COMPOSE_PROJECT_NAME`). The gate makes the network `gate_opencutroom` for it, which only the gate's proxy and this app join.
+4. Run `./opencutroom.sh start`.
+
+`docker-compose.gate.yml` joins that network and no other shared one: Docker answers a container's name on every network it joins, so on one gate network for all apps, one app could answer another's lookups.
 
 The app does not start if the secret file is missing, unreadable, too short or holds other characters, or if `CUTROOM_PASSWORD` is not set. It warns at start if other users can read the file.
 
-Anyone the gate lets through gets everything a password holder gets, so limit this app in the gate to the people you would give the password to. **Sign out** here does not end the gate's sign-in: sign out at the gate.
+Anyone the gate lets through gets everything a password holder gets, so limit this app in the gate to the people you would give the password to.
+
+### Signing out
+
+By default **Sign out** ends only this app's own session, not the gate's sign-in: the next request is signed in again. To have **Sign out** end both, set `CUTROOM_GATE_LOGOUT_URL` in `.env` to the gate's sign-out page, for example `https://auth.home.<domain>/logout` (Authelia 4.39 has no sign-out an app can call, so the browser is sent to its page). After ending its own session the app then sends the browser there.
+
+It must be an `https` address; the app does not start with anything else. It applies only when the gate's secret is set, and only to a sign-out that came through the gate: signing out at `http://127.0.0.1:5673` stays in the app.
 
 ### The way back in
 

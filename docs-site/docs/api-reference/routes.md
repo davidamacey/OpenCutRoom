@@ -6,8 +6,8 @@ The routes of `/auth`, `/healthz` and `/api`, from `crates/cutroom-server/openap
 
 | Route | What |
 | --- | --- |
-| `POST /auth/login` | Signs in with the password. |
-| `POST /auth/logout` | Signs out: ends this session. |
+| `POST /auth/login` | Signs in with the password. 429 while another attempt from the same address is being checked. |
+| `POST /auth/logout` | Signs out: ends this session. Through the home gate with `CUTROOM_GATE_LOGOUT_URL` set, answers 200 with the gate's sign-out page to go on to. |
 | `GET /auth/session` | Whether this browser is signed in, and how to sign in. |
 
 ## Status
