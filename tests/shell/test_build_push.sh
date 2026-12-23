@@ -1,7 +1,7 @@
 #!/bin/bash
 # scripts/build-push.sh and scripts/release/check_image_contents.sh with a fake docker and a fake trivy: what is built,
 # checked and pushed, and what the contents check refuses. The fake `docker run` runs the check's real listing against
-# a folder that stands for the image's filesystem. Then the release gates' own rules: what trivy_gate.sh hands trivy.
+# a folder that stands for the image's filesystem. Then the release gates' own rules: what trivy_gate.sh hands trivy, and what the round's preflight accepts.
 set -euo pipefail
 # shellcheck source=tests/shell/lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -180,4 +180,56 @@ gate -- --allowlist "$tmp/allow" config "$tmp/plain"
 check "a folder outside git is scanned whole" "0 " "$status $(skipped)"
 gate -- --allowlist "$tmp/allow" fs "$tree"
 check "a lockfile scan skips nothing" "" "$(skipped)"
+
+# The round's preflight: engine/.scarlet must be what engine/prepare.sh would make of this tree's pin and patches. The
+# real prepare.sh writes the stamp, from a stand-in Scarlet; the other tools and the free disk are stand-ins too.
+quiet_git() { git -c user.name=test -c user.email=test@example.invalid "$@" > /dev/null; }
+commit_all() {
+    quiet_git -C "$1" add -A
+    quiet_git -C "$1" update-ref HEAD "$(git -c user.name=test -c user.email=test@example.invalid -C "$1" \
+        commit-tree "$(git -C "$1" write-tree)" -m init)"
+}
+upstream="$tmp/scarlet" round="$tmp/round"
+mkdir -p "$upstream" "$round"/{scripts/test,engine/patches,.venv/bin} "$tmp/tools"
+quiet_git -C "$upstream" init -q
+echo one > "$upstream/a.txt"
+commit_all "$upstream"
+quiet_git -C "$upstream" tag -a v1 -m v1
+printf 'tag=v1\ncommit=%s\n' "$(git -C "$upstream" rev-parse 'v1^{commit}')" > "$round/engine/scarlet.pin"
+printf -- '--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-one\n+two\n' > "$round/engine/patches/0001-two.patch"
+cp "$ROOT/scripts/test/round.sh" "$round/scripts/test/"
+cp "$ROOT/engine/prepare.sh" "$round/engine/"
+cp "$ROOT/VERSION" "$round/"
+for tool in .venv/bin/pre-commit ../tools/{npm,curl,cargo,gh}; do printf '#!/bin/bash\n' > "$round/$tool"; done
+printf '#!/bin/bash\nprintf "Avail\\n500G\\n"\n' > "$tmp/tools/df"
+chmod +x "$round/.venv/bin/pre-commit" "$tmp/tools"/*
+quiet_git -C "$round" init -q
+commit_all "$round"
+
+prepare() { SCARLET_REPO="$upstream" bash "$round/engine/prepare.sh" --fetch > /dev/null; }
+preflight() {
+    status=0
+    output="$(PATH="$tmp/tools:$PATH" bash "$round/scripts/test/round.sh" --preflight 2>&1)" || status=$?
+}
+stale() {
+    preflight
+    check "$1 fails the preflight" 2 "$status"
+    check_contains "which says to prepare the engine" "run engine/prepare.sh" "$output"
+}
+
+stale "a tree with no engine source"
+prepare
+preflight
+check "the engine source of this tree passes the preflight" 0 "$status"
+check_contains "and it says so" "preflight ok" "$output"
+printf -- '--- /dev/null\n+++ b/b.txt\n@@ -0,0 +1 @@\n+new\n' > "$round/engine/patches/0002-b.patch"
+stale "a patch added since"
+prepare
+preflight
+check "preparing again passes it" 0 "$status"
+sed -i.bak 's/^+new$/+newer/' "$round/engine/patches/0002-b.patch"
+stale "a patch changed since"
+prepare
+sed -i.bak 's/^commit=.*/commit=0000000000000000000000000000000000000000/' "$round/engine/scarlet.pin"
+stale "a pin moved since"
 finish
