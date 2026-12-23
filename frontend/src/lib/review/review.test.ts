@@ -4,6 +4,7 @@ import { emptyTimeline } from '@scarlet/timeline';
 import { EditorSession } from '#lib/editor/session.svelte.js';
 import { engine } from '#lib/engine/client.js';
 import { toast } from '#lib/stores/toast.svelte.js';
+import { TimelineController } from '#lib/timeline/controller.svelte.js';
 import { item } from './itemFixture.js';
 import { ReviewState } from './review.svelte.js';
 
@@ -19,18 +20,23 @@ vi.mock('#lib/engine/client.js', () => ({
     createTask: vi.fn(),
     settings: vi.fn(),
     hosts: vi.fn(),
+    proposeChangeSummary: vi.fn(),
+    timeline: vi.fn(),
   },
   engineError: (e: unknown) => (e as Error).message,
 }));
 
 const api = vi.mocked(engine, true);
 
-function setup(chatModel?: { agent: 'lmstudio' | 'ollama' | 'claude'; model?: string }) {
+function editor(chatModel?: { agent: 'lmstudio' | 'ollama' | 'claude'; model?: string }) {
   const session = new EditorSession('project');
   session.timeline = { ...emptyTimeline('project'), version: 'head' };
   if (chatModel) session.project = { id: 'project', chatModel } as never;
-  return new ReviewState(session);
+  const controller = new TimelineController(session, engine);
+  return { session, controller, review: new ReviewState(session, controller) };
 }
+
+const setup = (chatModel?: Parameters<typeof editor>[0]) => editor(chatModel).review;
 
 const hostsWith = (...agents: object[]) =>
   ({
@@ -137,5 +143,80 @@ describe('revising', () => {
     await expect(setup().revise(item({ itemType: 'pending_change' }), 'Shorter')).resolves.toBe(
       false
     );
+  });
+});
+
+describe('deciding while a timeline edit is saving', () => {
+  /** A save that waits to be finished; the workspace then holds the version it made. */
+  function slowSave() {
+    let finish = () => {};
+    const gate = new Promise<void>((resolve) => (finish = resolve));
+    const order: string[] = [];
+    api.proposeChangeSummary.mockImplementation(async () => {
+      await gate;
+      order.push('edit saved');
+      api.workspace.mockResolvedValue({
+        project: { id: 'project' },
+        timeline: { ...emptyTimeline('project'), version: 'edited' },
+      } as never);
+      return { change: { id: 'mine' } } as never;
+    });
+    return { finish: () => finish(), order };
+  }
+
+  const mute = ({ controller, session }: ReturnType<typeof editor>) =>
+    controller.toggleTrack(session.timeline!.tracks[0]!, 'muted');
+
+  it.each(['keep', 'reject'] as const)('sends %s after the save, not dropping it', async (act) => {
+    const { finish, order } = slowSave();
+    api.approveChange.mockImplementation(async () => {
+      order.push('decided');
+      return { outcome: 'rebased' } as never;
+    });
+    api.rejectChange.mockImplementation(async () => {
+      order.push('decided');
+      return {} as never;
+    });
+    const ctx = editor();
+    const edit = mute(ctx);
+    const decided = ctx.review[act](item({ itemType: 'pending_change' }));
+    await vi.waitFor(() => expect(api.proposeChangeSummary).toHaveBeenCalled());
+    expect(order).toEqual([]);
+    finish();
+    await Promise.all([edit, decided]);
+
+    expect(order).toEqual(['edit saved', 'decided']);
+    expect(toast.items).toHaveLength(1);
+    expect(ctx.review.busy).toBeNull();
+    expect(ctx.controller.busy).toBe(false);
+  });
+
+  it('keeps an applied edit on the version the save made', async () => {
+    const { finish } = slowSave();
+    const ctx = editor();
+    const edit = mute(ctx);
+    const kept = ctx.review.keep(item({}));
+    finish();
+    await Promise.all([edit, kept]);
+    expect(api.keepEdits).toHaveBeenCalledWith(
+      'project',
+      expect.objectContaining({ version: 'edited' })
+    );
+  });
+
+  it('holds an edit made after the decision until the decision is in', async () => {
+    let finish = () => {};
+    api.rejectChange.mockImplementation(
+      () => new Promise((resolve) => (finish = () => resolve({} as never)))
+    );
+    api.proposeChangeSummary.mockResolvedValue({ change: { id: 'mine' } } as never);
+    const ctx = editor();
+    const decided = ctx.review.reject(item({ itemType: 'pending_change' }));
+    const edit = mute(ctx);
+    await vi.waitFor(() => expect(api.rejectChange).toHaveBeenCalled());
+    expect(api.proposeChangeSummary).not.toHaveBeenCalled();
+    finish();
+    await Promise.all([decided, edit]);
+    expect(api.proposeChangeSummary).toHaveBeenCalledTimes(1);
   });
 });

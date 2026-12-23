@@ -63,6 +63,11 @@ What you do yourself is saved straight to the timeline. It starts no chat and as
 Work as fast as you like: an edit made while the one before it is still saving shows at once and is saved after it,
 in order, each its own undo step. If one can't be saved, a message says why.
 
+An edit made at a place in time (ripple delete, closing a gap, a split, a trim, a move, a placed file, a marker, a
+speed change) is also dropped, with a message, when an edit before it was not saved and the clips are no longer where
+they were when you made it: at those times it would now change other footage. Choose again and repeat it. Edits that
+only name clips, such as Delete, are still saved.
+
 Each track header has these controls. On a phone they are behind the header's one button, beside the track's name:
 
 - **Lock:** a locked track's clips can't be edited, and edits that would change them are refused.
@@ -165,10 +170,18 @@ The **Review** tab, beside **Clip**, lists the assistant's changes. Its tab show
 
 Select a clip and open the **Clip** tab. It covers sound (volume, level keys, fades, mute, loudness, ducking under speech), picture (position, size, opacity, speed, reverse, freeze frame, effects and looks), transitions and caption style.
 
-Speed, reverse, freeze frame and speed ramps change the clip and the clips linked to it that are selected with it, and
-later clips on those tracks move to fit. With **Linked** on, a click selects a picture and its linked sound, so both
-change together. To change one side alone, hold **Alt** as you click it, or turn **Linked** off. If that makes it
-shorter and the other side keeps the linked clips after it from moving up, a gap is left.
+Speed, reverse and freeze frame change every clip you have selected, as one undo step, as Final Cut's Retime does
+(its guide: [change clip speed](https://support.apple.com/guide/final-cut-pro/change-clip-speed-ver40b00150/mac),
+[reverse clips](https://support.apple.com/guide/final-cut-pro/reverse-or-rewind-clips-ver15f879b3/mac)). Other
+stills and graphics in the selection are left as they are, since
+[speed can't be changed on them](https://support.apple.com/guide/final-cut-pro/intro-to-retiming-clips-ver15f86b6a/mac).
+Speed ramps change only the clip shown and its linked clips that are selected with it.
+
+Later clips on the retimed tracks move to fit. With **Linked** on, a click selects a picture and its linked sound, so
+both change together. To change one side alone, hold **Alt** as you click it, or turn **Linked** off. If that makes it
+shorter and the other side keeps the linked clips after it from moving up, a gap is left. A linked pair is never pulled
+apart or laid over another clip: where one of its tracks can move further than the other, both stop or go where the
+other needs them.
 
 In the **Captions** tab, the background and the spoken word colour each have an opacity, set as a percentage like a clip's opacity.
 
