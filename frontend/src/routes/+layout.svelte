@@ -1,11 +1,18 @@
 <script lang="ts">
   import '../app.css';
-  import type { Snippet } from 'svelte';
+  import { onMount, type Snippet } from 'svelte';
+  import { page } from '$app/state';
   import Announcer from '#lib/components/Announcer.svelte';
   import AppSidebar from '#lib/components/shell/AppSidebar.svelte';
   import Toasts from '#lib/components/Toasts.svelte';
+  import type { LayoutData } from './$types';
 
-  let { children }: { children: Snippet } = $props();
+  let { data, children }: { data: LayoutData; children: Snippet } = $props();
+
+  const signingIn = $derived(page.url.pathname === '/login');
+
+  // app.html's loading line covers the download and the session check.
+  onMount(() => document.getElementById('boot')?.remove());
 </script>
 
 <a
@@ -15,7 +22,9 @@
   Skip to content
 </a>
 <div class="min-h-dvh md:flex">
-  <AppSidebar />
+  {#if !signingIn}
+    <AppSidebar session={data.session} />
+  {/if}
   <div class="min-w-0 flex-1">
     <main id="main" tabindex="-1">
       {@render children()}

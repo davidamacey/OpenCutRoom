@@ -1,21 +1,16 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
   import { page } from '$app/state';
-  import { authSession, logout } from '#lib/api/http.js';
+  import { logout, type AuthSession } from '#lib/api/http.js';
   import { currentEntry, NAV } from '#lib/navEntries.js';
   import { toast } from '#lib/stores/toast.svelte.js';
   import Icon from '../ui/Icon.svelte';
 
+  let { session }: { session: AuthSession | null } = $props();
+
   const current = $derived(currentEntry(page.url.pathname));
   /** Only a password sign-in can be ended here; the desktop app opens signed in. */
-  let canSignOut = $state(false);
+  const canSignOut = $derived(session?.mode === 'password' && session.signed_in);
   let signingOut = $state(false);
-
-  onMount(() => {
-    authSession()
-      .then((s) => (canSignOut = s.mode === 'password' && s.signed_in))
-      .catch(() => (canSignOut = false));
-  });
 
   async function signOut() {
     signingOut = true;
