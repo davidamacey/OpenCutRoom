@@ -8,12 +8,12 @@
     actionsFor,
     groupItems,
     itemKey,
+    listedItems,
     requestOf,
     REVIEW_TABS,
     type ReviewTab,
   } from '#lib/review/items.js';
   import { reviewState } from '#lib/review/review.svelte.js';
-  import { isHandEdit } from '#lib/timeline/handEdit.js';
   import ReviewCard from './ReviewCard.svelte';
 
   const EMPTY: Record<ReviewTab, string> = {
@@ -26,8 +26,7 @@
   const review = reviewState();
   // The chat's store holds every change record and task: who made each row's change, and what was asked.
   const chat = chatStore();
-  const hand = $derived(new Set(chat.data.changes.filter(isHandEdit).map((change) => change.id)));
-  const listed = $derived(review.items.filter((i) => !i.changeId || !hand.has(i.changeId)));
+  const listed = $derived(listedItems(review.items, chat.data.changes));
   const hidden = $derived(review.items.length - listed.length);
   const groups = $derived(groupItems(chat.loading ? [] : listed));
   const tabs = $derived(REVIEW_TABS.map((t) => ({ ...t, count: groups[t.id].length })));

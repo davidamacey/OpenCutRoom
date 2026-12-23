@@ -7,6 +7,7 @@
   import { findClipLocation } from '@scarlet/timeline';
   import Kbd from '#lib/components/ui/Kbd.svelte';
   import type { TimelineController } from '#lib/timeline/controller.svelte.js';
+  import { keyFor } from '#lib/timeline/keyboard.js';
   import { detachSoundOps } from '#lib/timeline/linked.js';
 
   let { controller }: { controller: TimelineController } = $props();
@@ -38,7 +39,7 @@
       {
         id: 'link',
         label: linked ? 'Unlink' : 'Link',
-        combo: 'ctrl+l',
+        combo: keyFor('toggleLink'),
         disabled: !linked && tracks < 2,
         run: () => void controller.toggleLink(),
       },
@@ -54,19 +55,19 @@
       {
         id: 'split',
         label: 'Split at the playhead',
-        combo: 'c',
+        combo: keyFor('blade'),
         run: () => void controller.run('blade'),
       },
       {
         id: 'delete',
         label: 'Delete, leaving the gap',
-        combo: 'delete',
+        combo: keyFor('lift'),
         run: () => void controller.run('lift'),
       },
       {
         id: 'ripple',
         label: 'Delete and close up',
-        combo: 'shift+delete',
+        combo: keyFor('rippleDelete'),
         run: () => void controller.run('rippleDelete'),
       },
     ];

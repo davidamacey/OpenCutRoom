@@ -32,6 +32,10 @@ export class EditorSession {
   range = $state<TimeRange | null>(null);
   /** The media shown in the source monitor, if any. */
   sourceMediaId = $state<string | null>(null);
+  /** The source monitor is beside the programme, not over it (a wide window). The player sets it. */
+  sideBySide = $state(false);
+  /** Of two monitors side by side, the source was pressed last, so it takes the transport keys and the marks. */
+  sourceFocused = $state(false);
   /** The source monitor's own clock, in the shown file's seconds. */
   readonly source = new SourceMonitorState();
 

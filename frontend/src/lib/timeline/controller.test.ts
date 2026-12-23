@@ -450,3 +450,154 @@ describe('moving the playhead by clicking the timeline', () => {
     expect(session.seek).toHaveBeenLastCalledWith(controller.duration);
   });
 });
+
+/** The same cut with `a` and its sound linked, as Ctrl+L stores it. */
+const linkedCut: Timeline = timeline([
+  track('v1', 'video', [media('a', 0, 10, 14, { link: 'l1' }), media('b', 4, 20, 24)]),
+  track('a1', 'audio', [media('s', 0, 10, 14, { link: 'l1' })]),
+]);
+
+function setupLinked() {
+  const set = setup();
+  set.session.timeline = linkedCut;
+  return set;
+}
+
+describe('the blade tool', () => {
+  it('is picked by its command, and cuts the clip clicked, with its sound, at the point clicked', async () => {
+    const { controller, saved } = setupLinked();
+    await controller.run('toolBlade');
+    expect(controller.tool).toBe('blade');
+    await controller.bladeAt('a', 150);
+    // The engine splits the linked sound along with the picture named.
+    expect(saved().ops).toMatchObject([{ op: 'splitClip', clipId: 'a', at: 1.5 }]);
+  });
+
+  it('cuts only the side clicked with Alt held, leaving the other linked', async () => {
+    const { controller, saved } = setupLinked();
+    await controller.bladeAt('a', 150, true);
+    expect(saved().ops).toMatchObject([
+      { op: 'updateClip', clipId: 's', patch: { link: null } },
+      { op: 'splitClip', clipId: 'a', at: 1.5 },
+      { op: 'updateClip', clipId: 's', patch: { link: 'l1' } },
+    ]);
+  });
+
+  it('snaps the cut to the playhead when snapping is on', async () => {
+    const { controller, saved } = setup();
+    controller.snapping = true;
+    await controller.bladeAt('a', 205);
+    expect(saved().ops[0]).toMatchObject({ clipId: 'a', at: 2 });
+  });
+
+  it('cuts nothing when clicked on the clip’s own edge, and not the tracks around it', async () => {
+    const { controller, engine } = setup();
+    await controller.bladeAt('b', 400);
+    expect(engine.proposeChangeSummary).not.toHaveBeenCalled();
+  });
+});
+
+describe('moving between edits', () => {
+  it('goes to the previous and next edit point', async () => {
+    const { controller, session } = setup();
+    await controller.run('nextEdit');
+    expect(session.seek).toHaveBeenLastCalledWith(4);
+    await controller.run('previousEdit');
+    expect(session.seek).toHaveBeenLastCalledWith(0);
+  });
+
+  it('fits the whole cut in the view', async () => {
+    const { controller } = setup();
+    controller.viewWidth = 824;
+    controller.scrollLeft = 300;
+    await controller.run('fit');
+    expect([controller.pps, controller.scrollLeft]).toEqual([100, 0]);
+    controller.viewWidth = 424;
+    await controller.run('fit');
+    expect(controller.pps).toBe(50);
+  });
+
+  it('turns skimming on and off', async () => {
+    const { controller } = setup();
+    expect(controller.skimming).toBe(false);
+    await controller.run('toggleSkim');
+    expect(controller.skimming).toBe(true);
+    await controller.run('toggleSkim');
+    expect(controller.skimming).toBe(false);
+  });
+
+  it('moves the playhead to a typed timecode, inside the cut', async () => {
+    const { controller, session } = setup();
+    await controller.run('goToTimecode');
+    expect(controller.timecodeOpen).toBe(true);
+    expect(controller.goToTimecode('+10')).toBe(true);
+    expect(session.seek).toHaveBeenLastCalledWith((2 * FPS + 10) / FPS);
+    expect(controller.goToTimecode('1:00:00')).toBe(true);
+    expect(session.seek).toHaveBeenLastCalledWith(8);
+    expect(controller.goToTimecode('soon')).toBe(false);
+    expect(toast.error).toHaveBeenCalled();
+  });
+});
+
+describe('marking a clip and match frame', () => {
+  it('marks the range of the clip under the playhead', async () => {
+    const { controller, session } = setup();
+    session.playhead = 5;
+    await controller.run('markClip');
+    expect(session.range).toEqual({ start: 4, end: 8 });
+  });
+
+  it('marks the whole file while the source monitor has the keys', async () => {
+    const { controller, session } = setup();
+    session.sourceMediaId = 'm1';
+    await controller.run('markClip');
+    expect(session.source.marksOf('m1')).toEqual({ in: 0, out: 100 });
+    expect(session.range).toBeNull();
+  });
+
+  it('marks the timeline when the source is beside the programme and the focus is not on it', async () => {
+    const { controller, session } = setup();
+    Object.assign(session, { sourceMediaId: 'm1', sideBySide: true, sourceFocused: false });
+    await controller.run('markIn');
+    expect(session.range).toEqual({ start: 2, end: 8 });
+    expect(session.source.marksOf('m1')).toEqual({});
+  });
+
+  it('opens the source of the clip under the playhead at the same frame', async () => {
+    const { controller, session } = setup();
+    await controller.run('matchFrame');
+    expect(session.sourceMediaId).toBe('m1');
+    const shown = vi.fn();
+    session.source.onSeek(shown);
+    // Clip `a` plays its file from 10 s; the playhead is 2 s into it.
+    expect(shown).toHaveBeenCalledWith(12);
+  });
+
+  it('seeks the source monitor already showing that file', async () => {
+    const { controller, session } = setup();
+    const shown = vi.fn();
+    session.sourceMediaId = 'm1';
+    session.source.onSeek(shown);
+    session.playhead = 5;
+    await controller.run('matchFrame');
+    expect(shown).toHaveBeenLastCalledWith(21);
+  });
+
+  it('says when there is no source under the playhead', async () => {
+    const { controller, session } = setup();
+    session.playhead = 20;
+    await controller.run('matchFrame');
+    expect(session.sourceMediaId).toBeNull();
+    expect(toast.info).toHaveBeenCalled();
+  });
+});
+
+describe('selecting with a box', () => {
+  it('takes the clips it covers with their linked sound, on top of what was kept', () => {
+    const { controller, session } = setupLinked();
+    controller.selectBox(['v1'], 1, 2);
+    expect(session.selectedClipIds.sort()).toEqual(['a', 's']);
+    controller.selectBox(['v1'], 5, 6, ['s']);
+    expect(session.selectedClipIds.sort()).toEqual(['b', 's']);
+  });
+});

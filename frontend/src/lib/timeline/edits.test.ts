@@ -15,6 +15,18 @@ const tl = timeline([
 ]);
 
 describe('splitOps', () => {
+  it('splits linked clips once: the engine splits the partner along with the clip named', () => {
+    const linked = timeline([
+      track('v1', 'video', [media('a', 0, 10, 14, { link: 'l1' })]),
+      track('a1', 'audio', [media('s', 0, 10, 14, { link: 'l1' })]),
+    ]);
+    for (const selected of [['a', 's'], []]) {
+      const ops = splitOps(linked, selected, 2, FPS);
+      expect(ops.map((o) => (o.op === 'splitClip' ? o.clipId : o.op))).toEqual(['a']);
+      expect(applyOps(linked, ops).tracks.map((t) => t.clips.length)).toEqual([2, 2]);
+    }
+  });
+
   it('splits every clip under the playhead when none of the selected ones is there', () => {
     const ops = splitOps(tl, ['b'], 2, FPS);
     expect(ops.map((o) => (o.op === 'splitClip' ? [o.clipId, o.at] : o.op))).toEqual([

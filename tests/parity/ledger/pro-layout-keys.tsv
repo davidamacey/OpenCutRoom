@@ -1,0 +1,6 @@
+# Tests replaced on purpose: a drag on empty timeline space selects now (Final Cut), and the keys and timecode changed.
+frontend/e2e/pro-timeline-click.spec.ts::a drag on an empty track scrubs the playhead	frontend/e2e/pro-timeline-click.spec.ts::a drag from empty space selects the clips the box covers
+frontend/src/lib/components/timeline/Timeline.test.ts::moves the playhead from any empty lane and clears the selection	frontend/src/lib/components/timeline/Timeline.test.ts::moves the playhead on a click in an empty lane and clears the selection
+frontend/src/lib/components/timeline/Timeline.test.ts::picks the ripple tool on B and shows it in the toolbar	frontend/src/lib/components/timeline/Timeline.test.ts::picks the ripple tool on T and shows it in the toolbar
+frontend/src/lib/player/timecode.test.ts::counts frames after the seconds	frontend/src/lib/player/timecode.test.ts::writes SMPTE hours, minutes, seconds and frames
+frontend/src/lib/timeline/keyboard.test.ts::picks the drag tool: V select, B ripple, N roll, Y slip, U slide	frontend/src/lib/timeline/keyboard.test.ts::picks the drag tool: V or A select, B blade, T ripple, Shift+T roll, Y slip, U slide

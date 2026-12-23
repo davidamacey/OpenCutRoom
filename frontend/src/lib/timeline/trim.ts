@@ -17,6 +17,7 @@ import {
   type TimelineOp,
   type Track,
 } from '@scarlet/timeline';
+import { leaders } from './edits';
 import { apartFrom } from './linked';
 import { EPSILON, rippleTrackIds } from './overlap';
 import { updateOps } from './patch';
@@ -97,19 +98,6 @@ function sharing(ctx: EditContext, ids: string[], clipId: string, edge: Edge): P
   return placed(ctx, new Set([clipId, ...ids])).filter(
     (p) => Math.abs(edgeTime(p.clip, edge) - at) <= 0.5 / ctx.fps
   );
-}
-
-/**
- * The clips of `group` the edit names, without those the engine takes along as linked partners of one named before
- * them: naming both would make the edit twice.
- */
-function leaders(ctx: EditContext, group: readonly Placed[]): Placed[] {
-  const along = new Set<string>();
-  return group.filter((p) => {
-    if (along.has(p.clip.id)) return false;
-    for (const partner of linkedPartners(ctx.timeline, p.clip)) along.add(partner.clip.id);
-    return true;
-  });
 }
 
 /**
@@ -252,7 +240,7 @@ export function rollOps(
   if (Math.abs(delta) <= EPSILON) return [];
   const named = new Set(
     leaders(
-      ctx,
+      ctx.timeline,
       cuts.map((c) => c.p)
     ).map((p) => p.clip.id)
   );
@@ -290,7 +278,7 @@ export function slipOps(
   }
   const shift = held(direction * delta, bounds);
   if (Math.abs(shift) <= EPSILON) return [];
-  return leaders(ctx, footage).flatMap(({ clip }) =>
+  return leaders(ctx.timeline, footage).flatMap(({ clip }) =>
     clip.kind === 'media'
       ? [{ op: 'slipClip' as const, clipId: clip.id, delta: shift * clip.speed }]
       : []
@@ -329,7 +317,7 @@ export function slideOps(
   }
   const shift = held(delta, bounds);
   if (Math.abs(shift) <= EPSILON) return [];
-  return leaders(ctx, group).map((p) => ({
+  return leaders(ctx.timeline, group).map((p) => ({
     op: 'slideClip' as const,
     clipId: p.clip.id,
     delta: shift,

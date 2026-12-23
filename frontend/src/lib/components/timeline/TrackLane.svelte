@@ -1,6 +1,7 @@
 <!-- One lane: the clips in view and, on picture and sound tracks, the gaps that can be closed. -->
 <script lang="ts">
-  import { clipEnd, formatTimecode } from '@scarlet/timeline';
+  import { clipEnd } from '@scarlet/timeline';
+  import { timecode } from '#lib/player/timecode.js';
   import type { TimelineController } from '#lib/timeline/controller.svelte.js';
   import { findGaps } from '#lib/timeline/overlap.js';
   import type { Lane } from '#lib/timeline/view.js';
@@ -73,7 +74,7 @@
       type="button"
       data-gap
       aria-pressed={selected}
-      aria-label="Gap from {formatTimecode(gap.start, controller.fps)} to {formatTimecode(
+      aria-label="Gap from {timecode(gap.start, controller.fps)} to {timecode(
         gap.end,
         controller.fps
       )}"

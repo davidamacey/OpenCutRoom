@@ -5,6 +5,7 @@ import {
   replayOnCopy,
   snapToFrame,
   timelineDuration,
+  clipEnd,
   type TimeRange,
   type Timeline,
   type ProposedOp,
@@ -14,6 +15,7 @@ import {
 import type { MediaAsset } from '@scarlet/timeline';
 import type { ScarletClient } from '@scarlet/shared';
 import type { EditorSession } from '#lib/editor/session.svelte.js';
+import { sourceHasKeys } from '#lib/editor/source.svelte.js';
 import { engineError, lockedMessage } from '#lib/engine/errors.js';
 import { toast } from '#lib/stores/toast.svelte.js';
 import { dragOps, type DragResult, type Gesture, type Tool, type Zone } from './drag';
@@ -37,11 +39,13 @@ import {
   type Placement,
   type PlaceMode,
 } from './placement';
-import { detachSoundOps, linkGroup, toggleLinkOps } from './linked';
+import { apartFrom, detachSoundOps, linkGroup, toggleLinkOps } from './linked';
+import { clipsInBox } from './marquee';
+import { goTo, goToEdit, goToTimecode, markClip, matchFrame } from './playheadCommands';
 import { addMarkerOps, markerAt, markerBeside, type MarkerKind } from './markers';
 import { formatDb, formatPan } from './mix';
 import { historyStep, saveOps, type SaveResult, type TimelineEngine } from './save';
-import { snapPoints } from './snap';
+import { snapPoints, snapToEdge } from './snap';
 import { MAX_SRT_BYTES, parseSrt } from './srt';
 import { mediaById, toPlayheadOps, type Edge, type EditContext } from './trim';
 import { lanes, zoomAround, type Lane } from './view';
@@ -56,6 +60,7 @@ const OVERSCAN_PX = 300;
 
 const TOOL_KEYS: Partial<Record<Command, Tool>> = {
   toolSelect: 'select',
+  toolBlade: 'blade',
   toolRipple: 'ripple',
   toolRoll: 'roll',
   toolSlip: 'slip',
@@ -98,6 +103,10 @@ export class TimelineController {
   pps = $state(50);
   tool = $state<Tool>('select');
   snapping = $state(true);
+  /** The playhead follows the mouse over the timeline. */
+  skimming = $state(false);
+  /** The timecode display is taking a typed time. */
+  timecodeOpen = $state(false);
   linking = $state(true);
   /** Footage with sound is placed as a silent picture and its sound on an audio track, linked. */
   soundApart = $state(false);
@@ -153,9 +162,14 @@ export class TimelineController {
     return { timeline, media: this.media, fps: this.fps };
   }
 
+  /** The clips picked with `clipId`: its linked ones too, unless linked selection is off or one side is asked for. */
+  #picked(clipId: string, timeline: Timeline, alone = false): string[] {
+    return this.linking && !alone ? linkGroup(clipId, timeline) : [clipId];
+  }
+
   select(clipId: string, how: { additive?: boolean; alone?: boolean } = {}): void {
     if (!this.base) return;
-    const group = this.linking && !how.alone ? linkGroup(clipId, this.base) : [clipId];
+    const group = this.#picked(clipId, this.base, how.alone);
     const current = this.session.selectedClipIds;
     this.selectedGap = null;
     if (!how.additive) this.session.selectedClipIds = group;
@@ -174,6 +188,53 @@ export class TimelineController {
   clearSelection(): void {
     this.session.selectedClipIds = [];
     this.selectedGap = null;
+  }
+
+  /** Select what a box drawn over `laneIds` between two times covers, on top of the `keep` selection. */
+  selectBox(
+    laneIds: readonly string[],
+    from: number,
+    to: number,
+    keep: readonly string[] = []
+  ): void {
+    const base = this.base;
+    if (!base) return;
+    const covered = clipsInBox(base, laneIds, from, to);
+    const group = covered
+      .flatMap((id) => this.#picked(id, base))
+      .filter((id, i, all) => all.indexOf(id) === i);
+    this.selectedGap = null;
+    this.session.selectedClipIds = keep.concat(group.filter((id) => !keep.includes(id)));
+  }
+
+  /**
+   * The blade tool: split the clip clicked `x` pixels from the timeline's zero, with its linked sound unless `alone`.
+   * A click on its very edge cuts nothing.
+   */
+  async bladeAt(clipId: string, x: number, alone = false): Promise<void> {
+    const base = this.base;
+    const at = base && findClipLocation(base, clipId);
+    if (!base || !at) return;
+    if (at.track.locked) {
+      toast.info(lockedMessage(at.track.name));
+      return;
+    }
+    const { playhead } = this.session;
+    const points = [playhead, ...base.markers.map((m) => m.time)];
+    const clicked = x / this.pps;
+    const time = snapToFrame(
+      this.snapping ? snapToEdge(clicked, points, this.pps).value : clicked,
+      this.fps
+    );
+    const margin = 0.5 / this.fps;
+    if (time <= at.clip.timelineIn + margin || time >= clipEnd(at.clip) - margin) return;
+    const ids = this.#picked(clipId, base, alone);
+    await this.commit(apartFrom(base, ids, splitOps(base, ids, time, this.fps)), 'Split clips');
+  }
+
+  /** Move the playhead to a typed timecode, or by a `+` or `-` amount; false for anything else. */
+  goToTimecode(text: string): boolean {
+    return goToTimecode(this, text);
   }
 
   /** Move the playhead to the frame `x` pixels from the timeline's zero, as a click on the ruler or a lane does. */
@@ -225,23 +286,39 @@ export class TimelineController {
         }
         return;
       case 'markIn': {
-        if (session.sourceMediaId) return session.source.markIn(session.sourceMediaId);
+        if (sourceHasKeys(session)) return session.source.markIn(session.sourceMediaId!);
         const start = session.playhead;
         const end = session.range && session.range.end > start ? session.range.end : this.duration;
         session.range = end > start ? { start, end } : null;
         return;
       }
       case 'markOut': {
-        if (session.sourceMediaId) return session.source.markOut(session.sourceMediaId);
+        if (sourceHasKeys(session)) return session.source.markOut(session.sourceMediaId!);
         const end = session.playhead;
         const start = session.range && session.range.start < end ? session.range.start : 0;
         session.range = end > start ? { start, end } : null;
         return;
       }
       case 'clearRange':
-        if (session.sourceMediaId) session.source.clearMarks(session.sourceMediaId);
+        if (sourceHasKeys(session)) session.source.clearMarks(session.sourceMediaId!);
         else session.range = null;
         return;
+      case 'markClip':
+        return markClip(this);
+      case 'matchFrame':
+        return matchFrame(this);
+      case 'previousEdit':
+        return goToEdit(this, -1);
+      case 'nextEdit':
+        return goToEdit(this, 1);
+      case 'goToTimecode':
+        this.timecodeOpen = true;
+        return;
+      case 'toggleSkim':
+        this.skimming = !this.skimming;
+        return;
+      case 'fit':
+        return this.fit();
       case 'toggleLink':
         return this.toggleLink();
       case 'addMarker':
@@ -297,11 +374,7 @@ export class TimelineController {
       toast.info(`No marker ${step > 0 ? 'after' : 'before'} the playhead.`);
       return;
     }
-    this.session.seek(at);
-    const x = at * this.pps;
-    if (x < this.scrollLeft || x > this.scrollLeft + this.viewWidth) {
-      this.scrollLeft = Math.max(0, x - this.viewWidth / 2);
-    }
+    goTo(this, at);
   }
 
   /** Delete: close the selected gap, else remove the selected clips and leave their time empty. */
