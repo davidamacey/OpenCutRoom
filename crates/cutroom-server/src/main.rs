@@ -1,0 +1,93 @@
+//! `cutroom`: `cutroom serve` runs the web build from `CUTROOM_*` variables; `cutroom transcribe ...` is the engine's
+//! transcription adapter. The engine calls the adapter with whisper.cpp's flags and no subcommand
+//! (`cutroom -m ... -f ...`), so arguments that start with `-` also mean `transcribe`.
+
+#![forbid(unsafe_code)]
+
+use std::process::ExitCode;
+
+use cutroom_core::Config;
+use cutroom_engine::transcribe;
+use tokio::net::TcpListener;
+
+fn usage() -> ExitCode {
+    eprintln!("usage: cutroom serve | cutroom transcribe -f INPUT.wav -of PREFIX -m CONFIG.json [whisper.cpp flags]");
+    ExitCode::from(2)
+}
+
+async fn shutdown_signal() {
+    let term = async {
+        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            Ok(mut s) => {
+                s.recv().await;
+            }
+            Err(e) => {
+                tracing::warn!(error = %e, "cannot listen for SIGTERM");
+                std::future::pending::<()>().await;
+            }
+        }
+    };
+    tokio::select! {
+        r = tokio::signal::ctrl_c() => if let Err(e) = r { tracing::warn!(error = %e, "cannot listen for Ctrl-C") },
+        () = term => {}
+    }
+}
+
+async fn serve() -> ExitCode {
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
+        )
+        .init();
+    let config = match Config::from_env() {
+        Ok(c) => c,
+        Err(e) => {
+            tracing::error!(error = %e, "cannot start");
+            return ExitCode::FAILURE;
+        }
+    };
+    let listener = match TcpListener::bind(&config.bind).await {
+        Ok(l) => l,
+        Err(e) => {
+            tracing::error!(error = %e, bind = %config.bind, "could not listen");
+            return ExitCode::FAILURE;
+        }
+    };
+    tracing::info!(bind = %config.bind, "cutroom listening");
+    match cutroom_server::serve(config, listener, shutdown_signal()).await {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            tracing::error!(error = %e, "cutroom stopped");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+async fn run_transcribe(args: Vec<String>) -> ExitCode {
+    let parsed = match transcribe::parse_args(args) {
+        Ok(a) => a,
+        Err(e) => {
+            eprintln!("{e}");
+            return usage();
+        }
+    };
+    match transcribe::run(parsed).await {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("{e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+#[tokio::main]
+async fn main() -> ExitCode {
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    match args.first().map(String::as_str) {
+        Some("serve") | None => serve().await,
+        Some("transcribe") => run_transcribe(args.split_off(1)).await,
+        Some(flag) if flag.starts_with('-') => run_transcribe(args).await,
+        Some(_) => usage(),
+    }
+}

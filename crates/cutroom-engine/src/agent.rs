@@ -1,0 +1,316 @@
+//! Runs Scarlet's assistant host (`apps/agent`), which runs Claude Code (or a local model through it) with the
+//! engine's tools and ours.
+//!
+//! Each run: wait for the engine, `agent connect --server <engine> --token-file <data>/access-token --name server`,
+//! then `agent start` with `SCARLET_SERVER` (the engine's address now), `SCARLET_HOME`, `SCARLET_MCP_CLI`
+//! (`cutroom-mcp`) and the variables from [`AgentHandle::set_env`] (the local model's `LMSTUDIO_HOST`, the
+//! `CUTROOM_API_*` pair). The host reads its settings once, so a change of those variables, a new engine address,
+//! or [`AgentHandle::restart`] (after a Claude sign-in) starts it again. An exit is followed by a restart with backoff.
+
+use std::ffi::OsString;
+use std::path::PathBuf;
+use std::process::Stdio;
+use std::time::Duration;
+
+use tokio::process::Command;
+use tokio::sync::watch;
+use tokio::task::JoinHandle;
+use tokio_util::sync::CancellationToken;
+
+use crate::process;
+use crate::supervisor::{EngineHandle, EngineStatus};
+
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(60);
+const STOP_GRACE: Duration = Duration::from_secs(8);
+const MAX_BACKOFF: Duration = Duration::from_secs(60);
+
+/// How to start the assistant host.
+#[derive(Clone, Debug)]
+pub struct AgentLaunch {
+    /// Node.
+    pub node: PathBuf,
+    /// `apps/agent/dist/cli.js` in the Scarlet tree.
+    pub cli: PathBuf,
+    /// Working folder (the Scarlet tree).
+    pub work_dir: PathBuf,
+    /// `SCARLET_HOME`: where `agent.json` lives.
+    pub home: PathBuf,
+    /// The engine's persistent access token file (`<engine data>/access-token`, mode 0600).
+    pub token_file: PathBuf,
+    /// `cutroom-mcp`'s entry, passed as `SCARLET_MCP_CLI`.
+    pub mcp_cli: Option<PathBuf>,
+    /// Variables of `cutroom`'s own environment the host must not inherit.
+    pub env_remove: Vec<OsString>,
+}
+
+/// Where the assistant host is.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case", tag = "state")]
+pub enum AgentStatus {
+    /// Turned off by configuration.
+    Off,
+    /// Waiting for the engine or connecting.
+    Starting,
+    /// Running.
+    Running,
+    /// Exited; it will be started again.
+    Restarting {
+        /// Why it stopped.
+        reason: String,
+    },
+    /// Stopped with `cutroom`.
+    Stopped,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct Wanted {
+    env: Vec<(String, String)>,
+    generation: u64,
+}
+
+/// Control and status of the assistant host. Cheap to clone.
+#[derive(Clone, Debug)]
+pub struct AgentHandle {
+    wanted: std::sync::Arc<watch::Sender<Wanted>>,
+    status: watch::Receiver<AgentStatus>,
+}
+
+impl AgentHandle {
+    /// A handle for a host that is turned off.
+    #[must_use]
+    pub fn off() -> Self {
+        let (wanted, _) = watch::channel(Wanted::default());
+        let (_, status) = watch::channel(AgentStatus::Off);
+        Self { wanted: std::sync::Arc::new(wanted), status }
+    }
+
+    /// The status now.
+    #[must_use]
+    pub fn status(&self) -> AgentStatus {
+        self.status.borrow().clone()
+    }
+
+    /// Sets the extra environment; the host restarts if it changed.
+    pub fn set_env(&self, env: Vec<(String, String)>) {
+        self.wanted.send_if_modified(|w| {
+            if w.env == env {
+                false
+            } else {
+                w.env = env;
+                true
+            }
+        });
+    }
+
+    /// Restarts the host (it reads its settings and sign-ins only at start).
+    pub fn restart(&self) {
+        self.wanted.send_modify(|w| w.generation = w.generation.wrapping_add(1));
+    }
+}
+
+/// Starts supervising the assistant host until `shutdown` is cancelled.
+#[must_use]
+pub fn spawn(
+    launch: AgentLaunch,
+    engine: EngineHandle,
+    env: Vec<(String, String)>,
+    shutdown: CancellationToken,
+) -> (AgentHandle, JoinHandle<()>) {
+    let (wanted_tx, wanted_rx) = watch::channel(Wanted { env, generation: 0 });
+    let (status_tx, status_rx) = watch::channel(AgentStatus::Starting);
+    let task = tokio::spawn(supervise(launch, engine, wanted_rx, status_tx, shutdown));
+    (AgentHandle { wanted: std::sync::Arc::new(wanted_tx), status: status_rx }, task)
+}
+
+enum RunEnd {
+    Stopped,
+    Changed,
+    Failed(String),
+}
+
+async fn supervise(
+    launch: AgentLaunch,
+    engine: EngineHandle,
+    mut wanted: watch::Receiver<Wanted>,
+    status: watch::Sender<AgentStatus>,
+    shutdown: CancellationToken,
+) {
+    let mut backoff = Duration::from_secs(2);
+    loop {
+        status.send_replace(AgentStatus::Starting);
+        let mut engine_rx = engine.subscribe();
+        let ready = tokio::select! {
+            r = engine_rx.wait_for(|s| matches!(s, EngineStatus::Ready(_))) => match r {
+                Ok(s) => match &*s { EngineStatus::Ready(r) => r.clone(), _ => continue },
+                Err(_) => break,
+            },
+            () = shutdown.cancelled() => break,
+        };
+        let env = wanted.borrow_and_update().env.clone();
+        let end = run_once(&launch, &ready.base_url(), &env, &mut engine_rx, &mut wanted, &status, &shutdown).await;
+        match end {
+            RunEnd::Stopped => break,
+            RunEnd::Changed => backoff = Duration::from_secs(2),
+            RunEnd::Failed(reason) => {
+                tracing::warn!(%reason, secs = backoff.as_secs(), "assistant host stopped; starting it again");
+                status.send_replace(AgentStatus::Restarting { reason });
+                tokio::select! {
+                    () = tokio::time::sleep(backoff) => {}
+                    () = shutdown.cancelled() => break,
+                }
+                backoff = (backoff * 2).min(MAX_BACKOFF);
+            }
+        }
+    }
+    status.send_replace(AgentStatus::Stopped);
+}
+
+fn command(launch: &AgentLaunch, server: &str, env: &[(String, String)]) -> Command {
+    let mut cmd = Command::new(&launch.node);
+    for name in &launch.env_remove {
+        cmd.env_remove(name);
+    }
+    cmd.arg(&launch.cli)
+        .current_dir(&launch.work_dir)
+        .env("SCARLET_HOME", &launch.home)
+        .env("SCARLET_SERVER", server)
+        .envs(env.iter().map(|(k, v)| (k, v)))
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    if let Some(mcp) = &launch.mcp_cli {
+        cmd.env("SCARLET_MCP_CLI", mcp);
+    }
+    cmd
+}
+
+async fn connect(launch: &AgentLaunch, server: &str, env: &[(String, String)]) -> Result<(), String> {
+    tokio::fs::create_dir_all(&launch.home).await.map_err(|e| format!("{}: {e}", launch.home.display()))?;
+    let mut cmd = command(launch, server, env);
+    cmd.args(["connect", "--server", server, "--token-file"]).arg(&launch.token_file).args(["--name", "server"]);
+    let mut child = cmd.spawn().map_err(|e| format!("could not start the assistant host: {e}"))?;
+    if let Some(out) = child.stdout.take() {
+        process::log_lines(out, "agent-connect");
+    }
+    if let Some(err) = child.stderr.take() {
+        process::log_lines(err, "agent-connect");
+    }
+    match tokio::time::timeout(CONNECT_TIMEOUT, child.wait()).await {
+        Ok(Ok(status)) if status.success() => Ok(()),
+        Ok(Ok(status)) => Err(format!("agent connect failed ({status})")),
+        Ok(Err(e)) => Err(format!("agent connect failed: {e}")),
+        Err(_) => {
+            process::stop(&mut child, None, STOP_GRACE, "agent-connect").await;
+            Err("agent connect did not finish in time".into())
+        }
+    }
+}
+
+async fn run_once(
+    launch: &AgentLaunch,
+    server: &str,
+    env: &[(String, String)],
+    engine_rx: &mut watch::Receiver<EngineStatus>,
+    wanted: &mut watch::Receiver<Wanted>,
+    status: &watch::Sender<AgentStatus>,
+    shutdown: &CancellationToken,
+) -> RunEnd {
+    if let Err(reason) = connect(launch, server, env).await {
+        return RunEnd::Failed(reason);
+    }
+    let mut cmd = command(launch, server, env);
+    cmd.arg("start");
+    let mut child = match cmd.spawn() {
+        Ok(child) => child,
+        Err(e) => return RunEnd::Failed(format!("could not start the assistant host: {e}")),
+    };
+    if let Some(out) = child.stdout.take() {
+        process::log_lines(out, "agent");
+    }
+    if let Some(err) = child.stderr.take() {
+        process::log_lines(err, "agent");
+    }
+    status.send_replace(AgentStatus::Running);
+    let server = server.to_owned();
+    let engine_moved = engine_rx.wait_for(|s| !matches!(s, EngineStatus::Ready(r) if r.base_url() == server));
+    let end = tokio::select! {
+        exit = child.wait() => return RunEnd::Failed(format!("the assistant host exited ({})", exit.map_or_else(|e| e.to_string(), |s| s.to_string()))),
+        _ = wanted.changed() => RunEnd::Changed,
+        _ = engine_moved => RunEnd::Changed,
+        () = shutdown.cancelled() => RunEnd::Stopped,
+    };
+    process::stop(&mut child, None, STOP_GRACE, "agent").await;
+    end
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::supervisor::EngineReady;
+    use cutroom_core::Secret;
+
+    /// A fake `node`: records each command line, `connect` exits at once, `start` lives until killed.
+    const FAKE_NODE: &str = r#"#!/bin/sh
+shift
+echo "$1 $SCARLET_SERVER $LMSTUDIO_HOST" >> "$SCARLET_HOME/calls"
+if [ "$1" = start ]; then exec sleep 30; fi
+"#;
+
+    fn ready(port: u16) -> EngineStatus {
+        EngineStatus::Ready(EngineReady { port, editor_token: Secret::new("t"), version: None })
+    }
+
+    async fn calls(home: &std::path::Path, count: usize) -> Vec<String> {
+        for _ in 0..300 {
+            let text = std::fs::read_to_string(home.join("calls")).unwrap_or_default();
+            let lines: Vec<String> = text.lines().map(|l| l.trim_end().to_owned()).collect();
+            if lines.len() >= count {
+                return lines;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        std::fs::read_to_string(home.join("calls"))
+            .unwrap_or_default()
+            .lines()
+            .map(|l| l.trim_end().to_owned())
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn connects_starts_and_restarts_on_change() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let node = dir.path().join("node");
+        std::fs::write(&node, FAKE_NODE).unwrap();
+        std::fs::set_permissions(&node, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let home = dir.path().join("home");
+        let launch = AgentLaunch {
+            node,
+            cli: "cli.js".into(),
+            work_dir: dir.path().to_path_buf(),
+            home: home.clone(),
+            token_file: dir.path().join("access-token"),
+            mcp_cli: None,
+            env_remove: Vec::new(),
+        };
+        let (engine_tx, engine_rx) = watch::channel(EngineStatus::Starting);
+        let shutdown = CancellationToken::new();
+        let (agent, task) = spawn(launch, EngineHandle::from_receiver(engine_rx), Vec::new(), shutdown.clone());
+        engine_tx.send_replace(ready(4000));
+        let first = calls(&home, 2).await;
+        assert_eq!(first, ["connect http://127.0.0.1:4000", "start http://127.0.0.1:4000"]);
+
+        agent.set_env(vec![("LMSTUDIO_HOST".into(), "http://127.0.0.1:9".into())]);
+        let second = calls(&home, 4).await;
+        assert_eq!(second[3], "start http://127.0.0.1:4000 http://127.0.0.1:9");
+
+        engine_tx.send_replace(ready(4001));
+        let third = calls(&home, 6).await;
+        assert_eq!(third[5], "start http://127.0.0.1:4001 http://127.0.0.1:9");
+
+        shutdown.cancel();
+        tokio::time::timeout(Duration::from_secs(20), task).await.unwrap().unwrap();
+        assert_eq!(agent.status(), AgentStatus::Stopped);
+    }
+}

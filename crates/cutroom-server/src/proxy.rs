@@ -1,0 +1,192 @@
+//! `/engine/*` → the engine on loopback, with the editor token added here so the browser never holds it
+//! (contracts: Scarlet `apps/server/src/auth.ts`; the owner's `webhost/nginx.conf` did the same).
+//!
+//! - HTTP: streamed both ways (uploads of media and long render waits), `Authorization: Bearer <editorToken>` set,
+//!   the browser's `Cookie`, `Origin` and `Authorization` dropped.
+//! - WebSocket (`/engine/ws`, `/engine/ws/...`): the upgrade is accepted only after the engine accepted ours; the token
+//!   goes as `?token=` (the engine's `/ws` reads it there first, `apps/server/src/ws.ts:51`); frames are pumped both
+//!   ways until either side closes. At most [`WS_MAX`] at once.
+
+use std::time::Duration;
+
+use axum::extract::ws::{self, WebSocket, WebSocketUpgrade};
+use axum::extract::{Request, State};
+use axum::http::{HeaderValue, StatusCode, Uri, header};
+use axum::response::{IntoResponse, Response};
+use cutroom_engine::{EngineReady, forward};
+use futures_util::{SinkExt, StreamExt};
+use tokio::net::TcpStream;
+use tokio_tungstenite::tungstenite::{self, protocol::CloseFrame};
+use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
+
+use crate::error::ApiError;
+use crate::state::AppState;
+
+/// Most WebSocket connections proxied at once.
+pub const WS_MAX: usize = 64;
+const WS_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+
+type Upstream = WebSocketStream<MaybeTlsStream<TcpStream>>;
+
+/// The engine URL for a request to `/engine<rest>`.
+fn engine_target(ready: &EngineReady, uri: &Uri) -> String {
+    let path_and_query = uri.path_and_query().map_or("/", |p| p.as_str());
+    let rest = path_and_query.strip_prefix("/engine").unwrap_or(path_and_query);
+    let rest = if rest.starts_with('/') { rest.to_owned() } else { format!("/{rest}") };
+    format!("{}{rest}", ready.base_url())
+}
+
+/// Builds the headers sent to the engine: the browser's, minus credentials and `Origin`, plus the editor token.
+fn engine_headers(ready: &EngineReady, from: &axum::http::HeaderMap) -> Option<axum::http::HeaderMap> {
+    let mut headers = forward::request_headers(from, &[header::COOKIE, header::ORIGIN, header::AUTHORIZATION]);
+    let bearer = HeaderValue::from_str(&format!("Bearer {}", ready.editor_token.expose())).ok()?;
+    headers.insert(header::AUTHORIZATION, bearer);
+    Some(headers)
+}
+
+/// Forwards an HTTP request to the engine.
+pub async fn engine_http(State(state): State<AppState>, req: Request) -> Response {
+    let Some(ready) = state.engine.ready() else { return ApiError::engine_starting().into_response() };
+    let url = engine_target(&ready, req.uri());
+    let (parts, body) = req.into_parts();
+    let Some(headers) = engine_headers(&ready, &parts.headers) else {
+        return ApiError::internal(&"engine token is not a header value").into_response();
+    };
+    match forward::send(&state.engine_http, parts.method, &url, headers, body).await {
+        Ok(reply) => forward::response(reply),
+        Err(e) => {
+            tracing::warn!(error = %e, "engine request failed");
+            ApiError::new(StatusCode::BAD_GATEWAY, "engine_unreachable", "The engine did not answer.").into_response()
+        }
+    }
+}
+
+/// The engine's WebSocket URL for `/engine/ws...`: the client's query without any `token`, then ours.
+fn ws_target(ready: &EngineReady, uri: &Uri) -> String {
+    let path = uri.path().strip_prefix("/engine").unwrap_or("/ws");
+    let mut query: Vec<String> = uri
+        .query()
+        .unwrap_or("")
+        .split('&')
+        .filter(|p| !p.is_empty() && !p.starts_with("token="))
+        .map(str::to_owned)
+        .collect();
+    query.push(format!("token={}", ready.editor_token.expose()));
+    format!("ws://127.0.0.1:{}{path}?{}", ready.port, query.join("&"))
+}
+
+/// Proxies a WebSocket to the engine.
+pub async fn engine_ws(State(state): State<AppState>, uri: Uri, upgrade: WebSocketUpgrade) -> Response {
+    let Some(ready) = state.engine.ready() else { return ApiError::engine_starting().into_response() };
+    let Ok(slot) = std::sync::Arc::clone(&state.ws_slots).try_acquire_owned() else {
+        return ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "busy", "Too many open connections.").into_response();
+    };
+    let url = ws_target(&ready, &uri);
+    let upstream = match tokio::time::timeout(WS_CONNECT_TIMEOUT, tokio_tungstenite::connect_async(url)).await {
+        Ok(Ok((stream, _))) => stream,
+        Ok(Err(e)) => {
+            tracing::warn!(error = %e, "engine refused the WebSocket");
+            return ApiError::new(StatusCode::BAD_GATEWAY, "engine_unreachable", "The engine did not answer.")
+                .into_response();
+        }
+        Err(_) => {
+            return ApiError::new(StatusCode::GATEWAY_TIMEOUT, "engine_timeout", "The engine did not answer.")
+                .into_response();
+        }
+    };
+    upgrade.on_upgrade(move |socket| async move {
+        pump(socket, upstream).await;
+        drop(slot);
+    })
+}
+
+async fn pump(client: WebSocket, upstream: Upstream) {
+    let (mut client_tx, mut client_rx) = client.split();
+    let (mut up_tx, mut up_rx) = upstream.split();
+    let to_engine = async {
+        while let Some(Ok(message)) = client_rx.next().await {
+            let close = matches!(message, ws::Message::Close(_));
+            if up_tx.send(to_tungstenite(message)).await.is_err() || close {
+                break;
+            }
+        }
+        let _ = up_tx.close().await;
+    };
+    let to_browser = async {
+        while let Some(Ok(message)) = up_rx.next().await {
+            let Some(message) = from_tungstenite(message) else { continue };
+            let close = matches!(message, ws::Message::Close(_));
+            if client_tx.send(message).await.is_err() || close {
+                break;
+            }
+        }
+        let _ = client_tx.close().await;
+    };
+    tokio::select! {
+        () = to_engine => {}
+        () = to_browser => {}
+    }
+}
+
+fn to_tungstenite(message: ws::Message) -> tungstenite::Message {
+    match message {
+        ws::Message::Text(text) => tungstenite::Message::Text(text.as_str().into()),
+        ws::Message::Binary(bytes) => tungstenite::Message::Binary(bytes),
+        ws::Message::Ping(bytes) => tungstenite::Message::Ping(bytes),
+        ws::Message::Pong(bytes) => tungstenite::Message::Pong(bytes),
+        ws::Message::Close(frame) => tungstenite::Message::Close(
+            frame.map(|f| CloseFrame { code: f.code.into(), reason: f.reason.as_str().into() }),
+        ),
+    }
+}
+
+fn from_tungstenite(message: tungstenite::Message) -> Option<ws::Message> {
+    Some(match message {
+        tungstenite::Message::Text(text) => ws::Message::Text(text.as_str().into()),
+        tungstenite::Message::Binary(bytes) => ws::Message::Binary(bytes),
+        tungstenite::Message::Ping(bytes) => ws::Message::Ping(bytes),
+        tungstenite::Message::Pong(bytes) => ws::Message::Pong(bytes),
+        tungstenite::Message::Close(frame) => {
+            ws::Message::Close(frame.map(|f| ws::CloseFrame { code: f.code.into(), reason: f.reason.as_str().into() }))
+        }
+        tungstenite::Message::Frame(_) => return None,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::http::HeaderMap;
+    use cutroom_core::Secret;
+
+    use super::*;
+
+    fn ready() -> EngineReady {
+        EngineReady { port: 4000, editor_token: Secret::new("editor-tok"), version: None }
+    }
+
+    #[test]
+    fn adds_the_token_and_strips_browser_credentials() {
+        let mut from = HeaderMap::new();
+        from.insert(header::COOKIE, HeaderValue::from_static("cutroom_session=abc"));
+        from.insert(header::ORIGIN, HeaderValue::from_static("http://box:5673"));
+        from.insert(header::AUTHORIZATION, HeaderValue::from_static("Bearer forged"));
+        from.insert(header::RANGE, HeaderValue::from_static("bytes=0-99"));
+        from.insert(header::HOST, HeaderValue::from_static("box:5673"));
+        let headers = engine_headers(&ready(), &from).unwrap();
+        assert_eq!(headers.get(header::AUTHORIZATION).unwrap(), "Bearer editor-tok");
+        assert!(headers.get(header::COOKIE).is_none());
+        assert!(headers.get(header::ORIGIN).is_none());
+        assert!(headers.get(header::HOST).is_none());
+        assert_eq!(headers.get(header::RANGE).unwrap(), "bytes=0-99");
+    }
+
+    #[test]
+    fn maps_paths_to_the_engine() {
+        let uri: Uri = "/engine/api/projects?x=1".parse().unwrap();
+        assert_eq!(engine_target(&ready(), &uri), "http://127.0.0.1:4000/api/projects?x=1");
+        let ws: Uri = "/engine/ws?token=forged&a=b".parse().unwrap();
+        assert_eq!(ws_target(&ready(), &ws), "ws://127.0.0.1:4000/ws?a=b&token=editor-tok");
+        let dictation: Uri = "/engine/ws/dictation".parse().unwrap();
+        assert_eq!(ws_target(&ready(), &dictation), "ws://127.0.0.1:4000/ws/dictation?token=editor-tok");
+    }
+}

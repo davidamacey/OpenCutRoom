@@ -1,0 +1,483 @@
+//! Durable jobs with a bounded lane per kind.
+//!
+//! Long work (render and copy a film, pull an album, generate a video) never runs inside a request. A route submits a
+//! job and answers `202 {"job": Job}`; the browser polls `GET /api/jobs/{id}`.
+//!
+//! # Using it from another crate
+//!
+//! 1. At start, register each kind once with its lane size and time limit:
+//!
+//!    ```text
+//!    jobs.register(JobKind { name: "film_export", concurrency: 1, timeout: Duration::from_secs(6 * 3600) });
+//!    ```
+//!
+//! 2. In a handler, submit the body. It gets a [`JobContext`] (input, a [`Progress`] reporter and a cancellation
+//!    token) and returns JSON or a [`JobFailure`] (one sentence the user reads):
+//!
+//!    ```text
+//!    let job = jobs.submit("film_export", Some(project), input, |ctx| async move {
+//!        ctx.progress.set(0.1, "Rendering");
+//!        tokio::select! {
+//!            r = render(&ctx.input) => Ok(serde_json::to_value(r?)?),
+//!            () = ctx.cancel.cancelled() => Err(JobFailure::new("Cancelled.")),
+//!        }
+//!    }).await?;
+//!    ```
+//!
+//! # Guarantees
+//!
+//! - Every job is a row in `jobs` before its body runs; [`Jobs::start`] marks rows left queued or running by a previous
+//!   run as failed (bodies are not resumed).
+//! - At most `concurrency` bodies of a kind run at once; the rest wait queued. At most `max_pending` jobs are queued or
+//!   running in total; beyond that [`Jobs::submit`] answers [`Error::Busy`].
+//! - Cancel triggers the body's token, gives it [`CANCEL_GRACE`] to stop, then drops it; the result is discarded and
+//!   the job ends `cancelled`. A body that runs past its kind's timeout is dropped and fails.
+//! - A panic in a body fails that job only.
+//! - Progress is written at most every [`PROGRESS_INTERVAL`].
+
+use std::collections::HashMap;
+use std::future::Future;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, PoisonError, RwLock};
+use std::time::Duration;
+
+use tokio::sync::{Semaphore, watch};
+use tokio_util::sync::CancellationToken;
+use tokio_util::task::TaskTracker;
+use uuid::Uuid;
+
+use crate::store::jobs::JobOutcome;
+pub use crate::store::jobs::{Job, JobFilter, JobState};
+use crate::{Error, Page, PageRequest, Result, Store};
+
+/// How long a cancelled body may take to stop by itself before it is dropped.
+pub const CANCEL_GRACE: Duration = Duration::from_secs(5);
+/// Shortest time between two progress writes of one job.
+pub const PROGRESS_INTERVAL: Duration = Duration::from_millis(500);
+
+/// A kind of job and its lane.
+#[derive(Clone, Copy, Debug)]
+pub struct JobKind {
+    /// Stored name, for example `film_export`.
+    pub name: &'static str,
+    /// How many of this kind run at once (at least 1).
+    pub concurrency: usize,
+    /// Longest a body may run.
+    pub timeout: Duration,
+}
+
+/// What a job body receives.
+#[derive(Debug)]
+pub struct JobContext {
+    /// The job's public id.
+    pub id: Uuid,
+    /// The engine project, if the job has one.
+    pub project: Option<String>,
+    /// The input given to [`Jobs::submit`].
+    pub input: serde_json::Value,
+    /// Reports progress.
+    pub progress: Progress,
+    /// Cancelled when the user cancels the job or `cutroom` stops.
+    pub cancel: CancellationToken,
+}
+
+/// Reports a job's progress; cheap to call often (writes are coalesced).
+#[derive(Clone, Debug)]
+pub struct Progress {
+    tx: Arc<watch::Sender<(f64, Option<String>)>>,
+}
+
+impl Progress {
+    /// Sets progress (0 to 1) and, optionally, a short line about the current step.
+    pub fn set(&self, fraction: f64, message: impl Into<Option<String>>) {
+        let message = message.into();
+        self.tx.send_replace((fraction, message));
+    }
+}
+
+/// Why a job body failed: one sentence the user reads.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct JobFailure(String);
+
+impl JobFailure {
+    /// A failure with this message.
+    #[must_use]
+    pub fn new(message: impl Into<String>) -> Self {
+        Self(message.into())
+    }
+
+    /// The message.
+    #[must_use]
+    pub fn message(&self) -> &str {
+        &self.0
+    }
+}
+
+impl<E: std::error::Error> From<E> for JobFailure {
+    fn from(error: E) -> Self {
+        Self(error.to_string())
+    }
+}
+
+#[derive(Clone)]
+struct Lane {
+    semaphore: Arc<Semaphore>,
+    timeout: Duration,
+}
+
+struct Inner {
+    store: Store,
+    lanes: RwLock<HashMap<&'static str, Lane>>,
+    running: Mutex<HashMap<Uuid, CancellationToken>>,
+    tracker: TaskTracker,
+    shutdown: CancellationToken,
+    pending: AtomicUsize,
+    max_pending: usize,
+}
+
+/// The job runner. Cheap to clone.
+#[derive(Clone)]
+pub struct Jobs {
+    inner: Arc<Inner>,
+}
+
+impl std::fmt::Debug for Jobs {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Jobs").field("pending", &self.inner.pending.load(Ordering::Relaxed)).finish_non_exhaustive()
+    }
+}
+
+const STOPPED: &str = "cutroom stopped before the job finished.";
+
+impl Jobs {
+    /// Starts the runner and fails jobs a previous run left unfinished.
+    ///
+    /// # Errors
+    /// [`Error::Db`] when the sweep fails.
+    pub async fn start(store: Store, max_pending: usize) -> Result<Self> {
+        let swept = store.fail_unfinished_jobs(STOPPED).await?;
+        if swept > 0 {
+            tracing::info!(swept, "failed jobs left unfinished by the previous run");
+        }
+        Ok(Self {
+            inner: Arc::new(Inner {
+                store,
+                lanes: RwLock::new(HashMap::new()),
+                running: Mutex::new(HashMap::new()),
+                tracker: TaskTracker::new(),
+                shutdown: CancellationToken::new(),
+                pending: AtomicUsize::new(0),
+                max_pending: max_pending.max(1),
+            }),
+        })
+    }
+
+    /// Registers (or replaces) a kind's lane.
+    pub fn register(&self, kind: JobKind) {
+        let lane = Lane { semaphore: Arc::new(Semaphore::new(kind.concurrency.max(1))), timeout: kind.timeout };
+        self.inner.lanes.write().unwrap_or_else(PoisonError::into_inner).insert(kind.name, lane);
+    }
+
+    /// Stores a queued job and runs `body` when its lane has room.
+    ///
+    /// # Errors
+    /// [`Error::UnknownJobKind`] for an unregistered kind, [`Error::Busy`] when `max_pending` jobs are already
+    /// queued or running, [`Error::Db`].
+    pub async fn submit<F, Fut>(
+        &self,
+        kind: &str,
+        project: Option<String>,
+        input: serde_json::Value,
+        body: F,
+    ) -> Result<Job>
+    where
+        F: FnOnce(JobContext) -> Fut + Send + 'static,
+        Fut: Future<Output = std::result::Result<serde_json::Value, JobFailure>> + Send + 'static,
+    {
+        let lane = self
+            .inner
+            .lanes
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(kind)
+            .cloned()
+            .ok_or_else(|| Error::UnknownJobKind(kind.to_owned()))?;
+        if self.inner.shutdown.is_cancelled() {
+            return Err(Error::Busy("cutroom is stopping"));
+        }
+        let taken = self.inner.pending.fetch_add(1, Ordering::AcqRel);
+        if taken >= self.inner.max_pending {
+            self.inner.pending.fetch_sub(1, Ordering::AcqRel);
+            return Err(Error::Busy("too many jobs are waiting"));
+        }
+        let (key, job) = match self.inner.store.insert_job(kind.to_owned(), project.clone(), input.clone()).await {
+            Ok(inserted) => inserted,
+            Err(e) => {
+                self.inner.pending.fetch_sub(1, Ordering::AcqRel);
+                return Err(e);
+            }
+        };
+        let job_token = self.inner.shutdown.child_token();
+        self.inner.running.lock().unwrap_or_else(PoisonError::into_inner).insert(job.id, job_token.clone());
+        let inner = Arc::clone(&self.inner);
+        let id = job.id;
+        self.inner.tracker.spawn(async move {
+            let ctx_parts = (id, project, input);
+            let outcome = execute(&inner, key, &lane, job_token, ctx_parts, body).await;
+            if let Err(e) = inner.store.finish_job(key, outcome).await {
+                tracing::error!(error = %e, job = %id, "could not record how a job ended");
+            }
+            inner.running.lock().unwrap_or_else(PoisonError::into_inner).remove(&id);
+            inner.pending.fetch_sub(1, Ordering::AcqRel);
+        });
+        Ok(job)
+    }
+
+    /// A job by public id.
+    ///
+    /// # Errors
+    /// [`Error::NotFound`].
+    pub async fn get(&self, id: Uuid) -> Result<Job> {
+        Ok(self.inner.store.job(id).await?.1)
+    }
+
+    /// Jobs newest first.
+    ///
+    /// # Errors
+    /// [`Error::Invalid`] for an unknown cursor.
+    pub async fn list(&self, filter: JobFilter, page: PageRequest) -> Result<Page<Job>> {
+        self.inner.store.list_jobs(filter, page).await
+    }
+
+    /// Asks a job to stop. Answers the job as it is now; it ends `cancelled` shortly after.
+    ///
+    /// # Errors
+    /// [`Error::NotFound`]; [`Error::Conflict`] when the job has already finished.
+    pub async fn cancel(&self, id: Uuid) -> Result<Job> {
+        let (key, job) = self.inner.store.job(id).await?;
+        if job.state.is_finished() {
+            return Err(Error::Conflict("the job has already finished".into()));
+        }
+        let token = self.inner.running.lock().unwrap_or_else(PoisonError::into_inner).get(&id).cloned();
+        match token {
+            Some(token) => {
+                token.cancel();
+                Ok(job)
+            }
+            None => {
+                self.inner
+                    .store
+                    .finish_job(key, JobOutcome { state: JobState::Cancelled, result: None, error: None })
+                    .await
+            }
+        }
+    }
+
+    /// Cancels every job and waits up to `grace` for them to record how they ended.
+    pub async fn shutdown(&self, grace: Duration) {
+        self.inner.shutdown.cancel();
+        self.inner.tracker.close();
+        if tokio::time::timeout(grace, self.inner.tracker.wait()).await.is_err() {
+            tracing::warn!("some jobs did not stop in time; the next start marks them failed");
+        }
+    }
+}
+
+fn failed(message: impl Into<String>) -> JobOutcome {
+    JobOutcome { state: JobState::Failed, result: None, error: Some(message.into()) }
+}
+
+fn stopped(inner: &Inner) -> JobOutcome {
+    if inner.shutdown.is_cancelled() {
+        failed(STOPPED)
+    } else {
+        JobOutcome { state: JobState::Cancelled, result: None, error: None }
+    }
+}
+
+async fn execute<F, Fut>(
+    inner: &Inner,
+    key: i64,
+    lane: &Lane,
+    token: CancellationToken,
+    (id, project, input): (Uuid, Option<String>, serde_json::Value),
+    body: F,
+) -> JobOutcome
+where
+    F: FnOnce(JobContext) -> Fut + Send + 'static,
+    Fut: Future<Output = std::result::Result<serde_json::Value, JobFailure>> + Send + 'static,
+{
+    let permit = tokio::select! {
+        biased;
+        () = token.cancelled() => return stopped(inner),
+        permit = Arc::clone(&lane.semaphore).acquire_owned() => match permit {
+            Ok(p) => p,
+            Err(_) => return failed("the job lane was closed."),
+        },
+    };
+    if let Err(e) = inner.store.set_job_running(key).await {
+        return failed(format!("could not start: {e}"));
+    }
+    let (tx, rx) = watch::channel((0.0, None));
+    let flusher = tokio::spawn(flush_progress(inner.store.clone(), key, rx));
+    let ctx = JobContext { id, project, input, progress: Progress { tx: Arc::new(tx) }, cancel: token.clone() };
+    let mut handle = tokio::spawn(body(ctx));
+    let outcome = tokio::select! {
+        joined = &mut handle => match joined {
+            Ok(Ok(result)) if !token.is_cancelled() => {
+                JobOutcome { state: JobState::Succeeded, result: Some(result), error: None }
+            }
+            Ok(_) if token.is_cancelled() => stopped(inner),
+            Ok(Err(failure)) => failed(failure.0),
+            Ok(Ok(_)) => stopped(inner),
+            Err(e) => {
+                tracing::error!(job = %id, error = %e, "job body panicked or was aborted");
+                failed("the job stopped unexpectedly.")
+            }
+        },
+        () = token.cancelled() => {
+            if tokio::time::timeout(CANCEL_GRACE, &mut handle).await.is_err() {
+                handle.abort();
+            }
+            stopped(inner)
+        }
+        () = tokio::time::sleep(lane.timeout) => {
+            handle.abort();
+            failed(format!("the job took longer than {} minutes.", lane.timeout.as_secs().div_ceil(60)))
+        }
+    };
+    drop(permit);
+    if tokio::time::timeout(PROGRESS_INTERVAL * 4, flusher).await.is_err() {
+        tracing::warn!(job = %id, "progress writer did not stop in time");
+    }
+    outcome
+}
+
+async fn flush_progress(store: Store, key: i64, mut rx: watch::Receiver<(f64, Option<String>)>) {
+    while rx.changed().await.is_ok() {
+        let (fraction, message) = rx.borrow_and_update().clone();
+        if let Err(e) = store.set_job_progress(key, fraction, message).await {
+            tracing::warn!(error = %e, "could not record job progress");
+        }
+        tokio::time::sleep(PROGRESS_INTERVAL).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::store::test_support;
+
+    async fn jobs(max_pending: usize) -> (Jobs, tempfile::TempDir) {
+        let (store, dir) = test_support::store().await;
+        let jobs = Jobs::start(store, max_pending).await.unwrap();
+        jobs.register(JobKind { name: "k", concurrency: 1, timeout: Duration::from_secs(30) });
+        (jobs, dir)
+    }
+
+    async fn wait_finished(jobs: &Jobs, id: Uuid) -> Job {
+        let mut job = jobs.get(id).await.unwrap();
+        for _ in 0..200 {
+            if job.state.is_finished() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+            job = jobs.get(id).await.unwrap();
+        }
+        assert!(job.state.is_finished(), "job {id} did not finish");
+        job
+    }
+
+    #[tokio::test]
+    async fn a_job_succeeds_with_its_result() {
+        let (jobs, _dir) = jobs(8).await;
+        let job = jobs
+            .submit("k", Some("p".into()), serde_json::json!({ "n": 2 }), |ctx| async move {
+                ctx.progress.set(0.5, Some("half".to_owned()));
+                Ok(serde_json::json!({ "double": ctx.input["n"].as_i64().unwrap_or(0) * 2 }))
+            })
+            .await
+            .unwrap();
+        assert_eq!(job.state, JobState::Queued);
+        let done = wait_finished(&jobs, job.id).await;
+        assert_eq!(done.state, JobState::Succeeded);
+        assert_eq!(done.result, Some(serde_json::json!({ "double": 4 })));
+        assert!((done.progress - 1.0).abs() < f64::EPSILON);
+    }
+
+    #[tokio::test]
+    async fn failures_and_panics_fail_only_their_job() {
+        let (jobs, _dir) = jobs(8).await;
+        let failing = jobs
+            .submit("k", None, serde_json::Value::Null, |_| async { Err(JobFailure::new("Hearth is not reachable.")) })
+            .await
+            .unwrap();
+        let panicking = jobs
+            .submit("k", None, serde_json::Value::Null, |ctx| async move {
+                assert!(ctx.input.is_object(), "the body panics");
+                Ok(serde_json::Value::Null)
+            })
+            .await
+            .unwrap();
+        let after = jobs.submit("k", None, serde_json::Value::Null, |_| async { Ok(1.into()) }).await.unwrap();
+        assert_eq!(wait_finished(&jobs, failing.id).await.error.as_deref(), Some("Hearth is not reachable."));
+        assert_eq!(wait_finished(&jobs, panicking.id).await.state, JobState::Failed);
+        assert_eq!(wait_finished(&jobs, after.id).await.state, JobState::Succeeded);
+    }
+
+    #[tokio::test]
+    async fn cancel_stops_a_running_job_and_a_queued_one() {
+        let (jobs, _dir) = jobs(8).await;
+        let running = jobs
+            .submit("k", None, serde_json::Value::Null, |ctx| async move {
+                ctx.cancel.cancelled().await;
+                Ok(serde_json::json!("discarded"))
+            })
+            .await
+            .unwrap();
+        let queued = jobs.submit("k", None, serde_json::Value::Null, |_| async { Ok(1.into()) }).await.unwrap();
+        jobs.cancel(queued.id).await.unwrap();
+        jobs.cancel(running.id).await.unwrap();
+        let running = wait_finished(&jobs, running.id).await;
+        assert_eq!(running.state, JobState::Cancelled);
+        assert_eq!(running.result, None);
+        assert_eq!(wait_finished(&jobs, queued.id).await.state, JobState::Cancelled);
+        assert!(matches!(jobs.cancel(running.id).await, Err(Error::Conflict(_))));
+    }
+
+    #[tokio::test]
+    async fn the_queue_is_bounded_and_kinds_must_be_registered() {
+        let (jobs, _dir) = jobs(1).await;
+        let held = jobs
+            .submit("k", None, serde_json::Value::Null, |ctx| async move {
+                ctx.cancel.cancelled().await;
+                Ok(serde_json::Value::Null)
+            })
+            .await
+            .unwrap();
+        let full = jobs.submit("k", None, serde_json::Value::Null, |_| async { Ok(1.into()) }).await;
+        assert!(matches!(full, Err(Error::Busy(_))));
+        let unknown = jobs.submit("nope", None, serde_json::Value::Null, |_| async { Ok(1.into()) }).await;
+        assert!(matches!(unknown, Err(Error::UnknownJobKind(_))));
+        jobs.shutdown(Duration::from_secs(5)).await;
+        let held = jobs.get(held.id).await.unwrap();
+        assert_eq!(held.state, JobState::Failed);
+        assert_eq!(held.error.as_deref(), Some(STOPPED));
+    }
+
+    #[tokio::test]
+    async fn a_job_past_its_timeout_fails() {
+        let (jobs, _dir) = jobs(8).await;
+        jobs.register(JobKind { name: "slow", concurrency: 1, timeout: Duration::from_millis(50) });
+        let job = jobs
+            .submit("slow", None, serde_json::Value::Null, |_| async {
+                tokio::time::sleep(Duration::from_secs(60)).await;
+                Ok(serde_json::Value::Null)
+            })
+            .await
+            .unwrap();
+        let done = wait_finished(&jobs, job.id).await;
+        assert_eq!(done.state, JobState::Failed);
+        assert!(done.error.unwrap_or_default().contains("longer than"));
+    }
+}

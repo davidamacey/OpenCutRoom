@@ -1,0 +1,1203 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "cutroom",
+    "description": "OpenCutRoom's server API. The engine's own API is under /engine.",
+    "license": {
+      "name": ""
+    },
+    "version": "0.0.1"
+  },
+  "paths": {
+    "/api/assistant": {
+      "get": {
+        "tags": [
+          "assistant"
+        ],
+        "summary": "The assistant's local model and host status.",
+        "operationId": "get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssistantView"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "assistant"
+        ],
+        "summary": "Changes the local model; the assistant host restarts to read it.",
+        "operationId": "patch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssistantPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssistantView"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/files": {
+      "get": {
+        "tags": [
+          "files"
+        ],
+        "summary": "One page of a folder under the media roots: folders first, then by name; no dotfiles.",
+        "operationId": "list",
+        "parameters": [
+          {
+            "name": "dir",
+            "in": "path",
+            "description": "Absolute folder path; default the first media root.",
+            "required": true,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "path",
+            "description": "From the previous page's `next_cursor`.",
+            "required": true,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "in": "path",
+            "description": "1–200, default 50.",
+            "required": true,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileList"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Outside the media folders",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/jobs": {
+      "get": {
+        "tags": [
+          "jobs"
+        ],
+        "summary": "Lists jobs, newest first.",
+        "operationId": "list",
+        "parameters": [
+          {
+            "name": "project",
+            "in": "path",
+            "description": "Only this engine project's jobs.",
+            "required": true,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "path",
+            "description": "From the previous page's `next_cursor`.",
+            "required": true,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "in": "path",
+            "description": "1–200, default 50.",
+            "required": true,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobList"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/jobs/{id}": {
+      "get": {
+        "tags": [
+          "jobs"
+        ],
+        "summary": "One job.",
+        "operationId": "get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Job id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/jobs/{id}/cancel": {
+      "post": {
+        "tags": [
+          "jobs"
+        ],
+        "summary": "Asks a job to stop; it ends `cancelled` shortly after.",
+        "operationId": "cancel",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Job id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/settings": {
+      "get": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "The settings, without keys.",
+        "operationId": "get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsView"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Changes settings: a missing field is kept, `null` or `\"\"` clears it.",
+        "operationId": "patch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SettingsPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsView"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/status": {
+      "get": {
+        "tags": [
+          "status"
+        ],
+        "summary": "Engine, assistant host and suite reachability.",
+        "operationId": "status",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatusView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/login": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Signs in with the password.",
+        "operationId": "login",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Signed in; the session cookie is set"
+          },
+          "401": {
+            "description": "Wrong password",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "This build has no password (desktop)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/logout": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Signs out: ends this session.",
+        "operationId": "logout",
+        "responses": {
+          "204": {
+            "description": "Signed out"
+          }
+        }
+      }
+    },
+    "/auth/session": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Whether this browser is signed in, and how to sign in.",
+        "operationId": "session",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/healthz": {
+      "get": {
+        "tags": [
+          "status"
+        ],
+        "summary": "200 when the engine is ready, else 503.",
+        "operationId": "healthz",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The engine is not ready",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "AgentStatus": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "Turned off by configuration.",
+            "required": [
+              "state"
+            ],
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "off"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Waiting for the engine or connecting.",
+            "required": [
+              "state"
+            ],
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "starting"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Running.",
+            "required": [
+              "state"
+            ],
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "running"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Exited; it will be started again.",
+            "required": [
+              "reason",
+              "state"
+            ],
+            "properties": {
+              "reason": {
+                "type": "string",
+                "description": "Why it stopped."
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "restarting"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Stopped with `cutroom`.",
+            "required": [
+              "state"
+            ],
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "stopped"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "Where the assistant host is."
+      },
+      "AssistantPatch": {
+        "type": "object",
+        "description": "`PATCH /api/assistant` body.",
+        "properties": {
+          "local": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LocalModelPatch",
+                "description": "The local model; a missing field is kept, an empty `url` removes it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "AssistantView": {
+        "type": "object",
+        "description": "`GET /api/assistant`.",
+        "required": [
+          "local",
+          "host"
+        ],
+        "properties": {
+          "host": {
+            "$ref": "#/components/schemas/AgentStatus",
+            "description": "The assistant host."
+          },
+          "local": {
+            "$ref": "#/components/schemas/LocalModelView",
+            "description": "The local model."
+          }
+        }
+      },
+      "AuthMode": {
+        "type": "string",
+        "description": "How this server is signed in to.",
+        "enum": [
+          "password",
+          "desktop"
+        ]
+      },
+      "EngineView": {
+        "type": "object",
+        "description": "The engine as `/api/status` shows it.",
+        "required": [
+          "state"
+        ],
+        "properties": {
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it is not running."
+          },
+          "state": {
+            "type": "string",
+            "description": "`starting`, `ready`, `restarting` or `stopped`."
+          },
+          "version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The engine's version when ready."
+          }
+        }
+      },
+      "ErrorBody": {
+        "type": "object",
+        "description": "What an error answer carries.",
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/ErrorDetail",
+            "description": "The error."
+          }
+        }
+      },
+      "ErrorDetail": {
+        "type": "object",
+        "description": "One error.",
+        "required": [
+          "code",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "Stable machine-readable code, for example `not_found`."
+          },
+          "message": {
+            "type": "string",
+            "description": "One sentence for a person."
+          }
+        }
+      },
+      "FileEntry": {
+        "type": "object",
+        "description": "One entry of a folder.",
+        "required": [
+          "name",
+          "path",
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/FileKind",
+            "description": "`dir` or `file`."
+          },
+          "name": {
+            "type": "string",
+            "description": "File name."
+          },
+          "path": {
+            "type": "string",
+            "description": "Absolute path on the server, as the engine's import takes it."
+          },
+          "size": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Size in bytes (files only).",
+            "minimum": 0
+          }
+        }
+      },
+      "FileKind": {
+        "type": "string",
+        "description": "Folder or file.",
+        "enum": [
+          "dir",
+          "file"
+        ]
+      },
+      "FileList": {
+        "type": "object",
+        "description": "One page of a folder.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FileEntry"
+            },
+            "description": "The entries."
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Pass back as `cursor` for the next page."
+          }
+        }
+      },
+      "Health": {
+        "type": "object",
+        "description": "`GET /healthz` answer.",
+        "required": [
+          "ok"
+        ],
+        "properties": {
+          "engine_version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The engine's version."
+          },
+          "ok": {
+            "type": "boolean",
+            "description": "Always true in a 200."
+          }
+        }
+      },
+      "Job": {
+        "type": "object",
+        "description": "A job as the API shows it. Times are Unix milliseconds.",
+        "required": [
+          "id",
+          "kind",
+          "state",
+          "progress",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When it was submitted."
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "One sentence for the user once failed."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Public id."
+          },
+          "kind": {
+            "type": "string",
+            "description": "What kind of work (for example `film_export`)."
+          },
+          "message": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A short line about the current step."
+          },
+          "progress": {
+            "type": "number",
+            "format": "double",
+            "description": "0 to 1."
+          },
+          "project": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The engine project it belongs to, if any."
+          },
+          "result": {
+            "description": "The body's answer once succeeded."
+          },
+          "state": {
+            "$ref": "#/components/schemas/JobState",
+            "description": "Where it is in its life."
+          },
+          "updated_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When it last changed."
+          }
+        }
+      },
+      "JobList": {
+        "type": "object",
+        "description": "A page of jobs.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Job"
+            },
+            "description": "Newest first."
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Pass back as `cursor`."
+          }
+        }
+      },
+      "JobState": {
+        "type": "string",
+        "description": "Where a job is in its life.",
+        "enum": [
+          "queued",
+          "running",
+          "succeeded",
+          "failed",
+          "cancelled"
+        ]
+      },
+      "LocalModelPatch": {
+        "type": "object",
+        "description": "A change to the local model.",
+        "properties": {
+          "inputs": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "New inputs."
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "New URL; `\"\"` removes the local model, a missing field keeps it."
+          }
+        },
+        "additionalProperties": false
+      },
+      "LocalModelView": {
+        "type": "object",
+        "description": "The local model as the page sees it.",
+        "required": [
+          "inputs"
+        ],
+        "properties": {
+          "inputs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "`[\"text\"]` or `[\"text\", \"image\"]`."
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Anthropic-style base URL (for example vLLM), or none."
+          }
+        }
+      },
+      "LoginRequest": {
+        "type": "object",
+        "description": "`POST /auth/login` body.",
+        "required": [
+          "password"
+        ],
+        "properties": {
+          "password": {
+            "type": "string",
+            "description": "The password."
+          }
+        }
+      },
+      "ServiceStatus": {
+        "type": "object",
+        "description": "One suite service's reachability.",
+        "required": [
+          "configured",
+          "reachable"
+        ],
+        "properties": {
+          "configured": {
+            "type": "boolean",
+            "description": "An address is set."
+          },
+          "reachable": {
+            "type": "boolean",
+            "description": "It answered (any HTTP status) within a few seconds."
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why not, in one sentence."
+          }
+        }
+      },
+      "SessionView": {
+        "type": "object",
+        "description": "`GET /auth/session` answer.",
+        "required": [
+          "signed_in",
+          "mode"
+        ],
+        "properties": {
+          "mode": {
+            "$ref": "#/components/schemas/AuthMode",
+            "description": "How to sign in."
+          },
+          "signed_in": {
+            "type": "boolean",
+            "description": "Whether this request carries a valid session."
+          }
+        }
+      },
+      "SettingsPatch": {
+        "type": "object",
+        "description": "A change to the settings. A missing field is left alone; `null` or `\"\"` clears it; a value sets it.",
+        "properties": {
+          "fcp_path_from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Final Cut path map: from (an absolute server path).",
+            "default": null
+          },
+          "fcp_path_to": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Final Cut path map: to (an absolute path on the Mac).",
+            "default": null
+          },
+          "films_dir": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Films folder (absolute).",
+            "default": null
+          },
+          "hearth_key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Hearth key (write-only).",
+            "default": null
+          },
+          "hearth_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Hearth base URL.",
+            "default": null
+          },
+          "openprocessor_key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`OpenProcessor` key (write-only).",
+            "default": null
+          },
+          "openprocessor_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`OpenProcessor` base URL.",
+            "default": null
+          },
+          "transcribe_key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`OpenTranscribe` key (write-only).",
+            "default": null
+          },
+          "transcribe_model": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Transcription model id.",
+            "default": null
+          },
+          "transcribe_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`OpenTranscribe` engine base URL.",
+            "default": null
+          }
+        },
+        "additionalProperties": false
+      },
+      "SettingsView": {
+        "type": "object",
+        "description": "The settings as the browser may see them: no key, only whether one is set.",
+        "required": [
+          "openprocessor_key_set",
+          "hearth_key_set",
+          "transcribe_key_set",
+          "transcribe_model",
+          "films_dir"
+        ],
+        "properties": {
+          "fcp_path_from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Final Cut path map: from."
+          },
+          "fcp_path_to": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Final Cut path map: to."
+          },
+          "films_dir": {
+            "type": "string",
+            "description": "The films folder in effect."
+          },
+          "hearth_key_set": {
+            "type": "boolean",
+            "description": "Whether a Hearth key is saved."
+          },
+          "hearth_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Hearth base URL."
+          },
+          "openprocessor_key_set": {
+            "type": "boolean",
+            "description": "Whether an `OpenProcessor` key is saved."
+          },
+          "openprocessor_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`OpenProcessor` base URL."
+          },
+          "transcribe_key_set": {
+            "type": "boolean",
+            "description": "Whether an `OpenTranscribe` key is saved."
+          },
+          "transcribe_model": {
+            "type": "string",
+            "description": "Transcription model id."
+          },
+          "transcribe_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`OpenTranscribe` engine base URL."
+          }
+        }
+      },
+      "StatusView": {
+        "type": "object",
+        "description": "`GET /api/status` answer.",
+        "required": [
+          "version",
+          "engine",
+          "assistant",
+          "suite"
+        ],
+        "properties": {
+          "assistant": {
+            "$ref": "#/components/schemas/AgentStatus",
+            "description": "The assistant host."
+          },
+          "engine": {
+            "$ref": "#/components/schemas/EngineView",
+            "description": "The engine."
+          },
+          "suite": {
+            "$ref": "#/components/schemas/SuiteStatus",
+            "description": "Suite reachability."
+          },
+          "version": {
+            "type": "string",
+            "description": "`cutroom`'s version."
+          }
+        }
+      },
+      "SuiteStatus": {
+        "type": "object",
+        "description": "The suite services.",
+        "required": [
+          "openprocessor",
+          "hearth",
+          "transcribe"
+        ],
+        "properties": {
+          "hearth": {
+            "$ref": "#/components/schemas/ServiceStatus",
+            "description": "Hearth."
+          },
+          "openprocessor": {
+            "$ref": "#/components/schemas/ServiceStatus",
+            "description": "`OpenProcessor`."
+          },
+          "transcribe": {
+            "$ref": "#/components/schemas/ServiceStatus",
+            "description": "The `OpenTranscribe` engine."
+          }
+        }
+      }
+    }
+  },
+  "tags": [
+    {
+      "name": "auth",
+      "description": "Sign-in"
+    },
+    {
+      "name": "status",
+      "description": "Health and reachability"
+    },
+    {
+      "name": "settings",
+      "description": "cutroom settings"
+    },
+    {
+      "name": "assistant",
+      "description": "The assistant host"
+    },
+    {
+      "name": "files",
+      "description": "Media roots, read-only"
+    },
+    {
+      "name": "jobs",
+      "description": "Long work"
+    }
+  ]
+}
