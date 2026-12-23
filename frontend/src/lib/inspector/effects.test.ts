@@ -5,6 +5,7 @@ import {
   defaults,
   eqBands,
   LOUDNESS_PARAMS,
+  paramValue,
   SOUND_DEFS,
   withEffect,
   type EffectDef,
@@ -32,6 +33,27 @@ describe('sound effect parameters', () => {
     ]);
     expect(keys('limiter')).toEqual(['limitDb', 'attack', 'release']);
     expect(LOUDNESS_PARAMS.map((p) => p.key)).toEqual(['tp', 'lra']);
+  });
+
+  it('offers the expander’s envelope and ratio, with the renderer’s bounds and starting values', () => {
+    expect(def('expander').params.map((p) => [p.key, p.min, p.max, p.fallback])).toEqual([
+      ['thresholdDb', -96, 0, -45],
+      ['rangeDb', -96, 0, -12],
+      ['ratio', 1, 20, 2],
+      ['attack', 0.01, 9000, 5],
+      ['release', 0.01, 9000, 150],
+    ]);
+  });
+
+  it('shows an attack or release written under its other name, which the renderer also reads', () => {
+    const shown = (type: string, params: Record<string, unknown>, key: string) =>
+      paramValue(
+        effect(type, params),
+        def(type).params.find((p) => p.key === key)!
+      );
+    expect(shown('expander', { attackMs: 40 }, 'attack')).toBe(40);
+    expect(shown('compressor', { releaseMs: 900 }, 'release')).toBe(900);
+    expect(shown('limiter', { attackMs: 9, attack: 3 }, 'attack')).toBe(3);
   });
 
   it('leaves an optional setting out until it is asked for', () => {

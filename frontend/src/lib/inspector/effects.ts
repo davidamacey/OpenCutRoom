@@ -11,6 +11,8 @@ export interface EffectParam extends NumberSpec {
   label: string;
   /** A setting the effect works without: `on` sets it when the effect is switched on, `off` leaves it out. */
   optional?: 'on' | 'off';
+  /** Another name the renderer reads it by, when `key` is not written. */
+  also?: string;
 }
 
 /** A `#RRGGBB` parameter. */
@@ -38,6 +40,16 @@ const p = (
   fallback: number,
   optional?: EffectParam['optional']
 ): EffectParam => ({ key, label, min, max, step, fallback, ...(optional && { optional }) });
+
+/** The envelope of a compressor, expander or limiter, in milliseconds. */
+const attack = (min: number, max: number, step: number, fallback: number): EffectParam => ({
+  ...p('attack', 'Attack (ms)', min, max, step, fallback),
+  also: 'attackMs',
+});
+const release = (min: number, max: number, step: number, fallback: number): EffectParam => ({
+  ...p('release', 'Release (ms)', min, max, step, fallback),
+  also: 'releaseMs',
+});
 
 /** The settings of a one-frequency filter; `hz` is where it starts. */
 const filter = (hz: number) => [
@@ -89,8 +101,8 @@ export const SOUND_DEFS: EffectDef[] = [
     params: [
       p('thresholdDb', 'Threshold (dB)', -60, 0, 1, -18),
       p('ratio', 'Ratio', 1, 20, 0.5, 3),
-      p('attack', 'Attack (ms)', 0.01, 2000, 0.01, 20),
-      p('release', 'Release (ms)', 0.01, 9000, 0.01, 250),
+      attack(0.01, 2000, 0.01, 20),
+      release(0.01, 9000, 0.01, 250),
       p('makeupDb', 'Make-up (dB)', 0, 36, 0.5, 0),
       p('knee', 'Knee', 1, 8, 0.1, 2.8),
     ],
@@ -101,6 +113,9 @@ export const SOUND_DEFS: EffectDef[] = [
     params: [
       p('thresholdDb', 'Threshold (dB)', -96, 0, 1, -45),
       p('rangeDb', 'Range (dB)', -96, 0, 1, -12),
+      p('ratio', 'Ratio', 1, 20, 0.5, 2),
+      attack(0.01, 9000, 0.01, 5),
+      release(0.01, 9000, 0.01, 150),
     ],
   },
   {
@@ -108,8 +123,8 @@ export const SOUND_DEFS: EffectDef[] = [
     label: 'Limiter',
     params: [
       p('limitDb', 'Ceiling (dB)', -24, 0, 0.5, -1),
-      p('attack', 'Attack (ms)', 0.1, 80, 0.1, 5),
-      p('release', 'Release (ms)', 1, 8000, 1, 50),
+      attack(0.1, 80, 0.1, 5),
+      release(1, 8000, 1, 50),
     ],
   },
   { type: 'reverb', label: 'Reverb', params: [p('mix', 'Amount', 0.01, 1, 0.01, 0.3)] },
@@ -177,7 +192,10 @@ export const findEffect = (effects: readonly Effect[], type: string): Effect | u
   effects.find((e) => e.type === type && e.enabled);
 
 export const paramValue = (effect: Effect, param: EffectParam): number =>
-  clamp(Number(effect.params[param.key] ?? param.fallback), param);
+  clamp(
+    Number(effect.params[param.key] ?? effect.params[param.also ?? param.key] ?? param.fallback),
+    param
+  );
 
 export interface EqBand {
   frequency: number;

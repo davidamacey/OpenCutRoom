@@ -85,6 +85,8 @@ Select a clip and open the **Clip** tab. It covers sound (volume, level keys, fa
 
 Under **Clean-up and sound effects**, switch on what a clip needs: voice clean-up, noise, click and sibilance removal, an equaliser with any number of bands, high-pass and low-pass filters, a compressor, an expander, a limiter, reverb and pan. Loudness targets, for one clip or the whole video, also take a true peak and a loudness range.
 
+The expander turns down sound under its **Threshold**, such as room noise between words, by at most its **Range**. **Ratio** sets how steeply, **Attack** how fast it opens when sound returns, and **Release** how fast it closes again.
+
 Under **Colour and picture effects** are colour correction, blur, sharpen, vignette, grain, noise reduction, area blur and pixelate, **Key out a colour** (green screen) and **Steady the picture**.
 
 ### Opacity over time
