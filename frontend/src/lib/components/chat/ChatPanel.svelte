@@ -222,11 +222,14 @@
     {/if}
   {/if}
 
-  <Composer
-    skills={store.skills}
-    placeholder={asking ? 'Answer the question' : thread ? 'Reply' : 'Describe an edit'}
-    sendLabel={asking ? 'Answer' : 'Send'}
-    disabled={busy || (!asking && !run)}
-    onsend={send}
-  />
+  <!-- The skills list is large: it is read when the composer is first used, not when the editor opens. -->
+  <div class="contents" onfocusin={() => void store.wantSkills()}>
+    <Composer
+      skills={store.skills}
+      placeholder={asking ? 'Answer the question' : thread ? 'Reply' : 'Describe an edit'}
+      sendLabel={asking ? 'Answer' : 'Send'}
+      disabled={busy || (!asking && !run)}
+      onsend={send}
+    />
+  </div>
 </section>
