@@ -13,6 +13,8 @@ The timeline has video, caption and audio tracks. Pick a tool, then drag:
 The preview shows the result as you drag. Split, delete, snap and zoom from the toolbar. Undo and redo step through
 the project's version history.
 
+What you do yourself is saved straight to the timeline. It starts no chat and asks for no review: undo takes it back.
+
 Each track header has these controls:
 
 - **Lock:** a locked track's clips can't be edited, and edits that would change them are refused.

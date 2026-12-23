@@ -1,9 +1,11 @@
-<!-- The assistant's work on this project: Needs review, Working and Done. -->
+<!-- The assistant's work on this project: Needs review, Working and Done. Edits made by hand are not listed. -->
 <script lang="ts">
   import ErrorState from '#lib/components/ui/ErrorState.svelte';
   import Tabs from '#lib/components/ui/Tabs.svelte';
+  import { chatStore } from '#lib/editor/shared.js';
   import { groupItems, itemKey, REVIEW_TABS, type ReviewTab } from '#lib/review/items.js';
   import { reviewState } from '#lib/review/review.svelte.js';
+  import { isHandEdit } from '#lib/timeline/handEdit.js';
   import ReviewCard from './ReviewCard.svelte';
 
   const EMPTY: Record<ReviewTab, string> = {
@@ -13,7 +15,12 @@
   };
 
   const review = reviewState();
-  const groups = $derived(groupItems(review.items));
+  // The chat's store holds every change record, which says who made each row's change.
+  const chat = chatStore();
+  const hand = $derived(new Set(chat.data.changes.filter(isHandEdit).map((change) => change.id)));
+  const listed = $derived(review.items.filter((i) => !i.changeId || !hand.has(i.changeId)));
+  const hidden = $derived(review.items.length - listed.length);
+  const groups = $derived(groupItems(chat.loading ? [] : listed));
   const tabs = $derived(REVIEW_TABS.map((t) => ({ ...t, count: groups[t.id].length })));
 </script>
 
@@ -37,13 +44,13 @@
     {#each groups[review.tab] as item (itemKey(item))}
       <ReviewCard {item} />
     {:else}
-      {#if review.loaded}
+      {#if review.loaded && !chat.loading}
         <p class="py-2 text-center text-meta text-fg-3">{EMPTY[review.tab]}</p>
       {/if}
     {/each}
     {#if review.total > review.items.length}
       <p class="text-center text-meta text-fg-3">
-        Showing {review.items.length} of {review.total} edits.
+        Showing {listed.length} of {review.total - hidden} edits.
       </p>
     {/if}
   </div>

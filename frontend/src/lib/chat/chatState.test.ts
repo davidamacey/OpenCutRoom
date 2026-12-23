@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Task, TaskEvent, WsEvent } from '@scarlet/shared';
+import { HAND_EDIT } from '#lib/timeline/handEdit.js';
 import { applyChatEvent, chatThreads, emptyChat } from './chatState.js';
 
 export function task(id: string, extra: Partial<Task> = {}): Task {
@@ -59,7 +60,30 @@ describe('applyChatEvent', () => {
   });
 });
 
+/** A save the editor made by hand, as the engine stores it. */
+export const handChange = (id: string) =>
+  ({
+    id,
+    projectId: 'prj_1',
+    description: 'Mute A1',
+    reason: HAND_EDIT,
+    author: { type: 'human', id: 'usr_1', name: 'Sam' },
+    state: 'approved',
+    threadId: id,
+    noteIds: [],
+    ranges: [],
+    createdAt: '2026-12-22T11:00:00.000Z',
+    updatedAt: '2026-12-22T11:00:00.000Z',
+  }) as never;
+
 describe('chatThreads', () => {
+  it('starts no chat for an edit made by hand, and keeps the assistant’s', () => {
+    const tasks = [task('tsk_1', { state: 'done' })];
+    const imported = { ...(handChange('chg_otio') as object), reason: undefined, state: 'ready' };
+    const data = { tasks, events: {}, changes: [handChange('chg_mute'), imported as never] };
+    expect(chatThreads(data, undefined).map((t) => t.id)).toEqual(['chg_otio', 'tsk_1']);
+  });
+
   it('groups a follow-up with its request and puts the newest thread first', () => {
     const tasks = [
       task('tsk_1', { state: 'done' }),

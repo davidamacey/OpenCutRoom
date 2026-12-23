@@ -2,6 +2,7 @@
 import { ScarletApiError, type ScarletClient } from '@scarlet/shared';
 import type { Project, ProposedOp, TimelineOp, TimeRange } from '@scarlet/timeline';
 import { engineError } from '#lib/engine/client.js';
+import { HAND_EDIT } from './handEdit';
 import { redoTarget, undoTarget } from './history';
 
 export type TimelineEngine = Pick<
@@ -25,7 +26,7 @@ export interface SaveSteps {
 export type SaveResult = { ok: true; steps?: SaveSteps } | { ok: false; message: string };
 
 /**
- * Save the editor's own ops, made on `fromVersion`, applied at once. They may hold steps the engine works out from what
+ * Save the editor's own ops, made on `fromVersion`, applied at once and marked as made by hand. They may hold steps the engine works out from what
  * it knows (`duckUnderSpeech` reads the transcripts, `splitJoin` the clips at a join). When the video has moved on since, the engine
  * merges the ops onto it, or refuses the save and keeps nothing. No branch is named: with one, it refuses any
  * version that is no longer the head without trying to merge. Every editor save goes through here.
@@ -44,6 +45,7 @@ export async function saveOps(
       ops: ops as TimelineOp[],
       description,
       autoApprove: true,
+      reason: HAND_EDIT,
     });
     // A 2xx can still be a refusal: the merge met a conflict and the change was kept unapplied
     // (Scarlet apps/server/src/services/changes/propose.ts).

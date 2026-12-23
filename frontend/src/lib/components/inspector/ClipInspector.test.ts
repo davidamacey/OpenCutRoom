@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { mountUi } from '#lib/test/mountUi.js';
 import { TimelineController } from '#lib/timeline/controller.svelte.js';
 import { asset, caption, media, timeline, track } from '#lib/timeline/testFixtures.js';
+import { HAND_EDIT } from '#lib/timeline/handEdit.js';
 import ClipInspector from './ClipInspector.svelte';
 
 const fake = vi.hoisted(() => ({
@@ -117,6 +118,7 @@ describe('ClipInspector', () => {
     expect(saved()).toEqual({
       fromVersion: 'v1',
       autoApprove: true,
+      reason: HAND_EDIT,
       description: 'Set opacity',
       ops: [{ op: 'updateClip', clipId: 'b', patch: { opacity: 0.5 } }],
     });

@@ -10,6 +10,7 @@ import {
   type WsEvent,
 } from '@scarlet/shared';
 import type { Change } from '@scarlet/timeline';
+import { isHandEdit } from '#lib/timeline/handEdit.js';
 
 export interface ChatData {
   tasks: Task[];
@@ -53,11 +54,9 @@ export function applyChatEvent(data: ChatData, event: WsEvent, projectId: string
   }
 }
 
-/** The conversations of one version of the video, most recently active first. */
+/** The conversations of one version of the video, most recently active first. An edit made by hand is none. */
 export function chatThreads(data: ChatData, branch: string | undefined): Thread[] {
-  const scoped = filterBranchReview(
-    { tasks: data.tasks, changes: data.changes, notes: [] },
-    branch
-  );
+  const changes = data.changes.filter((change) => !isHandEdit(change));
+  const scoped = filterBranchReview({ tasks: data.tasks, changes, notes: [] }, branch);
   return buildThreads(scoped).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }

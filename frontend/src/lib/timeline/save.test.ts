@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ScarletApiError } from '@scarlet/shared';
+import { HAND_EDIT } from './handEdit';
 import { historyStep, saveOps, type TimelineEngine } from './save';
 
 // The engine client module reads the page's address on load.
@@ -30,6 +31,8 @@ describe('saveOps', () => {
       ops,
       description: 'Delete a clip',
       autoApprove: true,
+      // Marks the change as the editor's own, so it is no review card and no chat.
+      reason: HAND_EDIT,
     });
   });
 

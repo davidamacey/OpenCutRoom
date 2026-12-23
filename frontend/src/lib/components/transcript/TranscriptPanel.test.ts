@@ -2,6 +2,7 @@
 import { flushSync } from 'svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { mountUi } from '#lib/test/mountUi.js';
+import { HAND_EDIT } from '#lib/timeline/handEdit.js';
 import TranscriptPanel from './TranscriptPanel.svelte';
 
 const mocks = vi.hoisted(() => {
@@ -106,6 +107,7 @@ describe('TranscriptPanel', () => {
       ops: [{ op: 'rippleDelete', start: 2, end: 3.5 }],
       description: 'Cut “um world”',
       autoApprove: true,
+      reason: HAND_EDIT,
     });
   });
 
