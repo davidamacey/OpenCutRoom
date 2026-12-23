@@ -2,7 +2,7 @@
 
 A self-hosted video editor you can talk to. Describe an edit, review each change against the original, and finish by hand or hand off to Final Cut.
 
-Documentation: [`docs-site/`](docs-site/README.md) (not published yet).
+Documentation: <https://davidamacey.github.io/OpenCutRoom/> once published (source in [`docs-site/`](docs-site/README.md)).
 
 **Status:** in development, with no release yet. The design is in [`docs/design/00_plan.md`](docs/design/00_plan.md).
 
@@ -31,30 +31,78 @@ The desktop app is for Linux, Windows and macOS; see [its guide](docs-site/docs/
 
 ## Install
 
+From a clone, the setup script writes `.env` with a new password, makes the data and footage folders, checks Docker,
+the GPU, the disk and the suite network, and builds the image:
+
 ```bash
 git clone https://github.com/davidamacey/OpenCutRoom.git
 cd OpenCutRoom
-cp .env.example .env        # set CUTROOM_PASSWORD, CUTROOM_DATA_DIR and CUTROOM_MEDIA_DIR
-./opencutroom.sh up --build # builds the image, Scarlet at its pinned tag included
+./setup-opencutroom.sh
+./opencutroom.sh start
 ```
 
-Open `http://127.0.0.1:5673` and sign in. The full guide is in [installation](docs-site/docs/installation/docker.md).
+`./setup-opencutroom.sh --help` lists the options, for example `--yes` to install without questions, or settings given
+in the environment (`CUTROOM_DATA_DIR=/srv/opencutroom ./setup-opencutroom.sh`). The build fetches and builds the
+editing engine at its pinned tag, so it takes a while. No image is published yet; from the first release,
+`--prod` uses it. The full guide is in [installation](docs-site/docs/installation/install.md).
 
 ## First start
 
-Create a project (or the sample project), add footage, then ask the assistant for an edit and review it. The assistant needs a model: set one up under **Settings**. See [your first project](docs-site/docs/getting-started/first-project.md).
-
+`./opencutroom.sh start` returns when the app is healthy. Open `http://127.0.0.1:5673` and sign in with
+`CUTROOM_PASSWORD` from `.env` (setup generated it and never prints it). `./opencutroom.sh health` shows its state and
 `./opencutroom.sh help` lists the other commands.
 
-## GPU and suite services
+Create a project (or the sample project), add footage, then ask the assistant for an edit and review it. The assistant
+needs a model: set one up under **Settings**. See [your first project](docs-site/docs/getting-started/first-project.md).
 
-Optional compose files are named in `.env`:
+## GPU, suite and Open WebUI
+
+`COMPOSE_FILE` in `.env` names the compose files in use; setup offers the first two when it finds them:
 
 ```bash
 COMPOSE_FILE=docker-compose.yml:docker-compose.gpu.yml:docker-compose.suite.yml
 ```
 
-The GPU file adds NVENC encoding. The suite file joins an existing Docker network to reach [OpenProcessor](https://github.com/davidamacey/OpenProcessor), Hearth and the [OpenTranscribe](https://github.com/attevon-llc/OpenTranscribe) engine. See [suite integrations](docs-site/docs/integrations/suite.md).
+- `docker-compose.gpu.yml` adds NVENC encoding.
+- `docker-compose.suite.yml` joins an existing Docker network to reach [OpenProcessor](https://github.com/davidamacey/OpenProcessor), Hearth, the [OpenTranscribe](https://github.com/attevon-llc/OpenTranscribe) engine and OpenSpeakers. See [suite integrations](docs-site/docs/integrations/suite.md).
+- `docker-compose.openwebui.yml` joins Open WebUI's network for the [tool server](docs-site/docs/integrations/open-webui.md).
+
+Every file is described in [compose files](docs-site/docs/configuration/compose-files.md).
+
+## Update
+
+Make a [backup](#backup-and-restore) first. Then:
+
+```bash
+git pull
+./opencutroom.sh update
+```
+
+`update` rebuilds the image from the checkout with newer base images (or pulls the release's image with `--prod`) and
+restarts. See [update](docs-site/docs/operations/update.md).
+
+## Backup and restore
+
+Everything OpenCutRoom writes is under `CUTROOM_DATA_DIR`. This stops the app, writes the data folder to
+`backups/opencutroom_<time>.tar.gz` with a copy of `.env` beside it, and starts it again:
+
+```bash
+./opencutroom.sh backup
+./opencutroom.sh restore backups/opencutroom_YYYYMMDD_HHMMSS.tar.gz
+```
+
+Keep backups private: they hold the password and your keys. See [backup and restore](docs-site/docs/operations/backup-restore.md).
+
+## Uninstall
+
+`./opencutroom.sh purge` removes the containers; the data folder is kept. Then remove the image
+(`docker image rm davidamacey/opencutroom:<version>`) and delete the data folder if you no longer want the projects
+and films in it. See [uninstall](docs-site/docs/operations/uninstall.md).
+
+## A second instance
+
+Use another clone with its own `COMPOSE_PROJECT_NAME`, data folder and `CUTROOM_BIND_ADDR`. Port 5673 is fixed, so
+the second one needs another address. See [a second instance](docs-site/docs/operations/second-instance.md).
 
 ## Security
 
@@ -62,20 +110,9 @@ There is one password and plain HTTP, and the port listens on this computer only
 
 A cloud model receives what the assistant reads and looks at. A local model keeps it on your network. See [AI providers](docs-site/docs/ai-providers/overview.md).
 
-## Update and backup
-
-Everything OpenCutRoom writes is under `CUTROOM_DATA_DIR`. Back that folder and `.env` up first, then:
-
-```bash
-git pull
-./opencutroom.sh update
-```
-
-See [backup, update and uninstall](docs-site/docs/operations/backup-and-update.md).
-
 ## Development
 
-[CONTRIBUTING.md](CONTRIBUTING.md) has the layout, setup and checks. [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) applies to all project spaces.
+`./setup-opencutroom.sh --dev` sets up development. [CONTRIBUTING.md](CONTRIBUTING.md) has the layout, setup and checks; [`CLAUDE.md`](CLAUDE.md) the commands and layout. [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) applies to all project spaces.
 
 ## Licence
 

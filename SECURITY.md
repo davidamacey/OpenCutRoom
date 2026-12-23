@@ -30,6 +30,17 @@ Whoever signs in can read the media folder, change and delete projects, run an a
 
 Transcripts, text read from pictures, library metadata and model output are treated as untrusted input.
 
+## Scope
+
+This policy covers OpenCutRoom's code in this repository: the Rust service, the interface, the tools package, the
+scripts and the compose files. It does not cover the editing engine's own code (Scarlet, reported upstream), model
+providers, the other suite apps, or the machine and network you run it on. A fix to the engine that OpenCutRoom ships
+as a patch in `engine/patches/` is in scope.
+
 ## Supported versions
+
+| Version | Supported |
+| --- | --- |
+| `main` | yes |
 
 There is no release yet. Fixes go to the default branch.
