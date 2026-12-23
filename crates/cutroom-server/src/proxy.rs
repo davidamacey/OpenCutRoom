@@ -2,7 +2,8 @@
 //! (contracts: Scarlet `apps/server/src/auth.ts`; the owner's `webhost/nginx.conf` did the same).
 //!
 //! - HTTP: streamed both ways (uploads of media and long render waits), `Authorization: Bearer <editorToken>` set,
-//!   the browser's `Cookie`, `Origin` and `Authorization` dropped. A write's body passes `import_guard` first.
+//!   the browser's `Cookie`, `Origin` and `Authorization` dropped. A write's body passes `import_guard` first, which
+//!   holds JSON to 2 MiB, or to 32 MiB on the two routes that carry a whole timeline.
 //! - WebSocket (`/engine/ws`, `/engine/ws/...`): the upgrade is accepted only after the engine accepted ours; the token
 //!   goes as `?token=` (the engine's `/ws` reads it there first, `apps/server/src/ws.ts:51`); frames are pumped both
 //!   ways until either side closes. At most [`WS_MAX`] at once.
@@ -50,6 +51,15 @@ fn is_settings(url: &reqwest::Url) -> bool {
     path.split('/').filter(|segment| !segment.is_empty()).eq(["api", "settings"])
 }
 
+/// The largest JSON body the engine takes for this request: more for the two that carry a whole timeline (Scarlet
+/// `apps/server/src/routes/changes.ts` and `timeline.ts`). Any other spelling of those routes keeps the smaller limit.
+fn body_limit(method: &Method, url: &reqwest::Url) -> usize {
+    let segments: Vec<&str> = url.path_segments().map(Iterator::collect).unwrap_or_default();
+    let timeline =
+        matches!(segments.as_slice(), ["api", "projects", _, "changes"] | ["api", "projects", _, "import", "otio"]);
+    if *method == Method::POST && timeline { import_guard::TIMELINE_BODY_MAX } else { import_guard::BODY_MAX }
+}
+
 /// Builds the headers sent to the engine: the browser's, minus credentials, `Origin` and the gate's, plus the editor
 /// token.
 fn engine_headers(ready: &EngineReady, from: &axum::http::HeaderMap) -> Option<axum::http::HeaderMap> {
@@ -69,7 +79,7 @@ fn too_large() -> Response {
 /// `apps/server/src/routes/util.ts` `jsonBody`). A JSON body is read whole and refused when the guard cannot read it
 /// or it names a file outside the import folders (review D2); anything else (a multipart upload) streams on untouched.
 /// A write to the settings is always read whole and held to the settings the page may write.
-async fn checked_body(roots: &[PathBuf], settings: bool, body: Body) -> Result<Body, Response> {
+async fn checked_body(roots: &[PathBuf], settings: bool, max: usize, body: Body) -> Result<Body, Response> {
     let mut stream = body.into_data_stream();
     let mut head: Vec<Bytes> = Vec::new();
     let mut seen = 0_usize;
@@ -85,7 +95,7 @@ async fn checked_body(roots: &[PathBuf], settings: bool, body: Body) -> Result<B
                 break json;
             }
             // More white space than any JSON body may hold, and still no telling what follows it.
-            if seen > import_guard::BODY_MAX {
+            if seen > max {
                 return Err(too_large());
             }
         };
@@ -93,13 +103,14 @@ async fn checked_body(roots: &[PathBuf], settings: bool, body: Body) -> Result<B
         let rest = futures_util::stream::iter(head.into_iter().map(Ok::<_, axum::Error>)).chain(stream);
         return Ok(Body::from_stream(rest));
     }
+    // Checked before the next read too: the chunks read above may already be past the limit.
     let mut bytes = head.concat();
-    while let Some(chunk) = stream.next().await {
-        let chunk = chunk.map_err(|_| ApiError::invalid("The request body broke off.").into_response())?;
-        if bytes.len() + chunk.len() > import_guard::BODY_MAX {
+    loop {
+        if bytes.len() > max {
             return Err(too_large());
         }
-        bytes.extend_from_slice(&chunk);
+        let Some(chunk) = stream.next().await else { break };
+        bytes.extend_from_slice(&chunk.map_err(|_| ApiError::invalid("The request body broke off.").into_response())?);
     }
     let refused =
         if settings { import_guard::refused_setting(&bytes) } else { import_guard::refused_path(&bytes, roots).await };
@@ -141,7 +152,8 @@ async fn proxy_to(ready: &EngineReady, client: &reqwest::Client, roots: &[PathBu
     };
     let (parts, body) = req.into_parts();
     let body = if matches!(parts.method, Method::POST | Method::PUT | Method::PATCH | Method::DELETE) {
-        match checked_body(roots, is_settings(&url), body).await {
+        let max = body_limit(&parts.method, &url);
+        match checked_body(roots, is_settings(&url), max, body).await {
             Ok(body) => body,
             Err(refused) => return refused,
         }
@@ -378,6 +390,46 @@ mod tests {
         for body in [r#""transcription""#, "[1]", "--x--", r#"{"defaultAgent":"\ud800"}"#] {
             assert_eq!(patch(SETTINGS, body).await, StatusCode::BAD_REQUEST, "{body}");
         }
+    }
+
+    const OTIO: &str = "/engine/api/projects/p/import/otio";
+    const CHANGES: &str = "/engine/api/projects/p/changes";
+    const MIB: usize = 1024 * 1024;
+
+    /// A JSON body a little over `size` bytes that also says `extra`.
+    fn large(size: usize, extra: &str) -> Body {
+        Body::from(format!(r#"{{{extra}"otio":"{}"}}"#, "a".repeat(size)))
+    }
+
+    #[tokio::test]
+    async fn a_whole_timeline_may_be_as_large_as_the_engine_takes() {
+        for path in [OTIO, CHANGES] {
+            assert_eq!(through_the_proxy(Method::POST, path, large(3 * MIB, "")).await, StatusCode::OK, "{path}");
+            let status = through_the_proxy(Method::POST, path, large(32 * MIB, "")).await;
+            assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE, "{path}");
+        }
+    }
+
+    #[tokio::test]
+    async fn every_other_write_is_held_to_two_mebibytes() {
+        for (method, path) in [
+            (Method::POST, IMPORT),
+            (Method::PATCH, SETTINGS),
+            (Method::PUT, OTIO),
+            (Method::POST, "/engine/api/projects/p/changes/x"),
+            (Method::POST, "/engine/api/projects/p/x/import/otio"),
+        ] {
+            let status = through_the_proxy(method.clone(), path, large(3 * MIB, "")).await;
+            assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE, "{method} {path}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_large_timeline_is_still_checked_whole() {
+        let outside = large(3 * MIB, r#""path":"/etc/passwd","#);
+        assert_eq!(through_the_proxy(Method::POST, OTIO, outside).await, StatusCode::FORBIDDEN);
+        let unreadable = large(3 * MIB, r#""x":"\ud800","#);
+        assert_eq!(through_the_proxy(Method::POST, CHANGES, unreadable).await, StatusCode::BAD_REQUEST);
     }
 
     #[test]
