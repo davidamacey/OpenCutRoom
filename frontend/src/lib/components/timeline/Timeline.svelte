@@ -14,6 +14,7 @@
   import { engineWaveforms } from '#lib/timeline/waveforms.js';
   import ClipMenu from './ClipMenu.svelte';
   import MarkerFlags from './MarkerFlags.svelte';
+  import CueMarkers from '#lib/components/cues/CueMarkers.svelte';
   import Ruler from './Ruler.svelte';
   import ShortcutsSheet from './ShortcutsSheet.svelte';
   import Toolbar from './Toolbar.svelte';
@@ -162,6 +163,7 @@
         >
           <Ruler {controller} />
           <MarkerFlags {controller} />
+          <CueMarkers {controller} />
           {#each controller.lanes as lane (lane.id)}
             <TrackLane {lane} {controller} {waveforms} {frameUrl} />
           {/each}

@@ -24,6 +24,7 @@
   } from '#lib/transcript/transcriptMap.js';
   import { TranscriptStore } from '#lib/transcript/transcriptStore.svelte.js';
   import { atSourceTimes, cutDescription, selectionCuts } from '#lib/transcript/wordRanges.js';
+  import CueLane from '#lib/components/cues/CueLane.svelte';
   import EmptyState from '#lib/components/ui/EmptyState.svelte';
   import Icon from '#lib/components/ui/Icon.svelte';
   import TranscriptWords from './TranscriptWords.svelte';
@@ -294,6 +295,10 @@
       </ul>
     {/if}
   </div>
+
+  {#if source}
+    <CueLane mediaId={source.id} />
+  {/if}
 
   {#if selection}
     <div class="flex flex-wrap items-center gap-2" role="toolbar" aria-label="Chosen words">

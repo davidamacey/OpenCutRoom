@@ -2,6 +2,7 @@
 import { flushSync } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mountUi } from '#lib/test/mountUi.js';
+import CuesCard from './CuesCard.svelte';
 import FoldersCard from './FoldersCard.svelte';
 import SuiteCard from './SuiteCard.svelte';
 import type { Settings } from './api.js';
@@ -16,6 +17,10 @@ const settings: Settings = {
   fcp_path_from: null,
   fcp_path_to: null,
   films_dir: '/data/films',
+  transcribe_backend_url: null,
+  transcribe_backend_token_set: false,
+  cues_enabled: false,
+  cues_emotion: false,
 };
 
 function type(input: HTMLInputElement, value: string) {
@@ -96,5 +101,26 @@ describe('settings cards', () => {
     expect(submit(el).disabled).toBe(true);
     type(el.querySelector<HTMLInputElement>('input')!, '/data/other');
     expect(submit(el).disabled).toBe(false);
+  });
+});
+
+describe('CuesCard', () => {
+  it('starts off, and saving turns cues on without touching the token', () => {
+    const el = mountUi(CuesCard, { settings, onsaved: vi.fn() });
+    const [enabled, , , emotion] = [...el.querySelectorAll<HTMLInputElement>('input')];
+    expect(enabled!.checked).toBe(false);
+    expect(emotion!.checked).toBe(false);
+    expect(submit(el).disabled).toBe(true);
+    enabled!.click();
+    flushSync();
+    expect(submit(el).disabled).toBe(false);
+  });
+
+  it('refuses an address that is not http', () => {
+    const el = mountUi(CuesCard, { settings, onsaved: vi.fn() });
+    const url = el.querySelectorAll<HTMLInputElement>('input')[1]!;
+    type(url, 'ftp://ot');
+    expect(url.getAttribute('aria-invalid')).toBe('true');
+    expect(submit(el).disabled).toBe(true);
   });
 });
