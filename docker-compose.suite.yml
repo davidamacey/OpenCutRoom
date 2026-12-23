@@ -1,0 +1,15 @@
+# Join the suite's Docker network to reach OpenProcessor, Hearth and the OpenTranscribe engine by service name.
+services:
+  app:
+    networks: [default, suite]
+    environment:
+      CUTROOM_OPENPROCESSOR_URL: ${CUTROOM_OPENPROCESSOR_URL:-}
+      CUTROOM_OPENPROCESSOR_KEY: ${CUTROOM_OPENPROCESSOR_KEY:-}
+      CUTROOM_HEARTH_URL: ${CUTROOM_HEARTH_URL:-}
+      CUTROOM_HEARTH_KEY: ${CUTROOM_HEARTH_KEY:-}
+      CUTROOM_TRANSCRIBE_URL: ${CUTROOM_TRANSCRIBE_URL:-}
+      CUTROOM_TRANSCRIBE_KEY: ${CUTROOM_TRANSCRIBE_KEY:-}
+networks:
+  suite:
+    external: true
+    name: ${CUTROOM_SUITE_NETWORK:-open-suite}

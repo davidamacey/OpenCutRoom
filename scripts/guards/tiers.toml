@@ -1,0 +1,9 @@
+# Test tiers. Every test file belongs to one. A tier says what runs it and what it needs.
+
+[tier.unit]
+description = "Pure unit tests: Rust #[test] in crates, Vitest in frontend and cutroom-mcp. No engine, no network."
+runs = "cargo test --workspace --locked; cd frontend && npx vitest run; cd cutroom-mcp && npx vitest run"
+needs = []
+paths = ["frontend/src/**/*.test.ts", "frontend/src/lib/test/**"]
+markers = []
+# Lanes add a tier.e2e (frontend/e2e/**) and crates/*/tests/** with their first tests.

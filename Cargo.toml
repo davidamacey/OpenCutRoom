@@ -1,0 +1,38 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.0.1"
+edition = "2024"
+rust-version = "1.90"
+publish = false
+
+# Exact versions. Where they overlap, the same pins as OpenProcessor (plan §4.1).
+[workspace.dependencies]
+axum = { version = "=0.8.9", default-features = false, features = ["http1", "tokio", "query", "json", "ws"] }
+tokio = { version = "=1.54.1", features = ["rt-multi-thread", "macros", "process", "io-util", "net", "signal", "sync", "time", "fs"] }
+reqwest = { version = "=0.13.5", default-features = false, features = ["stream", "json", "multipart", "rustls"] }
+rusqlite = { version = "=0.43.0", features = ["bundled"] }
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = "=1.0.157"
+schemars = "=1.2.3"
+thiserror = "=2.0.21"
+tracing = "=0.1.44"
+tower-http = { version = "=0.7.1", features = ["fs", "trace", "timeout", "limit"] }
+cutroom-core = { path = "crates/cutroom-core" }
+cutroom-engine = { path = "crates/cutroom-engine" }
+cutroom-suite = { path = "crates/cutroom-suite" }
+cutroom-gen = { path = "crates/cutroom-gen" }
+cutroom-server = { path = "crates/cutroom-server" }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+pedantic = { level = "warn", priority = -1 }
+module_name_repetitions = "allow"

@@ -1,0 +1,9 @@
+# NVENC encode and CUDA decode for renders: docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d
+services:
+  app:
+    environment:
+      NVIDIA_DRIVER_CAPABILITIES: compute,video,utility
+    deploy:
+      resources:
+        reservations:
+          devices: [{ driver: nvidia, device_ids: ["${CUTROOM_GPU:-0}"], capabilities: [gpu, video] }]

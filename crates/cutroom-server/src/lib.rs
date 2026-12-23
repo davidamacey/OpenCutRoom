@@ -1,0 +1,1 @@
+//! The axum server: login, static page, engine and `WebSocket` proxy with token injection, the /api routes and the `OpenAPI` contract. `serve(config, listener, shutdown)` is shared by the web and desktop builds.

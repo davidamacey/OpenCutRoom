@@ -10,8 +10,27 @@ a **Tauri desktop app**.
 - **The plan:** [`docs/design/00_plan.md`](docs/design/00_plan.md). Its architecture, scope, phases, standards table
   and owner decisions are binding. Change the plan before changing direction.
 - **Research behind it** (local, not committed): `.claude/work/research/{scarlet,ltx,suite,market}.md`.
-- **Current state:** nothing built yet. Next is **phase 0** (gates G1/G2, spikes S1–S7). Spike code is thrown away;
-  results go to `docs/design/01_spikes.md`.
+- **Current state (2026-12-22):** phase 0 spikes S1/S7 written (`.claude/tmp/spikes/`, results in
+  `docs/design/01_spikes.md`); phase 1 scaffold in place. The owner asked to build all phases now, past gates G1/G2.
+  Lane cards: `docs/design/02_build_plan.md`.
+
+## Layout
+
+| Path | What |
+| --- | --- |
+| `crates/` | Rust workspace: `cutroom-core`, `-engine`, `-suite`, `-gen`, `-server` (binary `cutroom`) |
+| `frontend/` | SvelteKit (adapter-static) on the Cropwright kit; `#lib/*` imports |
+| `cutroom-mcp/` | Scarlet's MCP server plus our tools |
+| `engine/` | Scarlet pin, `prepare.sh` (builds the tag into git-ignored `engine/.scarlet/`), patches, copy check |
+| `apps/desktop/` | Tauri 2 shell (phase 5) |
+| `skills/` | our skills, seeded beside Scarlet's |
+
+## Commands
+
+- `engine/prepare.sh` once (and after a pin change): needed before `npm install` in `frontend/` and `cutroom-mcp/`.
+- `cargo check --workspace` with `CARGO_TARGET_DIR=.claude/tmp/cargo-target/<name>`.
+- `cd frontend && npm run check && npm test`.
+- `docker compose up -d --build` (web app on :5673).
 
 ## Rules for this repo
 
@@ -52,7 +71,7 @@ then there are no hooks; don't commit code before phase 1 sets them up.
 ## Related repos (read-only from here)
 
 | Repo | Used for |
-|---|---|
+| --- | --- |
 | `/mnt/nvm/repos/scarlet` | engine source, web host proof of concept |
 | `/mnt/nvm/repos/run_ltx2` | Svelte timeline math to port (`frontend/src/lib/timeline/`); frozen |
 | `/mnt/nvm/repos/run_ltx2/reference_repos/LTX-Desktop` | LTX-Desktop v1.3.4 at `origin/main` (ideas, recipe JSON) |

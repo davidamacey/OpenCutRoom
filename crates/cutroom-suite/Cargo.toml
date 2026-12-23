@@ -1,0 +1,12 @@
+[package]
+name = "cutroom-suite"
+description = "Connectors to the Open* suite: OpenProcessor (album, moments and people pull; library ingest) and the OpenTranscribe engine."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

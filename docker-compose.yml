@@ -1,0 +1,26 @@
+# OpenCutRoom web app. cp .env.example .env, set the values, engine/prepare.sh, then: docker compose up -d --build
+name: ${COMPOSE_PROJECT_NAME:-opencutroom}
+services:
+  app:
+    build: { context: ., target: runtime }
+    image: davidamacey/opencutroom:${VERSION:-dev}
+    container_name: ${COMPOSE_PROJECT_NAME:-opencutroom}-app
+    restart: unless-stopped
+    ports: ["${CUTROOM_BIND_ADDR:-127.0.0.1}:5673:5673"]
+    environment:
+      CUTROOM_PASSWORD: ${CUTROOM_PASSWORD:?set it in .env}
+      CUTROOM_MEDIA_ROOTS: /media
+      CUTROOM_FILMS_DIR: /data/films
+      CUTROOM_EXPORTS_DIR: /data/exports
+      CUTROOM_LOCAL_MODEL_URL: ${CUTROOM_LOCAL_MODEL_URL:-}
+      CUTROOM_LOCAL_MODEL_INPUTS: ${CUTROOM_LOCAL_MODEL_INPUTS:-text}
+      RUST_LOG: ${RUST_LOG:-info}
+    volumes:
+      - ${CUTROOM_DATA_DIR:?set it in .env}:/data
+      - ${CUTROOM_MEDIA_DIR:?set it in .env}:/media:ro
+    shm_size: 1gb
+    # Playwright's seccomp profile (Docker's default plus user namespaces) lets Chrome's own sandbox run for captions.
+    security_opt: ["no-new-privileges:true", "seccomp:docker/seccomp.json"]
+    cap_drop: [ALL]
+    cap_add: [SYS_CHROOT]
+    logging: { driver: json-file, options: { max-size: 50m, max-file: "3" } }

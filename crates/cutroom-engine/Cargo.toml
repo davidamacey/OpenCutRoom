@@ -1,0 +1,12 @@
+[package]
+name = "cutroom-engine"
+description = "Supervises Scarlet's engine and assistant host, a small typed client for the engine routes cutroom calls, and the cutroom transcribe adapter."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

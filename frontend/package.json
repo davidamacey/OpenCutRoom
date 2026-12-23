@@ -1,0 +1,60 @@
+{
+  "name": "opencutroom-frontend",
+  "private": true,
+  "version": "0.0.1",
+  "license": "UNLICENSED",
+  "type": "module",
+  "imports": {
+    "#lib/*": "./src/lib/*"
+  },
+  "engines": {
+    "node": ">=22.17"
+  },
+  "scripts": {
+    "dev": "vite dev --host 0.0.0.0",
+    "build": "vite build",
+    "preview": "vite preview",
+    "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
+    "lint": "eslint . && prettier --check src e2e scripts \"*.{js,ts,json}\" --no-error-on-unmatched-pattern --ignore-path .prettierignore",
+    "format": "prettier --write src e2e scripts \"*.{js,ts,json}\" --no-error-on-unmatched-pattern --ignore-path .prettierignore",
+    "test": "vitest run",
+    "gen:api": "node scripts/gen-api.mjs",
+    "test:e2e": "playwright test"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@hey-api/openapi-ts": "0.99.0",
+    "@playwright/test": "^1.66.1",
+    "@sveltejs/adapter-static": "^4.0.1",
+    "@sveltejs/kit": "^3.5.3",
+    "@sveltejs/vite-plugin-svelte": "^7.3.3",
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/node": "^26.6.11",
+    "eslint": "^10.17.0",
+    "eslint-plugin-svelte": "^3.24.1",
+    "globals": "^17.15.0",
+    "jsdom": "^31.3.0",
+    "prettier": "^3.10.3",
+    "prettier-plugin-svelte": "^4.2.0",
+    "svelte": "^5.63.0",
+    "svelte-check": "^4.8.1",
+    "tailwindcss": "^4.3.5",
+    "typescript": "~6.0",
+    "typescript-eslint": "^8.76.0",
+    "vite": "^8.4.4",
+    "vitest": "^5.1.2",
+    "@tauri-apps/api": "^2.9.0"
+  },
+  "dependencies": {
+    "@fontsource-variable/inter": "5.3.2",
+    "@fontsource-variable/jetbrains-mono": "5.3.1",
+    "@lucide/svelte": "1.94.0",
+    "@scarlet/shared": "file:../engine/.scarlet/packages/shared",
+    "@scarlet/timeline": "file:../engine/.scarlet/packages/timeline"
+  },
+  "overrides": {
+    "cross-spawn": "^7.1.2",
+    "js-yaml": "^4.3.2",
+    "semver": "^7.8.6"
+  }
+}

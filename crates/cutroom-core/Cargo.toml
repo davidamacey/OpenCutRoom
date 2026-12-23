@@ -1,0 +1,12 @@
+[package]
+name = "cutroom-core"
+description = "Configuration, typed errors, the SQLite store (integer keys inside, UUIDs outside, keyset paging) and durable jobs with bounded lanes."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

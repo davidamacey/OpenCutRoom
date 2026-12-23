@@ -1,0 +1,12 @@
+[package]
+name = "cutroom-gen"
+description = "Generation providers with declared capabilities, the Hearth provider, and import of results into a project as takes."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

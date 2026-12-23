@@ -63,7 +63,7 @@ Same Svelte build, same Rust crates, same Scarlet engine. Only the shell and the
 ## 3. What we take from each source
 
 | Source | Reused as code | Reused as ideas | Left out |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | **Scarlet** (MIT, pinned tag) | The whole engine: `apps/server` (projects, versions, change review, render, export), `apps/agent` (assistant host), `packages/{timeline,render,mcp,shared}`, the 30 `skills/`. In the frontend: `@scarlet/shared` (typed `ScarletClient`) and `@scarlet/timeline` types imported directly, plus the framework-free `apps/web/src/lib` modules (79 of 116 files, about 14.7k lines, including the stream player `cutStream`, `fastFileStream`, `previewBuffer`), copied with the MIT notice | The React screens: rebuilt in Svelte with the same behaviour (review cards, chat, transcript, timeline, media bin) | React UI, Tauri commands (replaced as `webhost/shim/` shows), linked computers, Drive, YouTube, telemetry, updater |
 | **LTX-Desktop** (v1.3.4, Apache-2.0) | Recipe JSON (`shared/{lora,ic-lora}-recipes.json`) when a provider supports it; `frontend/lib/timeline-import.ts` logic later (FCPXML import) | Generate page: text-to-video, image-to-video from a timeline frame, image, prompt enhance; queue with retry and cancel; assets panel; **takes** per clip with a switcher; **gap fill** from neighbour frames; regenerate from a clip; later keyframes, retake, extend | Electron, in-process PyTorch, model downloads, phone remote, legacy effects |
 | **run_ltx2** (owner's Svelte port) | `frontend/src/lib/timeline/{snap,overlap,linked,srt}.ts`, with tests added | trim tools (ripple, roll, slip, slide), source monitor `<video>` pool, generation form markup | Python backend, Svelte 4 stores, undo, export task |
@@ -102,7 +102,7 @@ Same Svelte build, same Rust crates, same Scarlet engine. Only the shell and the
 ### 4.1 Rust crates (`crates/`, one Cargo workspace)
 
 | Crate | Concern |
-|---|---|
+| --- | --- |
 | `cutroom-core` | config, typed errors, SQLite store (keys inside, UUIDs outside, keyset paging, query-plan tests), durable jobs with bounded lanes |
 | `cutroom-engine` | supervises the Scarlet engine and assistant host (start, health, restart, graceful stop); a small typed client for the engine routes we call (import media, list projects, project info); the `transcribe` adapter |
 | `cutroom-suite` | OpenProcessor (album, moments, people pull; library ingest), OpenTranscribe engine (words), later OpenAudio and OpenSpeakers |
@@ -158,7 +158,7 @@ Choose the OpenAPI crate (`utoipa`, or `aide` on `schemars`) and the migration c
 - **Pages:**
 
 | Route | What |
-|---|---|
+| --- | --- |
 | `/` | projects: new, open, "from album" |
 | `/p/[id]` | editor: media bin and takes (left); player and review cards (centre); chat with `/skill` (right); timeline (bottom) |
 | `/p/[id]/generate` | text/image to video and image, prompt enhance, queue, assets |
@@ -255,7 +255,7 @@ call them from the pinned Scarlet tree; we don't copy them.
 ## 5. Standards: which apply and how each is checked
 
 | Standard | Applies as | Checked by |
-|---|---|---|
+| --- | --- | --- |
 | Rust rules (`claude-setup/rules/rust.md`) | fmt, clippy `-D warnings`, docs with `missing_docs`, `cargo test --locked`, `cargo deny`; no `unwrap`/`expect` outside tests; `thiserror`; `forbid(unsafe_code)`; bounded tasks and channels; timeouts on every call; child processes on the blocking pool; graceful shutdown tested; exact versions; per-lane `CARGO_TARGET_DIR` outside the repo, cleaned after merge | pre-commit hooks and CI |
 | Database rules, on SQLite | keys inside, UUIDs outside; SQL only in `cutroom-core`; keyset paging; an index and a query-plan test per query; bounded pool; migration tests. Engine data (projects, timelines) is never copied into our store | `db` test tier |
 | API rules | thin handlers; long work as jobs (generation, ingest, handoff); bounds on lists and uploads; contract generated from code | `api-types-current` hook; review |
@@ -310,7 +310,7 @@ the repo and are cleaned after each merge (`/mnt/nvm` was at 85% on 2026-12-22).
 ### Phase 0: gates and spikes (about 2–3 days; spike code is thrown away)
 
 | # | Question | How | Done when |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | G1 | Does Scarlet make a film worth keeping? | existing `scarlet/webhost` on :8040, one 20–40 item album, Claude | the owner would show it to the family. **If not, stop**: a new UI doesn't fix weak edits |
 | G2 | Is Glimmer usable as the editing model? | the same album through `SCARLET_LOCAL_URL` | quality and minutes per edit written down; decides Claude or local as the 0.1 default |
 | S1 | Engine from source, run by Rust | build the pinned tag in our Dockerfile; a Rust supervisor starts it; a scratch Svelte page plays a cut through `ScarletClient` | a cut plays in Chrome through the Rust proxy |
@@ -349,7 +349,7 @@ the repo and are cleaned after each merge (`/mnt/nvm` was at 85% on 2026-12-22).
 ### Phase 2: the editor (one wave, 4 lanes)
 
 | Lane | Work |
-|---|---|
+| --- | --- |
 | server | `cutroom-core`, `cutroom-engine`, `cutroom-server`: login, proxy, supervisor, settings |
 | player and review | stream modules, source monitor, review cards with Before/After |
 | timeline | runes timeline on Scarlet ops, run_ltx2 math, waveforms, caption track |
@@ -360,7 +360,7 @@ the repo and are cleaned after each merge (`/mnt/nvm` was at 85% on 2026-12-22).
 ### Phase 3: suite and exports (one wave, 3 lanes)
 
 | Lane | Work |
-|---|---|
+| --- | --- |
 | openprocessor | album, moments and people pull (the `studio_pull.py` design in `run_openwebui/docs/design/video_studio_plan.md` §5, in Rust); OP `TimelineDocument` import; `/open` |
 | words | `cutroom transcribe` against the OT engine, made solid |
 | exports | library ingest and Final Cut handoff with path rewrite; export page |
@@ -371,7 +371,7 @@ Final Cut.
 ### Phase 4: generation (one wave, 2 lanes)
 
 | Lane | Work |
-|---|---|
+| --- | --- |
 | generation | `cutroom-gen` + Hearth provider, `cutroom-mcp` tools, takes, gap fill |
 | generate UI | Generate page from LTX-Desktop's tool UX, queue and assets, take switcher |
 
@@ -388,7 +388,7 @@ Final Cut.
 ## 8. Size estimate (first cut)
 
 | Part | Lines, rough |
-|---|---|
+| --- | --- |
 | Rust crates | 4–7k |
 | `cutroom-mcp` | under 400 |
 | Svelte UI (our code, beside ~14.7k copied Scarlet TS) | 12–18k |

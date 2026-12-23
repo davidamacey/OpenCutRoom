@@ -1,0 +1,5 @@
+# Development: copy to docker-compose.override.yml (git-ignored). Mounts a frontend build from the host.
+services:
+  app:
+    environment:
+      RUST_LOG: debug,cutroom=trace

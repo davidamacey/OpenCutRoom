@@ -1,0 +1,23 @@
+{
+  "name": "cutroom-mcp",
+  "private": true,
+  "version": "0.0.1",
+  "license": "UNLICENSED",
+  "type": "module",
+  "description": "Scarlet's MCP server plus OpenCutRoom's tools (generation, OpenProcessor). Started by Scarlet's assistant host through SCARLET_MCP_CLI.",
+  "bin": { "cutroom-mcp": "./dist/index.js" },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "check": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@scarlet/mcp": "file:../engine/.scarlet/packages/mcp",
+    "@scarlet/shared": "file:../engine/.scarlet/packages/shared"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "~6.0",
+    "vitest": "^5.1.2"
+  }
+}

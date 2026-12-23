@@ -1,0 +1,87 @@
+// Shared state of one open project in the editor (contract file: every editor lane reads it; player-review owns it).
+// The page creates one session and puts it in context; panels take it with `editorSession()`.
+import { getContext, setContext } from 'svelte';
+import type { Project, Timeline } from '@scarlet/timeline';
+import { engine } from '#lib/engine/client.js';
+import { engineEvents } from '#lib/engine/events.svelte.js';
+
+const KEY = Symbol('editor-session');
+
+export interface TimeRange {
+  start: number;
+  end: number;
+}
+
+export class EditorSession {
+  readonly projectId: string;
+  project = $state<Project | null>(null);
+  timeline = $state<Timeline | null>(null);
+  /** The engine confirmed frame-aligned playback windows. */
+  playbackWindows = $state(false);
+  error = $state<string | null>(null);
+  /** Timeline seconds. The player writes it; others call `seek`. */
+  playhead = $state(0);
+  playing = $state(false);
+  selectedClipIds = $state<string[]>([]);
+  /** A marked range on the timeline (in and out points), if any. */
+  range = $state<TimeRange | null>(null);
+  /** The media shown in the source monitor, if any. */
+  sourceMediaId = $state<string | null>(null);
+
+  #seekHandler: ((time: number) => void) | null = null;
+
+  constructor(projectId: string) {
+    this.projectId = projectId;
+  }
+
+  /** Load the workspace now and again whenever the engine says the project changed. Returns the stop function. */
+  start(): () => void {
+    void this.refresh();
+    const release = engineEvents.subscribe(this.projectId);
+    const off = engineEvents.on((event) => {
+      if (event.type === 'project.updated' && this.#mine(event)) void this.refresh();
+    });
+    return () => {
+      off();
+      release();
+    };
+  }
+
+  async refresh(): Promise<void> {
+    try {
+      const workspace = await engine.workspace(this.projectId);
+      this.project = workspace.project as Project;
+      this.timeline = workspace.timeline as Timeline;
+      this.playbackWindows = workspace.playbackWindows === true;
+      this.error = null;
+    } catch (e) {
+      this.error = e instanceof Error ? e.message : String(e);
+    }
+  }
+
+  /** The player registers how to seek; everyone else calls `seek`. */
+  onSeek(handler: (time: number) => void): () => void {
+    this.#seekHandler = handler;
+    return () => {
+      if (this.#seekHandler === handler) this.#seekHandler = null;
+    };
+  }
+
+  seek(time: number): void {
+    this.playhead = Math.max(0, time);
+    this.#seekHandler?.(this.playhead);
+  }
+
+  #mine(event: { projectId?: string; project?: unknown }): boolean {
+    const id = event.projectId ?? (event.project as { id?: string } | undefined)?.id;
+    return id === this.projectId;
+  }
+}
+
+export function provideEditorSession(session: EditorSession): EditorSession {
+  return setContext(KEY, session);
+}
+
+export function editorSession(): EditorSession {
+  return getContext<EditorSession>(KEY);
+}

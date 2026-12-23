@@ -1,0 +1,10 @@
+OpenCutRoom includes or builds on the following third-party work.
+
+Scarlet — Copyright (c) Forward Future. MIT licence. https://github.com/Forward-Future/scarlet
+  The engine, assistant host and MCP server are built unchanged from the tag in engine/scarlet.pin.
+  Files copied from apps/web/src/lib carry a header naming their source path and tag.
+
+LTX-Desktop — Copyright (c) Lightricks. Apache License 2.0.
+  Recipe JSON and timeline-import logic, where used, carry a header naming their source.
+
+Cropwright UI kit — from OpenProcessor, OpenSpeakers and OpenAudio (same author). Files carry a provenance header.
