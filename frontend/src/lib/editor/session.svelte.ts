@@ -7,6 +7,7 @@ import { engine, engineError } from '#lib/engine/client.js';
 import { engineEvents } from '#lib/engine/events.svelte.js';
 
 const KEY = Symbol('editor-session');
+const RELOAD_ON = new Set(['project.updated', 'media.updated', 'media.removed']);
 
 export interface TimeRange {
   start: number;
@@ -35,12 +36,13 @@ export class EditorSession {
     this.projectId = projectId;
   }
 
-  /** Load the workspace now and again whenever the engine says the project changed. Returns the stop function. */
+  /** Load the workspace now and again whenever the project or its media changes. Returns the stop function. */
   start(): () => void {
     void this.refresh();
     const release = engineEvents.subscribe(this.projectId);
     const off = engineEvents.on((event) => {
-      if (event.type === 'project.updated' && this.#mine(event)) void this.refresh();
+      // Media events too: a clip's length and sound come from its file, which is still being read after an import.
+      if (RELOAD_ON.has(event.type) && this.#mine(event)) void this.refresh();
     });
     return () => {
       off();
