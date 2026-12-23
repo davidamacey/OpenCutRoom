@@ -57,7 +57,9 @@
   <button
     type="button"
     class="btn-sm"
-    title="Delete and close up (Shift+Delete)"
+    title={selection
+      ? 'Delete the selected clips and close up their tracks; a music bed or title across them stays (Shift+Delete)'
+      : 'Delete the marked range from every track and close up (Shift+Delete)'}
     disabled={busy || (!selection && !range)}
     onclick={() => controller.run('rippleDelete')}
   >

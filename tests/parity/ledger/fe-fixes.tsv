@@ -1,2 +1,4 @@
 frontend/src/lib/chat/agentChoices.test.ts::takes a recommended model when the project names none	frontend/src/lib/chat/agentChoices.test.ts::takes a recommended cloud model only when no local model is set up (P1 privacy rule flipped the default to the local model)
 frontend/src/lib/review/review.test.ts::asks the default assistant about one applied edit	frontend/src/lib/review/review.test.ts::asks the project's pinned model about one applied edit, not the engine default (P2)
+frontend/src/lib/timeline/edits.test.ts::removes the selected stretch from every track and closes it	frontend/src/lib/timeline/edits.test.ts::closes the selected clip's stretch on its own track and leaves a music bed across it whole (C4: ripple delete no longer cuts other tracks)
+frontend/src/lib/timeline/edits.test.ts::removes the marked range when nothing is selected	frontend/src/lib/timeline/edits.test.ts::removes the marked range from every track when nothing is selected (renamed, C4)

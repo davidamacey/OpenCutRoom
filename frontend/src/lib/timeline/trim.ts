@@ -11,7 +11,7 @@ import {
   type TimelineOp,
   type Track,
 } from '@scarlet/timeline';
-import { EPSILON } from './overlap';
+import { EPSILON, rippleTrackIds } from './overlap';
 import { updateOps } from './patch';
 
 export type Edge = 'head' | 'tail';
@@ -160,17 +160,6 @@ export function trimOps(
   );
 }
 
-/** Tracks a gap opened at `at` moves: all but those with other clips playing across it, such as a music bed. */
-function rippled(ctx: EditContext, at: number, own: ReadonlySet<string>): string[] {
-  return ctx.timeline.tracks
-    .filter(
-      (t) =>
-        t.clips.some((c) => own.has(c.id)) ||
-        !t.clips.some((c) => c.timelineIn < at - EPSILON && clipEnd(c) > at + EPSILON)
-    )
-    .map((t) => t.id);
-}
-
 /** Trim one edge and move everything after it, so no gap or overlap is left. */
 export function rippleTrimOps(
   ctx: EditContext,
@@ -190,16 +179,17 @@ export function rippleTrimOps(
   const delta = held(time - at, bounds);
   if (Math.abs(delta) <= EPSILON) return [];
   const grow = edge === 'head' ? -delta : delta;
+  const own = new Set(group.map((p) => p.clip.id));
   if (grow < 0) {
     const [start, end] = edge === 'head' ? [at, at + delta] : [at + delta, at];
-    return [{ op: 'rippleDelete', start, end }];
+    const trackIds = rippleTrackIds(ctx.timeline.tracks, { start, end }, own);
+    return [{ op: 'rippleDelete', start, end, trackIds }];
   }
-  const own = new Set(group.map((p) => p.clip.id));
   const gap: TimelineOp = {
     op: 'rippleInsertGap',
     at,
     duration: grow,
-    trackIds: rippled(ctx, at, own),
+    trackIds: rippleTrackIds(ctx.timeline.tracks, { start: at, end: at }, own),
   };
   const grown = group.flatMap((p) => {
     if (edge === 'tail') return updateOps(p.clip, withEdge(p.clip, 'tail', at + grow, ctx.media));
