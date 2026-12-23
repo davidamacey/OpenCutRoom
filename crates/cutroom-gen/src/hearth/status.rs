@@ -4,7 +4,7 @@
 
 use serde::Deserialize;
 
-use super::HearthConfig;
+use super::{HearthConfig, http::one_line};
 use crate::provider::{Capability, Catalog, GenModel, ModelKind};
 
 #[derive(Deserialize)]
@@ -66,14 +66,15 @@ fn model(entry: Entry, kind: ModelKind, config: &HearthConfig) -> GenModel {
             .collect(),
     };
     let mut available = entry.usable();
-    let mut reason = entry.reason;
+    // The name and the reason end up in cutroom's error sentences.
+    let mut reason = entry.reason.as_deref().map(one_line);
     if kind == ModelKind::Image && config.swap_url.is_none() {
         available = false;
         reason = Some("no image server address is set".into());
     }
     let video = kind == ModelKind::Video;
     GenModel {
-        name: entry.name.unwrap_or_else(|| entry.id.clone()),
+        name: entry.name.as_deref().map(one_line).filter(|n| !n.is_empty()).unwrap_or_else(|| entry.id.clone()),
         id: entry.id,
         kind,
         capabilities,
@@ -123,6 +124,19 @@ mod tests {
             assert!(parse(body.as_bytes(), &config()).is_err(), "{body}");
         }
         assert_eq!(parse(br#"{"models":[]}"#, &config()).unwrap().models.len(), 0);
+    }
+
+    /// The model's name and reason end up in cutroom's error sentences, which a chat model reads.
+    #[test]
+    fn a_models_name_and_reason_are_one_short_line() {
+        let body = serde_json::json!({"models": [{"id": "wan", "kind": "video", "available": false,
+            "name": "Wan\u{1b}[31m\nnew", "reason": "x\u{7}\r\ny ".repeat(200)}]});
+        let catalog = parse(body.to_string().as_bytes(), &config()).unwrap();
+        let wan = &catalog.models[0];
+        assert_eq!(wan.name, "Wan [31m new");
+        let reason = wan.reason.as_deref().unwrap();
+        assert!(reason.starts_with("x y x y") && reason.chars().count() <= 200, "{reason:?}");
+        assert!(!reason.chars().any(char::is_control), "{reason:?}");
     }
 
     #[test]

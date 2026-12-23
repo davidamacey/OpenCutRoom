@@ -96,7 +96,7 @@ impl Catalog {
             .ok_or_else(|| GenError::Invalid(format!("Hearth has no model called {id}.")))?;
         if !model.available {
             let why = model.reason.as_deref().unwrap_or("Hearth says so");
-            return Err(GenError::Unavailable(format!("{} is not available: {why}.", model.name)));
+            return Err(GenError::Unavailable(format!("Hearth's {} is not available: {why}.", model.name)));
         }
         if !model.capabilities.contains(&need) {
             return Err(GenError::Invalid(format!("{} cannot do this.", model.name)));
