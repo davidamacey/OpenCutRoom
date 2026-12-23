@@ -1,4 +1,4 @@
-//! The assistant host and its models: the thin `/api/assistant*` handlers call [`Providers`]; this module starts the
+//! The assistant host and its models: the thin `/api/assistant*` handlers call [`Providers`](cutroom_engine::providers::Providers); this module starts the
 //! host with the providers' environment, restarts it when they change, and runs the modalities proxy in front of a
 //! local model.
 

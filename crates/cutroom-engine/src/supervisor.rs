@@ -2,7 +2,7 @@
 //!
 //! - The engine's stdin is taken out of the `Child` at once and held for the life of the run: `--solo` stops when its
 //!   stdin closes (Scarlet `apps/server/src/cli.ts:247-267`), and Tokio's `Child::wait` closes a stdin still inside the
-//!   `Child`. Dropping it is the first stop signal; SIGTERM and SIGKILL follow ([`crate::process::stop`]).
+//!   `Child`. Dropping it is the first stop signal; SIGTERM and SIGKILL follow (`process::stop`).
 //! - The `SCARLET_READY` line carries the engine tokens, so it is parsed and never logged.
 //! - An engine that exits is started again with backoff (1 s doubling to 30 s, reset after a minute of healthy run).
 //!   Exit codes 78 (damaged library) and 80–85 (privacy refusals) are permanent: the supervisor stops trying.

@@ -188,6 +188,13 @@ repos:
         language: system
         pass_filenames: false
         files: \.rs$|(^|/)Cargo\.(toml|lock)$|^(clippy|rustfmt)\.toml$
+      - id: cargo-doc
+        name: cargo doc, broken links denied
+        entry: env RUSTDOCFLAGS=-Dwarnings cargo doc --workspace --no-deps --locked
+        language: system
+        pass_filenames: false
+        files: \.rs$|(^|/)Cargo\.(toml|lock)$
+        stages: [pre-push]
       - id: cargo-test
         name: cargo test (no network)
         entry: cargo test --workspace --locked

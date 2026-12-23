@@ -3,7 +3,7 @@
 //! # Merging a domain crate
 //!
 //! Each later crate exposes `pub fn router<S>() -> utoipa_axum::router::OpenApiRouter<S>` (bounds as described in
-//! [`crate::state`]) and is merged with one line at the marked place in [`api_routes`], so its routes sit behind the
+//! [`crate::state`]) and is merged with one line at the marked place in `api_routes`, so its routes sit behind the
 //! session check and its paths land in `openapi.json`. A crate whose routes do their own authentication (the Open
 //! `WebUI` tool server) is merged at the second marked place, outside the session check.
 
