@@ -1,246 +1,296 @@
-# OpenVideoEditor: plan
+# OpenCutRoom: plan
 
-Draft 2026-12-22. Nothing is built yet: this repo holds only this plan. Research notes behind it (local, not committed)
-are in `.claude/work/research/{scarlet,ltx,suite,market}.md`. Every fact there carries a path or a source URL. The
-owner's call on the one big choice below comes before any code.
+Version 3, 2026-12-22. History:
 
-Paths outside this repo are absolute on superserver. Before the repo goes public, scrub them, as `run_ltx2` did in
-`4dd3ff9`.
+- **Version 1** (commit `99249e4`) used a Python service beside Scarlet's engine.
+- **Version 2**, never committed, ported Scarlet's engine to Rust.
 
-## 1. What we are building, in one paragraph
+**Owner decisions, 2026-12-22:**
 
-A self-hosted, browser-based, AI-first video editor in **Svelte 5 + TypeScript**, styled like Cropwright and the other
-Open* apps. You bring footage, or pull an album from OpenProcessor. Then you ask for an edit in chat or with a skill
-(`/dialogue-pass`) and review each AI change against the original (keep, revise, reject). You can fill gaps with
-generated video or images, and export an MP4, captions, or a timeline for Final Cut. It is **not** Final Cut or
-Resolve: finishing still happens there. It plugs into OpenSuite. It reads OpenProcessor, OpenTranscribe, OpenAudio
-and OpenSpeakers, generates through Hearth, and sends the finished film back.
+- The name is **OpenCutRoom**.
+- **Reuse as much of Scarlet's code as possible**, because it is MIT and already works.
+- Write **Rust**, not Python, for anything new on the server, so it stays small and ready for a Tauri desktop app.
+- Take ideas and features from the LTX editor.
+- Generate images and video by tool calling against the local model, the way Hearth does in Open WebUI.
 
-## 2. The three sources, and what each gives us
+Nothing is built yet. Research behind this plan (local notes, not committed) is in
+`.claude/work/research/{scarlet,ltx,suite,market}.md`. Paths outside this repo are absolute on superserver; scrub them
+before the repo goes public.
 
-| | Scarlet (`/mnt/nvm/repos/scarlet`) | LTX-Desktop latest (v1.3.4, 2026-12-21) | `run_ltx2` / OpenLTXUI (owner's Svelte port, March 2026) |
+## 1. What we are building
+
+A self-hosted, AI-first video editor in the browser: a **Svelte 5** frontend in the Cropwright look, **Scarlet's
+engine** doing the editing, and a **small Rust service** joining it to the Open* apps.
+
+What you do with it:
+
+- Bring footage, or pull an album from OpenProcessor.
+- Ask for an edit in chat or with a skill (`/dialogue-pass`), and review each AI change against the original (keep,
+  revise, reject).
+- Ask the chat model for a clip or an image; it calls tools that generate them through Hearth.
+- Export:
+  - an MP4, which also goes into the OpenProcessor library by **library ingest**
+  - captions
+  - a Final Cut handoff (FCPXML plus media)
+
+It is not Final Cut or Resolve: finishing still happens in Final Cut.
+
+## 2. Why this shape
+
+- **Scarlet's engine is TypeScript on Node.js, not Python.** About 160k lines in `apps/server`, plus the render,
+  timeline, MCP and agent packages, all MIT. The heavy work is done by native programs (ffmpeg with NVENC, whisper,
+  ONNX), with Node coordinating them, so it is already fast. Porting it to Rust would take months and gain little
+  speed. **We run it unchanged, pinned to one release tag.**
+- **Rust only for what is new:** login and the proxy in front of the engine, starting and watching the engine, suite
+  connectors, generation, library ingest and the Final Cut handoff. That is about 4–7k lines. The same crates go into
+  a Tauri app later, the way Scarlet's own desktop app runs this engine as a sidecar of a Rust host.
+- **Transcription goes to OpenTranscribe's Rust engine** (`transcribe-app/engine`, branch `release/v0.7.0`):
+  - `POST /v1/audio/transcriptions` with `timestamp_granularities[]=word` and `diarize`
+    (`crates/ot-engine-server/src/http/openai/transcriptions.rs`, read 2026-12-22)
+  - it also does word alignment, silence detection (VAD) and waveforms
+
+  Scarlet accepts an outside transcriber through a small adapter program (`docs/transcription-models.md` in Scarlet),
+  so Scarlet's code doesn't change.
+- **No Python anywhere** in this repo.
+
+## 3. What we take from each source
+
+| Source | Reused as code | Reused as ideas | Left out |
 |---|---|---|---|
-| What it is | MIT AI cut editor: chat edits with review, transcript, dialogue pass, captions, sound, PiP, export | Apache-2.0 generation app: LTX 2.5 text/image/audio-to-video, keyframes, retake, extend, IC-LoRA, LoRA, image gen, queue, assets; its timeline editor is now "legacy" | SvelteKit + FastAPI + Celery port of the March LTX-Desktop editor and generators |
-| Stack | Node engine (Hono, node:sqlite, ffmpeg/NVENC, whisper.cpp, ONNX), MCP tools, React 19 UI, Tauri shell | Electron + React, Python FastAPI with in-process PyTorch | Svelte 4-style components, FastAPI, Postgres, Celery, in-process LTX 2.3 |
-| Maturity | ~125 commits a day, 485 tags in 6 weeks, ~13k tests, CI on 3 OSes | Beta, internal sync drops, large test suite | 10 commits in 5 days, known defects (undo off by one, export drops audio/gaps/effects, retake has no UI, cancel does not stop a job) |
-| Worth taking | **The engine** (timeline versions, change review, render, transcription, ~120 MCP tools, 30 skills) and the plain-TS packages `@scarlet/timeline`, `@scarlet/shared` | **Feature set and UX** of the generation tools; the provider-lane queue design (`docs/generation-queue-lanes.md`); `timeline-import.ts` (FCPXML import); LoRA/IC-LoRA recipe JSON | Timeline interaction math (`snap.ts`, `overlap.ts`, `linked.ts`, `srt.ts`), the `<video>` pool idea for the program monitor, tool behaviours (ripple, roll, slip, slide), generation forms as markup reference |
-| Not worth taking | 107k lines of React UI, Tauri, linked computers, Drive, YouTube, telemetry | Electron shell, in-process torch, model download manager, phone remote | Undo, export task, Svelte 4 stores, untyped timeline API, UUID primary keys, SQL in handlers |
+| **Scarlet** (MIT, pinned tag) | The whole engine: `apps/server` (projects, versions, change review, render, export), `apps/agent` (assistant host), `packages/{timeline,render,mcp,shared}`, the 30 `skills/`. In the frontend: `@scarlet/shared` (typed `ScarletClient`) and `@scarlet/timeline` types imported directly, plus the framework-free `apps/web/src/lib` modules (79 of 116 files, about 14.7k lines, including the stream player `cutStream`, `fastFileStream`, `previewBuffer`), copied with the MIT notice | The React screens: rebuilt in Svelte with the same behaviour (review cards, chat, transcript, timeline, media bin) | React UI, Tauri commands (replaced as `webhost/shim/` shows), linked computers, Drive, YouTube, telemetry, updater |
+| **LTX-Desktop** (v1.3.4, Apache-2.0) | Recipe JSON (`shared/{lora,ic-lora}-recipes.json`) when a provider supports it; `frontend/lib/timeline-import.ts` logic later (FCPXML import) | Generate page: text-to-video, image-to-video from a timeline frame, image, prompt enhance; queue with retry and cancel; assets panel; **takes** per clip with a switcher; **gap fill** from neighbour frames; regenerate from a clip; later keyframes, retake, extend | Electron, in-process PyTorch, model downloads, phone remote, legacy effects |
+| **run_ltx2** (owner's Svelte port) | `frontend/src/lib/timeline/{snap,overlap,linked,srt}.ts`, with tests added | trim tools (ripple, roll, slip, slide), source monitor `<video>` pool, generation form markup | Python backend, Svelte 4 stores, undo, export task |
+| **Scarlet `webhost/`** (owner's proof of concept) | `shim/*.ts` (stand-ins for Tauri in the browser), `seccomp.json`, the Dockerfile's runtime setup | nginx token injection and login: now done by the Rust service | `serve.mjs`: replaced by the Rust supervisor |
+| **Hearth** (`run_openwebui`, `feat/hearth`) | none | The tool pattern (`docs/hearth_chat_tools.md`): read models from `GET /v1/hearth/status`, never hard-coded; start the job, poll with a timeout, copy the file at once (Hearth deletes after an hour); one-sentence errors | Open WebUI |
+| **OpenAudio kit / Cropwright** | UI tokens, shell, components, design-rule guard (`research/suite.md` §1, "Files to copy") | none | photo-specific parts |
 
-Detail: Scarlet in `research/scarlet.md` §1–9, LTX in `research/ltx.md` A–D, market in `research/market.md`.
-
-## 3. Market check (2026-12-22)
-
-- **Nobody ships a Svelte, self-hosted, web AI editor with server GPU rendering.** Absence is unconfirmed, but none
-  turned up. The closest products are all React:
-  - **OpenChatCut**: AGPL, Remotion, already the fallback in `open-suite/docs/plans/openchatcut.md`.
-  - **OpenReel**: MIT, WebCodecs.
-  - **Scarlet**: MIT, desktop.
-- **Don't build on:**
-  - Remotion (paid licence for companies)
-  - Twick (not OSS)
-  - the openvideodev engine (restricted)
-  - ffmpeg.wasm (0.04–0.08x native)
-  - Etro (GPL, unfinished)
-  - MLT (a second timeline model we don't need)
-- **Do use:**
-  - ffmpeg + NVENC on the server
-  - faster-whisper / whisper.cpp word times
-  - wavesurfer.js (waveforms)
-  - mediabunny (only if browser-side thumbnails are needed)
-  - OTIO in Python only for EDL/AAF, if ever asked for
-  - FCPXML 1.10–1.13 writers (Scarlet's), tested against a real Final Cut 13 import
-- **Name:** "OpenVideo Editor" (openvideodev) and two small `OpenVideoEditor` repos already exist. This is an owner
-  decision before going public (§12).
-
-## 4. The one big choice: whose engine?
-
-Three ways to "combine all three":
-
-| Option | What it means | Cost | Verdict |
-|---|---|---|---|
-| **A. Svelte UI over Scarlet's engine** | Run Scarlet's headless engine and agent host as a pinned sidecar. The Svelte app talks to it through `@scarlet/shared`'s typed `ScarletClient`. Our own small FastAPI service adds what Scarlet lacks: suite connectors, generation, the suite job API | Svelte UI (~12–18k lines for the first cut) + a small Python service + a thin patch set on the engine | **[R] Recommended** |
-| B. Our own engine; take only `@scarlet/timeline` | Python FastAPI + Celery engine of our own: ffmpeg render compiler, transcription, agent tool loop, MCP; the timeline schema vendored from Scarlet | Rebuilds ~150k lines Scarlet already has (render 44k, mcp 36k, server 90k), with fewer tests | Fallback if A fails its gate |
-| C. Keep Scarlet's React UI (today's `webhost/`) and add generation | Smallest code | Not Svelte, not our look, upstream is desktop-only by policy | Already running as the proof of concept; not the goal |
-
-Why A:
-
-1. The standards say never hand-roll what exists. Scarlet's engine is MIT, framework-free, tested, and its packages
-   import no React (`research/scarlet.md` §6).
-2. The UI is what the owner wants different (Svelte, Cropwright look, LTX generation, suite links). That's the part we
-   write.
-3. It keeps the existing suite decision intact (`open-suite/docs/decisions.md`, 2026-12-22): "use Scarlet whole first,
-   connect at the edges, reuse the parts we like". Only the UI changes.
-
-Risks of A, each with a phase-0 spike (§7):
-
-- **Upstream churn.** About 125 commits a day. Pin a release tag and keep our patches small and few (§5.3).
-- **Two stores.** The engine keeps projects in its own SQLite; our service keeps jobs and suite links in Postgres. The
-  boundary is strict: the engine owns timelines and media, and we own nothing that duplicates them.
-- **The agent loop runs in an external harness** (Claude Code, OpenCode). A local model must speak the Anthropic API
-  (vLLM does). Glimmer was too slow on 2026-12-22. This is a model choice, not an architecture problem.
-- **Node in a Python-and-Rust house.** The engine is a black-box container we build from a tag, not code we maintain.
-
-## 5. Architecture
+## 4. Architecture
 
 ```text
- browser ── SvelteKit app (static, nginx :5673) ─────────────────────────────────────────┐
-              │  /engine/*  (nginx adds the engine token; the browser never sees it)     │
-              │  /api/*     our service                                                  │
-              ▼                                                                          ▼
-   ┌───────────────────────────┐   HTTP + WS        ┌──────────────────────────────────────────┐
-   │ engine (Scarlet, pinned)  │ ◄───────────────── │ studio API (FastAPI :5674)               │
-   │ projects, versions, ops,  │  import media,     │ auth, suite connectors, generation jobs, │
-   │ change review, render,    │  read timeline     │ /v1 job API, /open deep link, MCP server │
-   │ transcription, cut stream │                    │ Postgres (:5676), Redis (:5677)          │
-   │ agent host → claude/      │ ── MCP (ours) ───► │ Celery worker: queues cpu, gen           │
-   │ opencode + scarlet-mcp    │                    └───────┬──────────────────────────────────┘
-   └───────────┬───────────────┘                            │ server-side, keys never in browser
-               │ GPU: NVENC render, whisper                 ▼
-               ▼                       OpenProcessor  OpenTranscribe  OpenAudio  OpenSpeakers  Hearth
-            ffmpeg / whisper.cpp       (album,        (words,         (clean     (narration)   (t2v, i2v,
-                                        moments)       speakers)       sound)                   images)
+ browser (or a Tauri window later)
+   │  one port :5673
+   ▼
+ ┌──────────────── cutroom (Rust, axum) ──────────────────────────────────────────┐
+ │ login · static Svelte app · /engine/* proxy (adds the engine token) · WS proxy │
+ │ supervisor: starts and watches the Scarlet engine and assistant host           │
+ │ /api/*: generation, suite pull, library ingest, Final Cut handoff, settings    │
+ │ SQLite: jobs, takes, settings, suite links (never a copy of engine data)       │
+ │ `cutroom transcribe`: Scarlet's transcriber adapter → OpenTranscribe engine    │
+ └───────┬──────────────────────────────────────┬─────────────────────────────────┘
+         │ loopback                             │ HTTP, keys stay on the server
+         ▼                                      ▼
+ ┌─ Scarlet engine (Node, unchanged) ─┐   Hearth: /v1/chat/completions (Glimmer, tools),
+ │ projects, versions, change review, │           /v1/images/generations, /v1/videos,
+ │ render (ffmpeg, NVENC), export,    │           /v1/hearth/status
+ │ assistant host → Claude Code with  │   OpenTranscribe engine: /v1/audio/transcriptions
+ │ Claude, or a local model ──┐       │   OpenProcessor: album pull, library ingest
+ └────────────────────────────┼───────┘   OpenAudio, OpenSpeakers (later)
+                              │ MCP (stdio)
+                              ▼
+            cutroom-mcp (small TS file): Scarlet's ~120 tools + our tools
+            (list_creative_models, generate_image, generate_video, find_moments ...)
+            whose work is done by calls to cutroom /api
 ```
 
-### 5.1 Frontend (`frontend/`)
+### 4.1 Rust crates (`crates/`, one Cargo workspace)
 
-- Svelte 5 runes, SvelteKit with `adapter-static`, Tailwind 4, TypeScript, npm. It starts from the **OpenAudio kit**,
-  the most recent copy of the Cropwright look (`research/suite.md` §1, "Files to copy"). Keep the provenance headers
-  and the `designRules.scan.test.ts` guard.
-- Two API clients:
-  - `@scarlet/shared`'s `ScarletClient` for the engine. Its types are the contract (one source, no hand-written copy).
-  - `@hey-api/openapi-ts` types generated from our `backend/openapi.json` (house rule; a hook fails when stale).
-- Pages:
+| Crate | Concern |
+|---|---|
+| `cutroom-core` | config, typed errors, SQLite store (keys inside, UUIDs outside, keyset paging, query-plan tests), durable jobs with bounded lanes |
+| `cutroom-engine` | supervises the Scarlet engine and assistant host (start, health, restart, graceful stop); a small typed client for the engine routes we call (import media, list projects, project info); the `transcribe` adapter |
+| `cutroom-suite` | OpenProcessor (album, moments, people pull; library ingest), OpenTranscribe engine (words), later OpenAudio and OpenSpeakers |
+| `cutroom-gen` | `GenerationProvider` with declared capabilities (`t2v`, `i2v`, `image`, `image_edit`, later `keyframes`, `retake`, `extend`); the Hearth provider; result copy-in and import into the project as a new take |
+| `cutroom-server` | axum: login, static files, engine and WS proxy with token injection, `/api` routes, OpenAPI; `serve(config, shutdown)` so a Tauri app embeds it unchanged |
+
+Pin the crate versions OpenProcessor pins where they overlap (`OpenProcessor/native/Cargo.toml`, read 2026-12-22):
+
+- `axum =0.8.9`
+- `tokio =1.54.1`
+- `reqwest =0.13.5`
+- `rusqlite =0.43.0`
+- `serde =1.0.230`
+- `serde_json =1.0.157`
+- `schemars =1.2.3`
+- `thiserror =2.0.21`
+- `tracing =0.1.44`
+- `tower-http =0.7.1`
+
+Choose the OpenAPI crate (`utoipa`, or `aide` on `schemars`) and the migration crate in phase 0, after reading docs.rs.
+
+### 4.2 AI and tool calling
+
+- **Scarlet's assistant host stays.** It runs Claude Code with Scarlet's tools, using either Claude or a local model
+  through an Anthropic-style address. The proof of concept already gave Glimmer all of Scarlet's tools this way
+  (`SCARLET_LOCAL_URL`, `webhost/README.md`). It was slow, which gate G2 measures.
+- **Our tools without changing Scarlet:** the host reads `SCARLET_MCP_CLI`
+  (`apps/agent/src/runners/spawn.ts:395`). We point it at `cutroom-mcp`, a small TypeScript file in this repo. It
+  builds Scarlet's own server with `createScarletMcpServer(client, ctx)` from `@scarlet/mcp` and adds our tools to it.
+  Each of our tools is a thin call to `cutroom /api`, where the work happens in Rust.
+- **Our tools for 0.1:**
+  - `list_creative_models`
+  - `generate_image`
+  - `generate_video` (text, or image-to-video from a timeline frame)
+  - `find_moments` (OpenProcessor)
+  - `list_people` (OpenProcessor)
+
+  A generated file comes back as a media id, so the model places it with Scarlet's own timeline tools, and the result
+  is a normal Change the user reviews.
+- **The same actions are buttons** on the Generate page, so nothing needs the chat.
+- **Skills:** Scarlet's 30, unchanged, plus ours (`/family-film`, `/fill-gap`).
+
+### 4.3 Frontend (`frontend/`)
+
+- **Base:**
+  - Svelte 5 runes, SvelteKit `adapter-static`, Tailwind 4, TypeScript, npm.
+  - Starts from the OpenAudio kit with its provenance headers and `designRules.scan.test.ts`.
+  - Dark only for 0.1.
+- **Two typed clients, nothing hand-written:**
+  - `@scarlet/shared` (`ScarletClient`) for the engine through `/engine`
+  - types generated from `cutroom`'s committed `openapi.json` for `/api`
+- **Transport:** one module holds the base URL, so the Tauri app swaps one file (the `webhost/shim` idea).
+- **Pages:**
 
 | Route | What |
 |---|---|
 | `/` | projects: new, open, "from album" |
-| `/p/[id]` | the editor: media bin left; player and review cards centre; chat right; timeline below |
-| `/p/[id]/generate` | generation tools (text/image to video, image, later keyframes, retake, extend), the queue and the assets panel; results land in the media bin |
-| `/p/[id]/export` | MP4 presets, SRT/VTT, Final Cut handoff (FCPXML), OTIO, back to OpenProcessor |
-| `/settings` | models (agent and helpers), suite connections, generation provider |
-| `/open` | the suite deep link (`?asset=&t=&end=`) |
+| `/p/[id]` | editor: media bin and takes (left); player and review cards (centre); chat with `/skill` (right); timeline (bottom) |
+| `/p/[id]/generate` | text/image to video and image, prompt enhance, queue, assets |
+| `/p/[id]/export` | MP4 presets; SRT/VTT; **Final Cut handoff**; **send to OpenProcessor** |
+| `/settings` | chat model, generation provider, suite connections, Final Cut path mapping |
+| `/open` | suite deep link `?asset=&t=&end=` |
 
-- **Player:** port Scarlet's plain-TS cut streaming (`apps/web/src/lib/{cutStream,fastFileStream,previewBuffer}.ts`,
-  MIT, keep the notice). That gives server-rendered fragmented MP4 through MediaSource, so preview equals export and
-  there's no client compositor to build. Use run_ltx2's `<video>` pool only for the source monitor.
-- **Timeline:** a new Svelte 5 component on **Scarlet's `Clip` schema**. Edits are sent to the engine as `ops` (never
-  as whole-timeline writes), and undo goes through the engine's versions. Interaction math (snap, overlap, linked
-  clips, SRT) is ported from `run_ltx2/frontend/src/lib/timeline/*.ts` with tests. Waveforms come from the engine
-  (100 points per second) drawn with wavesurfer.js or canvas. First cut: 2 video tracks, 1 caption track, 2 audio
-  tracks, with trim, split, move, ripple delete, and fades.
-- **Review:** Scarlet's change model (proposed, ready, approved, rejected, revising) as cards with Before/After, Keep,
-  Revise and Reject. This is the core of "AI-first".
+- **Player:** Scarlet's stream modules (preview is rendered by the same engine as export).
+- **Timeline:** a new runes component on Scarlet's `Clip` schema. Edits go to the engine as ops, and undo is the
+  engine's version history. Interaction math comes from run_ltx2. First cut: 2 video tracks, 1 caption track, 2 audio
+  tracks.
 
-### 5.2 Studio API (`backend/`)
+### 4.4 Exports
 
-FastAPI, Celery, Postgres 18, Redis: the suite norm. It follows `rules/api.md` and `rules/database.md`: thin handlers,
-services, SQL only in repositories, bigint keys inside and UUIDs outside, keyset paging, timeouts on every outbound
-call.
+- **Final Cut:** Scarlet's handoff export (`packages/timeline/src/{fcpxml,handoff}.ts`) writes a folder with FCPXML,
+  media copies and optional WAV stems into an exports folder on the NAS. Its FCPXML points at media by absolute
+  `file://` URL, which is a server path. `cutroom` rewrites the URL prefix to the path the Mac sees (one setting, for
+  example the NAS share under `/Volumes/...`). Tested by importing into Final Cut 13.0.1. Final Cut 13 writes FCPXML
+  1.15 and Scarlet writes 1.10; older versions normally import, but confirm on the real Mac.
+- **OpenProcessor (library ingest):**
+  1. The finished MP4 is written to a **dedicated films folder** (for example `/path/to/nas/media`),
+     never into the photo folders.
+  2. That folder is registered once as an OpenProcessor source root (owner, in OP admin).
+  3. `cutroom` calls `POST /curation/projects/{project}/ingest/bulk {"folder": ...}`, which needs an OP key with
+     `library.write`. The household service token decided on 2026-12-21 is read-only, so this uses a person's key
+     until that changes.
+  4. A sidecar JSON next to the film records its sources for later lineage.
+  5. If no write key is set, OP picks the film up at its next scan.
 
-| Module | Does |
-|---|---|
-| `connectors/openprocessor` | List libraries, albums, events, memories. Pull an album into an engine project: originals by Range, context notes (time, place **name**, confirmed people, caption, best moments from `L/videos/{id}/moments`). Read-only, OP API key server side, scopes `library.read` + `curation.read`. This is `studio_pull.py` (`run_openwebui/docs/design/video_studio_plan.md` §5) as a service. Also import OP's `TimelineDocument` v1 (memories film) as a starting cut |
-| `connectors/opentranscribe` | Words with times (`/api/files/{uuid}/segments?include=words`) handed to the engine through its external-transcriber adapter, so nothing is transcribed twice |
-| `connectors/openaudio` | `POST /api/v1/recordings/{id}/clean`; the result is added as a sound track |
-| `connectors/openspeakers` | `POST /v1/audio/speech` narration; the result goes to the media bin |
-| `generation/` | A `GenerationProvider` protocol with declared capabilities (`t2v, i2v, image, keyframes, retake, extend, a2v, v2v`), copying LTX-Desktop's lane design. First provider: **Hearth** `/v1/videos` (t2v, i2v) plus Hearth images. Later: the LTX cloud API or a dedicated LTX worker for retake, extend and IC-LoRA. Tools a provider can't do are greyed out in the UI, never faked. Results are copied into our store at once (Hearth deletes after 1 h) and imported into the engine project as normal media |
-| `jobs/` | The suite job API v1 (`open-suite/contracts/job-v1.yaml`, planned): `GET /v1/operations`, `POST /v1/jobs` (`film_from_album`, `render`, `export_fcpxml`), status, cancel, outputs |
-| `mcp/` | Our MCP server (Streamable HTTP) with `generate_clip`, `generate_image`, `find_moments`, `narrate`, `clean_sound`. The engine's agent gets it next to `scarlet-mcp`, so chat can ask for b-roll or a title card |
-| `auth/` | Household login (cookie), the per-app service token for the suite (`open-suite/docs/plans/service-access.md`), and a `whoami` route |
+### 4.5 Running it
 
-No torch and no model weights in this service: GPU work happens in the engine (render, whisper) or in other apps.
+- **One image, `opencutroom`:**
+  - the Rust binary and the static frontend
+  - Node and the Scarlet engine built **from source at the pinned tag** (reproducible, scannable)
+  - ffmpeg with NVENC (never `--enable-nonfree` in published images)
+  - Chrome for Scarlet's captions and graphics
+  - non-root, under `webhost/seccomp.json`
+- **Port:** **5673**, the only open port. The engine is on loopback inside the container.
+- **Data and media:**
+  - `/path/to/nas/media` for both stores, renders, generated takes and films
+  - NAS media read-only
+- **Compose:**
+  - `docker-compose.yml`, `.override.yml` (dev), `.gpu.yml` (NVENC), `.suite.yml` (external suite network)
+  - `container_name: ${COMPOSE_PROJECT_NAME:-opencutroom}-app`
+- **GPU:** NVENC only, which is a small slice. Transcription and generation use OpenTranscribe's and Hearth's GPUs
+  through their own queues.
 
-### 5.3 Engine (`engine/`)
+### 4.6 Scarlet updates
 
-- Build from a **pinned Scarlet release tag**: `engine/Dockerfile` builds `apps/server` + `apps/agent` + `packages/*`
-  from source (not the `.deb`, so the image is reproducible and Trivy-scannable). It runs the engine headless, the
-  agent host, ffmpeg with NVENC, whisper.cpp and headless Chrome. It is non-root, under the seccomp profile from
-  `scarlet/webhost/seccomp.json`.
-- Patches live in `engine/patches/*.patch`, applied at build. Each one is small, carries a reason, and is offered
-  upstream only with the owner's OK, since Scarlet says desktop only. Expected:
-  1. `OPENAI_BASE_URL` passed to the OpenAI transcriber (`apps/server/src/transcribe/index.ts:139`). It is otherwise
-     unused, and is needed only if the adapter route fails.
-  2. Extra MCP servers for the agent host (if the spike shows it can't be done by config).
-  3. Whatever `webhost/shim/*` shows the engine needs outside Tauri. Most of it lives in the frontend, not as a patch.
-- Upgrades: bump the tag, run the engine contract tests (§8), and merge. A failed upgrade stays on the old tag.
+- Pinned in `engine/scarlet_pin.md` (tag, date).
+- To update: bump the tag, rebuild, and run the **engine contract tests**:
+  - create a project
+  - import media
+  - apply an op
+  - render a preview
+  - export MP4 and handoff
+  - transcribe through the adapter
+  - `cutroom-mcp` lists Scarlet's tools plus ours
+  - the copied `apps/web/src/lib` files still match their source, or differ only as recorded
+- A failed update stays on the old tag. Patches to Scarlet are a last resort: in `engine/patches/`, each with a reason,
+  offered upstream only with the owner's OK (Scarlet's own rule says desktop only).
 
-### 5.4 Ports and compose
+## 5. Standards: which apply and how each is checked
 
-- Ports, all free on 2026-12-22: **5673** web, **5674** API, **5675** Flower, **5676** Postgres, **5677** Redis. The
-  engine runs on the internal network only (no host port).
-- Files: `docker-compose.yml` (base), `.override.yml` (dev, hot reload), `.gpu.yml` (engine GPU), `.prod.yml` (Hub
-  images), `.suite.yml` (external `suite_net`), chosen by `COMPOSE_FILE`. Follow OpenAudio's pattern:
-  - `name:`
-  - `container_name: ${COMPOSE_PROJECT_NAME:-openvideoeditor}-<svc>`
-  - `x-env` with only the variables each service reads
-  - healthchecks with `service_healthy`
-  - only web and API bound to the LAN
-  - NAS media mounted **read-only**
-- GPU: the engine gets one GPU through `device_ids`, and renders one at a time. It takes a `gpu-lease`
-  (`open-suite/tools/gpu-lease/`) around renders and transcription where the engine allows it; otherwise the API
-  holds the lease while it drives a render. Which GPU is an owner call (§12), because `host-coord` and `gpu-lease`
-  disagree today.
+| Standard | Applies as | Checked by |
+|---|---|---|
+| Rust rules (`claude-setup/rules/rust.md`) | fmt, clippy `-D warnings`, docs with `missing_docs`, `cargo test --locked`, `cargo deny`; no `unwrap`/`expect` outside tests; `thiserror`; `forbid(unsafe_code)`; bounded tasks and channels; timeouts on every call; child processes on the blocking pool; graceful shutdown tested; exact versions; per-lane `CARGO_TARGET_DIR` outside the repo, cleaned after merge | pre-commit hooks and CI |
+| Database rules, on SQLite | keys inside, UUIDs outside; SQL only in `cutroom-core`; keyset paging; an index and a query-plan test per query; bounded pool; migration tests. Engine data (projects, timelines) is never copied into our store | `db` test tier |
+| API rules | thin handlers; long work as jobs (generation, ingest, handoff); bounds on lists and uploads; contract generated from code | `api-types-current` hook; review |
+| Svelte rules | runes, aliases, generated types, design-rule scan | svelte-check, eslint, prettier, knip, Vitest, Playwright at desktop and 430 px, and a real look in the browser |
+| Hooks, test integrity, generated artifacts, docs vs code (02–05) | OpenAudio's hook set plus the Rust gates; Scarlet's source is third-party and excluded from our linters, covered instead by the engine contract tests | `repo-bootstrap`; both hook stages `--all-files` in CI |
+| Docker and supply chain (08, 11) | multi-stage, non-root, digest-pinned bases, Trivy HIGH/CRITICAL gate (covers the Node dependencies too), `cargo deny` | hadolint, Trivy gate, release round |
+| Lanes and waves (06), cleanup (17) | one lane per crate or page group; light checks in lanes; one test wave after merge | `lane-waves`; Opus review at phase exit; cleanup report |
+| Privacy (suite rules) | only footage the owner picks goes to a cloud model; place names, never coordinates; only confirmed people; transcripts and OCR treated as untrusted | unit tests on `cutroom-suite` |
 
-## 6. Scope: in, later, never
+## 6. Scope
 
-**Version 0.1 (useful, not overkill):**
+**0.1:**
 
-- Projects, media bin, import from a folder (NAS, read-only) or an OpenProcessor album
-- Chat edits with Scarlet's skills, and change review (keep, revise, reject)
-- Transcript view with strike-to-cut and search; dialogue pass (retakes, fillers, dead air)
-- Captions (style, word highlight), burn-in or SRT/VTT
-- Timeline with the basic edits listed in §5.1; music under speech (engine ducking)
-- Generate a clip or image through Hearth into the media bin, then onto the timeline by hand or by chat
-- Export MP4 (NVENC) and a Final Cut handoff (FCPXML, tested in Final Cut 13); finished film back to OpenProcessor
-  (owner check: OP has no upload route in its contract today, so this may need a watched folder)
+- projects; media from a folder or an OpenProcessor album
+- chat edits with skills, and review (keep, revise, reject)
+- transcript view and search; dialogue pass
+- captions
+- timeline basics; music ducking
+- generate image and video by chat or button; takes; gap fill
+- export MP4 → OpenProcessor library ingest; Final Cut handoff; SRT/VTT
+- Scarlet's MCP tools usable from Hearth or Claude Code through `cutroom-mcp`
 
-**Later, if 0.1 is used:**
+**After 0.1, if used:**
 
-- Retake, extend, keyframes and IC-LoRA (need a provider that has them)
-- OpenAudio clean, OpenSpeakers narration
-- Multicam and screen sync
-- Suite job API and MCP for Hearth chat ("make a film of the summer trip")
-- Mixes (several aspect ratios)
-- OTIO/EDL via Python adapters
+- Tauri desktop app
+- keyframes, retake, extend (when a provider has them)
+- OpenAudio clean and OpenSpeakers narration as tools
+- text overlays
+- several aspect ratios
+- FCPXML import (LTX-Desktop's logic)
+- suite job API
 
 **Never:**
 
 - colour grading
 - node compositing
-- a plugin system
-- in-browser export (ffmpeg.wasm)
-- Electron or Tauri shells
-- mobile
+- plugins
+- in-browser export
+- Electron
 - phone remote
-- model download manager
-- linked computers, Google Drive, YouTube upload
+- model downloads
+- linked computers
+- Drive or YouTube
 - telemetry
 
 ## 7. Phases
 
-Each phase ends with a check in the browser, not only green tests (house rule). Long jobs run in the background; GPU
-work is booked with the other apps over relay.
+Every phase ends with a check in the browser. Long builds and renders run in the background. Rust targets live outside
+the repo and are cleaned after each merge (`/mnt/nvm` was at 85% on 2026-12-22).
 
-### Phase 0: gates and spikes (no app code; about 2–3 days)
+### Phase 0: gates and spikes (about 2–3 days; spike code is thrown away)
 
 | # | Question | How | Done when |
 |---|---|---|---|
-| G1 | Can Scarlet make a film worth keeping? (the open gate from `open-suite/docs/plans/video-editor.md` phase 1) | Existing `webhost/` on :8040, one 20–40 item album, Claude (Haiku first) | The owner would show it to the family. **If not, stop.** Building a nicer UI doesn't repair weak edits; go to option B or OpenChatCut |
-| S1 | Engine headless from a pinned tag, in our own container | `engine/Dockerfile` from source; a scratch Svelte page lists projects and plays one cut stream through `ScarletClient` | A cut plays in Chrome from the Svelte page |
-| S2 | Can the agent use a second MCP server? | Add a stub `generate_clip` MCP server; ask the agent for b-roll | The agent calls the stub and imports its file |
-| S3 | Hearth generation into a project | `POST /v1/videos` then import to the engine | A generated clip is on the timeline |
-| S4 | Words from OpenTranscribe through the adapter | The adapter executable reads `segments?include=words` | One talking clip is cut by words without whisper running |
-| S5 | Final Cut round trip | Scarlet's FCPXML from S1 into Final Cut 13.0.1 on the Mac | Imports with cuts and captions intact |
+| G1 | Does Scarlet make a film worth keeping? | existing `scarlet/webhost` on :8040, one 20–40 item album, Claude | the owner would show it to the family. **If not, stop**: a new UI doesn't fix weak edits |
+| G2 | Is Glimmer usable as the editing model? | the same album through `SCARLET_LOCAL_URL` | quality and minutes per edit written down; decides Claude or local as the 0.1 default |
+| S1 | Engine from source, run by Rust | build the pinned tag in our Dockerfile; a Rust supervisor starts it; a scratch Svelte page plays a cut through `ScarletClient` | a cut plays in Chrome through the Rust proxy |
+| S2 | Our tools reach the assistant | `cutroom-mcp` via `SCARLET_MCP_CLI` with one stub tool | the assistant calls the stub and Scarlet's tools in one run |
+| S3 | Hearth generation into the project | stub replaced by a real `generate_video` | a generated clip is in the media bin and on the timeline after review |
+| S4 | Words from OpenTranscribe's engine | `cutroom transcribe` adapter | one talking clip transcribed by the OT engine, cut by words in Scarlet |
+| S5 | Final Cut handoff | handoff folder plus URL rewrite, opened on the Mac | Final Cut 13.0.1 imports it with cuts and captions |
+| S6 | OpenProcessor ingest of a video | films folder as a source root, `ingest/bulk` | the MP4 appears in the library with its thumbnail and plays |
 
-**Exit:** the owner records the engine decision (A or B) in `open-suite/docs/decisions.md`, and the spike notes go to
-`docs/design/01_spikes.md`. Spike code is thrown away.
+**Exit:** `docs/design/01_spikes.md` with the results and the crate choices.
 
-### Phase 1: repo bootstrap (about 1 day)
+### Phase 1: bootstrap (about 1 day)
 
 1. Scaffold:
-   - `frontend/`: the OpenAudio kit copied per `research/suite.md` §1
-   - `backend/app/{api,services,repositories,schemas,db,core,workers}`
-   - `engine/`
+   - `crates/` (5 crates)
+   - `cutroom-mcp/`
+   - `frontend/` (OpenAudio kit)
+   - `engine/` (Dockerfile stage, pin, contract tests)
+   - `skills/`
    - `docs/`
    - `tests/`
    - compose files
@@ -248,117 +298,82 @@ work is booked with the other apps over relay.
    - `README.md`
    - `CHANGELOG.md`
    - `VERSION` 0.0.1
-   - `LICENSE` (owner, §12)
+   - `LICENSE`
+   - `NOTICE` (Scarlet MIT, LTX-Desktop Apache-2.0)
    - `.env.example`
-2. `python3 /mnt/nvm/repos/claude-setup/scripts/bootstrap_repo.py --target . --dry-run`, then for real. This sets up
-   the pre-commit hooks (as OpenAudio), guards with baselines, CI, the Trivy gate, Alembic migration tests and
-   markdownlint.
-3. Contract pipeline: FastAPI → `backend/openapi.json` → `npm run gen:api`, with the `api-types-current` hook.
-4. Docusaurus `docs-site/` only once there are users. Until then, `docs/` is enough.
+2. Run `python3 /mnt/nvm/repos/claude-setup/scripts/bootstrap_repo.py --target . --dry-run`, then for real.
+3. Add the Rust gates and the contract pipeline (Rust → `openapi.json` → TS types).
 
-**Exit:** `pre-commit run --all-files` is green, the compose stack is healthy, and an empty editor page renders in the
-Cropwright look at desktop width and at 430 px.
+**Exit:** hooks green with `--all-files`, the container healthy, and the empty editor page in the Cropwright look.
 
-### Phase 2: the editor (the bulk; one lane-wave of 4 lanes)
+### Phase 2: the editor (one wave, 4 lanes)
 
 | Lane | Work |
 |---|---|
-| shell | projects page, settings, auth, nginx engine proxy with the token injected |
-| player | cut-stream port, source monitor, review cards with Before/After |
-| timeline | Svelte timeline on Scarlet ops, ported snap/overlap/linked math, waveforms, captions track |
-| chat | chat panel, `/skill` picker, queued requests, transcript view with strike-to-cut |
+| server | `cutroom-core`, `cutroom-engine`, `cutroom-server`: login, proxy, supervisor, settings |
+| player and review | stream modules, source monitor, review cards with Before/After |
+| timeline | runes timeline on Scarlet ops, run_ltx2 math, waveforms, caption track |
+| chat and transcript | chat with `/skill`, queued requests, transcript view with strike-to-cut |
 
-**Exit:** the G1 album edited end to end in OpenVideoEditor, as well as or better than in `webhost/`.
+**Exit:** the G1 album edited end to end in OpenCutRoom, at least as well as in `webhost/`.
 
-### Phase 3: suite in (one wave, 2 lanes)
+### Phase 3: suite and exports (one wave, 3 lanes)
 
 | Lane | Work |
 |---|---|
-| openprocessor | album, moments and people pull; `TimelineDocument` import; `/open` deep link |
-| words | OpenTranscribe words via the adapter (S4 made real) |
+| openprocessor | album, moments and people pull (the `studio_pull.py` design in `run_openwebui/docs/design/video_studio_plan.md` §5, in Rust); OP `TimelineDocument` import; `/open` |
+| words | `cutroom transcribe` against the OT engine, made solid |
+| exports | library ingest and Final Cut handoff with path rewrite; export page |
 
-**Exit:** "New project from album" makes a context-rich rough cut that's better than one made without the context
-(the open-suite phase 2 test).
+**Exit:** "new project from album" through to the film in the OpenProcessor library, and the same edit opened in
+Final Cut.
 
 ### Phase 4: generation (one wave, 2 lanes)
 
 | Lane | Work |
 |---|---|
-| provider | `GenerationProvider` protocol + Hearth provider, `gen` Celery queue, result copy-in, MCP `generate_clip`/`generate_image` |
-| generate UI | generate page (text to video, image to video, image) ported from LTX-Desktop's tool UX with Svelte 5 markup; queue and assets panel; "fill this gap" on the timeline (neighbour frames as the image-to-video start) |
+| generation | `cutroom-gen` + Hearth provider, `cutroom-mcp` tools, takes, gap fill |
+| generate UI | Generate page from LTX-Desktop's tool UX, queue and assets, take switcher |
 
-**Exit:** chat "add a 4 second establishing shot of a beach before the title" produces a reviewable change.
+**Exit:** chat "add a 4 second beach shot before the title" becomes a reviewable change with a new take.
 
 ### Phase 5: release 0.1
 
-- Run `release-round` (G0 → R → C1 → C6).
-- Trivy, the FCPXML round-trip check in Final Cut, and the finished film back to OpenProcessor.
+- `release-round`, Trivy, the Final Cut round trip.
 - Annotated tag `v0.1.0`.
-- Push to GitHub only after the owner's go-ahead and a scrub of local paths, LAN IPs and names.
+- GitHub only after the owner's go-ahead and a scrub of local paths, LAN IPs and names.
 
-### After 0.1
+**Then:** the Tauri app: our Svelte build in a Tauri window, the `cutroom` crates in its Rust process, and the engine
+as a sidecar, the way Scarlet ships.
 
-Choose from "Later" in §6 by what was actually used. Archive `run_ltx2` once its useful files are ported. **First** save
-the uncommitted fp8 LoRA patch in `run_ltx2/ltx2_src` (`ltx_core/loader/fuse_loras.py`), which exists only in that
-checkout.
+## 8. Size estimate (first cut)
 
-## 8. Standards: which apply and how each is checked
-
-| Standard | Applies as | Checked by |
-|---|---|---|
-| Hooks and ratchets (02) | Full OpenAudio hook set: ruff, mypy, bandit, tsc, eslint, prettier, svelte-check, knip, gitleaks, shellcheck, hadolint, markdownlint, conventional commits; never `--no-verify` | pre-commit on commit and push; CI runs both stages with `--all-files` |
-| API rules | thin handlers, long work on Celery, timeouts on every connector call (httpx with explicit limits), response models | review question; a guard test that lists outbound clients without a timeout |
-| Database rules | bigint keys, public UUIDs, repositories only, keyset paging, an index and EXPLAIN test per query, bounded pool | tests in the `db` tier; migration tests (09) |
-| Generated artifacts (04) | `openapi.json` and the frontend types; the engine contract is `@scarlet/shared` at the pinned tag | `api-types-current` hook; engine contract tests (create project, add media, op, render, export) run on every tag bump |
-| Test integrity (03) | tiers `unit`, `db`, `e2e`, `gpu`; parity ledger, assertion and skip guards | guards in hooks; tier matrix `tiers.toml` |
-| Svelte rules | runes only, `$lib`/`#lib` aliases, generated types, design-rule scan | svelte-check, the `designRules.scan.test.ts` guard, Playwright at desktop and 430 px, plus a real browser look before "done" |
-| Docker and supply chain (08, 11) | multi-stage, slim, non-root, digest-pinned bases, no `--enable-nonfree` ffmpeg in published images | hadolint, the Trivy gate, the release round |
-| Docs vs code (05) | README and docs name only real routes and env vars | the `docs-vs-code` hook |
-| Lanes and waves (06) | worktrees in `.claude/worktrees/`, light checks in lanes, one test wave after merge | `lane-waves` skill; an Opus reviewer at each phase exit |
-| Files and cleanup (17) | scratch in `.claude/tmp/`, notes in `.claude/work/` | end-of-task cleanup report |
-| Privacy (suite rules) | only footage the owner picks goes to a cloud model; place names, never coordinates; only confirmed people; OCR and transcripts treated as untrusted input | connector unit tests assert that no coordinates or unconfirmed names leave the service |
-
-## 9. Reuse ledger (what we copy, from where, under which licence)
-
-| From | What | Licence | How |
-|---|---|---|---|
-| Scarlet | engine (`apps/server`, `apps/agent`, `packages/*`) | MIT | built from a pinned tag in `engine/`; not vendored into our source |
-| Scarlet | `@scarlet/timeline`, `@scarlet/shared` (with its zod patch) | MIT | workspace dependency from the same tag (not on npm) |
-| Scarlet | `apps/web/src/lib/{cutStream,fastFileStream,previewBuffer}.ts` | MIT | copied with the notice, then tested |
-| Scarlet | `skills/*/SKILL.md` | MIT | ship as-is in the engine; our own skills (`/family-film`) added beside them |
-| LTX-Desktop | generation tool UX, queue-lane design, `shared/{lora,ic-lora}-recipes.json`, `frontend/lib/timeline-import.ts` (later) | Apache-2.0 | re-implemented in Svelte; copied files keep the notice; a `NOTICE` file |
-| run_ltx2 | `lib/timeline/{snap,overlap,linked,srt}.ts`, editor tool behaviours | owner | ported to runes with tests |
-| OpenAudio / Cropwright | UI kit, shell, tokens, design guard | owner (AGPL-3.0 in those repos) | copied with provenance headers |
-| LTX-2 weights | used only through Hearth or a provider | LTX-2 Community License (clause 20: products competing with Lightricks need a commercial licence) | not bundled; note this in the README before publishing generation features |
-
-## 10. Size estimate (first cut, to keep it honest)
-
-| Part | Lines (rough) |
+| Part | Lines, rough |
 |---|---|
-| Svelte UI (editor, generate, export, settings) | 12–18k |
-| Studio API, connectors, generation, MCP | 4–6k Python |
-| Engine container and patches | < 500 |
-| Tests | about the same as the code |
+| Rust crates | 4–7k |
+| `cutroom-mcp` | under 400 |
+| Svelte UI (our code, beside ~14.7k copied Scarlet TS) | 12–18k |
+| Tests | about the same again |
 
-This compares with Scarlet's ~215k lines without tests: the point of option A.
+Reused unchanged from Scarlet: about 215k lines without tests.
 
-## 11. What happens to the existing pieces
+## 9. What happens to the existing pieces
 
-- **`scarlet/webhost/`**: stays running for G1, then becomes the reference for `engine/` and the nginx token
-  injection. No more features (owner decision 2026-12-22).
-- **`run_ltx2`**: frozen; the files in §9 are ported, then archived. Hearth already serves LTX generation.
-- **`open-suite/docs/plans/video-editor.md`**: gets a pointer to this plan. Its phases 1–4 map to phases 0, 3, 3 and
-  later here. **`openchatcut.md`** stays the fallback.
+- **`scarlet/webhost`:** runs G1 and G2, then retires. Its shim and seccomp files move here.
+- **`run_ltx2`:** frozen. The files in §3 are ported, then it is archived. **First** save the uncommitted fp8 LoRA
+  patch in `run_ltx2/ltx2_src/ltx_core/loader/fuse_loras.py`, which exists only in that checkout.
+- **`open-suite/docs/plans/video-editor.md`:** points here.
 
-## 12. Owner decisions needed
+## 10. Owner decisions
 
-1. **Engine: option A (Scarlet engine under our Svelte UI)?** **[R]** yes, subject to G1 and S1–S3.
-2. **Repo licence:** MIT (matches Scarlet, easiest to share) or AGPL-3.0 (matches the copied Cropwright kit, which is
-   your code, so either works). **[R]** MIT, relicensing the copied kit files.
-3. **Name:** keep "OpenVideoEditor" despite the existing "OpenVideo Editor", or pick another.
-4. **GPU for the engine:** GPU 1 (3080 Ti, enough for NVENC and whisper large-v3-turbo) or a share of 0/2. Settle the
-   `host-coord` vs `gpu-lease` disagreement first.
-5. **Agent model:** Claude for family films (only picked footage leaves the house), with a local model through the
-   Anthropic-style API as the private option.
-6. **Light theme:** the Cropwright kit is dark-only and `rules/svelte.md` asks for both. **[R]** dark only for 0.1.
-7. **Finished film back to OpenProcessor:** add an upload/import route there, or use a watched folder.
+1. **[D]** Name OpenCutRoom (2026-12-22).
+2. **[D]** Reuse Scarlet's code as-is where it works; Rust for new server code; no Python; Svelte frontend; Tauri
+   later (2026-12-22).
+3. **[D]** Generation by tool calling against the local model, as in Hearth (2026-12-22).
+4. **[D]** Finished films go to OpenProcessor by library ingest; Final Cut gets the handoff export (2026-12-22).
+5. Licence: MIT (matches Scarlet) or AGPL (matches the copied Cropwright kit, which is your code). **[R]** MIT.
+6. OpenProcessor write access for the ingest: a person's key with `library.write` for now, or a write scope on the
+   household service token.
+7. Chat model for 0.1: decided by G2 (Glimmer or Claude).
+8. Before publishing generation features: the LTX-2 weights licence, clause 20 (products competing with Lightricks).
+   Home use isn't affected.
