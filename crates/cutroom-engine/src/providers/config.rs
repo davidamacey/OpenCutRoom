@@ -1,0 +1,532 @@
+//! The saved provider settings (`<data>/ai/providers.json`, 0600), the rules a change must meet, and the addresses
+//! as Scarlet's agent host reads them.
+//!
+//! Address rules follow Scarlet's `normalizeHost` (`apps/agent/src/providers.ts` at v0.1.1538): no scheme means http
+//! on the provider's default port, `0.0.0.0` is reached on `127.0.0.1`, a trailing `/v1` is dropped (Claude Code adds
+//! it), and a user, password, query or fragment is refused (the address ends up on a command line). A custom key goes
+//! only over https or to this computer (`canSendCustomKey`), and a model id has Scarlet's `MODEL_ID` form.
+
+use std::fmt;
+use std::net::IpAddr;
+
+use reqwest::Url;
+use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
+
+use super::ProviderError;
+use super::view::AssistantPatch;
+
+/// Longest key or token accepted.
+const MAX_KEY: usize = 4096;
+/// Longest address accepted.
+const MAX_URL: usize = 2048;
+/// Longest model id accepted.
+const MAX_MODEL: usize = 200;
+/// Ollama's own port (Scarlet `DEFAULT_PORT`).
+pub(crate) const OLLAMA_PORT: u16 = 11434;
+
+/// A key or token. `Debug` never prints it, and no view carries it.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub(crate) struct Key(String);
+
+impl Key {
+    pub(crate) fn expose(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Debug for Key {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("[hidden]")
+    }
+}
+
+/// What the assistant runs Claude Code with.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ClaudeAuth {
+    /// The Claude subscription: the in-app sign-in, or a token from `claude setup-token`.
+    #[default]
+    Subscription,
+    /// The Anthropic API key (billed per token).
+    ApiKey,
+}
+
+/// What a model takes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ModelInput {
+    /// Text.
+    Text,
+    /// Images (frames from the video).
+    Image,
+}
+
+/// Scarlet's agent ids (`packages/timeline/src/projectSchema.ts`, `AgentId`), without `api`, which has no runner.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentId {
+    /// Claude Code.
+    Claude,
+    /// `OpenAI` Codex.
+    Codex,
+    /// Google's `agy`.
+    Gemini,
+    /// `OpenCode`.
+    Opencode,
+    /// Ollama, through Claude Code.
+    Ollama,
+    /// LM Studio, or the local model offered as LM Studio, through Claude Code.
+    Lmstudio,
+    /// `OpenRouter`, through Claude Code.
+    Openrouter,
+    /// A custom endpoint, through Claude Code.
+    Custom,
+}
+
+impl AgentId {
+    /// The id as Scarlet writes it.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Claude => "claude",
+            Self::Codex => "codex",
+            Self::Gemini => "gemini",
+            Self::Opencode => "opencode",
+            Self::Ollama => "ollama",
+            Self::Lmstudio => "lmstudio",
+            Self::Openrouter => "openrouter",
+            Self::Custom => "custom",
+        }
+    }
+}
+
+/// A model: the agent that runs it and, when chosen, the model id (Scarlet's `ChatModel` without effort).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct ModelChoice {
+    /// The agent.
+    pub agent: AgentId,
+    /// The model id; `None` leaves it to the agent's own default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct ClaudeConfig {
+    pub(crate) uses: ClaudeAuth,
+    pub(crate) token: Option<Key>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct KeyedConfig {
+    pub(crate) key: Option<Key>,
+    pub(crate) enabled: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct LocalConfig {
+    pub(crate) url: Option<String>,
+    pub(crate) model: Option<String>,
+    pub(crate) inputs: Vec<ModelInput>,
+    pub(crate) enabled: bool,
+}
+
+impl Default for LocalConfig {
+    fn default() -> Self {
+        Self { url: None, model: None, inputs: vec![ModelInput::Text], enabled: false }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct UrlConfig {
+    pub(crate) url: Option<String>,
+    pub(crate) enabled: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct CustomConfig {
+    pub(crate) url: Option<String>,
+    pub(crate) key: Option<Key>,
+    pub(crate) enabled: bool,
+}
+
+/// Everything saved about the assistant's models, keys included. Never sent to the browser.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct AiConfig {
+    pub(crate) claude: ClaudeConfig,
+    pub(crate) anthropic_key: Option<Key>,
+    pub(crate) openrouter: KeyedConfig,
+    pub(crate) local: LocalConfig,
+    pub(crate) ollama: UrlConfig,
+    pub(crate) custom: CustomConfig,
+    /// Only ever set by the owner (a PATCH), so a saved default is always the owner's pick.
+    pub(crate) default_model: Option<ModelChoice>,
+}
+
+/// First values from cutroom's environment (`CUTROOM_LOCAL_MODEL_URL`, `CUTROOM_LOCAL_MODEL_INPUTS`), used only
+/// until settings are first saved.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Seed {
+    /// The local model's address.
+    pub local_url: Option<String>,
+    /// What it takes: `text`, `image`.
+    pub local_inputs: Vec<String>,
+}
+
+impl AiConfig {
+    /// The settings before anything is saved: the local model from the environment, if it is a usable address.
+    pub(crate) fn seeded(seed: &Seed) -> Self {
+        let mut config = Self::default();
+        if let Some(url) = seed.local_url.as_deref().and_then(|u| clean_url(u, None).ok().flatten()) {
+            config.local.url = Some(url);
+            config.local.enabled = true;
+        }
+        let images = seed.local_inputs.iter().any(|i| i.trim().eq_ignore_ascii_case("image"));
+        config.local.inputs = inputs(images.then_some(ModelInput::Image));
+        config
+    }
+
+    /// The settings after `patch`, or why the patch can't be taken. Nothing changes on an error.
+    pub(crate) fn patched(&self, patch: AssistantPatch) -> Result<Self, ProviderError> {
+        let mut next = self.clone();
+        if let Some(claude) = patch.claude {
+            if let Some(uses) = claude.uses {
+                next.claude.uses = uses;
+            }
+            if let Some(token) = claude.token {
+                next.claude.token = clean_key(&token)?;
+            }
+        }
+        if let Some(key) = patch.anthropic.and_then(|a| a.key) {
+            next.anthropic_key = clean_key(&key)?;
+        }
+        if let Some(openrouter) = patch.openrouter {
+            if let Some(key) = openrouter.key {
+                next.openrouter.key = clean_key(&key)?;
+                next.openrouter.enabled = next.openrouter.key.is_some();
+            }
+            if let Some(enabled) = openrouter.enabled {
+                next.openrouter.enabled = enabled;
+            }
+        }
+        if let Some(local) = patch.local {
+            if let Some(url) = local.url {
+                next.local.url = clean_url(&url, None)?;
+                next.local.enabled = next.local.url.is_some();
+            }
+            if let Some(model) = local.model {
+                next.local.model = clean_model(&model)?;
+            }
+            if let Some(list) = local.inputs {
+                next.local.inputs = inputs(list.into_iter().find(|i| *i == ModelInput::Image));
+            }
+            if let Some(enabled) = local.enabled {
+                next.local.enabled = enabled;
+            }
+        }
+        if let Some(ollama) = patch.ollama {
+            if let Some(url) = ollama.url {
+                next.ollama.url = clean_url(&url, Some(OLLAMA_PORT))?;
+                next.ollama.enabled = next.ollama.url.is_some();
+            }
+            if let Some(enabled) = ollama.enabled {
+                next.ollama.enabled = enabled;
+            }
+        }
+        if let Some(custom) = patch.custom {
+            if let Some(url) = custom.url {
+                next.custom.url = clean_url(&url, None)?;
+                next.custom.enabled = next.custom.url.is_some();
+            }
+            if let Some(key) = custom.key {
+                next.custom.key = clean_key(&key)?;
+            }
+            if let Some(enabled) = custom.enabled {
+                next.custom.enabled = enabled;
+            }
+        }
+        if let Some(choice) = patch.default_model {
+            next.default_model = match choice {
+                Some(ModelChoice { agent, model }) => {
+                    Some(ModelChoice { agent, model: model.as_deref().map(clean_model).transpose()?.flatten() })
+                }
+                None => None,
+            };
+        }
+        next.check()?;
+        Ok(next)
+    }
+
+    /// Rules across fields.
+    fn check(&self) -> Result<(), ProviderError> {
+        if let (Some(url), Some(_)) = (&self.custom.url, &self.custom.key)
+            && !can_send_key(url)
+        {
+            return Err(ProviderError::Invalid(
+                "Use an https:// address to send the custom endpoint's key to another computer.".into(),
+            ));
+        }
+        if self.openrouter.enabled && self.openrouter.key.is_none() {
+            return Err(ProviderError::Invalid("Add an OpenRouter key to turn OpenRouter on.".into()));
+        }
+        if self.local.enabled && self.local.url.is_none() {
+            return Err(ProviderError::Invalid("Add the local model's address to turn it on.".into()));
+        }
+        if self.custom.enabled && self.custom.url.is_none() {
+            return Err(ProviderError::Invalid("Add the custom endpoint's address to turn it on.".into()));
+        }
+        Ok(())
+    }
+}
+
+/// `text`, plus `extra`.
+fn inputs(extra: Option<ModelInput>) -> Vec<ModelInput> {
+    let mut list = vec![ModelInput::Text];
+    list.extend(extra);
+    list
+}
+
+/// A key as typed: `None` for empty (remove it), else one line of visible ASCII.
+pub(crate) fn clean_key(raw: &str) -> Result<Option<Key>, ProviderError> {
+    let key = raw.trim();
+    if key.is_empty() {
+        return Ok(None);
+    }
+    if key.len() > MAX_KEY || !key.bytes().all(|b| b.is_ascii_graphic()) {
+        return Err(ProviderError::Invalid("A key is one line of letters, digits and symbols.".into()));
+    }
+    Ok(Some(Key(key.to_owned())))
+}
+
+/// A model id as typed: `None` for empty, else Scarlet's `MODEL_ID` form (`^[a-z0-9][a-z0-9._:/@+\[\]-]*$`, any
+/// case), so it is safe on a command line.
+pub(crate) fn clean_model(raw: &str) -> Result<Option<String>, ProviderError> {
+    let model = raw.trim();
+    if model.is_empty() {
+        return Ok(None);
+    }
+    let first = model.bytes().next().is_some_and(|b| b.is_ascii_alphanumeric());
+    let rest = model.bytes().all(|b| b.is_ascii_alphanumeric() || b"._:/@+[]-".contains(&b));
+    if model.len() > MAX_MODEL || !first || !rest {
+        return Err(ProviderError::Invalid(format!("“{model}” is not a model id.")));
+    }
+    Ok(Some(model.to_owned()))
+}
+
+/// An address as typed, in the form the agent host is given; `None` for empty. `default_port` applies when no
+/// scheme was typed.
+pub(crate) fn clean_url(raw: &str, default_port: Option<u16>) -> Result<Option<String>, ProviderError> {
+    let text = raw.trim();
+    if text.is_empty() {
+        return Ok(None);
+    }
+    let invalid = || ProviderError::Invalid(format!("“{text}” is not a web address."));
+    if text.len() > MAX_URL {
+        return Err(invalid());
+    }
+    let has_scheme = text.split_once("://").is_some_and(|(scheme, _)| {
+        scheme.bytes().next().is_some_and(|b| b.is_ascii_alphabetic())
+            && scheme.bytes().all(|b| b.is_ascii_alphanumeric() || b"+.-".contains(&b))
+    });
+    let candidate = if has_scheme {
+        text.to_owned()
+    } else if text.starts_with(':') {
+        format!("http://127.0.0.1{text}")
+    } else {
+        format!("http://{text}")
+    };
+    let mut url = Url::parse(&candidate).map_err(|_| invalid())?;
+    if !matches!(url.scheme(), "http" | "https") {
+        return Err(ProviderError::Invalid("The address must start with http or https.".into()));
+    }
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err(ProviderError::Invalid("Put the key in its own field, not in the address.".into()));
+    }
+    if url.query().is_some() || url.fragment().is_some() {
+        return Err(ProviderError::Invalid("Give the address without ? or # parts.".into()));
+    }
+    if matches!(url.host_str(), Some("0.0.0.0" | "[::]")) {
+        url.set_host(Some("127.0.0.1")).map_err(|_| invalid())?;
+    }
+    if !has_scheme
+        && url.port().is_none()
+        && let Some(port) = default_port
+    {
+        url.set_port(Some(port)).map_err(|()| invalid())?;
+    }
+    let path = url.path().trim_end_matches('/');
+    let path = path.strip_suffix("/v1").or_else(|| path.strip_suffix("/V1")).unwrap_or(path).trim_end_matches('/');
+    Ok(Some(format!("{}{path}", url.origin().ascii_serialization())))
+}
+
+/// The host of an address, as a name or an IP address.
+enum Host {
+    Name(String),
+    Ip(IpAddr),
+}
+
+fn host(address: &str) -> Option<(String, Host)> {
+    let url = Url::parse(address).ok()?;
+    let raw = url.host_str()?;
+    let bare = raw.trim_start_matches('[').trim_end_matches(']');
+    let host = bare.parse::<IpAddr>().map_or_else(|_| Host::Name(bare.to_ascii_lowercase()), Host::Ip);
+    Some((url.scheme().to_owned(), host))
+}
+
+/// A key may go over plain http only to this computer (Scarlet `canSendCustomKey`).
+pub(crate) fn can_send_key(address: &str) -> bool {
+    match host(address) {
+        Some((scheme, _)) if scheme == "https" => true,
+        Some((scheme, Host::Name(name))) if scheme == "http" => name == "localhost",
+        Some((scheme, Host::Ip(ip))) if scheme == "http" => ip.is_loopback(),
+        _ => false,
+    }
+}
+
+/// Whether an address is on this computer or this network rather than the internet (Scarlet `onTheInternet`,
+/// turned around, plus private IP ranges).
+pub(crate) fn is_local_address(address: &str) -> bool {
+    match host(address) {
+        Some((_, Host::Ip(IpAddr::V4(ip)))) => ip.is_loopback() || ip.is_private() || ip.is_link_local(),
+        Some((_, Host::Ip(IpAddr::V6(ip)))) => ip.is_loopback() || ip.is_unique_local(),
+        Some((_, Host::Name(name))) => {
+            !name.contains('.')
+                || [".localhost", ".local", ".lan", ".internal", ".home.arpa", ".ts.net"]
+                    .iter()
+                    .any(|suffix| name.ends_with(suffix))
+        }
+        None => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::providers::view::{CustomPatch, KeyedPatch, LocalPatch, UrlPatch};
+
+    #[test]
+    fn addresses_take_the_agent_hosts_form() {
+        let ok = |raw: &str, port| clean_url(raw, port).unwrap();
+        assert_eq!(ok("http://gpu:8000/v1/", None).as_deref(), Some("http://gpu:8000"));
+        assert_eq!(ok("gpu:8000", None).as_deref(), Some("http://gpu:8000"));
+        assert_eq!(ok("gpu", Some(OLLAMA_PORT)).as_deref(), Some("http://gpu:11434"));
+        assert_eq!(ok("http://gpu", Some(OLLAMA_PORT)).as_deref(), Some("http://gpu"));
+        assert_eq!(ok(":1234", None).as_deref(), Some("http://127.0.0.1:1234"));
+        assert_eq!(ok("http://0.0.0.0:11434", None).as_deref(), Some("http://127.0.0.1:11434"));
+        assert_eq!(ok("https://gw.example.com/anthropic/", None).as_deref(), Some("https://gw.example.com/anthropic"));
+        assert_eq!(ok("  ", None), None);
+        for bad in ["ftp://x", "http://user:pw@gpu:8000", "http://gpu:8000/?key=1", "http://[nope"] {
+            assert!(clean_url(bad, None).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn keys_and_models_are_one_safe_line() {
+        assert!(clean_key("sk-ant-abc").unwrap().is_some());
+        assert!(clean_key("").unwrap().is_none());
+        assert!(clean_key("two words").is_err());
+        assert!(clean_key("line\nbreak").is_err());
+        assert_eq!(clean_model("qwen/qwen3:32b").unwrap().as_deref(), Some("qwen/qwen3:32b"));
+        assert!(clean_model("-rf").is_err());
+        assert!(clean_model("a b").is_err());
+        assert!(clean_model("$(id)").is_err());
+    }
+
+    #[test]
+    fn a_custom_key_goes_only_over_https_or_to_this_computer() {
+        assert!(can_send_key("https://gw.example.com"));
+        assert!(can_send_key("http://127.0.0.1:4000"));
+        assert!(can_send_key("http://localhost:4000"));
+        assert!(!can_send_key("http://gpu:8000"));
+        let base = AiConfig::default();
+        let over_http = AssistantPatch {
+            custom: Some(CustomPatch { url: Some("http://gpu:8000".into()), key: Some("k".into()), enabled: None }),
+            ..AssistantPatch::default()
+        };
+        assert!(matches!(base.patched(over_http), Err(ProviderError::Invalid(_))));
+    }
+
+    #[test]
+    fn setting_an_address_or_key_turns_it_on_and_removing_turns_it_off() {
+        let on = AiConfig::default()
+            .patched(AssistantPatch {
+                local: Some(LocalPatch { url: Some("gpu:8000".into()), ..LocalPatch::default() }),
+                ollama: Some(UrlPatch { url: Some("gpu".into()), enabled: None }),
+                openrouter: Some(KeyedPatch { key: Some("or-key".into()), enabled: None }),
+                ..AssistantPatch::default()
+            })
+            .unwrap();
+        assert!(on.local.enabled && on.ollama.enabled && on.openrouter.enabled);
+        let off = on
+            .patched(AssistantPatch {
+                local: Some(LocalPatch { url: Some(String::new()), ..LocalPatch::default() }),
+                openrouter: Some(KeyedPatch { key: Some(String::new()), enabled: None }),
+                ..AssistantPatch::default()
+            })
+            .unwrap();
+        assert!(!off.local.enabled && !off.openrouter.enabled && off.ollama.enabled);
+    }
+
+    #[test]
+    fn a_provider_cannot_be_on_without_what_it_needs() {
+        let patch = AssistantPatch {
+            openrouter: Some(KeyedPatch { key: None, enabled: Some(true) }),
+            ..AssistantPatch::default()
+        };
+        assert!(AiConfig::default().patched(patch).is_err());
+    }
+
+    #[test]
+    fn text_is_always_an_input() {
+        let config = AiConfig::default()
+            .patched(AssistantPatch {
+                local: Some(LocalPatch {
+                    url: Some("gpu:8000".into()),
+                    inputs: Some(vec![ModelInput::Image]),
+                    ..LocalPatch::default()
+                }),
+                ..AssistantPatch::default()
+            })
+            .unwrap();
+        assert_eq!(config.local.inputs, [ModelInput::Text, ModelInput::Image]);
+    }
+
+    #[test]
+    fn the_environment_seeds_the_local_model() {
+        let seed =
+            Seed { local_url: Some("http://gpu:8000/v1".into()), local_inputs: vec!["text".into(), "image".into()] };
+        let config = AiConfig::seeded(&seed);
+        assert_eq!(config.local.url.as_deref(), Some("http://gpu:8000"));
+        assert!(config.local.enabled);
+        assert_eq!(config.local.inputs, [ModelInput::Text, ModelInput::Image]);
+        assert_eq!(AiConfig::seeded(&Seed::default()).local, LocalConfig::default());
+    }
+
+    #[test]
+    fn keys_never_show_in_debug_output() {
+        let config = AiConfig::default()
+            .patched(AssistantPatch {
+                anthropic: Some(crate::providers::view::KeyPatch { key: Some("sk-ant-secret".into()) }),
+                ..AssistantPatch::default()
+            })
+            .unwrap();
+        assert!(!format!("{config:?}").contains("sk-ant-secret"));
+    }
+
+    #[test]
+    fn local_addresses() {
+        assert!(is_local_address("http://127.0.0.1:8000"));
+        assert!(is_local_address("http://gpu:8000"));
+        assert!(is_local_address("http://192.0.2.10:8000"));
+        assert!(is_local_address("http://box.lan:8000"));
+        assert!(!is_local_address("https://openrouter.ai/api"));
+        assert!(!is_local_address("https://gw.example.com"));
+    }
+}
