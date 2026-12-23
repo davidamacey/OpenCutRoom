@@ -97,4 +97,16 @@ describe('Editor', () => {
       expect(root.querySelector('video[aria-label="Before the edit"]')).toBeNull()
     );
   });
+
+  it('closes Before/After on Escape', async () => {
+    const root = mountUi(Editor as never, { projectId: 'p' });
+    await vi.waitFor(() => expect(root.textContent).toContain(edit.label));
+    button(root, 'Before').click();
+    await vi.waitFor(() =>
+      expect(root.querySelector('video[aria-label="Before the edit"]')).not.toBeNull()
+    );
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    flushSync();
+    expect(root.querySelector('video[aria-label="Before the edit"]')).toBeNull();
+  });
 });
