@@ -49,7 +49,7 @@ const result = {
   failed: [{ image_id: "cd", reason: "The original file is missing from the library." }],
   warnings: [],
 };
-const done = (call: Call) => (call[0] === "POST" ? { job: { id: "j1", state: "queued" } } : { id: "j1", state: "done", result });
+const done = (call: Call) => (call[0] === "POST" ? { job: { id: "j1", state: "queued" } } : { id: "j1", state: "succeeded", result });
 
 describe("pull_moments", () => {
   it("pulls the named items only, never asking for a timeline, and returns the media ids", async () => {
@@ -91,7 +91,7 @@ describe("pull_moments", () => {
       c[0] === "POST" ? { job: { id: "j1", state: "queued" } } : { id: "j1", state, result },
     );
     expect(body((await call({ item_ids: ["ab"] })).text)).toMatchObject({ status: "running", jobId: "j1" });
-    state = "done";
+    state = "succeeded";
     calls.length = 0;
     expect((await call({ job_id: "j1" })).text).toContain("m1");
     expect(calls.map((c) => c[0])).toEqual(["GET"]);

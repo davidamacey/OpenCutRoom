@@ -70,7 +70,7 @@ describe("calls", () => {
   const finished = (call: Call) =>
     call[0] === "POST"
       ? { job: { id: "j1", state: "queued" } }
-      : { id: "j1", state: "done", result: { media_id: "m9" } };
+      : { id: "j1", state: "succeeded", result: { media_id: "m9" } };
 
   it("starts a video from a frame, polls the job and returns the media id", async () => {
     const { calls, call } = await connect(finished);
@@ -100,7 +100,7 @@ describe("calls", () => {
       status: "running",
       jobId: "j1",
     });
-    state = "done";
+    state = "succeeded";
     calls.length = 0;
     expect((await call("generate_image", { job_id: "j1" })).text).toContain("m9");
     expect(calls.map((c) => c[0])).toEqual(["GET"]);

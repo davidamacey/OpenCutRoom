@@ -17,9 +17,13 @@ export class ApiError extends Error {
   }
 }
 
+/** The `JobState` enum of cutroom's OpenAPI contract; a test holds the two together. */
+export const JOB_STATES = ["queued", "running", "succeeded", "failed", "cancelled"] as const;
+export type JobState = (typeof JOB_STATES)[number];
+
 export interface Job {
   id: string;
-  state: string;
+  state: JobState;
   progress?: number;
   error?: unknown;
   result?: unknown;
@@ -75,15 +79,14 @@ export function createApi(config: () => ApiConfig, fetchImpl: Fetch = fetch, tim
 /** A job as `{job}` (a 202 answer) or on its own. */
 export function readJob(data: unknown): Job {
   const job = ((data as { job?: unknown } | undefined)?.job ?? data) as Partial<Job> | undefined;
-  if (typeof job?.id !== "string" || typeof job.state !== "string") throw new ApiError("cutroom's answer held no job.");
+  if (typeof job?.id !== "string" || !JOB_STATES.includes(job.state as JobState)) {
+    throw new ApiError("cutroom's answer held no job.");
+  }
   return job as Job;
 }
 
-const DONE = new Set(["done", "succeeded", "completed"]);
-const FAILED = new Set(["failed", "cancelled"]);
-
-export const jobDone = (job: Job) => DONE.has(job.state);
-export const jobFailed = (job: Job) => FAILED.has(job.state);
+export const jobDone = (job: Job) => job.state === "succeeded";
+export const jobFailed = (job: Job) => job.state === "failed" || job.state === "cancelled";
 
 export function jobErrorText(job: Job): string {
   if (typeof job.error === "string" && job.error) return job.error;
