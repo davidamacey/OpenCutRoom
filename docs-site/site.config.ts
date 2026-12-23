@@ -73,21 +73,22 @@ export const siteConfig = {
     id: 'in-development',
     content:
       'OpenCutRoom is <b>in development</b> and has one shared password over plain HTTP: keep it on a ' +
-      'trusted network and never expose it to the public internet.',
+      'trusted network and never expose it to the public internet. ' +
+      '<a href="/OpenCutRoom/docs/installation/security">Read the security notes</a>.',
     backgroundColor: '#2a1a1a',
     textColor: '#f5b5b5',
   },
 
   // Landing-page quick start (rendered by src/components/QuickStart).
   quickStart: {
-    intro: 'Clone, set the password and folders in .env, start the stack, then open http://127.0.0.1:5673.',
+    intro: 'Clone, run the setup script, start the stack, then open http://127.0.0.1:5673.',
     command:
       'git clone https://github.com/davidamacey/OpenCutRoom.git\n' +
       'cd OpenCutRoom\n' +
-      'cp .env.example .env    # set the password and folders\n' +
-      './opencutroom.sh up --build',
-    guideLabel: 'Full installation guide',
-    guidePath: '/docs/installation/docker',
+      './setup-opencutroom.sh\n' +
+      './opencutroom.sh start',
+    guideLabel: 'Full quick-start guide',
+    guidePath: '/docs/getting-started/quick-start',
   },
 
   // The "How it works" section's closing link.
@@ -102,6 +103,7 @@ export const siteConfig = {
     items: [
       {to: '/docs/getting-started/introduction', position: 'left' as const, label: 'Docs'},
       {to: '/docs/user-guide/editing-with-the-assistant', position: 'left' as const, label: 'User guide'},
+      {to: '/docs/api-reference/overview', position: 'left' as const, label: 'API'},
       {to: '/docs/architecture/overview', position: 'left' as const, label: 'Architecture'},
       {href: githubRepo, position: 'right' as const, label: 'GitHub'},
     ],
@@ -114,6 +116,8 @@ export const siteConfig = {
         {label: 'Getting started', to: '/docs/getting-started/introduction'},
         {label: 'User guide', to: '/docs/user-guide/editing-with-the-assistant'},
         {label: 'Configuration', to: '/docs/configuration/environment-variables'},
+        {label: 'Operations', to: '/docs/operations/commands'},
+        {label: 'API Reference', to: '/docs/api-reference/overview'},
         {label: 'Troubleshooting', to: '/docs/operations/troubleshooting'},
       ],
     },

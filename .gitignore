@@ -17,8 +17,9 @@ engine/.home/
 .env
 .env.*
 !.env.example
-docker-compose.override.yml
 data/
+/media/
+/backups/
 test-results/
 playwright-report/
 .venv/

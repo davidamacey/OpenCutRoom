@@ -1,0 +1,19 @@
+# Development overlay: COMPOSE_FILE=docker-compose.yml:docker-compose.override.yml (./setup-opencutroom.sh --dev).
+# Debug logging, and the page and skills from this checkout instead of the image's, read-only: rebuild the page with
+# `cd frontend && npm run build` and reload the browser; restart after a skill changes. Build the page once first:
+# the mount refuses a missing frontend/build instead of making an empty folder.
+services:
+  app:
+    environment:
+      RUST_LOG: debug,cutroom=trace
+    volumes:
+      - type: bind
+        source: ./frontend/build
+        target: /app/static
+        read_only: true
+        bind: { create_host_path: false }
+      - type: bind
+        source: ./skills
+        target: /app/skills
+        read_only: true
+        bind: { create_host_path: false }

@@ -7,7 +7,7 @@
 - A folder for OpenCutRoom's data that user 1000 can write to, and a folder of footage, which is mounted read-only.
 - Disk space for renders and generated files. They grow with your projects.
 - Optional: an NVIDIA GPU with the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html), for hardware video encoding and decoding.
-- A current browser. Use it on the same machine, or see [LAN access](docker.md#access-from-other-computers).
+- A current browser. Use it on the same machine, or see [LAN access](install.md#access-from-other-computers).
 
 ## Desktop app
 

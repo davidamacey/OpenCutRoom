@@ -1,14 +1,28 @@
 # Commands
 
-`./opencutroom.sh` wraps `docker compose` for the installation in this folder. It needs `.env`.
+`./opencutroom.sh` wraps `docker compose` for the installation in its folder. It needs `.env` (run `./setup-opencutroom.sh` first), and uses the compose files named by `COMPOSE_FILE` there. The command names are the same as the sibling apps' (`openaudio.sh`, `openspeakers.sh`).
 
 | Command | What it does |
 | --- | --- |
-| `./opencutroom.sh up` | start and wait until healthy; add `--build` to rebuild from the checkout |
-| `./opencutroom.sh down` | stop; your data is kept |
+| `./opencutroom.sh start` | start and wait until healthy (up to five minutes); `--build` rebuilds the image first |
+| `./opencutroom.sh stop` | stop and remove the container; your data is kept |
+| `./opencutroom.sh restart` | stop, then start and wait until healthy |
+| `./opencutroom.sh status` | the container and its state |
 | `./opencutroom.sh logs` | follow the logs |
-| `./opencutroom.sh status` | list the containers and their health |
-| `./opencutroom.sh update` | rebuild with newer base images and restart |
+| `./opencutroom.sh health` | the app's health; exits 1 when it is not healthy |
+| `./opencutroom.sh build` | build the image from the checkout; takes `docker compose build` options such as `--no-cache` |
+| `./opencutroom.sh update` | rebuild with newer base images (or pull the release's image with `docker-compose.prod.yml`), then start |
+| `./opencutroom.sh backup` | stop, write the data folder to `backups/opencutroom_<time>.tar.gz` and `.env` beside it, start again |
+| `./opencutroom.sh restore FILE` | after asking, replace the data folder's contents with a backup, then start |
+| `./opencutroom.sh shell` | a shell in the app container |
+| `./opencutroom.sh clean` | remove this instance's stopped containers and dangling images |
+| `./opencutroom.sh purge` | after asking, remove this instance's containers; the data folder is kept |
 | `./opencutroom.sh help` | list the commands |
 
-Which compose files apply is `COMPOSE_FILE` in `.env`.
+`up` and `down` are the old names of `start` and `stop` and still work.
+
+A question (in `restore` and `purge`) is answered **no** when nobody can answer, for example in a script. Set `ASSUME_YES=true` to answer yes.
+
+## Health
+
+The app is healthy when the editing engine is ready; `GET /healthz` answers 200 then and 503 before. After a start allow about a minute and a half. `./opencutroom.sh health` reads the container's health check, which calls that route.

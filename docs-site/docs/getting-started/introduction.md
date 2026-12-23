@@ -2,7 +2,7 @@
 
 OpenCutRoom is a self-hosted video editor you can talk to. You describe an edit, or run a skill, and an assistant makes it on your timeline. Every change it makes waits for you: play it beside the original, then keep it, send it back with a note, or reject it. You can also do everything by hand.
 
-It runs two ways from one codebase: a [web app in Docker](../installation/docker.md) on a machine at home, and a [desktop app](../installation/desktop.md).
+It runs two ways from one codebase: a [web app in Docker](../installation/install.md) on a machine at home, and a [desktop app](../installation/desktop.md).
 
 The editing engine is [Scarlet](https://github.com/Forward-Future/scarlet), built from a pinned release. OpenCutRoom adds the interface, the sign-in, the connections to other self-hosted apps, generation and the exports.
 
@@ -12,6 +12,7 @@ OpenCutRoom is in development and has no release yet.
 
 ## Where to go next
 
+- [Quick start](quick-start.md)
 - [Install it](../installation/requirements.md)
 - [Make your first project](first-project.md)
 - [Edit with the assistant](../user-guide/editing-with-the-assistant.md)

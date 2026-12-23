@@ -1,0 +1,37 @@
+# App settings
+
+The **Settings** page holds what can change while the app runs. It is saved in the store in the data folder. Where `.env` gives a first value (addresses, keys, the local model, the films folder), what you save here wins. Keys are write-only: the page shows whether one is set, never the value.
+
+## AI models
+
+The assistant's providers, the default model and the agent programs found on the server. See [AI providers](../ai-providers/overview.md).
+
+## Suite connections
+
+One card per service, each with an address and a key, a **Test** button that tries what is typed without saving it, and a state: **Connected**, **Not set up**, **Unreachable** or **Not checked**.
+
+| Card | Unlocks | First value in `.env` |
+| --- | --- | --- |
+| OpenProcessor | albums, moment search and people; finished films into the library | `CUTROOM_OPENPROCESSOR_URL`, `CUTROOM_OPENPROCESSOR_KEY` |
+| Hearth | image and video generation; the card lists the models Hearth offers | `CUTROOM_HEARTH_URL`, `CUTROOM_HEARTH_KEY` |
+| OpenTranscribe | transcripts with word times | `CUTROOM_TRANSCRIBE_URL`, `CUTROOM_TRANSCRIBE_KEY` |
+
+What each service does is in [suite integrations](../integrations/suite.md). The library's films project and folder (`CUTROOM_OP_PROJECT`, `CUTROOM_OP_FILMS_DIR`), narration (`CUTROOM_OPENSPEAKERS_URL`) and the audio engine's folders (`CUTROOM_AUDIO_SHARE_DIR`, `CUTROOM_AUDIO_ENGINE_SHARE_DIR`, `CUTROOM_AUDIO_GRPC_URL`) are settings too; their first values come from [environment variables](environment-variables.md).
+
+## Exports
+
+| Field | What it is |
+| --- | --- |
+| Films folder | where finished films are written (default `/data/films` in Docker) |
+| Final Cut path map: on this server | a folder as this server sees it, for example the media folder |
+| Final Cut path map: on the Mac | the same folder as the Mac that opens the handoff sees it |
+
+The path map rewrites media paths in a [Final Cut handoff](../user-guide/exports.md) so Final Cut finds the files.
+
+## Open WebUI tools
+
+Make, list and revoke the keys of the tool server. See [Open WebUI](../integrations/open-webui.md).
+
+## Through the API
+
+`GET /api/settings` reads these (never the keys), and `PATCH /api/settings` changes them: a missing field is kept, and `null` or `""` clears one. `POST /api/settings/check` tests a connection. The assistant's part is `GET /api/assistant` and `PATCH /api/assistant`. See the [API reference](../api-reference/overview.md).
