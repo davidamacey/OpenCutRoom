@@ -291,6 +291,11 @@ check "push builds with the options given, and --no-push pushes nothing" \
 run -- help
 check_contains "help lists the commands" "restore FILE" "$output"
 check_contains "and push" "push [options]" "$output"
+check_contains "and page" "page  " "$output"
+# page is for a clone: without frontend/ it says so and stops.
+run -- page
+check "page without frontend/ fails" 1 "$status"
+check_contains "and says why" "no frontend/ here" "$output"
 run -- bogus
 check "an unknown command fails" 1 "$status"
 

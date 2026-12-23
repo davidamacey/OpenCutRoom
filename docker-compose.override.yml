@@ -1,15 +1,18 @@
 # Development overlay: COMPOSE_FILE=docker-compose.yml:docker-compose.override.yml (./setup-opencutroom.sh --dev).
-# Debug logging, and the page and skills from this checkout instead of the image's, read-only: rebuild the page with
-# `cd frontend && npm run build` and reload the browser; restart after a skill changes. Build the page once first:
-# the mount refuses a missing frontend/build instead of making an empty folder.
+# Debug logging, and the page and skills from this checkout instead of the image's, read-only. After a page change run
+# `./opencutroom.sh page`: it builds the page, restarts the app (the server hashes the page's inline scripts for its
+# security policy when it starts) and checks the page answers. frontend/ is mounted, not frontend/build: a build
+# replaces build/, and a mount of the old folder would keep serving nothing. Build the page once first: the mount
+# refuses a missing folder instead of making an empty one.
 services:
   app:
     environment:
       RUST_LOG: debug,cutroom=trace
+      CUTROOM_STATIC: /app/frontend/build
     volumes:
       - type: bind
-        source: ./frontend/build
-        target: /app/static
+        source: ./frontend
+        target: /app/frontend
         read_only: true
         bind: { create_host_path: false }
       - type: bind

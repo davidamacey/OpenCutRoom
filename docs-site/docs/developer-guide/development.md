@@ -13,7 +13,7 @@ engine/prepare.sh                      # builds Scarlet at its pin into engine/.
 ./opencutroom.sh start --build
 ```
 
-`--dev` puts `docker-compose.override.yml` in `COMPOSE_FILE`: debug logging, and the page (`frontend/build`) and skills (`skills/`) served from your checkout. After `npm run build` in `frontend/`, reload the browser; after a skill changes, `./opencutroom.sh restart`. Server or engine changes need `./opencutroom.sh start --build`.
+`--dev` puts `docker-compose.override.yml` in `COMPOSE_FILE`: debug logging, and the page (`frontend/build`) and skills (`skills/`) served from your checkout. After a page change, `./opencutroom.sh page` builds it, restarts the app and checks that the page answers (the server reads the page's script hashes when it starts, so a browser reload alone is not enough); after a skill changes, `./opencutroom.sh restart`. Server or engine changes need `./opencutroom.sh start --build`.
 
 ## Layout
 

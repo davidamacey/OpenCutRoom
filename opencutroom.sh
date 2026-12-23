@@ -26,6 +26,7 @@ Usage: ./opencutroom.sh COMMAND
   start [--build]   Start the app and wait until it is healthy
   stop              Stop the app (your data is kept)
   restart           Stop, then start and wait until healthy
+  page              Development: build the page in frontend/, restart, and check that it answers
   status            Container list
   logs [service]    Follow the logs
   health            The app's health; exit 1 when it is not healthy
@@ -99,6 +100,21 @@ health() {
     fi
     log_error "$SERVICE: ${line:-not created}"
     return 1
+}
+
+# page: the development loop for the Svelte page (docker-compose.override.yml serves frontend/build). The server reads
+# the page's inline-script hashes when it starts, so a new build needs a restart, and /healthz answers without a page.
+page() {
+    require_env
+    [[ -f frontend/package.json ]] || die "no frontend/ here; page is for a clone with the development overlay"
+    (cd frontend && npm run build) || die "the page did not build"
+    stop
+    start
+    local address code
+    address="$(docker compose port "$SERVICE" 5673)" || die "$SERVICE publishes no port"
+    code="$(curl -s -m 10 -o /dev/null -w '%{http_code}' "http://$address/")"
+    [[ "$code" == 200 ]] || die "the page answered $code; is COMPOSE_FILE the development overlay (--dev)?"
+    log_success "page: built and served"
 }
 
 update() {
@@ -283,6 +299,7 @@ main() {
             docker compose logs -f --tail 200 "$@"
             ;;
         health) health ;;
+        page) page ;;
         build)
             require_env
             docker compose build "$@"
