@@ -1,0 +1,18 @@
+# Your own Claude Code for the assistant. The published image holds no agent program (Claude Code's licence may not
+# allow it to be shipped), so this mounts the one you installed on this computer, read-only, and points the app at it.
+# Install it first (https://code.claude.com/docs/en/setup), then ./setup-opencutroom.sh finds it and writes
+# CLAUDE_CODE_HOST_BIN, or set it yourself to the program's real file (`readlink -f "$(command -v claude)"`): the
+# native installer's ~/.local/bin/claude is a link into ~/.local/share/claude/versions/, and a mounted link would point
+# nowhere inside the container. The Linux x86-64 build runs in the image (Debian, glibc). Its sign-in lives in the data
+# folder (CLAUDE_CONFIG_DIR=/data/claude), as with Claude Code built into the image. A missing file stops the start
+# instead of mounting an empty folder.
+services:
+  app:
+    environment:
+      CUTROOM_CLAUDE: /opt/claude/claude
+    volumes:
+      - type: bind
+        source: ${CLAUDE_CODE_HOST_BIN:?set CLAUDE_CODE_HOST_BIN in .env to your Claude Code program (see docker-compose.claude.yml)}
+        target: /opt/claude/claude
+        read_only: true
+        bind: { create_host_path: false }

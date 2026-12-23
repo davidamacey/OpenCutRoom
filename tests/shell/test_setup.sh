@@ -12,6 +12,9 @@ trap 'rm -rf "$tmp"' EXIT
 # Nothing is run from the checkout, so a script that loses its own folder cannot write into it.
 cd "$tmp"
 export DOCKER_LOG="$tmp/docker.log"
+# No Claude Code from this computer: check_claude would find it. The tests that want one put a fake on PATH.
+PATH="$(tr ':' '\n' <<< "$PATH" | while read -r dir; do [[ -x "$dir/claude" ]] || printf '%s:' "$dir"; done)"
+PATH="${PATH%:}"
 fake_docker "$tmp/bin"
 # Images: `compose config --images` names the app's, `image inspect` finds those in $DOCKER_IMAGES, and `compose pull`
 # fails when DOCKER_PULL_FAIL is set. Everything else is the shared fake's.
@@ -170,6 +173,22 @@ check "a second run adds nothing twice" \
 set_env_value COMPOSE_FILE docker-compose.yml "$env_file"
 setup NO_GPU=1 -- --prod
 check "without a GPU or a suite network nothing is added" docker-compose.yml:docker-compose.prod.yml "$(files)"
+# A Claude Code installed here is offered for the assistant (the published image holds none): its real file, not the
+# native installer's link, goes into CLAUDE_CODE_HOST_BIN.
+mkdir -p "$tmp/claude/versions" "$tmp/claude/bin"
+printf '#!/bin/sh\n' > "$tmp/claude/versions/2.1.356"
+chmod +x "$tmp/claude/versions/2.1.356"
+ln -s ../versions/2.1.356 "$tmp/claude/bin/claude"
+setup NO_GPU=1 PATH="$tmp/claude/bin:$PATH" -- --prod
+check "an installed Claude Code adds its overlay" \
+    docker-compose.yml:docker-compose.prod.yml:docker-compose.claude.yml "$(files)"
+check "with the program's real file" "$tmp/claude/versions/2.1.356" "$(get_env_value CLAUDE_CODE_HOST_BIN "$env_file")"
+setup NO_GPU=1 -- --prod
+check "a second run keeps it, without a claude on PATH" \
+    docker-compose.yml:docker-compose.prod.yml:docker-compose.claude.yml "$(files)"
+set_env_value COMPOSE_FILE docker-compose.yml:docker-compose.prod.yml "$env_file"
+setup NO_GPU=1 -- --prod
+check_contains "without Claude Code, setup says how to get one" "No Claude Code on this computer" "$output"
 check_contains "the published image is pulled" "compose pull" "$(cat "$DOCKER_LOG")"
 check "and not built" "" "$(grep 'compose build' "$DOCKER_LOG" || true)"
 set_env_value CUTROOM_SUITE_NETWORK my-suite "$env_file"
