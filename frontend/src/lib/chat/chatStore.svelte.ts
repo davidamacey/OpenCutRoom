@@ -17,6 +17,24 @@ import { defaultModel } from './defaultModel.svelte.js';
 import { taskRequest, type RequestPlace } from './request.js';
 import { skillIdsFor } from './skillMenu.js';
 
+/**
+ * The engine's skills, read once for the page and again when one changes. The list is the same for every project and
+ * large (each skill with its whole text), so opening an editor does not read it: the composer asks on first use.
+ */
+let sharedSkills: Promise<Skill[]> | null = null;
+
+function readSkills(fresh = false): Promise<Skill[]> {
+  if (fresh) sharedSkills = null;
+  sharedSkills ??= engine
+    .skills()
+    .then((r) => r.skills)
+    .catch((e: unknown) => {
+      sharedSkills = null;
+      throw e;
+    });
+  return sharedSkills;
+}
+
 export class ChatStore {
   readonly projectId: string;
   data = $state.raw<ChatData>(emptyChat());
@@ -31,6 +49,8 @@ export class ChatStore {
   /** Events that arrive while the lists are being read, replayed onto what the read returns. */
   #pending: WsEvent[] | null = null;
   #read = 0;
+  /** The composer has been used, so the skills are kept current. */
+  #wantsSkills = false;
 
   constructor(projectId: string) {
     this.projectId = projectId;
@@ -48,7 +68,6 @@ export class ChatStore {
 
   async load(): Promise<void> {
     void this.#loadHosts();
-    void this.#loadSkills();
     void defaultModel.load(() => apiGet<AssistantView>('/assistant'));
     const read = ++this.#read;
     this.#pending ??= [];
@@ -116,7 +135,7 @@ export class ChatStore {
   async #skillIds(text: string): Promise<string[]> {
     if (!text.includes('/')) return [];
     // A pasted command can be sent before the menu's list arrives.
-    if (!this.skills.length) this.skills = (await engine.skills()).skills;
+    if (!this.skills.length) this.skills = await readSkills();
     return skillIdsFor(text, this.skills);
   }
 
@@ -140,7 +159,8 @@ export class ChatStore {
         break;
       case 'skill.updated':
       case 'skill.deleted':
-        void this.#loadSkills();
+        if (this.#wantsSkills) void this.#loadSkills(true);
+        else sharedSkills = null;
         break;
       default:
         this.#apply(event);
@@ -157,9 +177,16 @@ export class ChatStore {
     }
   }
 
-  async #loadSkills(): Promise<void> {
+  /** Read the skills for the composer's menu, once; the first focus of the composer asks. */
+  wantSkills(): Promise<void> {
+    if (this.#wantsSkills) return Promise.resolve();
+    this.#wantsSkills = true;
+    return this.#loadSkills();
+  }
+
+  async #loadSkills(fresh = false): Promise<void> {
     try {
-      this.skills = (await engine.skills()).skills;
+      this.skills = await readSkills(fresh);
     } catch {
       // The menu stays empty; sending a command reads the list again and reports why it can't.
     }

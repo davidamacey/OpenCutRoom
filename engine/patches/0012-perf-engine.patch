@@ -1,0 +1,159 @@
+Scarlet fixes from lane perf-engine (branch ocr/perf-engine), merged into opencutroom/fixes at 86a24d255.
+Commits:
+  51c965bb5 perf(timeline): skip the source search when an edit moves no clip
+---
+diff --git a/changelog/2026-12-23-faster-look-and-sound-saves.md b/changelog/2026-12-23-faster-look-and-sound-saves.md
+new file mode 100644
+index 000000000..b9450eb22
+--- /dev/null
++++ b/changelog/2026-12-23-faster-look-and-sound-saves.md
+@@ -0,0 +1,3 @@
++## December 23, 2026
++
++- Changing how a clip looks or sounds saves faster on long timelines.
+diff --git a/packages/timeline/src/changedSpots.ts b/packages/timeline/src/changedSpots.ts
+index c4d2ba738..30340c5a7 100644
+--- a/packages/timeline/src/changedSpots.ts
++++ b/packages/timeline/src/changedSpots.ts
+@@ -4,7 +4,7 @@ import type { CaptionClip, Clip, MediaClip, Timeline, Track } from "./timelineSc
+ import { clipEnd, pictureOrder, JOIN_SLACK, meets, sourceAt, timelineDuration } from "./time.js";
+ import { intervalCandidates } from "./intervals.js";
+ import { stableStringify } from "./ids.js";
+-import { REBASE_EPS, roundedTime, sameFrame, sameTracks, sourceTimeMap, type TimeMap } from "./timeMap.js";
++import { REBASE_EPS, roundedTime, sameFrame, samePlacement, sameTracks, sourceTimeMap, type TimeMap } from "./timeMap.js";
+ import { asHeard } from "./trackMix.js";
+ 
+ function indexTracks(tl: Timeline) {
+@@ -199,8 +199,11 @@ export function changedSpots(before: Timeline, after: Timeline, opts: { gap?: nu
+     && stableStringify(before.audioEffects ?? []) === stableStringify(after.audioEffects ?? []);
+   if (identicalTracks && sameCanvas) return [];
+   const identity: TimeMap = t => t;
+-  const toBefore = identicalTracks || opts.fixedClock ? identity : sourceTimeMap(after, before, fps);
+-  const toAfter = identicalTracks || opts.fixedClock ? identity : sourceTimeMap(before, after, fps);
++  // A change to how clips look or sound leaves every clip where it was: the source search (which grows with the
++  // clips that share a recording) has nothing to find.
++  const sameClock = identicalTracks || opts.fixedClock || samePlacement(before, after);
++  const toBefore = sameClock ? identity : sourceTimeMap(after, before, fps);
++  const toAfter = sameClock ? identity : sourceTimeMap(before, after, fps);
+   // Solo, level and pan change what is heard as the renderer hears them (`asHeard`).
+   const tracksBefore = indexedLayers(asHeard(before));
+   const tracksAfter = indexedLayers(asHeard(after));
+diff --git a/packages/timeline/src/rebase.test.ts b/packages/timeline/src/rebase.test.ts
+index 5cede2ba5..370a4d625 100644
+--- a/packages/timeline/src/rebase.test.ts
++++ b/packages/timeline/src/rebase.test.ts
+@@ -23,6 +23,7 @@ import {
+   planApply,
+   putBackCut,
+   rebaseOp,
++  samePlacement,
+   replayOps,
+   timelineDuration,
+   timelineFromKeepRanges,
+@@ -1732,3 +1733,57 @@ it("keeps independently selectable cuts through generated splits, also where the
+     }
+   }
+ });
++
++describe("samePlacement", () => {
++  // Interview cuts on V1/A1, plus a second take of the same recording on V2: the source map has to search.
++  const base = (): Timeline => {
++    const tl = timelineFromKeepRanges(P, "m1", [{ start: 0, end: 4 }, { start: 6, end: 9 }, { start: 12, end: 20 }]);
++    const v2 = makeTrack("video", "V2", "trk_v2");
++    v2.clips.push(makeMediaClip("m1", 2, 5, 3, { id: "clp_over", transform: { x: 0.3, y: 0, scale: 0.4, rotation: 0, cropLeft: 0, cropRight: 0, cropTop: 0, cropBottom: 0 } }));
++    // The second take's own sound, which its picture keeps in sync with.
++    const a2 = makeTrack("audio", "A2", "trk_a2");
++    a2.clips.push(makeMediaClip("m1", 2, 5, 3, { id: "clp_snd" }));
++    return { ...tl, tracks: [...tl.tracks, v2, a2] };
++  };
++  const first = (tl: Timeline) => tl.tracks[0]!.clips[0]!.id;
++  const edit = (tl: Timeline, ops: TimelineOp[]) => applyOps(tl, ops);
++
++  it("holds for a change to how a clip looks or sounds", () => {
++    const tl = base();
++    for (const patch of [{ volume: 0.4 }, { opacity: 0.5 }, { effects: [{ type: "blur", params: { radius: 4 }, enabled: true }] },
++      { transform: { x: 0.1, y: 0, scale: 1.2, rotation: 0, cropLeft: 0, cropRight: 0, cropTop: 0, cropBottom: 0 } },
++      { opacityKeyframes: [{ time: 0, opacity: 0, ease: "linear" as const }, { time: 1, opacity: 1, ease: "linear" as const }] }, { label: "named" }]) {
++      expect(samePlacement(tl, edit(tl, [{ op: "updateClip", clipId: first(tl), patch }])), JSON.stringify(patch)).toBe(true);
++    }
++    expect(samePlacement(tl, edit(tl, [{ op: "updateTrack", trackId: "trk_v2", patch: { volume: 0.5, pan: 0.2 } }]))).toBe(true);
++  });
++
++  it("fails for a change to when or what footage plays", () => {
++    const tl = base();
++    const id = first(tl);
++    for (const ops of [
++      [{ op: "moveClip", clipId: "clp_over", timelineIn: 4 }],
++      [{ op: "updateClip", clipId: "clp_over", patch: { sourceIn: 2.5 } }],
++      [{ op: "updateClip", clipId: "clp_over", patch: { speed: 2 } }],
++      [{ op: "updateClip", clipId: "clp_over", patch: { reverse: true } }],
++      [{ op: "updateClip", clipId: "clp_over", patch: { freezeFrame: true } }],
++      [{ op: "updateClip", clipId: "clp_over", patch: { enabled: false } }],
++      [{ op: "updateClip", clipId: "clp_over", patch: { mediaId: "m2" } }],
++      // Silencing a sound changes which sound a picture keeps in sync with.
++      [{ op: "updateClip", clipId: "clp_snd", patch: { volume: 0 } }],
++      [{ op: "updateTrack", trackId: "trk_a2", patch: { muted: true } }],
++      [{ op: "removeClip", clipId: "clp_over" }],
++      [{ op: "splitClip", clipId: id, at: 1 }],
++      [{ op: "removeTrack", trackId: "trk_v2" }],
++    ] as TimelineOp[][]) {
++      expect(samePlacement(tl, edit(tl, ops)), JSON.stringify(ops)).toBe(false);
++    }
++  });
++
++  it("leaves a look-only change where the full source mapping puts it", () => {
++    const tl = base();
++    const after = edit(tl, [{ op: "updateClip", clipId: "clp_over", patch: { opacity: 0.5 } }]);
++    expect(changedSpots(tl, after, { fps: 30 })).toEqual([{ after: { start: 3, end: 6 }, before: { start: 3, end: 6 } }]);
++    expect(diffTimelines(tl, after, 30).ranges).toEqual([{ start: 3, end: 6 }]);
++  });
++});
+diff --git a/packages/timeline/src/rebase.ts b/packages/timeline/src/rebase.ts
+index ade709af8..56aee7060 100644
+--- a/packages/timeline/src/rebase.ts
++++ b/packages/timeline/src/rebase.ts
+@@ -13,7 +13,7 @@
+  *    (parallel threads), and refuse when the edits overlap,
+  *  - apply only some spots of a batch ("keep 5 of these 6 cuts").
+  */
+-export { makeTimeMap, playedAtJoin, removedJoins, replacedStretches, sameContent, unplayedRanges, type TimeMap } from "./timeMap.js";
++export { makeTimeMap, playedAtJoin, removedJoins, replacedStretches, sameContent, samePlacement, unplayedRanges, type TimeMap } from "./timeMap.js";
+ export { changedSpots, indexClipsAt, rangesOverlapWithin, transitionAt, type ChangedSpot } from "./changedSpots.js";
+ export { RebaseConflict, rebaseOp, replayOps } from "./replayOps.js";
+ export { assignSpots, canApproveSpots, independentClipSpots, independentCutSpots, planApply, type ApplyPlan } from "./spotAssign.js";
+diff --git a/packages/timeline/src/timeMap.ts b/packages/timeline/src/timeMap.ts
+index 2826862d2..080c18a33 100644
+--- a/packages/timeline/src/timeMap.ts
++++ b/packages/timeline/src/timeMap.ts
+@@ -113,6 +113,31 @@ export function sameTracks(a: Timeline, b: Timeline): boolean {
+   return sameJson(a.tracks, b.tracks);
+ }
+ 
++/**
++ * Every clip is where it was and plays the same footage the same way, on the same tracks, and the same sounds are
++ * heard (a picture keeps time with a sound of its recording that plays, `pictureSyncOffsets`). Only how things look or
++ * sound changed, so each time on one version is that time on the other: no source mapping is needed.
++ */
++export function samePlacement(a: Timeline, b: Timeline): boolean {
++  if (a.tracks.length !== b.tracks.length) return false;
++  for (let i = 0; i < a.tracks.length; i++) {
++    const x = a.tracks[i]!, y = b.tracks[i]!;
++    if (x.id !== y.id || x.kind !== y.kind || x.muted !== y.muted || x.clips.length !== y.clips.length) return false;
++    for (let j = 0; j < x.clips.length; j++) {
++      const c = x.clips[j]!, d = y.clips[j]!;
++      if (c.id !== d.id || c.kind !== d.kind || c.enabled !== d.enabled || c.timelineIn !== d.timelineIn) return false;
++      if (c.kind !== "media" || d.kind !== "media") {
++        if (c.kind !== "media" && d.kind !== "media" && c.timelineOut !== d.timelineOut) return false;
++        continue;
++      }
++      if (c.mediaId !== d.mediaId || c.sourceIn !== d.sourceIn || c.sourceOut !== d.sourceOut || c.speed !== d.speed
++        || !!c.reverse !== !!d.reverse || !!c.freezeFrame !== !!d.freezeFrame || (c.volume > 0) !== (d.volume > 0)
++        || !sameJson(c.speedKeyframes ?? [], d.speedKeyframes ?? [])) return false;
++    }
++  }
++  return true;
++}
++
+ export type TimeMap = (t: number, side?: "left" | "right") => number | null;
+ 
+ /**

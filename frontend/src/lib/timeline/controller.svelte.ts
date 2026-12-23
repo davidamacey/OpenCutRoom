@@ -48,15 +48,16 @@ import { historyStep, saveOps, type SaveResult, type TimelineEngine } from './sa
 import { snapPoints, snapToEdge } from './snap';
 import { MAX_SRT_BYTES, parseSrt } from './srt';
 import { mediaById, toPlayheadOps, type Edge, type EditContext } from './trim';
-import { lanes, zoomAround, type Lane } from './view';
+import { changedUnder, unmoved } from './unmoved';
+import { lanes, visibleWindow, zoomAround, type Lane } from './view';
 
 export type ControllerEngine = TimelineEngine & Pick<ScarletClient, 'timeline'>;
 
 /** A press that travels less than this is a click. */
 /** Pointer travel under which a press is a click, not a drag. */
 export const DRAG_SLOP_PX = 3;
-/** Drawn past both sides of the view, so a short scroll shows no blank clips. */
-const OVERSCAN_PX = 300;
+/** A zoom with no other step for this long has stopped: pictures and waveforms are fetched for it then. */
+const ZOOM_SETTLE_MS = 150;
 
 const TOOL_KEYS: Partial<Record<Command, Tool>> = {
   toolSelect: 'select',
@@ -87,6 +88,8 @@ const SWITCH_WORDS: Record<TrackSwitch, [string, string]> = {
 /** An edit shown and queued, not yet saved. */
 interface Pending {
   ops: TimelineOp[];
+  /** False on a video where the ops no longer mean what they did. */
+  holds?: (timeline: Timeline) => boolean;
 }
 
 interface Drag {
@@ -95,12 +98,22 @@ interface Drag {
   laneId: string;
   moved: boolean;
   result: DragResult;
+  /** The timeline `result` was aimed on. */
+  on: Timeline | null;
   /** Tracks made for the empty lanes passed over, so their ids hold still during the drag. */
   made: { laneId: string; track: Track }[];
 }
 
 export class TimelineController {
   pps = $state(50);
+  /** The zoom held for pictures and waveforms while a zoom gesture runs; null when they follow `pps`. */
+  #heldPps = $state<number | null>(null);
+  #zoomTimer: ReturnType<typeof setTimeout> | undefined;
+  /**
+   * The zoom pictures and waveforms are fetched at. During a zoom it stays where the zoom began and they are stretched
+   * to fit, so each step does not ask the engine for a new set that the next step throws away.
+   */
+  picturePps = $derived(this.#heldPps ?? this.pps);
   tool = $state<Tool>('select');
   snapping = $state(true);
   /** The playhead follows the mouse over the timeline. */
@@ -113,7 +126,8 @@ export class TimelineController {
   busy = $state(false);
   dragging = $state(false);
   snapLine = $state<number | null>(null);
-  selectedGap = $state.raw<(TimeRange & { trackId: string }) | null>(null);
+  /** The gap picked, and the timeline it was picked on. */
+  selectedGap = $state.raw<(TimeRange & { trackId: string; on: Timeline | null }) | null>(null);
   scrollLeft = $state(0);
   viewWidth = $state(800);
   /** The timeline as it will be once the drag in hand is let go. */
@@ -152,11 +166,11 @@ export class TimelineController {
   media = $derived.by(() => mediaById(this.session.project?.media ?? []));
   lanes: Lane[] = $derived(this.shown ? lanes(this.shown) : []);
   duration = $derived(this.shown ? timelineDuration(this.shown) : 0);
+  // Two numbers, so a scroll that leaves them as they were wakes nothing that reads `visible`.
+  #windowStart = $derived(visibleWindow(this.scrollLeft, this.viewWidth).start);
+  #windowEnd = $derived(visibleWindow(this.scrollLeft, this.viewWidth).end);
   /** The timeline times drawn. */
-  visible = $derived({
-    start: Math.max(0, (this.scrollLeft - OVERSCAN_PX) / this.pps),
-    end: (this.scrollLeft + this.viewWidth + OVERSCAN_PX) / this.pps,
-  });
+  visible = $derived({ start: this.#windowStart / this.pps, end: this.#windowEnd / this.pps });
 
   #context(timeline: Timeline): EditContext {
     return { timeline, media: this.media, fps: this.fps };
@@ -182,7 +196,7 @@ export class TimelineController {
 
   selectGap(trackId: string, gap: TimeRange): void {
     this.session.selectedClipIds = [];
-    this.selectedGap = { trackId, ...gap };
+    this.selectedGap = { trackId, ...gap, on: this.base };
   }
 
   clearSelection(): void {
@@ -382,10 +396,12 @@ export class TimelineController {
     const { base, selectedGap, session } = this;
     if (!base) return;
     if (selectedGap) {
-      const { start, end, trackId } = selectedGap;
+      const { start, end, trackId, on } = selectedGap;
       const close: TimelineOp = { op: 'rippleDelete', start, end, trackIds: [trackId] };
-      const saved = this.edit([close], 'Close a gap');
-      if (saved) this.selectedGap = null;
+      // Aimed on the timeline the gap was picked on: an edit refused since may have put its clip back.
+      const holds = unmoved(on, [close]);
+      const saved = this.edit([close], 'Close a gap', holds);
+      if (saved || holds?.(base) === false) this.selectedGap = null;
       await saved;
       return;
     }
@@ -397,6 +413,9 @@ export class TimelineController {
   /** Zoom about `x` pixels from the left of the view; the view follows `scrollLeft`. */
   zoom(factor: number, x = this.viewWidth / 2): void {
     const next = zoomAround(this.pps, factor, x, this.scrollLeft);
+    this.#heldPps ??= this.pps;
+    clearTimeout(this.#zoomTimer);
+    this.#zoomTimer = setTimeout(() => (this.#heldPps = null), ZOOM_SETTLE_MS);
     this.pps = next.pps;
     this.scrollLeft = next.scrollLeft;
   }
@@ -417,16 +436,23 @@ export class TimelineController {
 
   /**
    * Queue an edit made on the timeline shown (`base`, which holds every edit still on its way). Returns the save, or
-   * null when the ops are empty or do not apply, which is said here. `holds` is for ops that name times rather than
-   * clips: asked when their turn comes, false when those times no longer mean what they did, so nothing is saved.
+   * null when the ops are empty or do not apply, which is said here. `holds` is asked when their turn comes, false
+   * when the ops no longer mean what they did, so nothing is saved (asked at once too, of the timeline shown). Ops
+   * that name times get one by default: the video must still be laid out as `base` is now. A caller that aimed them
+   * on an earlier timeline, or can tell better, passes its own.
    */
   edit(
     ops: TimelineOp[],
     description: string,
-    holds?: (saved: Timeline) => boolean
+    holds = unmoved(this.base, ops)
   ): Promise<boolean> | null {
     const base = this.base;
     if (!base || !ops.length) return null;
+    // Aimed before a refusal and made after it.
+    if (holds && !holds(base)) {
+      toast.error(changedUnder(description));
+      return null;
+    }
     let result: Timeline;
     try {
       result = applyOps(base, ops);
@@ -434,7 +460,7 @@ export class TimelineController {
       toast.error(engineError(e, (id) => base.tracks.find((t) => t.id === id)?.name));
       return null;
     }
-    const entry: Pending = { ops };
+    const entry: Pending = { ops, holds };
     this.#pending = [...this.#pending, entry];
     this.#optimistic = result;
     const saved = this.#enqueue(entry, () => {
@@ -446,10 +472,7 @@ export class TimelineController {
         });
       // Made on the edits before it; when one of those was refused, check it still fits the video as saved.
       if (holds && !holds(head))
-        return Promise.resolve({
-          ok: false,
-          message: `${description}: not saved. The video changed under it; choose again.`,
-        });
+        return Promise.resolve({ ok: false, message: changedUnder(description) });
       try {
         applyOps(head, ops);
       } catch (e) {
@@ -481,6 +504,18 @@ export class TimelineController {
   }
 
   /**
+   * Run `write`, a change of the video made elsewhere (a decision on the Review tab), in its turn: after the edits
+   * before it, with those after it waiting. False when it threw, which is said here.
+   */
+  async inTurn(write: () => Promise<void>): Promise<boolean> {
+    const { ok } = await this.#enqueue(null, async () => {
+      await write();
+      return { ok: true };
+    });
+    return ok;
+  }
+
+  /**
    * Run `write` after every save queued before it (as Scarlet's web app chains its saves: apps/web/src/lib/
    * pendingSaves.ts). Each runs on the video as the one before it left it, reads the result back and is its own undo
    * step. A refusal is said, never dropped.
@@ -496,7 +531,10 @@ export class TimelineController {
         result = { ok: false, message: engineError(e) };
       }
       if (!result.ok) toast.error(result.message);
-      await this.session.refresh();
+      // A save that names its version waits for it to be read (usually by the read its own event started); any
+      // other outcome reads the workspace again to show what is saved.
+      if (result.ok && result.version) await this.session.catchUp(result.version);
+      else await this.session.refresh();
       if (entry) this.#pending = this.#pending.filter((p) => p !== entry);
       this.#optimistic = this.#replay();
       return result;
@@ -517,8 +555,10 @@ export class TimelineController {
   #replay(): Timeline | null {
     const head = this.#current();
     if (!head || !this.#pending.length) return null;
-    return this.#pending.reduce((tl, { ops }) => {
+    return this.#pending.reduce((tl, { ops, holds }) => {
       try {
+        // One already doomed is not shown, so the next edit is not aimed at it.
+        if (holds && !holds(tl)) return tl;
         return applyOps(tl, ops);
       } catch {
         return tl;
@@ -549,6 +589,7 @@ export class TimelineController {
       laneId,
       moved: false,
       result: { ops: [], snapLine: null, label: '' },
+      on: null,
       made: [],
     };
     this.dragging = true;
@@ -593,6 +634,7 @@ export class TimelineController {
       { delta: (x - drag.x) / this.pps, target: this.#target(drag, laneId) },
       snapping
     );
+    drag.on = base;
     this.snapLine = drag.result.snapLine;
     this.preview = this.#previewOf(base, drag.result.ops);
   }
@@ -612,7 +654,10 @@ export class TimelineController {
     // Every pointer release on the page comes here; with no drag, a save's preview must stay.
     if (!drag) return;
     this.cancelDrag();
-    if (drag.moved) await this.commit(drag.result.ops, drag.result.label);
+    if (!drag.moved) return;
+    const { ops, label } = drag.result;
+    // A save refused while the pointer rested has changed the video since the drag was aimed.
+    await this.edit(ops, label, unmoved(drag.on, ops));
   }
 
   cancelDrag(): void {

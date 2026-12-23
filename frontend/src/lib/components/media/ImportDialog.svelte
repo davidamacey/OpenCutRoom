@@ -2,6 +2,7 @@
   Add footage: pick files that are already on the server (imported where they lie), or upload from this computer.
 -->
 <script lang="ts">
+  import { errorMessage } from '#lib/api/http.js';
   import { untrack } from 'svelte';
   import Modal from '#lib/components/Modal.svelte';
   import ErrorState from '#lib/components/ui/ErrorState.svelte';
@@ -36,7 +37,7 @@
     } catch (e) {
       if (request !== asked) return;
       if (!after) entries = [];
-      error = e instanceof Error ? e.message : String(e);
+      error = errorMessage(e);
     } finally {
       if (request === asked) loading = false;
     }

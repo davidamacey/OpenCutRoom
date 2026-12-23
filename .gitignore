@@ -17,6 +17,7 @@ engine/.home/
 .env
 .env.*
 !.env.example
+/secrets/
 data/
 /media/
 /backups/

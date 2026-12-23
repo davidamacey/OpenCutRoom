@@ -3,6 +3,7 @@
   fill a gap. The models, sizes and lengths come from `GET /api/gen/models`.
 -->
 <script lang="ts">
+  import { errorMessage } from '#lib/api/http.js';
   import { onMount, untrack } from 'svelte';
   import { timelineDuration } from '@scarlet/timeline';
   import CutFrame from './CutFrame.svelte';
@@ -76,7 +77,7 @@
     try {
       answer = await genModels();
     } catch (e) {
-      loadError = e instanceof Error ? e.message : String(e);
+      loadError = errorMessage(e);
     }
   }
 

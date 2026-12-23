@@ -152,7 +152,10 @@ pub const SECRET_VARS: [&str; 8] = [
 ];
 
 /// A secret file's content, trimmed. The file must be a small regular file.
-fn read_secret_file(path: &Path) -> std::io::Result<String> {
+///
+/// # Errors
+/// When it is not, or cannot be read. The error never holds the content.
+pub fn read_secret_file(path: &Path) -> std::io::Result<String> {
     let meta = std::fs::metadata(path)?;
     if !meta.is_file() || meta.len() > MAX_SECRET_FILE {
         return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "not a small regular file"));

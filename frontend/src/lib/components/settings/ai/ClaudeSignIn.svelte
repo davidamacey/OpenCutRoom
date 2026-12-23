@@ -5,7 +5,7 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
   import Icon from '#lib/components/ui/Icon.svelte';
-  import { errorText } from '../api.js';
+  import { errorMessage } from '#lib/api/http.js';
   import { aiApi, type AssistantView, type LoginAction } from './api.js';
   import { safeLink, shouldPoll } from './login.js';
 
@@ -47,7 +47,7 @@
         if (gone) return;
         onchange(next);
       } catch (err) {
-        error = errorText(err);
+        error = errorMessage(err);
       }
       schedule();
     }, POLL_MS);
@@ -67,7 +67,7 @@
       polls = 0;
       schedule();
     } catch (err) {
-      error = errorText(err);
+      error = errorMessage(err);
     } finally {
       busy = false;
     }

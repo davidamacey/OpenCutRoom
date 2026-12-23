@@ -1,9 +1,9 @@
 <!--
-  Speed, reverse, freeze and speed ramps. Linked sound that is selected too changes with the clip, and later clips on
-  those tracks move to fit.
+  Speed, reverse, freeze and speed ramps. Speed, reverse and freeze change every clip selected, a ramp the clip edited
+  and its selected linked sound; later clips on those tracks move to fit.
 -->
 <script lang="ts">
-  import { speedAt } from '@scarlet/timeline';
+  import { speedAt, type Timeline } from '@scarlet/timeline';
   import type { Inspector } from '#lib/inspector/inspector.svelte.js';
   import { RANGES } from '#lib/inspector/numbers.js';
   import type { Placed } from '#lib/inspector/targets.js';
@@ -11,6 +11,7 @@
     flatSpeed,
     frozen,
     rampKey,
+    retimeIds,
     retimeOps,
     reversed,
     type Retime,
@@ -26,11 +27,17 @@
   const clip = $derived(placed.clip);
   const time = $derived(inspector.localTime(clip.id));
 
-  const retime = (change: Retime, description: string) =>
+  /** Speed, reverse and freeze change every clip selected; a ramp's keys are times within the clip edited. */
+  const all = (t: Timeline, selected: readonly string[]) =>
+    retimeIds(t, clip.id, selected, inspector.timeline.media);
+
+  const retime = (change: Retime, description: string, ids = all) =>
     void inspector.apply(
-      (t) => retimeOps(t, selectedGroup(clip.id, t, inspector.session.selectedClipIds), change),
+      (t) => retimeOps(t, ids(t, inspector.session.selectedClipIds), change),
       description
     );
+  const ramp = (change: Retime, description: string) =>
+    retime(change, description, (t, selected) => selectedGroup(clip.id, t, selected));
 </script>
 
 <Group title="Speed">
@@ -59,12 +66,12 @@
       range={RANGES.speed}
       slider={false}
       value={speedAt(clip, time)}
-      onchange={(v) => retime(rampKey(time, v), 'Ramp the speed')}
+      onchange={(v) => ramp(rampKey(time, v), 'Ramp the speed')}
     />
     <button
       type="button"
       class="btn-sm self-start"
-      onclick={() => retime(rampKey(time, speedAt(clip, time) || 1), 'Add a speed key')}
+      onclick={() => ramp(rampKey(time, speedAt(clip, time) || 1), 'Add a speed key')}
     >
       Add a speed key here
     </button>
@@ -72,7 +79,12 @@
   <KeyList
     label="Speed keys"
     keys={(clip.speedKeyframes ?? []).map((k) => ({ time: k.time, text: `${k.speed} times` }))}
-    onremove={(at) => retime(rampKey(at, null), 'Remove a speed key')}
+    onremove={(at) => ramp(rampKey(at, null), 'Remove a speed key')}
   />
-  <p class="text-meta text-fg-2">Later clips on the same tracks move to fit the new length.</p>
+  <p class="text-meta text-fg-2">
+    {#if inspector.selected.length > 1}
+      Speed, reverse and freeze change all the clips selected; ramps change the clip edited.
+    {/if}
+    Later clips on the same tracks move to fit the new length.
+  </p>
 </Group>

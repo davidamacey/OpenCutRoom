@@ -33,6 +33,48 @@ beforeEach(() => {
 });
 
 describe('EditorSession', () => {
+  describe('catchUp', () => {
+    const answer = (version: string) =>
+      ({ project: { id: 'p' }, timeline: { version, tracks: [] } }) as never;
+
+    it('reads nothing when the version is already shown', async () => {
+      workspace.mockResolvedValue(answer('v2'));
+      const session = new EditorSession('p');
+      await session.refresh();
+      await session.catchUp('v2');
+      expect(workspace).toHaveBeenCalledTimes(1);
+    });
+
+    it('waits for a read already under way that brings the version, and reads no more', async () => {
+      workspace.mockResolvedValue(answer('v2'));
+      const session = new EditorSession('p');
+      // An event's read, started after the engine saved.
+      void session.refresh();
+      await session.catchUp('v2');
+      expect(session.timeline?.version).toBe('v2');
+      expect(workspace).toHaveBeenCalledTimes(1);
+    });
+
+    it('reads again when the read under way was older than the save', async () => {
+      workspace.mockResolvedValueOnce(answer('v1')).mockResolvedValue(answer('v2'));
+      const session = new EditorSession('p');
+      void session.refresh();
+      await session.catchUp('v2');
+      expect(session.timeline?.version).toBe('v2');
+      expect(workspace).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  it('keeps the timeline and project as read, not wrapped in a deep state proxy', async () => {
+    const timeline = { version: 'v1', tracks: [{ id: 't', clips: [{ id: 'c' }] }] };
+    const project = { id: 'p', media: [] };
+    workspace.mockResolvedValue({ project, timeline } as never);
+    const session = new EditorSession('p');
+    await session.refresh();
+    expect(session.timeline).toBe(timeline);
+    expect(session.project).toBe(project);
+  });
+
   it.each(['project.updated', 'media.removed', 'project.subscribed'])(
     'reads the workspace again on %s of its own project only',
     async (type) => {

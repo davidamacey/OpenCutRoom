@@ -35,6 +35,11 @@ for package in frontend cutroom-mcp docs-site; do
         "$(jq -r '.packages[""].version' "$ROOT/$package/package-lock.json")"
 done
 
+# The API contract carries the server crate's version; the server's test compares these files with the code.
+for contract in crates/cutroom-server/openapi.json frontend/openapi.json; do
+    check "$contract" "$version" "$(jq -r .info.version "$ROOT/$contract")"
+done
+
 for manifest in "$ROOT"/crates/*/Cargo.toml; do
     crate="$(sed -n 's/^name = "\(.*\)"$/\1/p' "$manifest" | head -n1)"
     check "Cargo.lock: $crate" "$version" "$(locked_version Cargo.lock "$crate")"

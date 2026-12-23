@@ -75,6 +75,8 @@ pub struct AppState {
     pub api_token: Secret,
     /// This server's own loopback address, for `cutroom-mcp` (`http://127.0.0.1:<port>`).
     pub api_url: String,
+    /// The home gate, when this is the web build behind one.
+    pub gate: Option<Arc<crate::auth::Gate>>,
     /// One login attempt at a time, so the failure delay also limits guessing.
     pub login_gate: Arc<tokio::sync::Semaphore>,
     /// Open proxied `WebSockets` (at most `proxy::WS_MAX`).

@@ -44,7 +44,7 @@ function fakeEngine(first: Timeline) {
         if (body.fromVersion !== head.version) throw new Error('made on an old version');
         const changeId = `c${versions.length + 1}`;
         add({ parent: head.version, changeId, timeline: applyOps(head.timeline, body.ops) });
-        return { change: { id: changeId } };
+        return { change: { id: changeId, toVersion: head.version } };
       }
     ),
     versions: vi.fn(async () => ({ versions: versions.map(({ timeline: _, ...v }) => v) })),
@@ -86,10 +86,14 @@ function setup() {
     timeline: start as Timeline | null,
     playhead: 0,
     selectedClipIds: [] as string[],
-    range: null,
+    range: null as { start: number; end: number } | null,
     refresh: vi.fn(async () => {
       session.timeline = fake.head().timeline;
       session.project = { ...session.project, head: fake.head().version } as Project;
+    }),
+    // As the session does: read only when the version is not shown yet.
+    catchUp: vi.fn(async (version: string) => {
+      if (session.timeline?.version !== version) await session.refresh();
     }),
     seek: vi.fn(),
     sourceMediaId: null,
@@ -212,5 +216,170 @@ describe('edits made while a save runs', () => {
     expect(ctx.sent().map((s) => s.what)).toEqual(['Split clips', 'Mute a1']);
     expect(ctx.session.timeline!.tracks[1].muted).toBe(true);
     expect(ctx.controller.shown).toEqual(ctx.session.timeline);
+  });
+});
+
+/** The message of an edit that was not saved because the video it was made on is not the one there is. */
+const changedUnder = (what: string) =>
+  `${what}: not saved. The video changed under it; choose again.`;
+
+/** An edit that moves everything a second earlier, shown at once, which the engine then refuses. */
+function refusedCut({ controller, session, fake }: ReturnType<typeof setup>): Promise<unknown> {
+  fake.engine.proposeChangeSummary.mockRejectedValueOnce(new Error('refused'));
+  fake.hold();
+  session.range = { start: 0, end: 1 };
+  return controller.run('rippleDelete');
+}
+
+/** Each names timeline times, and would still apply, to the wrong stretch, on the video the refused cut left alone. */
+const TIMED: [string, (ctx: ReturnType<typeof setup>) => Promise<unknown>][] = [
+  [
+    'Ripple delete',
+    ({ controller, session }) => {
+      session.range = { start: 5, end: 6 };
+      return controller.run('rippleDelete');
+    },
+  ],
+  [
+    'Split clips',
+    ({ controller, session }) => {
+      session.selectedClipIds = ['b'];
+      session.playhead = 6;
+      return controller.run('blade');
+    },
+  ],
+  [
+    'Trim the end to the playhead',
+    ({ controller, session }) => {
+      session.selectedClipIds = ['b'];
+      session.playhead = 8;
+      return controller.run('trimTail');
+    },
+  ],
+  [
+    'Add a marker',
+    ({ controller, session }) => {
+      session.playhead = 6;
+      return controller.addMarker('note', 'here');
+    },
+  ],
+  [
+    'Move a clip',
+    ({ controller }) => {
+      controller.startDrag('b', 'body', 0, 'v1', { alone: true });
+      controller.moveDrag(1000, 'v1');
+      return controller.endDrag();
+    },
+  ],
+];
+
+describe('edits that name times, queued behind one that is refused', () => {
+  it.each(TIMED)('%s is not saved, and says why', async (what, edit) => {
+    const ctx = setup();
+    const cut = refusedCut(ctx);
+    const next = edit(ctx);
+    ctx.fake.release();
+    await Promise.all([cut, next]);
+
+    expect(ctx.sent().map((s) => s.what)).toEqual(['Ripple delete']);
+    expect(toast.error).toHaveBeenCalledWith(changedUnder(what));
+    expect(ctx.session.timeline).toEqual(start);
+    expect(ctx.controller.shown).toEqual(start);
+  });
+
+  it('does not close a gap over the clip a refused delete left in place', async () => {
+    const ctx = setup();
+    ctx.fake.engine.proposeChangeSummary.mockRejectedValueOnce(new Error('refused'));
+    ctx.fake.hold();
+    ctx.session.selectedClipIds = ['a'];
+    const lifted = ctx.controller.run('lift');
+    ctx.controller.selectGap('v1', { start: 0, end: 4 });
+    const closed = ctx.controller.run('lift');
+    ctx.fake.release();
+    await Promise.all([lifted, closed]);
+
+    expect(ctx.sent().map((s) => s.what)).toEqual(['Delete clips']);
+    expect(toast.error).toHaveBeenCalledWith(changedUnder('Close a gap'));
+    expect(clipsOf(ctx.session.timeline, 'v1')).toEqual(clipsOf(start, 'v1'));
+  });
+
+  it('does not close a selected gap that the refusal filled again', async () => {
+    const ctx = setup();
+    ctx.fake.engine.proposeChangeSummary.mockRejectedValueOnce(new Error('refused'));
+    ctx.fake.hold();
+    ctx.session.selectedClipIds = ['a'];
+    const lifted = ctx.controller.run('lift');
+    ctx.controller.selectGap('v1', { start: 0, end: 4 });
+    ctx.fake.release();
+    await lifted;
+    await ctx.controller.run('lift');
+
+    expect(ctx.sent().map((s) => s.what)).toEqual(['Delete clips']);
+    expect(toast.error).toHaveBeenCalledWith(changedUnder('Close a gap'));
+    expect(ctx.controller.selectedGap).toBeNull();
+    expect(clipsOf(ctx.session.timeline, 'v1')).toEqual(clipsOf(start, 'v1'));
+  });
+
+  it('does not save a drag that was aimed before the refusal and let go after it', async () => {
+    const ctx = setup();
+    const cut = refusedCut(ctx);
+    ctx.controller.startDrag('b', 'body', 0, 'v1', { alone: true });
+    ctx.controller.moveDrag(1000, 'v1');
+    ctx.fake.release();
+    await cut;
+    await ctx.controller.endDrag();
+
+    expect(ctx.sent().map((s) => s.what)).toEqual(['Ripple delete']);
+    expect(toast.error).toHaveBeenCalledWith(changedUnder('Move a clip'));
+    expect(ctx.session.timeline).toEqual(start);
+  });
+
+  it('stops showing the doomed edit as soon as the refusal is known', async () => {
+    const ctx = setup();
+    const save = ctx.fake.engine.proposeChangeSummary.getMockImplementation()!;
+    let finish = () => {};
+    const slow = new Promise<void>((resolve) => (finish = resolve));
+    ctx.fake.engine.proposeChangeSummary
+      .mockRejectedValueOnce(new Error('refused'))
+      .mockImplementationOnce(async (...args) => {
+        await slow;
+        return save(...args);
+      });
+    ctx.session.range = { start: 0, end: 1 };
+    const cut = ctx.controller.run('rippleDelete');
+    const mute = ctx.controller.toggleTrack(start.tracks[1], 'muted');
+    ctx.session.range = { start: 5, end: 6 };
+    const second = ctx.controller.run('rippleDelete');
+    await vi.waitFor(() => expect(ctx.sent()).toHaveLength(2));
+
+    expect(clipsOf(ctx.controller.shown, 'v1')).toEqual(clipsOf(start, 'v1'));
+    finish();
+    await Promise.all([cut, mute, second]);
+  });
+
+  it('still saves an edit that names only clips', async () => {
+    const ctx = setup();
+    const cut = refusedCut(ctx);
+    ctx.session.selectedClipIds = ['b'];
+    const lifted = ctx.controller.run('lift');
+    ctx.fake.release();
+    await Promise.all([cut, lifted]);
+
+    expect(ctx.sent().map((s) => s.what)).toEqual(['Ripple delete', 'Delete clips']);
+    expect(clipsOf(ctx.session.timeline, 'v1')).toEqual([[0, 4]]);
+  });
+
+  it('saves a timed edit after a cut through a clip, whose far half the engine names its own way', async () => {
+    const ctx = setup();
+    ctx.fake.hold();
+    ctx.session.range = { start: 5, end: 6 };
+    const cut = ctx.controller.run('rippleDelete');
+    ctx.session.range = { start: 1, end: 2 };
+    const second = ctx.controller.run('rippleDelete');
+    ctx.fake.release();
+    await Promise.all([cut, second]);
+
+    expect(ctx.sent()).toHaveLength(2);
+    expect(toast.error).not.toHaveBeenCalled();
   });
 });

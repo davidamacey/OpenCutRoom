@@ -7,11 +7,14 @@
 **/node_modules
 **/.env*
 !.env.example
+secrets
 target
 data
 docs
 docs-site
 tests
+# Tests never reach a build stage, so a test-only change also leaves the image's cached layers alone.
+**/*.test.ts
 test-results
 playwright-report
 apps/desktop

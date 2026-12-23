@@ -36,7 +36,7 @@ version="$(cat "$ROOT/VERSION")"
 # Nothing of the developer's own settings reaches the runs.
 unset COMPOSE_FILE COMPOSE_PROJECT_NAME CUTROOM_PASSWORD CUTROOM_PASSWORD_FILE CUTROOM_DATA_DIR CUTROOM_MEDIA_DIR \
     CUTROOM_SUITE_NETWORK CUTROOM_GPU NO_GPU DOCKER_NETWORKS MIN_FREE_GB DOCKER_IMAGES DOCKER_PULL_FAIL VERSION \
-    OPENCUTROOM_DIR OPENCUTROOM_RAW_BASE
+    OPENCUTROOM_DIR OPENCUTROOM_RAW_BASE CUTROOM_PORT CUTROOM_BIND_ADDR
 
 # setup [VAR=VALUE...] -- [OPTIONS...]: a run with --yes; sets $status and $output (stdout and stderr).
 setup() {
@@ -90,6 +90,11 @@ setup NO_GPU=1 CUTROOM_DATA_DIR="$tmp/appdata" CUTROOM_MEDIA_DIR="$tmp/footage" 
 check "the data folder from the environment" "$tmp/appdata" "$(get_env_value CUTROOM_DATA_DIR "$env_file")"
 check "and it is made" 700 "$(stat -c %a "$tmp/appdata")"
 check "an optional setting from the environment" 0.0.0.0 "$(get_env_value CUTROOM_BIND_ADDR "$env_file")"
+rm -f "$env_file"
+setup NO_GPU=1 CUTROOM_PORT=6001 -- --env-only
+check "the host port from the environment" 6001 "$(get_env_value CUTROOM_PORT "$env_file")"
+rm -f "$env_file"
+setup NO_GPU=1 CUTROOM_PASSWORD_FILE=/data/secrets/password -- --env-only
 check "no password is generated beside a password file" "" "$(get_env_value CUTROOM_PASSWORD "$env_file")"
 rm -f "$env_file"
 setup NO_GPU=1 CUTROOM_PASSWORD=given-password-123 -- --env-only

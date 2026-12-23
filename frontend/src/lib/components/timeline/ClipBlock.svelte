@@ -52,6 +52,7 @@
           ),
         ].filter(onClip)
   );
+  const stretch = $derived(controller.pps / controller.picturePps);
   const speed = $derived(clip.kind === 'media' && clip.speed !== 1 ? `${clip.speed}x` : null);
   const tone = $derived(
     kind === 'audio'
@@ -135,25 +136,31 @@
   }}
 >
   {#if clip.kind === 'media'}
-    {#if kind === 'video' && asset && asset.kind !== 'audio'}
-      <Filmstrip
-        {clip}
-        pps={controller.pps}
-        from={controller.visible.start}
-        to={controller.visible.end}
-        {frameUrl}
-      />
-    {/if}
-    {#if asset?.hasAudio && clip.volume > 0}
-      <Waveform
-        {clip}
-        duration={asset.duration}
-        pps={controller.pps}
-        from={controller.visible.start}
-        to={controller.visible.end}
-        loader={waveforms}
-      />
-    {/if}
+    <!-- Drawn at the zoom they were fetched at and stretched to the zoom shown while a zoom gesture runs. -->
+    <span
+      class="pointer-events-none absolute inset-0 origin-left"
+      style:transform={stretch === 1 ? undefined : `scaleX(${stretch})`}
+    >
+      {#if kind === 'video' && asset && asset.kind !== 'audio'}
+        <Filmstrip
+          {clip}
+          pps={controller.picturePps}
+          from={controller.visible.start}
+          to={controller.visible.end}
+          {frameUrl}
+        />
+      {/if}
+      {#if asset?.hasAudio && clip.volume > 0}
+        <Waveform
+          {clip}
+          duration={asset.duration}
+          pps={controller.picturePps}
+          from={controller.visible.start}
+          to={controller.visible.end}
+          loader={waveforms}
+        />
+      {/if}
+    </span>
   {/if}
   <span class="relative mx-2 flex items-center gap-1 truncate text-caption text-fg-1">
     {#if clip.link}<span title="Linked: edits take the other side along">

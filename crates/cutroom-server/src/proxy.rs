@@ -20,6 +20,7 @@ use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite::{self, protocol::CloseFrame};
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 
+use crate::auth::GATE_HEADERS;
 use crate::error::ApiError;
 use crate::import_guard;
 use crate::state::AppState;
@@ -38,9 +39,12 @@ fn engine_target(ready: &EngineReady, uri: &Uri) -> String {
     format!("{}{rest}", ready.base_url())
 }
 
-/// Builds the headers sent to the engine: the browser's, minus credentials and `Origin`, plus the editor token.
+/// Builds the headers sent to the engine: the browser's, minus credentials, `Origin` and the gate's, plus the editor
+/// token.
 fn engine_headers(ready: &EngineReady, from: &axum::http::HeaderMap) -> Option<axum::http::HeaderMap> {
-    let mut headers = forward::request_headers(from, &[header::COOKIE, header::ORIGIN, header::AUTHORIZATION]);
+    let mut drop = vec![header::COOKIE, header::ORIGIN, header::AUTHORIZATION];
+    drop.extend(GATE_HEADERS);
+    let mut headers = forward::request_headers(from, &drop);
     let bearer = HeaderValue::from_str(&format!("Bearer {}", ready.editor_token.expose())).ok()?;
     headers.insert(header::AUTHORIZATION, bearer);
     Some(headers)
@@ -223,7 +227,14 @@ mod tests {
         from.insert(header::AUTHORIZATION, HeaderValue::from_static("Bearer forged"));
         from.insert(header::RANGE, HeaderValue::from_static("bytes=0-99"));
         from.insert(header::HOST, HeaderValue::from_static("box:5673"));
+        let identity = ["x-gate-secret", "remote-user", "remote-email", "remote-name", "remote-groups"];
+        for name in identity {
+            from.insert(name, HeaderValue::from_static("forged"));
+        }
         let headers = engine_headers(&ready(), &from).unwrap();
+        for name in identity {
+            assert!(headers.get(name).is_none(), "{name}");
+        }
         assert_eq!(headers.get(header::AUTHORIZATION).unwrap(), "Bearer editor-tok");
         assert!(headers.get(header::COOKIE).is_none());
         assert!(headers.get(header::ORIGIN).is_none());

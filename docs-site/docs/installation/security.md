@@ -15,11 +15,38 @@ Whoever signs in can read the media folder, change and delete projects, run an a
 
 - `./setup-opencutroom.sh` generates a long random password and keeps `.env` and the data folder readable only by their owner.
 - The session is an `HttpOnly`, `SameSite=Strict` cookie, and a wrong password costs a delay.
-- Requests from another origin are refused.
+- Requests from another origin are refused. So are requests to `/api` and `/engine` that the browser says another page made (`Sec-Fetch-Site` other than `same-origin` or `none`), another app on the same host or a sibling domain included. Browsers send that header over HTTPS and on `localhost`.
 - The editing engine listens on loopback only; its token is added by the server and never reaches the browser.
 - Suite and model keys stay on the server and are never sent back to the page.
 - The container runs as user 1000 with all capabilities dropped except `SYS_CHROOT`, `no-new-privileges`, a seccomp profile and a read-only root file system; footage is mounted read-only.
 - The [Open WebUI tools](../integrations/open-webui.md) use their own keys, stored only as hashes.
+
+## Behind the home gate
+
+A home gate is a reverse proxy on your own network that signs each person in once and then passes them through to your apps. `docker-compose.gate.yml` lets OpenCutRoom accept that sign-in, so it does not ask for the password again. It is off unless you add the file.
+
+A request is signed in when it carries both:
+
+- `X-Gate-Secret` with the secret this app and the gate share, and
+- `Remote-User` with the person's name.
+
+The gate sets both on every request and replaces any copy a browser sent. No cookie is made for such a request, and no header gives anyone more rights: OpenCutRoom has no accounts or roles. Without the right secret the headers are ignored and the password is asked as usual; a `Remote-User` without it is logged once per peer each hour. None of these headers reaches the editing engine.
+
+The gate's own cookie goes along with some requests that other pages make, so the other-page refusal above matters most here.
+
+To set it up:
+
+1. Put the gate's secret for this app in a file of 32 or more printable ASCII characters without spaces, mode 600, owned by user 1000. `secrets/` in the checkout is git-ignored.
+2. In `.env`, add `docker-compose.gate.yml` at the end of `COMPOSE_FILE` and set `CUTROOM_GATE_SECRET_HOST_FILE` to that file and `CUTROOM_PUBLIC_URL` to `https://cutroom.home.<domain>`.
+3. Point the gate at `opencutroom-app:5673` on the network `homelab_gate`, then run `./opencutroom.sh start`.
+
+The app does not start if the secret file is missing, unreadable, too short or holds other characters, or if `CUTROOM_PASSWORD` is not set. It warns at start if other users can read the file.
+
+Anyone the gate lets through gets everything a password holder gets, so limit this app in the gate to the people you would give the password to. **Sign out** here does not end the gate's sign-in: sign out at the gate.
+
+### The way back in
+
+The host port (`CUTROOM_PORT`, 5673 unless set) answers `127.0.0.1` only, where the password still works. If the gate is down, open `http://127.0.0.1:5673` on that computer, or forward the port over SSH (`ssh -L 5673:127.0.0.1:5673 <server>`). To go back without the gate, remove `docker-compose.gate.yml` from `COMPOSE_FILE`, set `CUTROOM_BIND_ADDR` as you had it, and start again.
 
 ## Data that can leave your machine
 

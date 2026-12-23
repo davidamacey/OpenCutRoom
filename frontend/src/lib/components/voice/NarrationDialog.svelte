@@ -3,6 +3,7 @@
   playhead. The server proposes it as a change to review.
 -->
 <script lang="ts">
+  import { errorMessage } from '#lib/api/http.js';
   import { onDestroy, onMount } from 'svelte';
   import { editorSession, type EditorSession } from '#lib/editor/session.svelte.js';
   import {
@@ -44,7 +45,7 @@
       voices = await listVoices();
       if (voices.length) chosen = voiceKey(voices[0]);
     } catch (e) {
-      loadError = e instanceof Error ? e.message : String(e);
+      loadError = errorMessage(e);
     }
   }
 

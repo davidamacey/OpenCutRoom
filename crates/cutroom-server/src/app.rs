@@ -14,14 +14,13 @@ use axum::http::header;
 use axum::middleware;
 use axum::response::IntoResponse;
 use axum::routing::{any, get};
-use tower_http::services::{ServeDir, ServeFile};
 use tower_http::trace::TraceLayer;
 use utoipa::OpenApi;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 use crate::state::AppState;
-use crate::{api, auth, licenses, proxy, security, trace};
+use crate::{api, auth, delivery, licenses, proxy, security, trace};
 
 #[derive(OpenApi)]
 #[openapi(
@@ -99,9 +98,7 @@ pub fn build(state: AppState) -> Router {
         .route("/engine/ws/{*rest}", get(proxy::engine_ws))
         .route("/engine/{*rest}", any(proxy::engine_http))
         .route_layer(session.clone());
-    let index = state.config.static_dir.join("index.html");
     let policy = security::policy(&state.config.static_dir);
-    let page = ServeDir::new(&state.config.static_dir).fallback(ServeFile::new(index));
     Router::new()
         .merge(public)
         .merge(api.route_layer(session))
@@ -111,10 +108,13 @@ pub fn build(state: AppState) -> Router {
             "/openapi.json",
             get(move || async move { ([(header::CONTENT_TYPE, "application/json")], (*doc).clone()).into_response() }),
         )
-        .fallback_service(page)
+        .nest_service(delivery::IMMUTABLE_DIR, delivery::immutable_files(&state.config.static_dir))
+        .fallback_service(delivery::page_files(&state.config.static_dir))
         .layer(middleware::from_fn(move |request, next| security::csp(policy.clone(), request, next)))
         .layer(middleware::from_fn_with_state(state.clone(), auth::desktop_access))
+        .layer(middleware::from_fn_with_state(state.clone(), auth::admit_gate))
         .layer(middleware::from_fn(auth::refuse_foreign_origin))
+        .layer(delivery::compression())
         .layer(TraceLayer::new_for_http().make_span_with(trace::request_span::<axum::body::Body>))
         .with_state(state)
 }

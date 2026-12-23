@@ -19,8 +19,11 @@ export interface TimeRange {
 
 export class EditorSession {
   readonly projectId: string;
-  project = $state<Project | null>(null);
-  timeline = $state<Timeline | null>(null);
+  // Raw: each read replaces them whole and nothing changes them in place. A deep proxy would make every property of
+  // every clip its own signal on first read, for each panel that walks the timeline.
+  // https://svelte.dev/docs/svelte/$state#$state.raw
+  project = $state.raw<Project | null>(null);
+  timeline = $state.raw<Timeline | null>(null);
   /** The engine confirmed frame-aligned playback windows. */
   playbackWindows = $state(false);
   error = $state<string | null>(null);
@@ -60,8 +63,30 @@ export class EditorSession {
     };
   }
 
+  /** The read under way, if any. */
+  #reading: Promise<void> | null = null;
+
   /** Read the workspace again. Calls made while a read runs share one follow-up read. */
-  readonly refresh = coalesce(async () => {
+  readonly refresh = coalesce(() => {
+    const read = this.#read().finally(() => {
+      if (this.#reading === read) this.#reading = null;
+    });
+    this.#reading = read;
+    return read;
+  });
+
+  /**
+   * Show `version`, which a save just made. The engine announces every save, and the read that announcement starts
+   * usually lands before the save's own answer: that read is waited for instead of starting a second one of the whole
+   * workspace. Read again only when it still is not there.
+   */
+  async catchUp(version: string): Promise<void> {
+    if (this.timeline?.version === version) return;
+    await this.#reading;
+    if (this.timeline?.version !== version) await this.refresh();
+  }
+
+  async #read(): Promise<void> {
     try {
       const workspace = await engine.workspace(this.projectId);
       this.project = workspace.project as Project;
@@ -71,7 +96,7 @@ export class EditorSession {
     } catch (e) {
       this.error = engineError(e);
     }
-  });
+  }
 
   /** The player registers how to seek; everyone else calls `seek`. */
   onSeek(handler: (time: number) => void): () => void {

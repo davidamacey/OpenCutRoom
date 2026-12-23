@@ -262,16 +262,17 @@ repos:
         entry: bash -c 'for t in tests/shell/test_*.sh; do "$t" > /dev/null || { "$t" | grep FAIL; exit 1; }; done'
         language: system
         pass_filenames: false
-        files: ^(opencutroom\.sh|setup-opencutroom\.sh|scripts/common\.sh|tests/shell/.*\.sh|\.env\.example)$
+        # Also what those tests read: the release number, the documented installer URLs and the compose files.
+        files: ^(opencutroom\.sh|setup-opencutroom\.sh|scripts/common\.sh|scripts/test/fresh_install\.sh|tests/shell/.*\.sh|\.env\.example|VERSION|README\.md|docs-site/docs/.*|docker-compose[^/]*\.yml|\.pre-commit-config\.yaml)$
       # One release number in every manifest and lock file; the image is built, checked and pushed as intended.
       - id: release-scripts-test
-        name: VERSION agrees everywhere, scripts/build-push.sh and the image contents check (fake docker)
+        name: VERSION agrees everywhere and is bumped whole, scripts/build-push.sh and the image contents check (fake docker)
         entry: >-
-          bash -c 'for t in tests/shell/test_version.sh tests/shell/test_build_push.sh; do
+          bash -c 'for t in tests/shell/test_version.sh tests/shell/test_build_push.sh tests/shell/test_bump_version.sh; do
           "$t" > /dev/null || { "$t" | grep FAIL; exit 1; }; done'
         language: system
         pass_filenames: false
-        files: ^(VERSION|(crates/[^/]+/|apps/desktop/src-tauri/)?Cargo\.(toml|lock)|(frontend|cutroom-mcp|docs-site)/package(-lock)?\.json|scripts/(common|build-push)\.sh|scripts/release/[^/]*|tests/shell/(lib|test_version|test_build_push)\.sh)$
+        files: ^(VERSION|(crates/[^/]+/|apps/desktop/src-tauri/)?Cargo\.(toml|lock)|(frontend|cutroom-mcp|docs-site)/package(-lock)?\.json|(frontend|crates/cutroom-server)/openapi\.json|scripts/(common|build-push)\.sh|scripts/release/[^/]*|tests/shell/(lib|test_version|test_build_push|test_bump_version)\.sh)$
       # Every overlay resolves on top of the main file. Placeholder values only: .env is never read here.
       - id: compose-config
         name: docker compose config (each overlay)
@@ -279,7 +280,8 @@ repos:
           bash -c 'for f in docker-compose.*.yml; do [[ $f == *.example.yml ]] && continue;
           env -u ANTHROPIC_API_KEY CUTROOM_PASSWORD=placeholder-only CUTROOM_DATA_DIR=/placeholder
           CUTROOM_MEDIA_DIR=/placeholder CUTROOM_AUDIO_SHARE_HOST_DIR=/placeholder
-          CUTROOM_AUDIO_ENGINE_SHARE_DIR=/placeholder CUTROOM_OPENWEBUI_NETWORK=placeholder docker compose --env-file /dev/null -f docker-compose.yml -f "$f" config -q
+          CUTROOM_AUDIO_ENGINE_SHARE_DIR=/placeholder CUTROOM_OPENWEBUI_NETWORK=placeholder
+          CUTROOM_PUBLIC_URL=https://placeholder.invalid CUTROOM_GATE_SECRET_HOST_FILE=/placeholder docker compose --env-file /dev/null -f docker-compose.yml -f "$f" config -q
           || { echo "compose: $f"; exit 1; }; done'
         language: system
         pass_filenames: false

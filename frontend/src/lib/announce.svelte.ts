@@ -10,8 +10,3 @@ export function announce(text: string): void {
     announcer.said += 1;
   });
 }
-
-/** For when the control that had focus is removed from the page. */
-export function focusMain(): void {
-  document.getElementById('main')?.focus();
-}

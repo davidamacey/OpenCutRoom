@@ -1,12 +1,10 @@
 // "Cut these": the editor's own removal, made like any timeline edit, through the timeline's one edit queue.
 import type { Timeline } from '@scarlet/timeline';
 import type { TimelineController } from '#lib/timeline/controller.svelte.js';
+import { SAME_S } from '#lib/timeline/unmoved.js';
 import type { WordSpan } from './search.js';
 import type { MappedWord } from './transcriptMap.js';
 import { cutDescription, rippleOps, selectionCuts, type TimeRange } from './wordRanges.js';
-
-/** Far under a frame: what the same edits computed twice may differ by. */
-const SAME_S = 0.001;
 
 const sameRanges = (a: readonly TimeRange[], b: readonly TimeRange[]) =>
   a.length === b.length &&

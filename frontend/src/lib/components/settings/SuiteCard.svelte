@@ -1,16 +1,11 @@
 <!-- One suite service: its address, its write-only key and whether cutroom can reach it. -->
 <script lang="ts">
+  import { errorMessage } from '#lib/api/http.js';
   import { untrack, type Snippet } from 'svelte';
   import type { ServiceCheck } from '#lib/api/generated/index.js';
   import Icon from '#lib/components/ui/Icon.svelte';
   import { toast } from '#lib/stores/toast.svelte.js';
-  import {
-    errorText,
-    settingsApi,
-    type ServiceStatus,
-    type Settings,
-    type SuiteId,
-  } from './api.js';
+  import { settingsApi, type ServiceStatus, type Settings, type SuiteId } from './api.js';
   import { reach, suiteDraft, suitePatch, typedSuiteValues, urlError } from './forms.js';
   import { TypedTest } from './typedTest.svelte.js';
 
@@ -63,7 +58,7 @@
       onsaved(next);
       toast.success(`${name} saved`);
     } catch (err) {
-      error = errorText(err);
+      error = errorMessage(err);
     } finally {
       busy = false;
     }
