@@ -1,0 +1,102 @@
+//! Builds the engine's and the assistant host's launch descriptions from [`Config`].
+
+use std::ffi::OsString;
+use std::path::PathBuf;
+use std::time::Duration;
+
+use cutroom_core::{Config, EngineProgram};
+
+use crate::agent::AgentLaunch;
+use crate::supervisor::EngineLaunch;
+
+/// Names of every `CUTROOM_*` variable in this process's environment. Children never inherit them: they hold the
+/// password and the suite keys.
+#[must_use]
+pub fn cutroom_env_names() -> Vec<OsString> {
+    std::env::vars_os().map(|(k, _)| k).filter(|k| k.to_string_lossy().starts_with("CUTROOM_")).collect()
+}
+
+/// The engine's launch: `node <scarlet>/apps/server/dist/cli.js` or the single binary, `--data <data>/library`.
+/// `skills_seed` is the merged folder from [`crate::skills::build_seed`], when it could be built.
+#[must_use]
+pub fn engine(config: &Config, skills_seed: Option<PathBuf>) -> EngineLaunch {
+    let (program, args, work_dir) = match &config.engine {
+        EngineProgram::Source { node, scarlet } => {
+            (node.clone(), vec![scarlet.join("apps/server/dist/cli.js").into_os_string()], scarlet.clone())
+        }
+        EngineProgram::Binary(bin) => (bin.clone(), Vec::new(), config.data_dir.clone()),
+    };
+    let data_dir = config.engine_data_dir();
+    let mut env: Vec<(OsString, OsString)> = vec![
+        ("SCARLET_DATA".into(), data_dir.clone().into_os_string()),
+        ("SCARLET_HOME".into(), config.agent_home.clone().into_os_string()),
+        ("SCARLET_SAMPLE_DIR".into(), config.sample_dir.clone().into_os_string()),
+        ("SCARLET_TELEMETRY_ENABLED".into(), "false".into()),
+        // Device-export autosave goes beside the handoff folders, not to ~/Videos.
+        ("SCARLET_EXPORTS_DIR".into(), config.exports_dir.clone().into_os_string()),
+    ];
+    if let Some(seed) = skills_seed {
+        env.push(("SCARLET_SKILLS_SEED".into(), seed.into_os_string()));
+    }
+    EngineLaunch {
+        program,
+        args,
+        work_dir,
+        data_dir,
+        port: config.engine_port,
+        env,
+        env_remove: cutroom_env_names(),
+        ready_timeout: Duration::from_secs(180),
+        stop_grace: Duration::from_secs(15),
+    }
+}
+
+/// The assistant host's launch.
+#[must_use]
+pub fn agent(config: &Config) -> AgentLaunch {
+    AgentLaunch {
+        node: config.node.clone(),
+        cli: config.scarlet_dir.join("apps/agent/dist/cli.js"),
+        work_dir: config.scarlet_dir.clone(),
+        home: config.agent_home.clone(),
+        token_file: config.engine_data_dir().join("access-token"),
+        mcp_cli: config.mcp_cli.clone(),
+        env_remove: cutroom_env_names(),
+    }
+}
+
+/// Where Scarlet's stock skills are in the source tree.
+#[must_use]
+pub fn scarlet_skills(config: &Config) -> PathBuf {
+    config.scarlet_dir.join("skills")
+}
+
+/// Where the merged skills folder is built.
+#[must_use]
+pub fn skills_seed_dir(config: &Config) -> PathBuf {
+    config.runtime_dir().join("skills-seed")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn source_engine_runs_the_cli_with_the_seed_and_no_telemetry() {
+        let config = Config::from_lookup(|k| match k {
+            "CUTROOM_ACCESS_TOKEN" => Some("t".into()),
+            "CUTROOM_DATA" => Some("/d".into()),
+            "CUTROOM_SCARLET" => Some("/s".into()),
+            _ => None,
+        })
+        .unwrap();
+        let launch = engine(&config, Some("/d/cutroom/skills-seed".into()));
+        assert_eq!(launch.program, PathBuf::from("node"));
+        assert_eq!(launch.args, vec![OsString::from("/s/apps/server/dist/cli.js")]);
+        assert_eq!(launch.data_dir, PathBuf::from("/d/library"));
+        let env = |k: &str| launch.env.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone());
+        assert_eq!(env("SCARLET_TELEMETRY_ENABLED"), Some("false".into()));
+        assert_eq!(env("SCARLET_SKILLS_SEED"), Some("/d/cutroom/skills-seed".into()));
+        assert_eq!(agent(&config).token_file, PathBuf::from("/d/library/access-token"));
+    }
+}
