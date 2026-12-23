@@ -10,6 +10,11 @@ The timeline has video, caption and audio tracks. Pick a tool, then drag:
 - **Slip:** show other footage in the same place.
 - **Slide:** move a clip between its neighbours.
 
+Click anywhere in the timeline to move the playhead there, as in Final Cut: on the ruler, on an empty part of a
+track, or below the tracks; drag there to scrub. A click on empty space also clears the selection, a click on a gap
+selects the gap, and a click on a clip selects it and puts the playhead where you clicked. Dragging a clip or its
+edge leaves the playhead where it was.
+
 The preview shows the result as you drag. Split, delete, snap and zoom from the toolbar. Undo and redo step through
 the project's version history.
 

@@ -409,3 +409,15 @@ describe('markers from the keyboard', () => {
     expect(controller.snapLine).toBe(9);
   });
 });
+
+describe('moving the playhead by clicking the timeline', () => {
+  it('puts the playhead on the frame at a point of the timeline, inside the cut', () => {
+    const { controller, session } = setup();
+    controller.seekToX(456);
+    expect(session.seek).toHaveBeenLastCalledWith(137 / FPS);
+    controller.seekToX(-50);
+    expect(session.seek).toHaveBeenLastCalledWith(0);
+    controller.seekToX(100_000);
+    expect(session.seek).toHaveBeenLastCalledWith(controller.duration);
+  });
+});

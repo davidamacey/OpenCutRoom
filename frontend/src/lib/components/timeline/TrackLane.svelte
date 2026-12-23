@@ -40,9 +40,6 @@
   role="group"
   aria-label={lane.name}
   class={['relative border-b', LANE_HEIGHT[lane.kind], lane.track?.hidden && 'opacity-50']}
-  onpointerdown={(e) => {
-    if (e.target === e.currentTarget) controller.clearSelection();
-  }}
   ondragover={(e) => {
     // Only a file dragged from the media bin; the browser's own drops are left alone.
     if (!controller.mediaDrag || !controller.hoverMediaDrop(lane.id, laneX(e))) return;
@@ -74,6 +71,7 @@
     )}
     <button
       type="button"
+      data-gap
       aria-pressed={selected}
       aria-label="Gap from {formatTimecode(gap.start, controller.fps)} to {formatTimecode(
         gap.end,

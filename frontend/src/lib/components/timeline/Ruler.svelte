@@ -1,6 +1,6 @@
 <!-- Time labels; pressing or dragging on it moves the playhead. -->
 <script lang="ts">
-  import { clock, formatTimecode, snapToFrame } from '@scarlet/timeline';
+  import { clock, formatTimecode } from '@scarlet/timeline';
   import type { TimelineController } from '#lib/timeline/controller.svelte.js';
   import { rulerStep, ticks } from '#lib/timeline/view.js';
 
@@ -11,9 +11,7 @@
   const session = $derived(controller.session);
 
   function seek(e: PointerEvent) {
-    const left = (e.currentTarget as HTMLElement).getBoundingClientRect().left;
-    const time = Math.max(0, (e.clientX - left) / controller.pps);
-    session.seek(snapToFrame(Math.min(time, controller.duration), controller.fps));
+    controller.seekToX(e.clientX - (e.currentTarget as HTMLElement).getBoundingClientRect().left);
   }
 </script>
 

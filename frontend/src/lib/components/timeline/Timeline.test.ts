@@ -67,6 +67,47 @@ beforeEach(() => {
 
 const key = (k: string) => window.dispatchEvent(new KeyboardEvent('keydown', { key: k }));
 
+const press = (el: Element, type: 'pointerdown' | 'pointerup', clientX: number) =>
+  el.dispatchEvent(new MouseEvent(type, { clientX, button: 0, buttons: 1, bubbles: true }));
+
+describe('clicking in the timeline, as in Final Cut', () => {
+  it('moves the playhead from any empty lane and clears the selection', () => {
+    const el = mountUi(Timeline as never);
+    fake.session.selectedClipIds = ['a'];
+    press(el.querySelector('[data-lane][aria-label="A1"]')!, 'pointerdown', 150);
+    expect(fake.session.seek).toHaveBeenLastCalledWith(3);
+    expect(fake.session.selectedClipIds).toEqual([]);
+  });
+
+  it('moves the playhead from a gap and selects the gap', () => {
+    const el = mountUi(Timeline as never);
+    const gap = el.querySelector<HTMLButtonElement>('[aria-label^="Gap from"]')!;
+    press(gap, 'pointerdown', 210);
+    gap.click();
+    flushSync();
+    expect(fake.session.seek).toHaveBeenLastCalledWith(4.2);
+    expect(gap.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('selects a clip clicked and moves the playhead to the point clicked', () => {
+    const el = mountUi(Timeline as never);
+    const clip = el.querySelector('[data-clip="a"]')!;
+    press(clip, 'pointerdown', 100);
+    press(clip, 'pointerup', 101);
+    flushSync();
+    expect(fake.session.selectedClipIds).toEqual(['a']);
+    expect(fake.session.seek).toHaveBeenLastCalledWith(2);
+  });
+
+  it('leaves the playhead where it is when a clip is dragged', () => {
+    const el = mountUi(Timeline as never);
+    const clip = el.querySelector('[data-clip="a"]')!;
+    press(clip, 'pointerdown', 100);
+    press(clip, 'pointerup', 180);
+    expect(fake.session.seek).not.toHaveBeenCalled();
+  });
+});
+
 describe('Timeline', () => {
   it('draws the default lanes, the clips and their pictures and sound', () => {
     const el = mountUi(Timeline as never);
@@ -185,7 +226,7 @@ describe('Timeline', () => {
     const el = mountUi(Timeline as never);
     const flag = el.querySelector<HTMLElement>('[data-marker="k"]')!;
     expect(flag.style.left).toBe('150px');
-    press(el, 'chapter marker at 0:03.000: Sea');
+    press(el, 'Chapter marker at 0:03.000: Sea');
     expect(fake.session.seek).toHaveBeenCalledWith(3);
   });
 
