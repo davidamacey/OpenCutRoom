@@ -13,6 +13,18 @@
   const src = $derived(
     engine.mediaFileUrl(mediaId, asset?.kind !== 'image' && noProxy !== mediaId)
   );
+  let element = $state<HTMLMediaElement | null>(null);
+
+  // A new file starts at its beginning; the transcript and the marks seek this element through the session.
+  $effect(() => {
+    void mediaId;
+    session.source.time = 0;
+  });
+  $effect(() => {
+    const media = element;
+    if (!media) return;
+    return session.source.onSeek((time) => (media.currentTime = time));
+  });
 </script>
 
 <div class="absolute inset-0 bg-black">
@@ -20,7 +32,14 @@
     <img {src} alt={asset.name} class="size-full object-contain" />
   {:else if asset?.kind === 'audio'}
     <div class="flex size-full items-center justify-center p-4">
-      <audio {src} controls class="w-full max-w-md" onerror={() => (noProxy = mediaId)}></audio>
+      <audio
+        {src}
+        controls
+        class="w-full max-w-md"
+        bind:this={element}
+        ontimeupdate={(e) => (session.source.time = e.currentTarget.currentTime)}
+        onerror={() => (noProxy = mediaId)}
+      ></audio>
     </div>
   {:else}
     <!-- Source footage has no caption file; its words are in the transcript panel. -->
@@ -29,6 +48,8 @@
       controls
       playsinline
       class="size-full object-contain"
+      bind:this={element}
+      ontimeupdate={(e) => (session.source.time = e.currentTarget.currentTime)}
       onerror={() => (noProxy = mediaId)}
     >
       <track kind="captions" />

@@ -5,6 +5,7 @@ import type { Project, Timeline } from '@scarlet/timeline';
 import { coalesce } from '#lib/editor/coalesce.js';
 import { engine, engineError } from '#lib/engine/client.js';
 import { engineEvents } from '#lib/engine/events.svelte.js';
+import { SourceMonitorState } from './source.svelte.js';
 
 const KEY = Symbol('editor-session');
 // `project.subscribed` arrives after a reconnect: whatever changed while the socket was down is read again.
@@ -35,6 +36,8 @@ export class EditorSession {
   range = $state<TimeRange | null>(null);
   /** The media shown in the source monitor, if any. */
   sourceMediaId = $state<string | null>(null);
+  /** The source monitor's own clock, in the shown file's seconds. */
+  readonly source = new SourceMonitorState();
 
   #seekHandler: ((time: number) => void) | null = null;
 

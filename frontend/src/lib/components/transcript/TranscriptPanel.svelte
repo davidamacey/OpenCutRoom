@@ -21,7 +21,7 @@
     speechAssets,
   } from '#lib/transcript/transcriptMap.js';
   import { TranscriptStore } from '#lib/transcript/transcriptStore.svelte.js';
-  import { cutDescription, selectionCuts } from '#lib/transcript/wordRanges.js';
+  import { atSourceTimes, cutDescription, selectionCuts } from '#lib/transcript/wordRanges.js';
   import EmptyState from '#lib/components/ui/EmptyState.svelte';
   import Icon from '#lib/components/ui/Icon.svelte';
   import TranscriptWords from './TranscriptWords.svelte';
@@ -63,8 +63,10 @@
     );
   });
   const reading = $derived(paragraphs(words));
-  const wordAtTime = $derived(indexWordTimes(words));
-  const current = $derived(wordAtTime(session.playhead));
+  /** The recording's words follow the source monitor while it shows that recording; the cut's follow the playhead. */
+  const monitored = $derived(!!source && session.sourceMediaId === source.id);
+  const wordAtTime = $derived(indexWordTimes(monitored ? atSourceTimes(words) : words));
+  const current = $derived(wordAtTime(monitored ? session.source.time : session.playhead));
   const matches = $derived(findMatches(words, query));
   const hit = $derived(matches.length ? step % matches.length : -1);
   const chosen = $derived(selection ? Math.abs(selection.to - selection.from) + 1 : 0);
@@ -122,7 +124,11 @@
   }
 
   function seekWord(index: number) {
-    const placement = words[index]?.placements[0];
+    const word = words[index];
+    if (!word) return;
+    // Source seconds in the monitor, so a word the cut leaves out can be heard too.
+    if (monitored) return session.source.seek(word.word.start);
+    const placement = word.placements[0];
     if (placement) session.seek(placement.start);
   }
 

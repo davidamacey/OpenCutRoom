@@ -64,3 +64,8 @@ export function cutDescription(words: readonly MappedWord[], a: number, b: numbe
       : said.join(' ');
   return `Cut “${short}”`;
 }
+
+/** The words placed at their own times in the recording, to follow the source monitor's clock instead of the cut's. */
+export function atSourceTimes(words: readonly MappedWord[]): MappedWord[] {
+  return words.map((w) => ({ ...w, placements: [{ start: w.word.start, end: w.word.end }] }));
+}
