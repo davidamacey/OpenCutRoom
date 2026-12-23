@@ -11,7 +11,9 @@ import {
   type Track,
 } from '@scarlet/timeline';
 import type { MediaAsset } from '@scarlet/timeline';
+import type { ScarletClient } from '@scarlet/shared';
 import type { EditorSession } from '#lib/editor/session.svelte.js';
+import { engineError } from '#lib/engine/client.js';
 import { toast } from '#lib/stores/toast.svelte.js';
 import { dragOps, type DragResult, type Gesture, type Tool, type Zone } from './drag';
 import {
@@ -42,7 +44,7 @@ import { MAX_SRT_BYTES, parseSrt } from './srt';
 import { mediaById, toPlayheadOps, type Edge, type EditContext } from './trim';
 import { lanes, zoomAround, type Lane } from './view';
 
-export type ControllerEngine = TimelineEngine;
+export type ControllerEngine = TimelineEngine & Pick<ScarletClient, 'timeline'>;
 
 /** A press that travels less than this is a click. */
 const DRAG_SLOP_PX = 3;
@@ -440,12 +442,14 @@ export class TimelineController {
    * selected clip of the right kind, else the first such track.
    */
   async place(mode: PlaceMode | 'append'): Promise<boolean> {
-    const { base, session } = this;
+    const { session } = this;
     const asset = session.sourceMediaId ? this.#asset(session.sourceMediaId) : undefined;
-    if (!base || !asset) {
+    if (!asset) {
       toast.error('Open a file in the source monitor first.');
       return false;
     }
+    const base = await this.ensureTimeline();
+    if (!base) return false;
     const selectedTrack = session.selectedClipIds
       .map((id) => findClipLocation(base, id)?.track)
       .find((t) => t?.kind === trackKindFor(asset));
@@ -466,6 +470,37 @@ export class TimelineController {
       ...this.#sound(base, at, span.sourceOut - span.sourceIn),
     };
     return this.#place(placement, mode === 'append' ? 'Append' : undefined);
+  }
+
+  /**
+   * The timeline shown, or the project's first one. A project nobody has edited has no saved timeline; reading it
+   * from the engine stores Scarlet's empty one (V1 and A1) as the first version, as Scarlet's own editor does, and the
+   * workspace is read again. Reads made while one runs share it.
+   */
+  ensureTimeline(): Promise<Timeline | null> {
+    if (this.session.timeline) return Promise.resolve(this.#current());
+    this.#starting ??= this.#startTimeline().finally(() => (this.#starting = null));
+    return this.#starting;
+  }
+
+  #starting: Promise<Timeline | null> | null = null;
+
+  async #startTimeline(): Promise<Timeline | null> {
+    try {
+      await this.#engine.timeline(this.session.projectId);
+    } catch (e) {
+      toast.error(
+        `This project has no timeline yet, and the engine could not start one: ${engineError(e)}`
+      );
+      return null;
+    }
+    await this.session.refresh();
+    return this.#current();
+  }
+
+  /** Read from the session itself: `base` follows it only inside a reaction. */
+  #current(): Timeline | null {
+    return ($state.snapshot(this.session.timeline) ?? null) as Timeline | null;
   }
 
   /** With sound placed apart, the audio track it goes on. */
