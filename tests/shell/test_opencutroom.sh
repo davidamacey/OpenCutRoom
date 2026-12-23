@@ -146,4 +146,12 @@ check_contains "help lists the commands" "restore FILE" "$output"
 check_contains "and push" "push [options]" "$output"
 run -- bogus
 check "an unknown command fails" 1 "$status"
+
+# The gate overlay binds the port to this computer, whatever CUTROOM_BIND_ADDR says.
+echo "CUTROOM_BIND_ADDR=192.0.2.10" >> "$project/.env"
+run -- start
+check_contains "a bind address is named" "port 5673 on 192.0.2.10" "$output"
+run COMPOSE_FILE=docker-compose.yml:docker-compose.gate.yml -- start
+check_contains "behind the gate it is this computer only" "http://127.0.0.1:5673" "$output"
+sed -i '/^CUTROOM_BIND_ADDR=/d' "$project/.env"
 finish

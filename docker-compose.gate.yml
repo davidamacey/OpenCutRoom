@@ -1,0 +1,24 @@
+# Behind the home gate: one sign-in at a reverse proxy instead of the password (docs-site installation/security.md).
+# Add this file to COMPOSE_FILE and set CUTROOM_PUBLIC_URL (https://cutroom.home.<domain>) and
+# CUTROOM_GATE_SECRET_HOST_FILE. The port answers this computer only: there the password is the way back in.
+# Keep it the last file in COMPOSE_FILE: a later one could publish the port again or change what this one sets.
+services:
+  app:
+    ports: !override ["127.0.0.1:${CUTROOM_PORT:-5673}:5673"]
+    networks:
+      default:
+      homelab_gate:
+    environment:
+      CUTROOM_PUBLIC_URL: ${CUTROOM_PUBLIC_URL:?set it in .env to https://cutroom.home.<domain>}
+      CUTROOM_GATE_SECRET_FILE: /run/secrets/cutroom_gate_secret
+    volumes:
+      # The gate's secret for this app: a file of 32 characters or more, mode 600, owned by user 1000.
+      - type: bind
+        source: ${CUTROOM_GATE_SECRET_HOST_FILE:?set it in .env to the file holding the gate secret}
+        target: /run/secrets/cutroom_gate_secret
+        read_only: true
+        bind: { create_host_path: false }
+networks:
+  homelab_gate:
+    external: true
+    name: homelab_gate
