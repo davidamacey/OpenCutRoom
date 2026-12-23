@@ -3,6 +3,7 @@ import {
   applyOps,
   findClipLocation,
   replayOnCopy,
+  snapToFrame,
   timelineDuration,
   type TimeRange,
   type Timeline,
@@ -37,6 +38,7 @@ import {
   type PlaceMode,
 } from './placement';
 import { detachSoundOps, expandWithLinkedClips, toggleLinkOps } from './linked';
+import { addMarkerOps, markerAt, markerBeside, type MarkerKind } from './markers';
 import { formatDb, formatPan } from './mix';
 import { historyStep, saveOps, type SaveResult, type TimelineEngine } from './save';
 import { snapPoints } from './snap';
@@ -105,6 +107,7 @@ export class TimelineController {
   mediaDrag = $state<string | null>(null);
   dropGhost = $state.raw<{ laneId: string; start: number; end: number } | null>(null);
   shortcutsOpen = $state(false);
+  markersOpen = $state(false);
   /** The clip menu open at a point of the page. */
   menu = $state.raw<{ clipId: string; x: number; y: number } | null>(null);
   #drag: Drag | null = null;
@@ -219,6 +222,14 @@ export class TimelineController {
         return;
       case 'toggleLink':
         return this.toggleLink();
+      case 'addMarker':
+        if (base && markerAt(base.markers, session.playhead, this.fps)) this.markersOpen = true;
+        else await this.addMarker('note', '');
+        return;
+      case 'nextMarker':
+        return this.#goToMarker(1);
+      case 'previousMarker':
+        return this.#goToMarker(-1);
       case 'insert':
       case 'overwrite':
       case 'append':
@@ -247,6 +258,26 @@ export class TimelineController {
           })
         );
         return;
+    }
+  }
+
+  /** A marker on the frame under the playhead. */
+  addMarker(kind: MarkerKind, text: string): Promise<boolean> {
+    const at = snapToFrame(this.session.playhead, this.fps);
+    return this.commit(addMarkerOps(at, kind, text), 'Add a marker');
+  }
+
+  /** Move the playhead to the next or previous marker, bringing it into view. */
+  #goToMarker(step: 1 | -1): void {
+    const at = markerBeside(this.base?.markers ?? [], this.session.playhead, this.fps, step);
+    if (at === undefined) {
+      toast.info(`No marker ${step > 0 ? 'after' : 'before'} the playhead.`);
+      return;
+    }
+    this.session.seek(at);
+    const x = at * this.pps;
+    if (x < this.scrollLeft || x > this.scrollLeft + this.viewWidth) {
+      this.scrollLeft = Math.max(0, x - this.viewWidth / 2);
     }
   }
 

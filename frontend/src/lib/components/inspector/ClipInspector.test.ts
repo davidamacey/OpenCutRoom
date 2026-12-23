@@ -241,6 +241,31 @@ describe('ClipInspector', () => {
     ]);
   });
 
+  it('shows and saves caption colour opacity as a percentage', async () => {
+    const styled = TimelineSchema.parse({
+      ...tl,
+      captionStyle: { backgroundColor: '#00000099' },
+    });
+    const el = open(['cap'], styled);
+    tab(el, 'Captions');
+    const opacity = field(el, 'Background opacity (%)');
+    expect(opacity.value).toBe('60');
+    change(opacity, '50');
+    await vi.waitFor(() => expect(fake.engine.proposeChangeSummary).toHaveBeenCalled());
+    expect(saved().ops).toEqual([
+      { op: 'setTimeline', patch: { captionStyle: { backgroundColor: '#00000080' } } },
+    ]);
+  });
+
+  it('names caption styles in words, keeping their ids as the values', () => {
+    const el = open(['cap']);
+    tab(el, 'Captions');
+    const options = [...(field(el, 'Animation') as HTMLSelectElement).options];
+    expect(options.map((o) => o.textContent)).toContain('None');
+    expect(options.map((o) => o.value)).toContain('none');
+    for (const o of options) expect(o.textContent).toMatch(/^[A-Z]/);
+  });
+
   it('keeps the whole video’s loudness reachable with nothing selected', async () => {
     const el = open([]);
     expect(el.textContent).toContain('Select a picture clip');

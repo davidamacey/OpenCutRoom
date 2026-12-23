@@ -212,13 +212,13 @@
     </div>
     {#if store.hostsError}
       <p class="text-meta text-danger-text" role="alert">{store.hostsError}</p>
-    {:else if !choices.length}
+    {:else if choices.length}
+      {#if problem}<p class="text-meta text-warn-text">{problem} Choose a model.</p>{/if}
+      <ModelPicker {choices} selected={picked.choice} {defaultKey} {effort} onchange={choose} />
+    {:else if store.hostsLoaded}
       <p class="text-meta text-fg-2">
         No assistant is connected. <a class="underline" href="/settings">Set one up in Settings</a>.
       </p>
-    {:else}
-      {#if problem}<p class="text-meta text-warn-text">{problem} Choose a model.</p>{/if}
-      <ModelPicker {choices} selected={picked.choice} {defaultKey} {effort} onchange={choose} />
     {/if}
   {/if}
 

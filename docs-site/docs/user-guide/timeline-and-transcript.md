@@ -45,6 +45,9 @@ Picture and sound can be linked, so they move, split and trim together:
 | Q, W                 | ripple trim the start or end to the playhead              |
 | I, O                 | mark in and out                                           |
 | X                    | clear the marks                                           |
+| M                    | add a marker at the playhead                              |
+| Shift+M              | go to the next marker                                     |
+| Ctrl+Shift+M         | go to the previous marker                                 |
 | ,                    | insert the source at the playhead, pushing the rest later |
 | .                    | overwrite at the playhead                                 |
 | E                    | append the source to the end of its track                 |
@@ -63,7 +66,9 @@ the review, Delete and Enter act there and not on the timeline.
 
 ## Markers
 
-**Markers** in the toolbar adds a note, to-do or chapter marker at the playhead, and lists the markers there are so you can rename, retype or remove them. Press a marker on the ruler to jump to it. Clips snap to markers. Chapter markers become chapters in an [exported file](exports.md#download-a-file).
+Press **M** to add a note marker at the playhead. Press it again on a marker to open the list. **Markers** in the toolbar opens the same list: it adds a note, to-do or chapter marker at the playhead, and lets you rename, retype or remove the ones there are.
+
+**Shift+M** goes to the next marker and **Ctrl+Shift+M** to the previous one. You can also press a marker on the ruler. With snapping on, clips snap to markers as you drag them. Chapter markers become chapters in an [exported file](exports.md#download-a-file).
 
 ## Transcript
 
@@ -76,9 +81,13 @@ chosen words from every track, as it does elsewhere.
 
 Select a clip and open the **Clip** tab. It covers sound (volume, level keys, fades, mute, loudness, ducking under speech), picture (position, size, opacity, speed, reverse, freeze frame, effects and looks), transitions and caption style.
 
+In the **Captions** tab, the background and the spoken word colour each have an opacity, set as a percentage like a clip's opacity.
+
 ### Effects
 
 Under **Clean-up and sound effects**, switch on what a clip needs: voice clean-up, noise, click and sibilance removal, an equaliser with any number of bands, high-pass and low-pass filters, a compressor, an expander, a limiter, reverb and pan. Loudness targets, for one clip or the whole video, also take a true peak and a loudness range.
+
+The expander turns down sound under its **Threshold**, such as room noise between words, by at most its **Range**. **Ratio** sets how steeply, **Attack** how fast it opens when sound returns, and **Release** how fast it closes again.
 
 Under **Colour and picture effects** are colour correction, blur, sharpen, vignette, grain, noise reduction, area blur and pixelate, **Key out a colour** (green screen) and **Steady the picture**.
 

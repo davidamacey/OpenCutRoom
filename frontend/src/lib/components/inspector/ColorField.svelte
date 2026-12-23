@@ -1,7 +1,7 @@
 <!-- A colour and, where asked, its opacity, as the `#RRGGBB[AA]` the engine keeps. -->
 <script lang="ts">
   import { splitColor, withAlpha } from '#lib/inspector/captions.js';
-  import { RANGES } from '#lib/inspector/numbers.js';
+  import { fromPercent, RANGES, toPercent } from '#lib/inspector/numbers.js';
   import NumberField from './NumberField.svelte';
 
   let {
@@ -32,9 +32,9 @@
 </label>
 {#if opacity}
   <NumberField
-    label="{label} opacity"
-    range={RANGES.unit}
-    value={parts.opacity}
-    onchange={(v) => onchange(withAlpha(parts.rgb, v))}
+    label="{label} opacity (%)"
+    range={RANGES.percent}
+    value={toPercent(parts.opacity)}
+    onchange={(percent) => onchange(withAlpha(parts.rgb, fromPercent(percent)))}
   />
 {/if}

@@ -2,7 +2,10 @@
 import { flushSync } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mountUi } from '#lib/test/mountUi.js';
+import { Timeline } from '@scarlet/timeline';
+import { caption, media, timeline, track } from '#lib/timeline/testFixtures.js';
 import { startHandoff, type Job } from './api.js';
+import CaptionLinks from './CaptionLinks.svelte';
 import CustomExport from './CustomExport.svelte';
 import FilmExport from './FilmExport.svelte';
 import Interchange from './Interchange.svelte';
@@ -209,5 +212,63 @@ describe('Interchange', () => {
       `${location.origin}/engine/api/projects/p1/versions/v7/export.edl?branch=9%3A16`,
       `${location.origin}/engine/api/projects/p1/versions/v7/export.otio?branch=9%3A16`,
     ]);
+  });
+});
+
+describe('CaptionLinks', () => {
+  const cut = Timeline.parse(
+    timeline([
+      track('v1', 'video', [media('a', 0, 0, 20)]),
+      track('c1', 'caption', [caption('c', 3, 6, 'Hello')]),
+      track('c2', 'caption', [caption('d', 15, 18, 'Later')]),
+      { ...track('c3', 'caption', [caption('e', 3, 6, 'Off')]), hidden: true },
+    ])
+  );
+  const open = (from: string, to: string) =>
+    mountUi(CaptionLinks, {
+      projectId: 'p1',
+      version: 'v7',
+      timeline: cut,
+      fps: 30,
+      duration: 20,
+      from,
+      to,
+    });
+  const links = (el: HTMLElement) =>
+    [...el.querySelectorAll<HTMLAnchorElement>('a[download]')].map((a) => {
+      const url = new URL(a.href);
+      return `${url.pathname.split('/').at(-1)}?${url.searchParams}`;
+    });
+
+  it('downloads the whole track when no range is set', () => {
+    expect(links(open('', ''))).toEqual([
+      'export.srt?trackId=c1',
+      'export.vtt?trackId=c1',
+      'export.srt?trackId=c2',
+      'export.vtt?trackId=c2',
+    ]);
+  });
+
+  it('asks for the chosen range on whole frames, as the video export does', () => {
+    const el = open('0:02.010', '0:08.000');
+    expect(links(el)).toEqual([
+      'export.srt?trackId=c1&start=2&end=8',
+      'export.vtt?trackId=c1&start=2&end=8',
+    ]);
+    expect(el.textContent).toContain('0:02.000 to 0:08.000');
+    expect(el.textContent).toContain('No captions in this range.');
+  });
+
+  it('runs to the end of the video when only the start is set', () => {
+    expect(links(open('0:14.000', ''))).toEqual([
+      'export.srt?trackId=c2&start=14&end=20',
+      'export.vtt?trackId=c2&start=14&end=20',
+    ]);
+  });
+
+  it('offers no file for a range it cannot read, rather than the whole track', () => {
+    const el = open('0:08.000', '0:02.000');
+    expect(links(el)).toEqual([]);
+    expect(el.textContent).toContain('the end must come after the start');
   });
 });

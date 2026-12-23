@@ -14,10 +14,13 @@
   let {
     item,
     request,
+    noAssistant,
   }: {
     item: WorkspaceEditItem;
     /** The message that asked for this, where it is known. */
     request?: string;
+    /** With no assistant model set up, the id of the list's note saying so: Revise is off. */
+    noAssistant?: string;
   } = $props();
 
   const session = editorSession();
@@ -158,7 +161,9 @@
           type="button"
           class="btn-sm"
           aria-expanded={revising}
-          disabled={locked}
+          aria-describedby={noAssistant}
+          title={noAssistant ? 'Set up an assistant model in Settings to revise' : undefined}
+          disabled={locked || !!noAssistant}
           onclick={() => (revising = !revising)}
         >
           <Icon name="pencil" size={14} /> Revise
@@ -196,7 +201,7 @@
     </div>
   {/if}
 
-  {#if actions.answer || (actions.revise && revising)}
+  {#if actions.answer || (actions.revise && revising && !noAssistant)}
     <form
       class="mt-2 flex flex-col gap-2"
       onsubmit={(e) => {

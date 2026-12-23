@@ -1,13 +1,12 @@
-<!-- Add a marker at the playhead, and name, retype or remove the ones there are. -->
+<!-- Add a marker at the playhead, and name, retype or remove the ones there are. M adds one without opening this. -->
 <script lang="ts">
-  import { snapToFrame } from '@scarlet/timeline';
   import Modal from '#lib/components/Modal.svelte';
   import Icon from '#lib/components/ui/Icon.svelte';
   import { formatTimestamp } from '#lib/format.js';
   import type { TimelineController } from '#lib/timeline/controller.svelte.js';
   import {
-    addMarkerOps,
     MARKER_KINDS,
+    MARKER_LABELS,
     removeMarkerOps,
     updateMarkerOps,
     type MarkerKind,
@@ -21,8 +20,7 @@
 
   async function add(e: SubmitEvent) {
     e.preventDefault();
-    const at = snapToFrame(controller.session.playhead, controller.fps);
-    if (await controller.commit(addMarkerOps(at, kind, text.trim()), 'Add a marker')) text = '';
+    if (await controller.addMarker(kind, text.trim())) text = '';
   }
 </script>
 
@@ -31,7 +29,9 @@
     <label class="w-32">
       <span class="label">Kind</span>
       <select class="select" bind:value={kind}>
-        {#each MARKER_KINDS as option (option)}<option value={option}>{option}</option>{/each}
+        {#each MARKER_KINDS as option (option)}
+          <option value={option}>{MARKER_LABELS[option]}</option>
+        {/each}
       </select>
     </label>
     <label class="min-w-0 flex-1">
@@ -66,9 +66,11 @@
               'Change a marker'
             )}
         >
-          {#each MARKER_KINDS as option (option)}<option value={option}>{option}</option>{/each}
+          {#each MARKER_KINDS as option (option)}
+            <option value={option}>{MARKER_LABELS[option]}</option>
+          {/each}
           {#if !MARKER_KINDS.includes(marker.kind)}
-            <option value={marker.kind}>{marker.kind}</option>
+            <option value={marker.kind}>{MARKER_LABELS[marker.kind]}</option>
           {/if}
         </select>
         <input

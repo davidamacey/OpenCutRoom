@@ -32,7 +32,7 @@ make by hand are not listed there; [undo](timeline-and-transcript.md#timeline) t
 
 - **Before** and **After** play the same stretch with and without the change.
 - **Keep** accepts it.
-- **Revise** sends your words back to the assistant for another try.
+- **Revise** sends your words back to the assistant for another try. With no assistant model set up it is off, and the list links to **Settings**.
 - **Reject** takes it out.
 - **Undo keep** brings a kept change back for review.
 

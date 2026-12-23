@@ -68,6 +68,23 @@ describe('tools and trims (the Premiere Pro keys)', () => {
   });
 });
 
+describe('markers (the Premiere Pro keys)', () => {
+  it('adds on M, and steps forwards on Shift+M and back with Ctrl or Cmd as well', () => {
+    expect(commandFor(press('m'))).toBe('addMarker');
+    expect(commandFor(press('M', { shiftKey: true }))).toBe('nextMarker');
+    expect(commandFor(press('M', { ctrlKey: true, shiftKey: true }))).toBe('previousMarker');
+    expect(commandFor(press('m', { metaKey: true, shiftKey: true }))).toBe('previousMarker');
+    // Cmd+M alone minimises the window on macOS.
+    expect(commandFor(press('m', { metaKey: true }))).toBeNull();
+  });
+
+  it('lists the marker keys in the sheet', () => {
+    expect(TIMELINE_SHORTCUTS.flatMap((s) => s.keys)).toEqual(
+      expect.arrayContaining(['m', 'shift+m', 'ctrl+shift+m'])
+    );
+  });
+});
+
 describe('TIMELINE_SHORTCUTS', () => {
   it('takes no key the player takes', () => {
     for (const { keys } of PLAYER_SHORTCUTS) {

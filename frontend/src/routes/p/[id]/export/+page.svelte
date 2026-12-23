@@ -1,6 +1,6 @@
 <script lang="ts">
   import { page } from '$app/state';
-  import { captionTracks, timelineDuration, type Project, type Timeline } from '@scarlet/timeline';
+  import { timelineDuration, type Project, type Timeline } from '@scarlet/timeline';
   import CaptionLinks from '#lib/components/export/CaptionLinks.svelte';
   import CustomExport from '#lib/components/export/CustomExport.svelte';
   import FilmExport from '#lib/components/export/FilmExport.svelte';
@@ -20,6 +20,9 @@
   const projectId = $derived(page.params.id ?? '');
   // The editor's playhead and marks, carried in the address.
   const times = $derived(timesFrom(page.url.searchParams));
+  // The range starts as those marks and can be changed under Download a file; the captions follow it.
+  let from = $derived(times.from);
+  let to = $derived(times.to);
 
   async function load(id: string) {
     const workspace = await engine.workspace(id);
@@ -61,8 +64,8 @@
             version={timeline.version}
             name={project.name}
             duration={timelineDuration(timeline)}
-            from={times.from}
-            to={times.to}
+            bind:from
+            bind:to
           />
           <StillExport
             {projectId}
@@ -77,7 +80,11 @@
           <CaptionLinks
             {projectId}
             version={timeline.version}
-            tracks={captionTracks(timeline).map(({ track }) => track)}
+            {timeline}
+            fps={project.settings.fps}
+            duration={timelineDuration(timeline)}
+            {from}
+            {to}
           />
         </div>
       {/key}

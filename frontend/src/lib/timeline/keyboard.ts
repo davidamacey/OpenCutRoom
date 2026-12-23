@@ -16,6 +16,9 @@ export type Command =
   | 'insert'
   | 'overwrite'
   | 'append'
+  | 'addMarker'
+  | 'nextMarker'
+  | 'previousMarker'
   | 'toolSelect'
   | 'toolRipple'
   | 'toolRoll'
@@ -138,6 +141,25 @@ const BINDINGS: Binding[] = [
     keys: ['e'],
     command: 'append',
     label: 'Append the source to the end of its track',
+    group: 'Marks and placing',
+  },
+  {
+    keys: ['m'],
+    shift: false,
+    command: 'addMarker',
+    label: 'Add a marker at the playhead; on a marker, open the list',
+    group: 'Marks and placing',
+  },
+  {
+    keys: ['shift+m'],
+    command: 'nextMarker',
+    label: 'Go to the next marker',
+    group: 'Marks and placing',
+  },
+  {
+    keys: ['ctrl+shift+m'],
+    command: 'previousMarker',
+    label: 'Go to the previous marker',
     group: 'Marks and placing',
   },
   { keys: ['s'], command: 'toggleSnap', label: 'Snapping on or off', group: 'View' },

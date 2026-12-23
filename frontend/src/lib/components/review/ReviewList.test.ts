@@ -127,3 +127,36 @@ describe('ReviewList', () => {
     expect(el.textContent).not.toContain('The first message');
   });
 });
+
+describe('Revise without an assistant', () => {
+  const host = {
+    id: 'hst_1',
+    online: true,
+    agents: [{ id: 'claude', installed: true, loggedIn: true, models: ['opus'] }],
+  };
+  const open = (hosts: object[], hostsLoaded = true) => {
+    fake.review.items = [done('Cut a pause', 'chg_ai')];
+    fake.chat = { ...fake.chat, hosts, hostsLoaded };
+    const el = mountUi(ReviewList as never);
+    const revise = [...el.querySelectorAll('button')].find(
+      (b) => b.textContent?.trim() === 'Revise'
+    )!;
+    return { el, revise };
+  };
+
+  it('is off, says why and links to Settings', () => {
+    const { el, revise } = open([]);
+    expect(revise.disabled).toBe(true);
+    const why = el.querySelector(`#${revise.getAttribute('aria-describedby')}`)!;
+    expect(why.textContent).toContain('Revise needs an assistant');
+    expect(why.querySelector('a')!.getAttribute('href')).toBe('/settings');
+    expect(revise.title).toContain('Settings');
+  });
+
+  it('is on when a model is set up, and while that is still being read', () => {
+    for (const { el, revise } of [open([host]), open([], false)]) {
+      expect(revise.disabled).toBe(false);
+      expect(el.querySelector('a[href="/settings"]')).toBeNull();
+    }
+  });
+});

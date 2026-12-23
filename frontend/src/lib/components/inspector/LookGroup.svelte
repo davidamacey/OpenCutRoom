@@ -10,7 +10,7 @@
   import { findEffect, PICTURE_DEFS } from '#lib/inspector/effects.js';
   import type { Inspector } from '#lib/inspector/inspector.svelte.js';
   import { readableName } from '#lib/inspector/labels.js';
-  import { RANGES } from '#lib/inspector/numbers.js';
+  import { fromPercent, RANGES, toPercent } from '#lib/inspector/numbers.js';
   import {
     clearOpacityKeyOps,
     clipOps,
@@ -69,8 +69,8 @@
   <NumberField
     label="Opacity (%)"
     range={RANGES.percent}
-    value={Math.round(clip.opacity * 100)}
-    onchange={(percent) => set(() => ({ opacity: percent / 100 }), 'Set opacity')}
+    value={toPercent(clip.opacity)}
+    onchange={(percent) => set(() => ({ opacity: fromPercent(percent) }), 'Set opacity')}
   />
   {#if time === null}
     <p class="text-meta text-fg-2">Move the playhead over the clip to key its opacity there.</p>
@@ -79,10 +79,10 @@
       label="Opacity key at the playhead (% of the opacity)"
       range={RANGES.percent}
       slider={false}
-      value={Math.round(opacityKeyAt(clip, time) * 100)}
-      onchange={(percent) => setKey(time, percent / 100, 'Set an opacity key')}
+      value={toPercent(opacityKeyAt(clip, time))}
+      onchange={(percent) => setKey(time, fromPercent(percent), 'Set an opacity key')}
     />
-    <p class="text-meta text-fg-2">Shown at {Math.round(opacityAt(clip, time) * 100)}% here.</p>
+    <p class="text-meta text-fg-2">Shown at {toPercent(opacityAt(clip, time))}% here.</p>
     <button
       type="button"
       class="btn-sm self-start"
@@ -96,7 +96,7 @@
     keys={(clip.opacityKeyframes ?? []).map((k) => ({
       time: k.time,
       ease: k.ease,
-      text: `${Math.round(k.opacity * 100)}%`,
+      text: `${toPercent(k.opacity)}%`,
     }))}
     eases={EASE_PRESETS}
     onremove={(at) => setKey(at, null, 'Remove an opacity key')}

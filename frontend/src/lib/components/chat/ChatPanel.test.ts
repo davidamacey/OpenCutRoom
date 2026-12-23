@@ -142,6 +142,14 @@ describe('ChatPanel', () => {
     }
   });
 
+  it('does not say no assistant is connected while the hosts are still being read', async () => {
+    mocks.engine.hosts.mockImplementationOnce(() => new Promise(() => {}));
+    const target = await open();
+    button(target, 'New').click();
+    await vi.waitFor(() => expect(target.textContent).toContain('Ask for an edit'));
+    expect(target.textContent).not.toContain('No assistant is connected');
+  });
+
   it('completes a skill and sends it with its id, the playhead and the version', async () => {
     const target = await open();
     button(target, 'New').click();
