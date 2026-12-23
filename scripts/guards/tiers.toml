@@ -4,6 +4,6 @@
 description = "Pure unit tests: Rust #[test] in crates, Vitest in frontend and cutroom-mcp. No engine, no network."
 runs = "cargo test --workspace --locked; cd frontend && npx vitest run; cd cutroom-mcp && npx vitest run"
 needs = []
-paths = ["frontend/src/**/*.test.ts", "frontend/src/lib/test/**", "crates/*/tests/**"]
+paths = ["frontend/src/**/*.test.ts", "frontend/src/lib/test/**", "crates/*/tests/**", "cutroom-mcp/src/**/*.test.ts"]
 markers = []
 # Lanes add a tier.e2e (frontend/e2e/**) and crates/*/tests/** with their first tests.
