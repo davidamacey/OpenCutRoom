@@ -1,6 +1,6 @@
 <!-- A clip's level, fades, level keyframes, ducking and clean-up, and the loudness of the whole video. -->
 <script lang="ts">
-  import { findEffect, SOUND_DEFS } from '#lib/inspector/effects.js';
+  import { findEffect, LOUDNESS_PARAMS, paramValue, SOUND_DEFS } from '#lib/inspector/effects.js';
   import type { Inspector } from '#lib/inspector/inspector.svelte.js';
   import { dbFromGain, RANGES } from '#lib/inspector/numbers.js';
   import {
@@ -36,8 +36,8 @@
       (t) => effectOps(t, id, type, change),
       change ? `Set ${type}` : `Remove ${type}`
     );
-  const setMix = (lufs: number | null) =>
-    void inspector.apply((t) => mixLoudnessOps(t, lufs), 'Set the video’s loudness');
+  const setMix = (lufs: number | null, more?: Record<string, number>) =>
+    void inspector.apply((t) => mixLoudnessOps(t, lufs, more), 'Set the video’s loudness');
 </script>
 
 {#if clip}
@@ -84,6 +84,15 @@
         value={target(clipLoudness.params)}
         onchange={(i) => setEffect(clip.id, 'loudnorm', { i })}
       />
+      {#each LOUDNESS_PARAMS as param (param.key)}
+        <NumberField
+          label="{param.label}, this clip"
+          range={param}
+          slider={false}
+          value={paramValue(clipLoudness, param)}
+          onchange={(v) => setEffect(clip.id, 'loudnorm', { [param.key]: v })}
+        />
+      {/each}
     {/if}
 
     <Group title="Level over time">
@@ -176,5 +185,18 @@
       value={target(mixLoudness.params)}
       onchange={(i) => setMix(i)}
     />
+    {#each LOUDNESS_PARAMS as param (param.key)}
+      <NumberField
+        label={param.label}
+        range={param}
+        slider={false}
+        value={paramValue(mixLoudness, param)}
+        onchange={(v) => setMix(target(mixLoudness.params), { [param.key]: v })}
+      />
+    {/each}
+    <p class="text-meta text-fg-3">
+      The export measures the whole video and applies one gain, so the loudness range only counts
+      when it cannot be measured.
+    </p>
   {/if}
 </Group>

@@ -13,6 +13,7 @@
   import { commandFor } from '#lib/timeline/keyboard.js';
   import { engineWaveforms } from '#lib/timeline/waveforms.js';
   import ClipMenu from './ClipMenu.svelte';
+  import MarkerFlags from './MarkerFlags.svelte';
   import Ruler from './Ruler.svelte';
   import ShortcutsSheet from './ShortcutsSheet.svelte';
   import Toolbar from './Toolbar.svelte';
@@ -121,6 +122,7 @@
       >
         <div class="relative" style:width="{width}px">
           <Ruler {controller} />
+          <MarkerFlags {controller} />
           {#each controller.lanes as lane (lane.id)}
             <TrackLane {lane} {controller} {waveforms} {frameUrl} />
           {/each}

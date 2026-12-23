@@ -1,9 +1,13 @@
 <script lang="ts">
   import { page } from '$app/state';
-  import { captionTracks, type Project, type Timeline } from '@scarlet/timeline';
+  import { captionTracks, timelineDuration, type Project, type Timeline } from '@scarlet/timeline';
   import CaptionLinks from '#lib/components/export/CaptionLinks.svelte';
+  import CustomExport from '#lib/components/export/CustomExport.svelte';
   import FilmExport from '#lib/components/export/FilmExport.svelte';
   import HandoffExport from '#lib/components/export/HandoffExport.svelte';
+  import Interchange from '#lib/components/export/Interchange.svelte';
+  import { timesFrom } from '#lib/components/export/options.js';
+  import StillExport from '#lib/components/export/StillExport.svelte';
   import EmptyState from '#lib/components/ui/EmptyState.svelte';
   import ErrorState from '#lib/components/ui/ErrorState.svelte';
   import Icon from '#lib/components/ui/Icon.svelte';
@@ -13,6 +17,8 @@
   import { engine, engineError } from '#lib/engine/client.js';
 
   const projectId = $derived(page.params.id ?? '');
+  // The editor's playhead and marks, carried in the address.
+  const times = $derived(timesFrom(page.url.searchParams));
 
   async function load(id: string) {
     const workspace = await engine.workspace(id);
@@ -44,7 +50,24 @@
       {#key projectId}
         <div class="card-grid items-start">
           <FilmExport {projectId} version={timeline.version} />
+          <CustomExport
+            {projectId}
+            version={timeline.version}
+            name={project.name}
+            duration={timelineDuration(timeline)}
+            from={times.from}
+            to={times.to}
+          />
+          <StillExport
+            {projectId}
+            version={timeline.version}
+            name={project.name}
+            fps={project.settings.fps}
+            duration={timelineDuration(timeline)}
+            at={times.at}
+          />
           <HandoffExport {projectId} version={timeline.version} />
+          <Interchange {projectId} version={timeline.version} />
           <CaptionLinks
             {projectId}
             version={timeline.version}

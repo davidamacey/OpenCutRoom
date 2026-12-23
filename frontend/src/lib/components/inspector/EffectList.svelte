@@ -6,6 +6,7 @@
   import { SOUND_EFFECTS, type Effect } from '@scarlet/timeline';
   import { defaults, findEffect, paramValue, type EffectDef } from '#lib/inspector/effects.js';
   import ColorField from './ColorField.svelte';
+  import EqBands from './EqBands.svelte';
   import NumberField from './NumberField.svelte';
   import Toggle from './Toggle.svelte';
 
@@ -59,13 +60,25 @@
           />
         {/each}
         {#each def.params as param (param.key)}
-          <NumberField
-            label={param.label}
-            range={param}
-            value={paramValue(effect, param)}
-            onchange={(v) => onset(def.type, { [param.key]: v })}
-          />
+          {#if param.optional}
+            <Toggle
+              label="Set {param.label}"
+              checked={effect.params[param.key] !== undefined}
+              onchange={(on) => onset(def.type, { [param.key]: on ? param.fallback : undefined })}
+            />
+          {/if}
+          {#if !param.optional || effect.params[param.key] !== undefined}
+            <NumberField
+              label={param.label}
+              range={param}
+              value={paramValue(effect, param)}
+              onchange={(v) => onset(def.type, { [param.key]: v })}
+            />
+          {/if}
         {/each}
+        {#if def.type === 'eq'}
+          <EqBands {effect} onchange={(change) => onset(def.type, change)} />
+        {/if}
         {#if def.note}<p class="text-meta text-fg-3">{def.note}</p>{/if}
       </div>
     {/if}

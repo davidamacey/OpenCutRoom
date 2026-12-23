@@ -1,5 +1,7 @@
-// cutroom's export routes; each answers with a job (`#lib/api/jobs.js`). Every text in a job is shown as text.
+// cutroom's export routes, each answering with a job (`#lib/api/jobs.js`; every text in one is shown as text), and
+// the engine's file addresses its client has no method for.
 import { startJob, type Job } from '#lib/api/jobs.js';
+import { engine } from '#lib/engine/client.js';
 
 export type Quality = 'compressed' | 'high' | 'original';
 export type { Job };
@@ -15,3 +17,13 @@ export const startHandoff = (
   projectId: string,
   body: { version: string; processed_audio: boolean }
 ) => startJob(`${exportsPath(projectId)}/handoff`, body);
+
+const versionFile = (projectId: string, version: string, file: string) =>
+  `/projects/${encodeURIComponent(projectId)}/versions/${encodeURIComponent(version)}/${file}`;
+
+/** One frame as a PNG at the video's own size (`w=full`, engine patches). */
+export const stillUrl = (projectId: string, version: string, frame: number) =>
+  engine.fileUrl(versionFile(projectId, version, 'frame'), { frame, w: 'full' });
+
+export const edlUrl = (projectId: string, version: string) =>
+  engine.fileUrl(versionFile(projectId, version, 'export.edl'));

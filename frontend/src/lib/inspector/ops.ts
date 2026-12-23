@@ -4,10 +4,12 @@ import {
   BUILTIN_TRANSITIONS,
   clipEnd,
   eased,
+  opacityAt,
   Transform,
   volumeDbAt,
   type Effect,
   type MediaClip,
+  type OpacityKeyframe,
   type ProposedOp,
   type Timeline,
   type TimelineOp,
@@ -59,12 +61,16 @@ export const effectOps = (
 ): TimelineOp[] =>
   clipOps(timeline, clipId, (clip) => ({ effects: withEffect(clip.effects, type, change) }));
 
-/** The whole mix's loudness target in LUFS; null leaves the mix as it is. */
-export function mixLoudnessOps(timeline: Timeline, lufs: number | null): TimelineOp[] {
+/** The whole mix's loudness target in LUFS, with what else `loudnorm` takes; null leaves the mix as it is. */
+export function mixLoudnessOps(
+  timeline: Timeline,
+  lufs: number | null,
+  more: Record<string, number> = {}
+): TimelineOp[] {
   const audioEffects: Effect[] = withEffect(
     timeline.audioEffects ?? [],
     'loudnorm',
-    lufs === null ? null : { i: clamp(lufs, RANGES.loudness) }
+    lufs === null ? null : { i: clamp(lufs, RANGES.loudness), ...more }
   );
   return [{ op: 'setTimeline', patch: { audioEffects } }];
 }
@@ -98,6 +104,55 @@ export const levelAt = (clip: MediaClip, time: number): number =>
 
 export const clearLevelKeyOps = (timeline: Timeline, clipId: string): TimelineOp[] =>
   clipOps(timeline, clipId, () => ({ volumeKeyframes: [] }));
+
+/** A key's own value at `time`: the share of the clip's opacity, so 1 on a clip without keys. */
+export const opacityKeyAt = (clip: MediaClip, time: number): number =>
+  opacityAt({ opacity: 1, opacityKeyframes: clip.opacityKeyframes }, time);
+
+/** A clip with no opacity keys carries no list at all: the engine takes the field off. */
+const opacityKeys = (keys: OpacityKeyframe[]) => ({
+  opacityKeyframes: keys.length ? keys : undefined,
+});
+
+/** Set or, with `opacity` null, remove the key at `time`; an existing key keeps its curve unless `ease` says. */
+export function opacityKeyOps(
+  timeline: Timeline,
+  clipId: string,
+  time: number,
+  opacity: number | null,
+  ease?: OpacityKeyframe['ease']
+): TimelineOp[] {
+  return clipOps(timeline, clipId, (clip) => {
+    const existing = clip.opacityKeyframes?.find((k) => Math.abs(k.time - time) <= SAME_KEY);
+    const key =
+      opacity === null
+        ? undefined
+        : {
+            time,
+            opacity: clamp(opacity, RANGES.opacity),
+            ease: ease ?? existing?.ease ?? 'linear',
+          };
+    return opacityKeys(placed(clip.opacityKeyframes ?? [], time, key));
+  });
+}
+
+/** Take the key at `from` to `to`, where it replaces any key already there. */
+export function moveOpacityKeyOps(
+  timeline: Timeline,
+  clipId: string,
+  from: number,
+  to: number
+): TimelineOp[] {
+  return clipOps(timeline, clipId, (clip) => {
+    const keys = clip.opacityKeyframes ?? [];
+    const key = keys.find((k) => Math.abs(k.time - from) <= SAME_KEY);
+    if (!key) return {};
+    return opacityKeys(placed(placed(keys, from), to, { ...key, time: to }));
+  });
+}
+
+export const clearOpacityKeyOps = (timeline: Timeline, clipId: string): TimelineOp[] =>
+  clipOps(timeline, clipId, () => opacityKeys([]));
 
 export const transformOf = (clip: MediaClip): Transform => Transform.parse(clip.transform ?? {});
 

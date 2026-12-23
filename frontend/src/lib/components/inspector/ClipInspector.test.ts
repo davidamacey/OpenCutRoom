@@ -251,6 +251,72 @@ describe('ClipInspector', () => {
     });
   });
 
+  const press = (el: HTMLElement, name: string) =>
+    [...el.querySelectorAll('button')]
+      .find((b) => (b.getAttribute('aria-label') ?? b.textContent?.trim()) === name)!
+      .click();
+  const keyed = () =>
+    TimelineSchema.parse(
+      timeline([
+        track('v1', 'video', [
+          media('b', 4, 10, 14, {
+            opacityKeyframes: [{ time: 0, opacity: 0.5, ease: 'linear' }],
+          }),
+        ]),
+      ])
+    );
+
+  it('adds an opacity key at the playhead', async () => {
+    const el = open(['b']);
+    press(el, 'Add an opacity key here');
+    await vi.waitFor(() => expect(fake.engine.proposeChangeSummary).toHaveBeenCalled());
+    expect(saved().ops[0].patch).toEqual({
+      opacityKeyframes: [{ time: 1, opacity: 1, ease: 'linear' }],
+    });
+  });
+
+  it('moves an opacity key to the playhead and shows the opacity there', async () => {
+    const el = open(['b'], keyed());
+    expect(el.textContent).toContain('Shown at 50% here');
+    press(el, 'Move the key at 0:00.000 to the playhead');
+    await vi.waitFor(() => expect(fake.engine.proposeChangeSummary).toHaveBeenCalled());
+    expect(saved().ops[0].patch).toEqual({
+      opacityKeyframes: [{ time: 1, opacity: 0.5, ease: 'linear' }],
+    });
+  });
+
+  it('adds an equaliser band to a clip’s sound', async () => {
+    const el = open(['song']);
+    tab(el, 'Sound');
+    change(field(el, 'Equaliser'), true);
+    await vi.waitFor(() => expect(fake.engine.proposeChangeSummary).toHaveBeenCalledTimes(1));
+    const eq = { type: 'eq', params: { highpass: 80, lowpass: 12000 }, enabled: true };
+    expect(saved().ops[0].patch.effects).toEqual([eq]);
+    const banded = open(['b'], withEffects([eq]));
+    tab(banded, 'Sound');
+    press(banded, 'Add a band');
+    await vi.waitFor(() => expect(fake.engine.proposeChangeSummary).toHaveBeenCalledTimes(2));
+    expect(saved(1).ops[0].patch.effects[0].params).toEqual({
+      highpass: 80,
+      lowpass: 12000,
+      bands: [{ frequency: 1000, gain: 0, width: 1 }],
+    });
+  });
+
+  it('sets the true peak of the whole video’s loudness', async () => {
+    const cut = TimelineSchema.parse({
+      ...tl,
+      audioEffects: [{ type: 'loudnorm', params: { i: -16 }, enabled: true }],
+    });
+    const el = open([], cut);
+    tab(el, 'Sound');
+    change(field(el, 'True peak (dBTP)'), '-2');
+    await vi.waitFor(() => expect(fake.engine.proposeChangeSummary).toHaveBeenCalled());
+    expect(saved().ops[0].patch.audioEffects).toEqual([
+      { type: 'loudnorm', params: { i: -16, tp: -2 }, enabled: true },
+    ]);
+  });
+
   it('says so when the library cannot be read', async () => {
     fake.engine.luts.mockRejectedValue(new Error('Engine down.'));
     const el = open(['b']);

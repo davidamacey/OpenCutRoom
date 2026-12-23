@@ -26,30 +26,34 @@ Picture and sound can be linked, so they move, split and trim together:
 - **Sound apart** in the toolbar places new footage as a picture clip plus its linked sound on an audio track.
 - **Detach sound** in the clip menu splits a clip you have already placed.
 
-| Key | Action |
-| --- | --- |
-| Space | play or pause |
-| J, K, L | shuttle back, stop, forward |
-| Left, Right | step |
-| Home, End | go to the start or end |
-| V, B, N, Y, U | tools: select, ripple, roll, slip, slide |
-| C, Ctrl+K | split at the playhead |
-| [, ] | trim the start or end to the playhead |
-| Q, W | ripple trim the start or end to the playhead |
-| I, O | mark in and out |
-| X | clear the marks |
-| , | insert the source at the playhead, pushing the rest later |
-| . | overwrite at the playhead |
-| E | append the source to the end of its track |
-| Delete | delete, leaving a gap |
-| Shift+Delete | delete and close the gap |
-| Ctrl+L | link or unlink the selected clips |
-| S | snapping on or off |
-| +, - | zoom |
-| Ctrl+Z, Ctrl+Shift+Z | undo, redo |
-| ? | all keys |
+| Key                  | Action                                                    |
+| -------------------- | --------------------------------------------------------- |
+| Space                | play or pause                                             |
+| J, K, L              | shuttle back, stop, forward                               |
+| Left, Right          | step                                                      |
+| Home, End            | go to the start or end                                    |
+| V, B, N, Y, U        | tools: select, ripple, roll, slip, slide                  |
+| C, Ctrl+K            | split at the playhead                                     |
+| [, ]                 | trim the start or end to the playhead                     |
+| Q, W                 | ripple trim the start or end to the playhead              |
+| I, O                 | mark in and out                                           |
+| X                    | clear the marks                                           |
+| ,                    | insert the source at the playhead, pushing the rest later |
+| .                    | overwrite at the playhead                                 |
+| E                    | append the source to the end of its track                 |
+| Delete               | delete, leaving a gap                                     |
+| Shift+Delete         | delete and close the gap                                  |
+| Ctrl+L               | link or unlink the selected clips                         |
+| S                    | snapping on or off                                        |
+| +, -                 | zoom                                                      |
+| Ctrl+Z, Ctrl+Shift+Z | undo, redo                                                |
+| ?                    | all keys                                                  |
 
 On macOS, use Command in place of Ctrl.
+
+## Markers
+
+**Markers** in the toolbar adds a note, to-do or chapter marker at the playhead, and lists the markers there are so you can rename, retype or remove them. Press a marker on the ruler to jump to it. Clips snap to markers. Chapter markers become chapters in an [exported file](exports.md#download-a-file).
 
 ## Transcript
 
@@ -58,6 +62,18 @@ The **Transcript** tab shows the words of the cut or of one media file. Click a 
 ## Clip inspector
 
 Select a clip and open the **Clip** tab. It covers sound (volume, level keys, fades, mute, loudness, ducking under speech), picture (position, size, opacity, speed, reverse, freeze frame, effects and looks), transitions and caption style.
+
+### Effects
+
+Under **Clean-up and sound effects**, switch on what a clip needs: voice clean-up, noise, click and sibilance removal, an equaliser with any number of bands, high-pass and low-pass filters, a compressor, an expander, a limiter, reverb and pan. Loudness targets, for one clip or the whole video, also take a true peak and a loudness range.
+
+Under **Colour and picture effects** are colour correction, blur, sharpen, vignette, grain, noise reduction, area blur and pixelate, **Key out a colour** (green screen) and **Steady the picture**.
+
+### Opacity over time
+
+In the **Picture** section, under **Opacity, blend and fades**, move the playhead over the clip and choose **Add an opacity key here**. A key holds a share of the clip's opacity: 100% leaves it as set, 0% hides the clip. Between two keys the opacity follows the first key's curve.
+
+In the key list you can change a key's curve, move it to the playhead, or remove it. Keys show as small diamonds on the clip in the timeline. The Final Cut, Premiere and OTIO files don't carry opacity keys.
 
 ## Mixes
 

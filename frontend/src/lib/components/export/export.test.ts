@@ -3,7 +3,10 @@ import { flushSync } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mountUi } from '#lib/test/mountUi.js';
 import { startHandoff, type Job } from './api.js';
+import CustomExport from './CustomExport.svelte';
 import FilmExport from './FilmExport.svelte';
+import Interchange from './Interchange.svelte';
+import StillExport from './StillExport.svelte';
 import { resultLines } from './results.js';
 
 const job = (over: Partial<Job> = {}) =>
@@ -92,5 +95,82 @@ describe('FilmExport', () => {
       quality: 'original',
       ingest: false,
     });
+  });
+});
+
+describe('CustomExport', () => {
+  const props = { projectId: 'p1', version: 'v7', name: 'Trip', duration: 60, from: '', to: '' };
+  const choose = (el: HTMLElement, preset: string) => {
+    const select = el.querySelector<HTMLSelectElement>('select')!;
+    select.value = preset;
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    flushSync();
+  };
+
+  const rendered = (state: string) => ({
+    id: 'rnd_1',
+    version: 'v7',
+    state,
+    progress: 0,
+    exportOptions: { format: 'prores422' },
+  });
+
+  it('asks the engine for the chosen preset and offers only what its format takes', async () => {
+    fetchMock.mockImplementation(async () => answer({ renders: [] }));
+    const el = mountUi(CustomExport, { ...props, from: '0:05.000', to: '0:08.000' });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(el.textContent).toContain('Constant quality');
+
+    choose(el, 'prores422');
+    expect(el.textContent).not.toContain('Constant quality');
+    fetchMock.mockImplementation(async (url) =>
+      String(url).includes('/renders/')
+        ? answer({ render: rendered('done'), waited: true })
+        : answer({ render: rendered('queued'), renders: [] })
+    );
+    el.querySelector<HTMLButtonElement>('button.btn-primary')!.click();
+    await vi.advanceTimersByTimeAsync(0);
+
+    const post = fetchMock.mock.calls.find(([, init]) => init?.method === 'POST')!;
+    expect(String(post[0])).toBe(`${location.origin}/engine/api/projects/p1/renders`);
+    expect(JSON.parse(String(post[1]?.body))).toMatchObject({
+      kind: 'export',
+      version: 'v7',
+      range: { start: 5, end: 8 },
+      exportOptions: { format: 'prores422' },
+    });
+    const link = el.querySelector<HTMLAnchorElement>('a[download="Trip-v7.mov"]');
+    expect(link?.getAttribute('href')).toContain('/engine/api/renders/rnd_1/file');
+  });
+});
+
+describe('StillExport', () => {
+  it('links the full-size frame at the time given', () => {
+    const el = mountUi(StillExport, {
+      projectId: 'p1',
+      version: 'v7',
+      name: 'Trip',
+      fps: 30,
+      duration: 60,
+      at: '0:02.000',
+    });
+    const link = el.querySelector<HTMLAnchorElement>('a[download]')!;
+    expect(link.getAttribute('href')).toBe(
+      `${location.origin}/engine/api/projects/p1/versions/v7/frame?frame=60&w=full`
+    );
+    expect(link.getAttribute('download')).toBe('Trip-v7-frame-60.png');
+  });
+});
+
+describe('Interchange', () => {
+  it('links the edit decision list and the OTIO file of the shown version', () => {
+    const el = mountUi(Interchange, { projectId: 'p1', version: 'v7' });
+    const hrefs = [...el.querySelectorAll<HTMLAnchorElement>('a[download]')].map((a) =>
+      a.getAttribute('href')
+    );
+    expect(hrefs).toEqual([
+      `${location.origin}/engine/api/projects/p1/versions/v7/export.edl`,
+      `${location.origin}/engine/api/projects/p1/versions/v7/export.otio`,
+    ]);
   });
 });
