@@ -61,7 +61,7 @@
 
 <svelte:window {onkeydown} />
 
-<section aria-label="Player" class="flex min-h-0 flex-col">
+<section aria-label="Player" data-timeline-keys class="flex min-h-0 flex-col">
   <div class="relative aspect-video min-h-0 bg-black lg:aspect-auto lg:flex-1">
     <video
       bind:this={video}

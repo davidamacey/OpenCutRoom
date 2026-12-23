@@ -8,6 +8,7 @@ import Timeline from './Timeline.svelte';
 
 const fake = vi.hoisted(() => ({
   session: null as unknown as Record<string, unknown>,
+  review: { comparison: null as unknown },
   engine: {
     proposeChangeSummary: vi.fn(),
     waveform: vi.fn(),
@@ -17,6 +18,7 @@ const fake = vi.hoisted(() => ({
 }));
 vi.mock('#lib/editor/session.svelte.js', () => ({ editorSession: () => fake.session }));
 vi.mock('#lib/engine/client.js', () => ({ engine: fake.engine, engineError: String }));
+vi.mock('#lib/review/review.svelte.js', () => ({ reviewState: () => fake.review }));
 
 const tl = TimelineSchema.parse(
   timeline([
@@ -39,6 +41,7 @@ beforeAll(() => {
 });
 
 beforeEach(() => {
+  fake.review.comparison = null;
   fake.engine.proposeChangeSummary.mockReset().mockResolvedValue({ change: { id: 'x' } });
   fake.engine.waveform.mockReset().mockResolvedValue({ peaks: [0.5] });
   fake.session = {
@@ -93,6 +96,28 @@ describe('Timeline', () => {
     expect(fake.session.selectedClipIds).toEqual(['a']);
     const input = el.appendChild(document.createElement('input'));
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true }));
+    expect(fake.engine.proposeChangeSummary).not.toHaveBeenCalled();
+  });
+
+  it('leaves Delete to the media bin when focus is there', async () => {
+    const el = mountUi(Timeline as never);
+    el.querySelector<HTMLButtonElement>('[data-clip="a"]')!.click();
+    flushSync();
+    const bin = document.body.appendChild(document.createElement('section'));
+    bin.setAttribute('aria-label', 'Media');
+    const file = bin.appendChild(document.createElement('button'));
+    file.focus();
+    file.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true }));
+    await Promise.resolve();
+    expect(fake.engine.proposeChangeSummary).not.toHaveBeenCalled();
+    bin.remove();
+  });
+
+  it('does not split the hidden cut while Before/After covers the player', async () => {
+    fake.review.comparison = { side: 'before' };
+    mountUi(Timeline as never);
+    key('b');
+    await Promise.resolve();
     expect(fake.engine.proposeChangeSummary).not.toHaveBeenCalled();
   });
 });

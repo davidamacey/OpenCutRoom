@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
-import { formatKey, typingTarget } from './keys';
+import { formatKey, timelineKeyTarget, typingTarget } from './keys';
 
 describe('formatKey', () => {
   it('spells keys as they are printed on a keyboard', () => {
@@ -30,5 +30,17 @@ describe('typingTarget with every editable contenteditable value', () => {
     expect(at('empty')).toBe(true);
     expect(at('plain')).toBe(true);
     expect(at('off')).toBe(false);
+  });
+});
+
+describe('timelineKeyTarget', () => {
+  it('takes keys on the page and in the timeline or player, not in the media bin, review or a field', () => {
+    document.body.innerHTML =
+      '<section data-timeline-keys><button id="clip">a</button><input id="name" /></section>' +
+      '<section aria-label="Media"><button id="file">interview.mp4</button></section>';
+    const at = (id: string) => timelineKeyTarget(document.getElementById(id));
+    expect([at('clip'), at('name'), at('file')]).toEqual([true, false, false]);
+    expect(timelineKeyTarget(document.body)).toBe(true);
+    expect(timelineKeyTarget(window)).toBe(true);
   });
 });
