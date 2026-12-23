@@ -19,7 +19,6 @@ Make a backup first.
 
 ```bash
 git pull
-engine/prepare.sh
 ./opencutroom.sh update
 ```
 

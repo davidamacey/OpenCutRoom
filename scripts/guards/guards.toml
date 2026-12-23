@@ -2,6 +2,10 @@
 [scope]
 exclude = ["^scripts/guards/", "^(vendor|third_party|node_modules)/"]
 
+[file_size]
+# Replaces the guard's default list, so its two entries are repeated. The API types are written by `npm run gen:api`.
+out_of_scope = ["(^|/)scripts/", "\\.sh$", "^frontend/src/lib/api/generated/"]
+
 [docs_vs_code]
 # Environment variable prefixes docs may name; each must be read by code. Example: ["APP_"]
 env_prefixes = ["CUTROOM_"]

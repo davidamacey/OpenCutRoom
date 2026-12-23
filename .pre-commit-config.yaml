@@ -154,6 +154,17 @@ repos:
         pass_filenames: false
         files: ^cutroom-mcp/
         stages: [pre-push]
+      # The frontend's /api types are what openapi.json generates (the server's contract test keeps that file equal to
+      # the code). A changed or new file under generated/ fails; so CI runs `npm run gen:api` and compares.
+      - id: api-types-current
+        name: API types match openapi.json (npm run gen:api)
+        entry: >-
+          bash -c 'g=frontend/src/lib/api/generated; (cd frontend && npm run --silent gen:api)
+          && git diff --exit-code -- "$g" && new="$(git ls-files --others --exclude-standard -- "$g")" && [[ -z $new ]]
+          || { echo "api types: stage what npm run gen:api wrote"; exit 1; }'
+        language: system
+        pass_filenames: false
+        files: ^frontend/(openapi\.json|scripts/gen-api\.mjs|package(-lock)?\.json|src/lib/api/generated/)
       # Copied Scarlet files still match the pinned source (needs engine/prepare.sh --fetch).
       - id: scarlet-copies
         name: Scarlet copies match the pin (engine/check_copies.sh)
@@ -184,6 +195,14 @@ repos:
         pass_filenames: false
         files: \.rs$|(^|/)Cargo\.(toml|lock)$|^(clippy|rustfmt)\.toml$
         stages: [pre-push]
+      # Licences, advisories, banned and duplicate crates, and sources (deny.toml). Needs cargo-deny on PATH.
+      - id: cargo-deny
+        name: cargo deny check
+        entry: cargo deny --locked check
+        language: system
+        pass_filenames: false
+        files: (^|/)Cargo\.(toml|lock)$|^deny\.toml$
+        stages: [pre-push]
       # The desktop crate is its own workspace (Tauri stays out of the server build), so the hooks above skip it.
       # These no-op until apps/desktop/src-tauri exists; clippy and test need the Tauri system libraries
       # (https://v2.tauri.app/start/prerequisites/). It builds on crates/, so a change there runs them too.
@@ -199,6 +218,13 @@ repos:
         language: system
         pass_filenames: false
         files: \.rs$|(^|/)Cargo\.(toml|lock)$|^(clippy|rustfmt)\.toml$|^apps/desktop/src-tauri/tauri[^/]*\.json$
+        stages: [pre-push]
+      - id: desktop-cargo-deny
+        name: cargo deny check (desktop)
+        entry: bash -c 'm=apps/desktop/src-tauri/Cargo.toml; [[ -f $m ]] || exit 0; exec cargo deny --manifest-path "$m" --locked check'
+        language: system
+        pass_filenames: false
+        files: (^|/)Cargo\.(toml|lock)$|^deny\.toml$
         stages: [pre-push]
       - id: desktop-cargo-test
         name: cargo test (desktop)
@@ -229,7 +255,8 @@ repos:
         entry: >-
           bash -c 'for f in docker-compose.*.yml; do [[ $f == *.example.yml ]] && continue;
           env -u ANTHROPIC_API_KEY CUTROOM_PASSWORD=placeholder-only CUTROOM_DATA_DIR=/placeholder
-          CUTROOM_MEDIA_DIR=/placeholder docker compose --env-file /dev/null -f docker-compose.yml -f "$f" config -q
+          CUTROOM_MEDIA_DIR=/placeholder CUTROOM_AUDIO_SHARE_HOST_DIR=/placeholder
+          CUTROOM_AUDIO_ENGINE_SHARE_DIR=/placeholder docker compose --env-file /dev/null -f docker-compose.yml -f "$f" config -q
           || { echo "compose: $f"; exit 1; }; done'
         language: system
         pass_filenames: false

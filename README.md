@@ -23,7 +23,7 @@ The editing engine is [Scarlet](https://github.com/Forward-Future/scarlet)'s (MI
 ## Requirements
 
 - Linux x86_64 with Docker Engine and the Compose plugin.
-- `git`, `bash`, `tar` and `curl`, to fetch and build the engine.
+- `git` and `bash`.
 - A data folder that user 1000 can write to, and a footage folder (mounted read-only).
 - Optional: an NVIDIA GPU with the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html) for hardware encoding.
 
@@ -35,8 +35,7 @@ The desktop app is for Linux, Windows and macOS; see [its guide](docs-site/docs/
 git clone https://github.com/davidamacey/OpenCutRoom.git
 cd OpenCutRoom
 cp .env.example .env        # set CUTROOM_PASSWORD, CUTROOM_DATA_DIR and CUTROOM_MEDIA_DIR
-engine/prepare.sh           # build Scarlet at the pinned tag
-./opencutroom.sh up --build
+./opencutroom.sh up --build # builds the image, Scarlet at its pinned tag included
 ```
 
 Open `http://127.0.0.1:5673` and sign in. The full guide is in [installation](docs-site/docs/installation/docker.md).
@@ -69,7 +68,6 @@ Everything OpenCutRoom writes is under `CUTROOM_DATA_DIR`. Back that folder and 
 
 ```bash
 git pull
-engine/prepare.sh
 ./opencutroom.sh update
 ```
 

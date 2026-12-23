@@ -33,6 +33,9 @@ All notable changes to this project are documented here. The format follows
 - `docker-compose.sandbox.yml`, seccomp and AppArmor profiles that let the assistant's shell sandbox run. Off by
   default until the read-deny settings for cutroom's data ship.
 - `docker-compose.test.yml` passes `ANTHROPIC_API_KEY` from `.env` for the AI tests.
+- `.env.example` and the configuration page list every setting, secrets with their `_FILE` form; the compose files pass
+  them to the app, and `docker-compose.audio.yml` mounts the folder shared with the audio engine.
+- `cargo deny` (`deny.toml`) and an API-types check, as hooks that CI runs.
 - CI: Node and the pinned Scarlet build (cached by pin and patches), checksum-verified hadolint, Rust with sccache,
   and both hook stages on all files; an image workflow with the Trivy gate; a docs workflow for GitHub Pages.
 - Hooks: desktop crate fmt, clippy and test; cutroom-mcp vitest; Scarlet copy check; compose overlays; shell tests

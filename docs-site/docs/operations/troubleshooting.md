@@ -4,10 +4,12 @@ Start with `./opencutroom.sh status` and `./opencutroom.sh logs`.
 
 ## It does not start
 
-- **"set it in .env":** `CUTROOM_PASSWORD`, `CUTROOM_DATA_DIR` or `CUTROOM_MEDIA_DIR` is missing.
+- **"set it in .env":** `CUTROOM_DATA_DIR` or `CUTROOM_MEDIA_DIR` is missing, or `docker-compose.audio.yml` is in use without its two folders.
+- **"set CUTROOM_PASSWORD" in the logs:** no password is set, in `CUTROOM_PASSWORD` or `CUTROOM_PASSWORD_FILE`.
+- **A `_FILE` "could not be read":** the path is inside the container and must name a small file there. Comment the variable out if you do not use it.
 - **The password is refused at start:** it must be at least 12 characters.
 - **Permission errors under `/data`:** user 1000 can't write to the data folder.
-- **The build fails to find `engine/.scarlet`:** run `engine/prepare.sh`.
+- **The build fails while fetching the engine:** the image build downloads the pinned source, so the host needs network access.
 - **The suite network is missing:** create it, start the other app first, or leave `docker-compose.suite.yml` out of `COMPOSE_FILE`.
 
 ## It is unhealthy or still starting

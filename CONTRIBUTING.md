@@ -16,7 +16,7 @@ Bug reports and ideas are welcome as issues. Contributions are accepted under th
 
 ## Setup
 
-You need Rust, Node 24 with npm, Docker, Python 3 (only to run the commit hooks) and `hadolint` on your `PATH`.
+You need Rust, Node 24 with npm, Docker, Python 3 (only to run the commit hooks), and `hadolint` and [`cargo-deny`](https://embarkstudios.github.io/cargo-deny/) on your `PATH`.
 
 ```bash
 engine/prepare.sh                      # before npm: the packages link to the built engine

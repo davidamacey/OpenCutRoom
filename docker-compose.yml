@@ -10,13 +10,21 @@ services:
     restart: unless-stopped
     ports: ["${CUTROOM_BIND_ADDR:-127.0.0.1}:5673:5673"]
     environment:
-      CUTROOM_PASSWORD: ${CUTROOM_PASSWORD:?set it in .env}
+      # Not required by Compose, so CUTROOM_PASSWORD_FILE can stand in: cutroom refuses to start without either.
+      CUTROOM_PASSWORD: ${CUTROOM_PASSWORD:-}
+      # A key with no value is passed only when it is set, from the shell or .env.
+      CUTROOM_PASSWORD_FILE:
       CUTROOM_MEDIA_ROOTS: /media
       CUTROOM_FILMS_DIR: /data/films
       CUTROOM_EXPORTS_DIR: /data/exports
       CUTROOM_LOCAL_MODEL_URL: ${CUTROOM_LOCAL_MODEL_URL:-}
       CUTROOM_LOCAL_MODEL_INPUTS: ${CUTROOM_LOCAL_MODEL_INPUTS:-text}
       CUTROOM_PUBLIC_URL: ${CUTROOM_PUBLIC_URL:-}
+      # Empty means the default.
+      CUTROOM_AGENT: ${CUTROOM_AGENT:-}
+      CUTROOM_ENGINE_PORT: ${CUTROOM_ENGINE_PORT:-}
+      CUTROOM_FFMPEG: ${CUTROOM_FFMPEG:-}
+      CUTROOM_CLAUDE: ${CUTROOM_CLAUDE:-}
       RUST_LOG: ${RUST_LOG:-info}
     volumes:
       # A missing folder is an error at `up`, not a root-owned folder the app cannot write. Make it once on the host:
