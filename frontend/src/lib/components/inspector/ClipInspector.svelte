@@ -4,7 +4,9 @@
 -->
 <script lang="ts">
   import { onMount } from 'svelte';
+  import TakeSwitcher from '#lib/components/takes/TakeSwitcher.svelte';
   import Tabs from '#lib/components/ui/Tabs.svelte';
+  import CleanAudioAction from '#lib/components/voice/CleanAudioAction.svelte';
   import { editorSession } from '#lib/editor/session.svelte.js';
   import { timelineController } from '#lib/editor/shared.js';
   import { engine } from '#lib/engine/client.js';
@@ -71,8 +73,12 @@
     {#key placed?.clip.id}
       {#if tab === 'sound'}
         <SoundSection {inspector} {placed} />
+        <CleanAudioAction />
       {:else if tab === 'picture'}
         <PictureSection {inspector} {placed} />
+        {#if placed}
+          <TakeSwitcher clipId={placed.clip.id} />
+        {/if}
       {:else if tab === 'transition'}
         <TransitionSection {inspector} {placed} />
       {:else}

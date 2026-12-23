@@ -3,6 +3,7 @@
   import FoldersCard from '#lib/components/settings/FoldersCard.svelte';
   import GenModels from '#lib/components/settings/GenModels.svelte';
   import SuiteCard from '#lib/components/settings/SuiteCard.svelte';
+  import ToolKeysCard from '#lib/components/settings/ToolKeysCard.svelte';
   import {
     errorText,
     settingsApi,
@@ -50,7 +51,7 @@
 <PageShell title="Settings">
   <PageHeader
     title="Settings"
-    description="The assistant's models, the suite and where films go."
+    description="The assistant's models, the suite, where films go and the Open WebUI tools."
   />
 
   <section class="mb-8" aria-labelledby="assistant-heading">
@@ -85,6 +86,11 @@
     <section class="max-w-2xl" aria-labelledby="folders-heading">
       <h2 id="folders-heading" class="mb-3 text-title font-semibold">Exports</h2>
       <FoldersCard settings={current} onsaved={saved} />
+    </section>
+
+    <section class="mt-8 max-w-2xl" aria-labelledby="tools-heading">
+      <h2 id="tools-heading" class="mb-3 text-title font-semibold">Open WebUI tools</h2>
+      <ToolKeysCard />
     </section>
   {:else}
     <Skeleton />

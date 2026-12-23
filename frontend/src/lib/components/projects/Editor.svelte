@@ -5,6 +5,7 @@
 -->
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
+  import { page } from '$app/state';
   import ChatPanel from '#lib/components/chat/ChatPanel.svelte';
   import MediaBin from '#lib/components/media/MediaBin.svelte';
   import Player from '#lib/components/player/Player.svelte';
@@ -24,6 +25,7 @@
   import { engineEvents } from '#lib/engine/events.svelte.js';
   import { TimelineController } from '#lib/timeline/controller.svelte.js';
   import { provideReview, ReviewState } from '#lib/review/review.svelte.js';
+  import { parseEditorLink } from '#lib/suite/pick.js';
 
   let { projectId }: { projectId: string } = $props();
 
@@ -42,6 +44,12 @@
   let side = $state('chat');
 
   onMount(() => {
+    // `/p/{id}?media=&t=&end=` (a library link to footage already here): show it in the source monitor, marked.
+    const link = parseEditorLink(page.url.searchParams);
+    if (link) {
+      session.source.cue(link.media, link.t, link.end);
+      session.sourceMediaId = link.media;
+    }
     const stopSession = session.start();
     const stopReview = review.start();
     const stopChat = chat.start();
