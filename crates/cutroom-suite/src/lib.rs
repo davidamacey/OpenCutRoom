@@ -1,1 +1,22 @@
-//! Connectors to the Open* suite: `OpenProcessor` (album, moments and people pull; library ingest) and the `OpenTranscribe` engine.
+//! Connectors to the Open* suite.
+//!
+//! `OpenProcessor`: list libraries, albums, memories, moments and named people; pull picked originals into an
+//! engine project; turn a memory's timeline or picked video moments into a timeline proposal. Privacy rules
+//! (plan and CLAUDE.md): place names only, never coordinates; only people a person has named; footage moves only
+//! when the owner picks it.
+//!
+//! The HTTP routes are [`router`], generic over [`SuiteState`], which the server implements.
+
+mod error;
+pub mod http;
+pub mod op;
+pub mod privacy;
+pub mod pull;
+mod timeline;
+
+pub use error::SuiteError;
+pub use http::{PullAccepted, PullJob, SuiteLink, SuiteState, router};
+pub use op::{OpClient, OpConfig};
+pub use pull::{
+    FailedItem, MomentRange, Progress, PullContext, PullEngine, PullRequest, PullResult, PulledItem, run_pull,
+};
