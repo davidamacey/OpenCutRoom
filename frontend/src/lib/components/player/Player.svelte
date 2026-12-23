@@ -13,6 +13,7 @@
   import { PlayerController } from '#lib/player/controller.svelte.js';
   import { playerCommand } from '#lib/player/keys.js';
   import { spaceIsTaken } from '#lib/player/space.js';
+  import { LatestImage } from '#lib/player/latestImage.svelte.js';
   import { cutStillUrl } from '#lib/player/still.js';
   import { timecode } from '#lib/player/timecode.js';
   import { reviewState } from '#lib/review/review.svelte.js';
@@ -42,6 +43,9 @@
       player.duration
     );
   });
+  /** A scrub asks for the newest still once the one on screen has loaded, not one per frame crossed. */
+  const stillImage = new LatestImage();
+  $effect(() => stillImage.want(still));
   const covered = $derived(review.comparison !== null || session.sourceMediaId !== null);
 
   $effect(() => {
@@ -87,9 +91,11 @@
     >
       <track kind="captions" />
     </video>
-    {#if still}
+    {#if stillImage.shown}
       <img
-        src={still}
+        src={stillImage.shown}
+        onload={() => stillImage.settled()}
+        onerror={() => stillImage.settled()}
         alt=""
         class="pointer-events-none absolute inset-0 size-full object-contain"
         data-testid="monitor-still"
