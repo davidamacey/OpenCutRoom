@@ -5,7 +5,7 @@ Each lane card below is complete enough for a fresh agent: it names the files th
 the steps and the check that ends it.
 
 **Owner direction (2026-12-22):** build every phase now, before gates G1/G2. Code first, with light checks in lanes.
-Heavy builds (Docker, Tauri, full suites) happen in the waves, one at a time, because superserver is shared and loaded.
+Heavy builds (Docker, Tauri, full suites) happen in the waves, one at a time, because the Linux build host is shared and loaded.
 
 ## 1. Corrections to 00_plan from reading the sources
 
@@ -77,7 +77,7 @@ own disjoint files; the coordinator wires routers and pages at merge.
 Common to every lane (put in each brief):
 
 - Worktree `<repo>/.claude/worktrees/<lane>` on branch `lane/<lane>`; never push, merge or stash.
-- Rust: `CARGO_TARGET_DIR=/mnt/nvm/repos/OpenCutRoom/.claude/tmp/cargo-target/<lane>`; `nice -n 19 cargo ... -j 4`.
+- Rust: `CARGO_TARGET_DIR=<repo>/.claude/tmp/cargo-target/<lane>`; `nice -n 19 cargo ... -j 4`.
 - Node: use the main checkout's `node_modules` (`frontend/node_modules`, `cutroom-mcp/node_modules`) through the links
   the coordinator made; never `npm install` in a worktree.
 - Light checks only: `cargo check`, `cargo test -p <crate>` for unit tests, `cargo clippy -p <crate>`, `cargo fmt`;
@@ -85,7 +85,7 @@ Common to every lane (put in each brief):
 - Copy from Scarlet only framework-free files from `apps/web/src/lib` at the pinned tag, unchanged, with line 1:
   `// Copied from Scarlet (MIT, Copyright (c) 2026 Matthew Berman and Scarlet contributors), apps/web/src/lib/<file> at v0.1.1538.`
   A copy that must change is listed in `engine/copies_changed.txt` with the reason.
-- Read Scarlet with `git -C /mnt/nvm/repos/scarlet show v0.1.1538:<path>`; never change that repo.
+- Read the sibling checkout with `git -C ../scarlet show v0.1.1538:<path>`; never change that repo.
 - Hand-back per the template, with the corner-cut checklist.
 
 ### Lane `server` (Rust: `cutroom-core`, `cutroom-engine`, `cutroom-server`)
@@ -95,7 +95,7 @@ Common to every lane (put in each brief):
 
 **Owns:** `crates/cutroom-core/`, `crates/cutroom-engine/`, `crates/cutroom-server/`, `Cargo.lock`.
 **Reads:** `contracts/scarlet.md` §0–1, §4; `.claude/tmp/spikes/cutroom/src/` (S1 spike: supervisor and proxy that
-work, rewrite to the standards); `/mnt/nvm/repos/scarlet` `feat/web-host:webhost/serve.mjs` and `nginx.conf` (what
+work, rewrite to the standards); `../scarlet` `feat/web-host:webhost/serve.mjs` and `nginx.conf` (what
 the web host does that we replace); `claude-setup/rules/{rust,api,database}.md`.
 
 **Do:**
@@ -160,7 +160,7 @@ trim (ripple, roll, slip, slide), split, delete, snap, zoom; waveforms; caption 
 and undo is the engine's history.
 
 **Owns:** `frontend/src/lib/timeline/`, `frontend/src/lib/components/timeline/`.
-**Reads:** `contracts/scarlet.md` §3.3–3.4, §3.9; `/mnt/nvm/repos/run_ltx2/frontend/src/lib/timeline/{snap,overlap,
+**Reads:** `contracts/scarlet.md` §3.3–3.4, §3.9; `../run_ltx2/frontend/src/lib/timeline/{snap,overlap,
 linked,srt}.ts` (port with tests); Scarlet `packages/timeline/src/{ops,time,timelineSchema}.ts` (import, don't copy);
 Scarlet `apps/web/src/components/timeline/` (behaviour).
 
@@ -229,7 +229,7 @@ expected tree in a temp dir.
 
 **Owns:** `crates/cutroom-gen/`, `frontend/src/routes/p/[id]/generate/`, `frontend/src/lib/{gen,takes}/`,
 `frontend/src/lib/components/{gen,takes}/`.
-**Reads:** `contracts/suite.md` §2 (C9); LTX-Desktop `/mnt/nvm/repos/run_ltx2/reference_repos/LTX-Desktop`
+**Reads:** `contracts/suite.md` §2 (C9); LTX-Desktop `../run_ltx2/reference_repos/LTX-Desktop`
 (generate page UX, queue, takes, gap fill; ideas only, Apache-2.0 header if any JSON is copied).
 **Do:** `GenerationProvider` trait with capabilities (`t2v`, `i2v`, `image`, `image_edit`); Hearth provider (status
 → models; images via the swap server; videos via the gateway multipart `model/prompt/seconds/size/input_reference`;
@@ -282,8 +282,8 @@ places (report it).
 **Owns:** `crates/cutroom-suite/src/{openaudio,openspeakers,voice_routes}.rs` (no edit to its `lib.rs`; report the
 `pub mod` lines), `frontend/src/lib/voice/`, `frontend/src/lib/components/voice/`, `cutroom-mcp/src/voiceTools.ts`
 and its registration line in `cutroom-mcp/src/index.ts`.
-**Reads (write your own contract notes to `.claude/work/contracts/audio.md` first):** `/mnt/nvm/repos/OpenAudio`
-(`CLAUDE.md`, backend routes for clean/denoise, stem separation, jobs, auth) and `/mnt/nvm/repos/open_speakers`
+**Reads (write your own contract notes to `.claude/work/contracts/audio.md` first):** `../OpenAudio`
+(`CLAUDE.md`, backend routes for clean/denoise, stem separation, jobs, auth) and `../open_speakers`
 (`docs/API.md`, TTS/voice routes, voices list, jobs, auth). Read-only.
 **Do:** clients with timeouts and job polling; job bodies (plain async fns) for "clean this clip's audio" (export the
 clip's source audio window from the engine, send to OpenAudio, import the cleaned WAV, propose replacing the clip's
@@ -354,7 +354,7 @@ recent exports, start an edit request (text + optional skill), start a film expo
 
 **Owns:** `crates/cutroom-tools/` (new crate, member through `crates/*`), `docs/integrations/openwebui.md`.
 **Reads:** Open WebUI's OpenAPI tool server docs (docs.openwebui.com, "OpenAPI Tool Servers"; cite the page);
-`/mnt/nvm/repos/run_openwebui` `feat/hearth` `docs/hearth_chat_tools.md` (how the owner's Open WebUI tools are
+`../run_openwebui` `feat/hearth` `docs/hearth_chat_tools.md` (how the owner's Open WebUI tools are
 written and what they return); `contracts/scarlet.md` §3.1, §3.5, §3.7; §3 above.
 **Do:** a separate OpenAPI document (`/tools/openapi.json`) with small, model-friendly operations and one-sentence
 descriptions; Bearer auth with tool keys (create, list and revoke in settings: hashed at rest, scope `read` or
@@ -366,14 +366,14 @@ the OpenAPI document test.
 
 ### Lane `desktop` (wave C; `apps/desktop/`)
 
-**Goal:** the Tauri 2 app on Linux (then macOS on the Mac Studio), from S7.
+**Goal:** the Tauri 2 app on Linux (then macOS on a Mac), from S7.
 **Reads:** `docs/design/01_spikes.md` S7; `.claude/tmp/spikes/desktop/`; Scarlet `apps/desktop/src-tauri/
 tauri.*.conf.json`, `apps/desktop/scripts/{fetch-ffmpeg,fetch-chrome}.mjs`.
 **Do:** `cutroom_server::serve` in-process on loopback with a random token (as S7); engine sidecar from
 `engine/prepare.sh --sea`, ffmpeg and Chrome from Scarlet's `fetch-ffmpeg.mjs` / `fetch-chrome.mjs` (Linux: system
 ffmpeg as Scarlet's `.deb` does); the frontend build loaded through cutroom; app data under the OS data dir; tray-free
 single window, menu with Settings and Quit, graceful stop (engine stdin closed, then SIGTERM); deb and AppImage
-targets on Linux, `.app`/dmg config for macOS (built later on the Mac Studio); settings fall back to Scarlet's
+targets on Linux, `.app`/dmg config for macOS (built later on a Mac); settings fall back to Scarlet's
 whisper.cpp when the OT engine is unreachable; `scripts/build_desktop.sh` doing the whole build.
 
 ## 5. Waves: what the coordinator runs

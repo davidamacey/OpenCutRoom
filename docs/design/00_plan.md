@@ -14,8 +14,8 @@ Version 3, 2026-12-22. History:
 - Generate images and video by tool calling against the local model, the way Hearth does in Open WebUI.
 
 Nothing is built yet. Research behind this plan (local notes, not committed) is in
-`.claude/work/research/{scarlet,ltx,suite,market}.md`. Paths outside this repo are absolute on superserver; scrub them
-before the repo goes public.
+`.claude/work/research/{scarlet,ltx,suite,market}.md`. Paths outside this repo are written as sibling
+checkouts (`../<repo>`).
 
 ## 1. What we are building
 
@@ -179,7 +179,7 @@ Choose the OpenAPI crate (`utoipa`, or `aide` on `schemars`) and the migration c
   example the NAS share under `/Volumes/...`). Tested by importing into Final Cut 13.0.1. Final Cut 13 writes FCPXML
   1.15 and Scarlet writes 1.10; older versions normally import, but confirm on the real Mac.
 - **OpenProcessor (library ingest):**
-  1. The finished MP4 is written to a **dedicated films folder** (for example `/path/to/nas/media`),
+  1. The finished MP4 is written to a **dedicated films folder** (for example a NAS folder such as `<nas>/opencutroom/films/`),
      never into the photo folders.
   2. That folder is registered once as an OpenProcessor source root (owner, in OP admin).
   3. `cutroom` calls `POST /curation/projects/{project}/ingest/bulk {"folder": ...}`, which needs an OP key with
@@ -198,7 +198,7 @@ Choose the OpenAPI crate (`utoipa`, or `aide` on `schemars`) and the migration c
   - non-root, under `webhost/seccomp.json`
 - **Port:** **5673**, the only open port. The engine is on loopback inside the container.
 - **Data and media:**
-  - `/path/to/nas/media` for both stores, renders, generated takes and films
+  - a NAS folder such as `<nas>/opencutroom/` for both stores, renders, generated takes and films
   - NAS media read-only
 - **Compose:**
   - `docker-compose.yml`, `.override.yml` (dev), `.gpu.yml` (NVENC), `.suite.yml` (external suite network)
@@ -232,8 +232,8 @@ call them from the pinned Scarlet tree; we don't copy them.
 
 **Builds:**
 
-- Linux on superserver.
-- macOS on the Mac Studio (`ssh macstudio`). Building is light; no model work runs on the Macs.
+- Linux on the Linux build host.
+- macOS on a Mac. Building is light; no model work runs on the Macs.
 - Windows later, if wanted.
 - Packages are unsigned for home use until publishing (signing and notarising are an owner step).
 
@@ -305,7 +305,7 @@ call them from the pinned Scarlet tree; we don't copy them.
 ## 7. Phases
 
 Every phase ends with a check in the browser. Long builds and renders run in the background. Rust targets live outside
-the repo and are cleaned after each merge (`/mnt/nvm` was at 85% on 2026-12-22).
+the repo and are cleaned after each merge (the data disk was at 85% on 2026-12-22).
 
 ### Phase 0: gates and spikes (about 2–3 days; spike code is thrown away)
 
@@ -341,7 +341,7 @@ the repo and are cleaned after each merge (`/mnt/nvm` was at 85% on 2026-12-22).
    - `LICENSE`
    - `NOTICE` (Scarlet MIT, LTX-Desktop Apache-2.0)
    - `.env.example`
-2. Run `python3 /mnt/nvm/repos/claude-setup/scripts/bootstrap_repo.py --target . --dry-run`, then for real.
+2. Run `python3 ../claude-setup/scripts/bootstrap_repo.py --target . --dry-run`, then for real.
 3. Add the Rust gates and the contract pipeline (Rust → `openapi.json` → TS types).
 
 **Exit:** hooks green with `--all-files`, the container healthy, and the empty editor page in the Cropwright look.
@@ -379,7 +379,7 @@ Final Cut.
 
 ### Phase 5: desktop build and release 0.1
 
-- Desktop lane: `apps/desktop/` (§4.7). Linux package on superserver, then macOS on the Mac Studio, with the
+- Desktop lane: `apps/desktop/` (§4.7). Linux package on the Linux build host, then macOS on a Mac, with the
   fallback transcriber and the Settings that grey out unreachable services.
 - `release-round` for both builds, Trivy on the image, the Final Cut round trip from the Mac desktop app.
 - Annotated tag `v0.1.0`.

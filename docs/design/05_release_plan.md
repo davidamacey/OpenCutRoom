@@ -1,24 +1,24 @@
 # Release plan: v0.1.0, like OpenAudio and OpenSpeakers
 
 Written 2026-12-23 for a fresh agent. Goal: OpenCutRoom ready for its first release (`v0.1.0`, plan §7 phase 5,
-`docs/design/00_plan.md:380-386`), with the release machinery OpenAudio (`/mnt/nvm/repos/OpenAudio`, v0.2.0) and
-OpenSpeakers (`/mnt/nvm/repos/open_speakers`, v0.3.0) use. Commands, setup, overlays and docs-site shape already match
+`docs/design/00_plan.md:380-386`), with the release machinery OpenAudio (`../OpenAudio`, v0.2.0) and
+OpenSpeakers (`../open_speakers`, v0.3.0) use. Commands, setup, overlays and docs-site shape already match
 them (`03_repo_parity_plan.md`, merged in `787a9de`). This plan covers what a **release** still needs. It stops
 before tag and push.
 
 Sources: `~/.claude/skills/release-round/SKILL.md` (+ `round.sh`), `~/.claude/skills/universal-release/SKILL.md`,
 `~/.claude/skills/supply-chain-gate/SKILL.md`, `~/.claude/skills/tauri-desktop/templates/release-checklist.md`,
-`/mnt/nvm/repos/claude-setup/standards/{07-release-round,08-supply-chain,10-installers,18-tauri-desktop}.md`.
+`../claude-setup/standards/{07-release-round,08-supply-chain,10-installers,18-tauri-desktop}.md`.
 
 ## 0. Preconditions (check first)
 
 - Open worktrees on 2026-12-23: `.claude/worktrees/{cues,gate-C,perf-engine,perf-frontend,transcript-queue}`. These
   lanes merge (or are abandoned) before G0; the release head contains no lane still in flight.
-- Disk: `/mnt/nvm` is at 91 %, 165 GB free (`df -h /mnt/nvm`). Standard: cleanup at once past 85 %, no new builds
+- Disk: the data disk is at 91 %, 165 GB free (`df -h .`). Standard: cleanup at once past 85 %, no new builds
   under 150 GB. Before G0: remove merged worktrees and branches, `.claude/tmp/cargo-target/*` of merged lanes
   (`.claude/tmp` holds 12 GB), the repo-root `target/` (1 GB, ignored). The image tier needs about 30 GB, the desktop
   build about 15 GB.
-- Tools present on superserver: `trivy`, `grype`, `gh`, `docker`, `cargo-deny`, `hadolint`, `shellcheck`. **Missing:
+- Tools present on the Linux build host: `trivy`, `grype`, `gh`, `docker`, `cargo-deny`, `hadolint`, `shellcheck`. **Missing:
   `shfmt`** (hooks use it; install it into the project's tooling, not ad hoc, or confirm the hook ships its own).
   `gitleaks` comes from pre-commit (`.pre-commit-config.yaml:36-46`).
 - No git remote (`git remote -v` is empty). Publishing waits for owner decision D4.
@@ -51,7 +51,7 @@ Sources: `~/.claude/skills/release-round/SKILL.md` (+ `round.sh`), `~/.claude/sk
 | 22 | Licence and notice | siblings: `LICENSE` | `LICENSE` (AGPL-3.0-or-later), `NOTICE`, `scripts/licenses/third_party.sh` + `deny.toml`, `/licenses`, About (merge `dec6bfb`); `tests/shell/test_licenses.sh` | keep; G0 checks the built image has `/app/licenses` (L1 contents check) |
 | 23 | Desktop packages | none in siblings | `scripts/build_desktop.sh` (deb, AppImage, app, dmg; notarises + staples the dmg, `:252-262`), `scripts/build_desktop.ps1` (NSIS, reports signature, `:287`) | L3: `SHA256SUMS` in `apps/desktop/dist/`, release checklist ledger; signing per D9/D10 |
 | 24 | Upgrade from last release | `OpenAudio/scripts/test/round.sh` stack tier, standard 10 | no prior release | N/A for v0.1.0; L1 keeps a v0.1.0 data folder snapshot recipe for v0.2.0's `acceptance-upgrade` |
-| 25 | Scrub before public | standard: no LAN IPs, personal paths | `docs/design/00_plan.md` (4 `/mnt/` paths: :182,:201,:308,:344; "superserver"/"macstudio": :17,:235,:236,:382), `docs/design/02_build_plan.md` (8 `/mnt/nvm` paths: :80,:88,:98,:163,:232,:285,:286,:357; "superserver" :8), `docs/design/01_spikes.md:85`; `crates/cutroom-engine/src/providers/config.rs:585` (`192.0.2.10`, a test of `is_local_address`); history: 4 added lines with `/mnt/nas` or `192.168.` | L4 scrubs the tree; history per D12 |
+| 25 | Scrub before public | standard: no LAN IPs, personal paths | `docs/design/00_plan.md` (4 absolute mount paths: :182,:201,:308,:344; build host names: :17,:235,:236,:382), `docs/design/02_build_plan.md` (8 absolute checkout paths: :80,:88,:98,:163,:232,:285,:286,:357; a host name :8), `docs/design/01_spikes.md:85`; `crates/cutroom-engine/src/providers/config.rs:585` (a home-LAN-style address in a test of `is_local_address`); history: 4 added lines with a NAS path or a LAN address | L4 scrubs the tree; history per D12 |
 | 26 | Repo URL in files | — | `github.com/davidamacey/OpenCutRoom` in 18 files (`git grep -l`), incl. `Dockerfile:98`, `NOTICE:10`, `docs-site/site.config.ts:18`, `frontend/src/lib/components/settings/about.test.ts` | after D4, one sweep if the owner/org differs (OpenSpeakers is under `attevon-llc`, `open_speakers/docs-site/site.config.ts:18`) |
 | 27 | Tiers for the round | `OpenAudio/scripts/test/round.sh:24-36` | `scripts/guards/tiers.toml`: `unit`, `e2e` only | L1: round tier names map to these two plus non-test steps (hooks, images, stack, fresh, desktop) |
 
@@ -173,7 +173,7 @@ Docker, no image builds, no `--all-files`, no desktop builds. Files are disjoint
 5. `apps/desktop/README.md` and `desktop.md`: checksums, how to verify them, the signing state per OS for v0.1.0.
 
 **Checks:** `shellcheck scripts/build_desktop.sh`; PowerShell parse check only if `pwsh` exists (else leave for C6 on
-`win-gpu-laptop`); pre-commit on touched files. No build.
+the Windows machine); pre-commit on touched files. No build.
 
 ### L4 `release-docs-scrub`
 
@@ -194,11 +194,11 @@ Install/Update — coordinator merges L2 first), `docs-site/docs/developer-guide
 3. `CHANGELOG.md`: add `[Unreleased]: https://github.com/davidamacey/OpenCutRoom/commits/main` (no tag to compare yet);
    step V replaces it.
 4. `SECURITY.md` `## Supported versions`: `0.1.x` supported, earlier none.
-5. Scrub (gap 25): replace `/mnt/nvm/repos/<x>` with "a sibling checkout `../<x>`" and `/path/to/nas/media`
-   with "a NAS folder such as `<nas>/opencutroom/`"; replace "superserver", "Mac Studio (`ssh macstudio`)" with "the
+5. Scrub (gap 25): replace absolute checkout paths with "a sibling checkout `../<x>`" and the NAS data folder
+   with "a NAS folder such as `<nas>/opencutroom/`"; replace build host names with "the
    Linux build host", "a Mac". Keep meaning; these are design records. `config.rs:585`: keep a private-range literal
-   but use `10.0.0.20` unless the owner confirms `192.0.2.10` is not their LAN.
-6. Verify: `git grep -n -I -E '/mnt/(nvm|nas)|/home/[a-z]+|superserver|macstudio|win-gpu-laptop|192\.168\.[0-9]+\.'`
+   but use `10.0.0.20` unless the owner confirms the old address is not their LAN.
+6. Verify: `git grep -n -I -E '/mnt/(nvm|nas)|/home/[a-z]+|192\.168\.[0-9]+\.|<host names>'`
    returns nothing outside lock files. `CLAUDE.md` is committed (siblings commit theirs too:
    `git -C ../OpenAudio ls-files CLAUDE.md`); scrub it by the same rule (it names `.claude/work/` and sibling checkouts
    only, keep those).
@@ -257,10 +257,10 @@ E2E_ASSISTANT=1 E2E_HEARTH=1 scripts/e2e.sh                     # live specs, on
 
 Then the owner drives the web app (Final Cut benchmark, `memory: fcp-benchmark`). Desktop builds in R, one per OS:
 
-- Linux (superserver): `ROUND_DESKTOP=1 scripts/test/round.sh --only desktop --expect-head "$HEAD"`.
-- macOS (`ssh macstudio`, terminal at the Mac for a signed build): `git fetch && git checkout "$HEAD" &&
+- Linux (the Linux build host): `ROUND_DESKTOP=1 scripts/test/round.sh --only desktop --expect-head "$HEAD"`.
+- macOS (a Mac, from a terminal at it for a signed build): `git fetch && git checkout "$HEAD" &&
   scripts/build_desktop.sh`; checklist lines in `docs/release/desktop_checklist.md`.
-- Windows (`ssh win-gpu-laptop`, PowerShell 5.1): `powershell -ExecutionPolicy Bypass -File scripts\build_desktop.ps1`.
+- Windows (a Windows machine, PowerShell 5.1): `powershell -ExecutionPolicy Bypass -File scripts\build_desktop.ps1`.
 
 A red is never retried into green; collect all reds.
 
@@ -298,6 +298,6 @@ Cleanup at the end: `.claude/tmp/cargo-target/*`, `.claude/tmp/fresh`, round log
 | D9 | macOS: Developer ID + notarisation for v0.1.0, or ad hoc (testing only) | `apps/desktop/README.md` "Signing"; `00_plan.md:238` | mac package |
 | D10 | Windows code signing (Azure Artifact Signing or a cert) or ship unsigned with the SmartScreen note | standard 18 §2 Windows; `scripts/build_desktop.ps1:287` | win package |
 | D11 | Ship `scarlet-net` (Go, Tailscale tsnet) in the desktop app: it is not covered by the image Trivy gate; scan the staged binary with `trivy rootfs` or drop it | `NOTICE:56` | desktop release |
-| D12 | Publish history as is (design docs held `/mnt/...` paths and one `/mnt/nas`/`192.168.` line, 4 added lines; commit e-mail `the commit author e-mail`) or start the public repo from a scrubbed squash/rewrite | `git log -p -G '/mnt/nas\|192\.168'`; `git log --format=%ae` | going public |
+| D12 | Publish history as is (design docs held absolute mount paths and one line with a NAS path and a LAN address, 4 added lines; commit e-mail `the commit author e-mail`) or start the public repo from a scrubbed squash/rewrite | `git log -p -G '/mnt/\|192\.168'`; `git log --format=%ae` | going public |
 | D13 | Version number: `0.1.0` as planned (`02_build_plan.md:71`), and which areas the release notes call preview (desktop, sandbox overlay off by default per `CHANGELOG.md`) | `CHANGELOG.md` `[Unreleased]` | step V |
 | D14 | Chat model default for 0.1 (decision 8, "decided by G2") recorded as decided | `00_plan.md:417` | docs, release notes |
