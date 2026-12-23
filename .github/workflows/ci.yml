@@ -1,11 +1,15 @@
-# Minimal CI that runs the same hooks as a developer's machine, on all files, both stages.
-# Actions are pinned by full commit SHA with the tag in a comment (resolved with `gh api` on 2026-12-17).
-# Add a test job (offline suite, coverage floor) and a changelog job beside this one as the repo needs them.
+# CI runs the same hooks as a developer's machine, on all files, both stages: that is the whole gate (lint, types,
+# guards, cargo test, vitest, the shell tests). Nothing here runs a check a hook does not, so nothing runs twice.
+# The image build and its Trivy gate are image.yml; the docs site is docs.yml.
+# Actions are pinned by full commit SHA with the tag in a comment (resolved with `gh api` on 2026-12-23).
 name: ci
 
 on:
+  # Pull requests run on their merge commit; a push runs only on main, so a PR's commits do not run twice.
   push:
+    branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -18,10 +22,22 @@ defaults:
   run:
     shell: bash
 
+env:
+  CARGO_TERM_COLOR: always
+  # The Dockerfile's base images: the engine is built with the same Node and the server with the same Rust.
+  NODE_VERSION: "24.24.0"
+  RUST_TOOLCHAIN: "1.100.1"
+  # The hadolint the hook expects (.pre-commit-config.yaml), from its release's checksums.sha256.
+  HADOLINT_VERSION: v2.17.0
+  HADOLINT_SHA256: f6b18723466c74b16396a3d9a7018a7822592978a7246ddb6f4e2de1357706b3
+
 jobs:
   hooks:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    env:
+      RUSTC_WRAPPER: sccache
+      SCCACHE_GHA_ENABLED: "true"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -29,16 +45,73 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: |
+            frontend/package-lock.json
+            cutroom-mcp/package-lock.json
+
+      - name: System tools (ripgrep for check_copies.sh; Tauri's libraries once the desktop crate exists)
+        run: |
+          packages=(ripgrep)
+          if [[ -f apps/desktop/src-tauri/Cargo.toml ]]; then
+            # https://v2.tauri.app/start/prerequisites/ (Debian/Ubuntu)
+            packages+=(libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev)
+          fi
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends "${packages[@]}"
+      - name: hadolint ${{ env.HADOLINT_VERSION }}, checksum-verified
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/bin/hadolint" \
+            "https://github.com/hadolint/hadolint/releases/download/$HADOLINT_VERSION/hadolint-linux-x86_64"
+          echo "$HADOLINT_SHA256  $RUNNER_TEMP/bin/hadolint" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/bin/hadolint"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      - name: Rust ${{ env.RUST_TOOLCHAIN }}
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --component rustfmt,clippy
+          rustup default "$RUST_TOOLCHAIN"
+      - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: cargo-registry-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: cargo-registry-
+
+      # Scarlet built at the pin with the patches. The key is everything prepare.sh builds from, so a hit is the
+      # same tree and the build is skipped.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: scarlet
+        with:
+          path: engine/.scarlet
+          key: scarlet-node${{ env.NODE_VERSION }}-${{ hashFiles('engine/scarlet.pin', 'engine/patches/**', 'engine/prepare.sh') }}
+      - name: Build Scarlet at the pin (engine/prepare.sh --local)
+        if: steps.scarlet.outputs.cache-hit != 'true'
+        run: engine/prepare.sh --local
+      - name: Install the frontend and cutroom-mcp (they link to engine/.scarlet)
+        run: |
+          (cd frontend && npm ci --no-audit --no-fund)
+          (cd cutroom-mcp && npm ci --no-audit --no-fund)
+
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/pre-commit
           key: pre-commit-${{ hashFiles('.pre-commit-config.yaml') }}
-      - name: Install pre-commit and the project tools the hooks run from the venv
+      - name: Install pre-commit
         run: |
           python -m venv .venv
-          .venv/bin/pip install pre-commit ruff
-          if [ -f requirements-test.txt ]; then .venv/bin/pip install -r requirements-test.txt; fi
+          .venv/bin/pip install pre-commit==4.7.0
       - name: Commit-stage hooks on all files
         run: .venv/bin/pre-commit run --all-files --show-diff-on-failure
       - name: Push-stage hooks on all files
         run: .venv/bin/pre-commit run --all-files --hook-stage pre-push --show-diff-on-failure
+      - name: sccache stats
+        if: always()
+        run: sccache --show-stats

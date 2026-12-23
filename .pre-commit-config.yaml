@@ -138,12 +138,28 @@ repos:
         pass_filenames: false
         files: ^frontend/src/
         stages: [pre-push]
-      - id: mcp-typecheck
+      # The kit's id (templates/pre-commit/40-typescript.yaml), so standards_drift.py finds it.
+      - id: ts-typecheck
         name: tsc --noEmit (cutroom-mcp)
         entry: bash -c 'cd cutroom-mcp && exec node_modules/.bin/tsc --noEmit -p tsconfig.json'
         language: system
         pass_filenames: false
         files: ^cutroom-mcp/
+        stages: [pre-push]
+      - id: mcp-vitest
+        name: vitest (cutroom-mcp unit)
+        entry: bash -c 'cd cutroom-mcp && exec node_modules/.bin/vitest run'
+        language: system
+        pass_filenames: false
+        files: ^cutroom-mcp/
+        stages: [pre-push]
+      # Copied Scarlet files still match the pinned source (needs engine/prepare.sh --fetch).
+      - id: scarlet-copies
+        name: Scarlet copies match the pin (engine/check_copies.sh)
+        entry: engine/check_copies.sh
+        language: system
+        pass_filenames: false
+        files: ^(frontend/src|cutroom-mcp)/.*\.(ts|svelte)$|^engine/(check_copies\.sh|copies_changed\.txt|scarlet\.pin|patches/)
         stages: [pre-push]
 
   - repo: local
@@ -159,14 +175,64 @@ repos:
         entry: cargo clippy --workspace --all-targets --locked -- -D warnings
         language: system
         pass_filenames: false
-        files: \.(rs|toml)$|^Cargo\.lock$
+        files: \.rs$|(^|/)Cargo\.(toml|lock)$|^(clippy|rustfmt)\.toml$
       - id: cargo-test
         name: cargo test (no network)
         entry: cargo test --workspace --locked
         language: system
         pass_filenames: false
-        files: \.(rs|toml)$|^Cargo\.lock$
+        files: \.rs$|(^|/)Cargo\.(toml|lock)$|^(clippy|rustfmt)\.toml$
         stages: [pre-push]
+      # The desktop crate is its own workspace (Tauri stays out of the server build), so the hooks above skip it.
+      # These no-op until apps/desktop/src-tauri exists; clippy and test need the Tauri system libraries
+      # (https://v2.tauri.app/start/prerequisites/). It builds on crates/, so a change there runs them too.
+      - id: desktop-cargo-fmt
+        name: cargo fmt --check (desktop)
+        entry: bash -c 'm=apps/desktop/src-tauri/Cargo.toml; [[ -f $m ]] || exit 0; exec cargo fmt --manifest-path "$m" --all -- --check'
+        language: system
+        pass_filenames: false
+        files: \.rs$
+      - id: desktop-cargo-clippy
+        name: cargo clippy -D warnings (desktop)
+        entry: bash -c 'm=apps/desktop/src-tauri/Cargo.toml; [[ -f $m ]] || exit 0; exec cargo clippy --manifest-path "$m" --all-targets --locked -- -D warnings'
+        language: system
+        pass_filenames: false
+        files: \.rs$|(^|/)Cargo\.(toml|lock)$|^(clippy|rustfmt)\.toml$|^apps/desktop/src-tauri/tauri[^/]*\.json$
+        stages: [pre-push]
+      - id: desktop-cargo-test
+        name: cargo test (desktop)
+        entry: bash -c 'm=apps/desktop/src-tauri/Cargo.toml; [[ -f $m ]] || exit 0; exec cargo test --manifest-path "$m" --locked'
+        language: system
+        pass_filenames: false
+        files: \.rs$|(^|/)Cargo\.(toml|lock)$|^(clippy|rustfmt)\.toml$|^apps/desktop/src-tauri/tauri[^/]*\.json$
+        stages: [pre-push]
+
+  # Shell tests (unit tier): the engine build script and the container entrypoint. No network, no Docker.
+  - repo: local
+    hooks:
+      - id: prepare-test
+        name: engine/prepare.sh applies, checks and stamps patches
+        entry: engine/prepare_test.sh
+        language: system
+        pass_filenames: false
+        files: ^engine/prepare(_test)?\.sh$
+      - id: entrypoint-test
+        name: docker/entrypoint.sh checks the data folder and keeps the store private
+        entry: docker/entrypoint_test.sh
+        language: system
+        pass_filenames: false
+        files: ^docker/entrypoint(_test)?\.sh$
+      # Every overlay resolves on top of the main file. Placeholder values only: .env is never read here.
+      - id: compose-config
+        name: docker compose config (each overlay)
+        entry: >-
+          bash -c 'for f in docker-compose.*.yml; do [[ $f == *.example.yml ]] && continue;
+          env -u ANTHROPIC_API_KEY CUTROOM_PASSWORD=placeholder-only CUTROOM_DATA_DIR=/placeholder
+          CUTROOM_MEDIA_DIR=/placeholder docker compose --env-file /dev/null -f docker-compose.yml -f "$f" config -q
+          || { echo "compose: $f"; exit 1; }; done'
+        language: system
+        pass_filenames: false
+        files: ^docker-compose[^/]*\.yml$|^docker/seccomp[^/]*\.json$
 
   - repo: https://github.com/shellcheck-py/shellcheck-py
     rev: v0.12.0.1

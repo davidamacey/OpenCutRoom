@@ -1,4 +1,6 @@
-# OpenCutRoom web app. cp .env.example .env, set the values, engine/prepare.sh, then: docker compose up -d --build
+# OpenCutRoom web app. cp .env.example .env, set the values, then: ./opencutroom.sh up --build
+# (or docker compose up -d --build). The image builds Scarlet from engine/scarlet.pin itself.
+# The image tag is the VERSION file's: VERSION="$(cat VERSION)" docker compose build (opencutroom.sh exports it).
 name: ${COMPOSE_PROJECT_NAME:-opencutroom}
 services:
   app:
@@ -14,13 +16,31 @@ services:
       CUTROOM_EXPORTS_DIR: /data/exports
       CUTROOM_LOCAL_MODEL_URL: ${CUTROOM_LOCAL_MODEL_URL:-}
       CUTROOM_LOCAL_MODEL_INPUTS: ${CUTROOM_LOCAL_MODEL_INPUTS:-text}
+      CUTROOM_PUBLIC_URL: ${CUTROOM_PUBLIC_URL:-}
       RUST_LOG: ${RUST_LOG:-info}
     volumes:
-      - ${CUTROOM_DATA_DIR:?set it in .env}:/data
-      - ${CUTROOM_MEDIA_DIR:?set it in .env}:/media:ro
+      # A missing folder is an error at `up`, not a root-owned folder the app cannot write. Make it once on the host:
+      # install -d -o 1000 -g 1000 -m 700 "$CUTROOM_DATA_DIR"
+      - type: bind
+        source: ${CUTROOM_DATA_DIR:?set it in .env}
+        target: /data
+        bind: { create_host_path: false }
+      - type: bind
+        source: ${CUTROOM_MEDIA_DIR:?set it in .env}
+        target: /media
+        read_only: true
+        bind: { create_host_path: false }
+    # Nothing grows in the container layer: HOME, TMPDIR and Scarlet's folders are under /data (Dockerfile), and a
+    # stray write anywhere else fails loudly. /tmp stays for tools that ignore TMPDIR.
+    read_only: true
+    tmpfs: ["/tmp:size=1g,mode=1777"]
     shm_size: 1gb
-    # Playwright's seccomp profile (Docker's default plus user namespaces) lets Chrome's own sandbox run for captions.
+    # Docker's default seccomp profile (moby/profiles) plus user namespaces, so Chrome's own sandbox runs for
+    # captions and graphics. docker/README.md says how it is made; docker-compose.sandbox.yml widens it for the
+    # assistant's shell sandbox.
     security_opt: ["no-new-privileges:true", "seccomp:docker/seccomp.json"]
     cap_drop: [ALL]
     cap_add: [SYS_CHROOT]
+    # cutroom drains requests and jobs (10 s), then stops the assistant host (up to 16 s) and the engine (up to 30 s).
+    stop_grace_period: 60s
     logging: { driver: json-file, options: { max-size: 50m, max-file: "3" } }

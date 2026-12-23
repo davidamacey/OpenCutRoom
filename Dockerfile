@@ -1,59 +1,93 @@
 # syntax=docker/dockerfile:1
-# OpenCutRoom: cutroom (Rust) on :5673 serving the Svelte page and proxying Scarlet's engine, built from source at the
-# pinned tag (engine/scarlet.pin). Run engine/prepare.sh first: it fetches the pinned source into engine/.scarlet.
-# Base images are pinned by digest in phase 1's supply-chain step (standard 08).
+# OpenCutRoom: cutroom (Rust) on :5673 serving the Svelte page and proxying Scarlet's engine. The engine is built here
+# from the pin (engine/scarlet.pin) with engine/patches applied, by engine/prepare.sh: the same script as on a host.
+# Base images are pinned by multi-arch index digest; keep the tag so Dependabot can bump both (standard 08).
+# Builds for linux/amd64: Chrome for Testing has no arm64 Linux build.
 
-FROM node:24-trixie-slim AS engine
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates python3 build-essential git \
-  && rm -rf /var/lib/apt/lists/* && npm install -g pnpm@12.16.1
+# Node, git and a compiler for Scarlet's native modules. prepare.sh also builds this stage as
+# `opencutroom-engine-builder` to build on a host, and the desktop build takes its Node from that image.
+FROM node:24.24.0-trixie-slim@sha256:fc3d17e5f2086c620cceb5410af6a7b1e44e6e3079865fbd991101784c896fe6 AS engine-builder
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends ca-certificates curl git python3 build-essential unzip \
+  && rm -rf /var/lib/apt/lists/*
+
+# The pinned source with the patches, nothing built. .dockerignore lets only scarlet.pin, prepare.sh and patches/
+# through from engine/, so only a pin, script or patch change fetches again.
+FROM engine-builder AS engine-source
+WORKDIR /app/engine
+COPY engine/ ./
+RUN ./prepare.sh --fetch
+
+# Scarlet's checksum-pinned Chrome for Testing headless shell for captions and motion graphics, fetched by Scarlet's
+# own script at the pin (the version and sha256 live there), as its desktop packages do.
+FROM engine-source AS chrome
 WORKDIR /app/engine/.scarlet
-COPY engine/.scarlet ./
-RUN --mount=type=cache,id=ocr-pnpm,target=/pnpm-store pnpm install --frozen-lockfile --store-dir /pnpm-store \
-  && pnpm --filter '@scarlet/server...' --filter '@scarlet/agent...' --filter '@scarlet/mcp...' build
+RUN node apps/desktop/scripts/fetch-chrome.mjs --target x86_64-unknown-linux-gnu
+
+FROM engine-source AS engine
+RUN --mount=type=cache,id=ocr-pnpm,target=/pnpm-store --mount=type=cache,id=ocr-npm,target=/root/.npm \
+    SCARLET_PNPM_STORE=/pnpm-store ./prepare.sh --local
+
+# The built engine with production dependencies only: no vite, vitest, esbuild or TypeScript in the runtime.
+FROM engine AS engine-prod
+RUN --mount=type=cache,id=ocr-pnpm,target=/pnpm-store --mount=type=cache,id=ocr-npm,target=/root/.npm \
+    SCARLET_PNPM_STORE=/pnpm-store ./prepare.sh --prune
 
 FROM engine AS mcp
 WORKDIR /app/cutroom-mcp
-COPY cutroom-mcp/package.json cutroom-mcp/package-lock.json* cutroom-mcp/tsconfig.json ./
-RUN --mount=type=cache,id=ocr-npm,target=/root/.npm npm install --no-audit --no-fund
+COPY cutroom-mcp/package.json cutroom-mcp/package-lock.json cutroom-mcp/tsconfig.json ./
+RUN --mount=type=cache,id=ocr-npm,target=/root/.npm npm ci --no-audit --no-fund
 COPY cutroom-mcp/src ./src
-RUN npm run build
+RUN npm run build && npm prune --omit=dev --no-audit --no-fund
 
 FROM engine AS frontend
 WORKDIR /app/frontend
-COPY frontend/package.json frontend/package-lock.json* ./
-RUN --mount=type=cache,id=ocr-npm,target=/root/.npm npm install --no-audit --no-fund
+COPY frontend/package.json frontend/package-lock.json ./
+RUN --mount=type=cache,id=ocr-npm,target=/root/.npm npm ci --no-audit --no-fund
 COPY frontend ./
 RUN npm run build
 
-FROM rust:1-slim-trixie AS rust
+FROM rust:1.100.1-slim-trixie@sha256:bdf548b9314415469f081d13981d641e7720fb716ca288af2006993cdf8fd819 AS rust
 WORKDIR /src
-COPY Cargo.toml Cargo.lock* clippy.toml rustfmt.toml ./
+COPY Cargo.toml Cargo.lock clippy.toml rustfmt.toml ./
 COPY crates crates
 RUN --mount=type=cache,id=ocr-cargo-reg,target=/usr/local/cargo/registry \
     --mount=type=cache,id=ocr-cargo-target,target=/src/target \
-    cargo build --release -p cutroom-server && cp target/release/cutroom /cutroom
+    cargo build --release --locked -p cutroom-server && cp target/release/cutroom /cutroom
 
-FROM node:24-trixie-slim AS runtime
+FROM node:24.24.0-trixie-slim@sha256:fc3d17e5f2086c620cceb5410af6a7b1e44e6e3079865fbd991101784c896fe6 AS runtime
 # ffmpeg for renders (NVENC when the GPU overlay is on); Chrome's libraries for captions and graphics;
-# bubblewrap and socat for the assistant's sandbox; Claude Code for the assistant host.
+# bubblewrap and socat for the assistant's sandbox (docker-compose.sandbox.yml); Claude Code for the assistant host.
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg ca-certificates tini git bubblewrap socat \
     fonts-liberation libnss3 libnspr4 libgbm1 libasound2t64 libatk-bridge2.0-0t64 libatk1.0-0t64 libdbus-1-3 \
     libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 \
   && rm -rf /var/lib/apt/lists/* \
   && npm install -g @anthropic-ai/claude-code@2.1.356 \
+  && npm cache clean --force \
   && mkdir -p /data && chown node:node /data
-COPY --from=engine /app/engine/.scarlet /app/engine/.scarlet
+COPY --from=chrome /app/engine/.scarlet/apps/desktop/src-tauri/binaries/chrome-headless-shell /opt/chrome-headless-shell
+COPY --from=engine-prod /app/engine/.scarlet /app/engine/.scarlet
 COPY --from=mcp /app/cutroom-mcp /app/cutroom-mcp
 COPY --from=frontend /app/frontend/build /app/static
 COPY --from=rust /cutroom /usr/local/bin/cutroom
 COPY skills /app/skills
+COPY docker/entrypoint.sh /usr/local/bin/cutroom-entrypoint
 USER 1000
+# Everything that grows lives under /data: HOME (Claude Code's ~/.cache and ~/.local, yt-dlp), TMPDIR (Scarlet's render
+# scratch and Chrome profiles; Scarlet sweeps its own leftovers there at start) and Scarlet's device-transfer videos.
+# The entrypoint makes these folders. Claude Code's telemetry, error reports and self-update are off, as on the desktop.
+# Node's four default threads make a playing video queue behind other file reads (Scarlet's desktop uses 16).
 ENV CUTROOM_BIND=0.0.0.0:5673 CUTROOM_DATA=/data CUTROOM_STATIC=/app/static CUTROOM_SCARLET=/app/engine/.scarlet \
     CUTROOM_MCP=/app/cutroom-mcp/dist/index.js CUTROOM_SKILLS=/app/skills \
     SCARLET_SAMPLE_DIR=/app/engine/.scarlet/samples/first-project SCARLET_TELEMETRY_ENABLED=false \
-    SCARLET_HOME=/data/agent CLAUDE_CONFIG_DIR=/data/claude
+    SCARLET_HOME=/data/agent CLAUDE_CONFIG_DIR=/data/claude \
+    SCARLET_CHROME=/opt/chrome-headless-shell/chrome-headless-shell \
+    HOME=/data/home TMPDIR=/data/tmp SCARLET_VIDEO_DIR=/data/videos \
+    DISABLE_TELEMETRY=1 DISABLE_ERROR_REPORTING=1 DISABLE_AUTOUPDATER=1 UV_THREADPOOL_SIZE=16
 EXPOSE 5673
-HEALTHCHECK --interval=15s --timeout=5s --start-period=90s \
+# The start period covers the engine's ready timeout (180 s in cutroom-engine's launch.rs).
+HEALTHCHECK --interval=15s --timeout=5s --start-period=200s \
   CMD ["node", "-e", "fetch('http://127.0.0.1:5673/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
-ENTRYPOINT ["tini", "--", "cutroom"]
-CMD ["serve"]
+# tini passes SIGTERM to cutroom alone; cutroom stops the assistant host and the engine in order (stop_grace_period).
+ENTRYPOINT ["tini", "--", "cutroom-entrypoint"]
+CMD ["cutroom", "serve"]
