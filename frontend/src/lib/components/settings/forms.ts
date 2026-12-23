@@ -1,14 +1,19 @@
 import type { ServiceStatus, Settings, SettingsPatch, SuiteId } from './api.js';
 
-export const SUITE_SERVICES: { id: SuiteId; name: string; unlocks: string }[] = [
-  {
-    id: 'openprocessor',
+/** One entry per service the server can test: a service without a card does not compile. */
+const SERVICES: Record<SuiteId, { name: string; unlocks: string }> = {
+  openprocessor: {
     name: 'OpenProcessor',
     unlocks: 'Albums, moment search and people; finished films into the library.',
   },
-  { id: 'hearth', name: 'Hearth', unlocks: 'Image and video generation.' },
-  { id: 'transcribe', name: 'OpenTranscribe', unlocks: 'Transcripts with word times.' },
-];
+  hearth: { name: 'Hearth', unlocks: 'Image and video generation.' },
+  transcribe: { name: 'OpenTranscribe', unlocks: 'Transcripts with word times.' },
+};
+
+export const SUITE_SERVICES = (Object.keys(SERVICES) as SuiteId[]).map((id) => ({
+  id,
+  ...SERVICES[id],
+}));
 
 export interface SuiteDraft {
   url: string;
@@ -43,7 +48,7 @@ export function typedSuiteValues(
   const patch = suitePatch(settings, id, draft);
   const url = patch[`${id}_url`];
   const key = patch[`${id}_key`];
-  return { ...(url !== undefined && { url }), ...(key !== undefined && { key }) };
+  return { ...(url != null && { url }), ...(key != null && { key }) };
 }
 
 const bare = (address: string) => address.trim().replace(/\/+$/, '');

@@ -19,6 +19,8 @@ const settings: Settings = {
   hearth_key_set: true,
   transcribe_url: null,
   transcribe_key_set: false,
+  transcribe_model: 'whisper-1',
+  openspeakers_key_set: false,
   fcp_path_from: null,
   fcp_path_to: null,
   films_dir: '/data/films',

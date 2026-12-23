@@ -6,7 +6,7 @@ export function shouldPoll(login: LoginView | null | undefined, codeSent: boolea
 }
 
 /** The address comes from a program's output, so only an https one becomes a link. */
-export function safeLink(url: string | undefined): string | undefined {
+export function safeLink(url: string | null | undefined): string | undefined {
   if (!url || !URL.canParse(url)) return undefined;
   return new URL(url).protocol === 'https:' ? url : undefined;
 }
