@@ -22,7 +22,8 @@
   let name = $state('Open WebUI');
   let scope = $state<Scope>('read');
   let busy = $state(false);
-  let made = $state<string | null>(null);
+  /** The key just made, shown until it is dismissed or revoked. */
+  let made = $state.raw<{ id: string; key: string } | null>(null);
   let revoking = $state.raw<ToolKey | null>(null);
   const id = $props.id();
 
@@ -43,7 +44,8 @@
     if (!name.trim()) return;
     busy = true;
     try {
-      made = (await createToolKey(name, scope)).key;
+      const answer = await createToolKey(name, scope);
+      made = { id: answer.item.id, key: answer.key };
       await load();
     } catch (e) {
       error = errorMessage(e);
@@ -56,6 +58,7 @@
     revoking = null;
     try {
       await revokeToolKey(key.id);
+      if (made?.id === key.id) made = null;
     } catch (e) {
       error = errorMessage(e);
     }
@@ -79,7 +82,7 @@
       <input
         class="input font-mono"
         readonly
-        value={made}
+        value={made.key}
         onfocus={(e) => e.currentTarget.select()}
       />
       <button type="button" class="btn-sm self-start" onclick={() => (made = null)}>Done</button>
@@ -127,6 +130,7 @@
 {#if revoking}
   <ConfirmDialog
     title="Revoke key"
+    confirmLabel="Revoke"
     message="Whatever uses it stops working at once."
     items={[revoking.name]}
     onconfirm={() => revoking && revoke(revoking)}
