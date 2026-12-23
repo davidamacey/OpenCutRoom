@@ -241,7 +241,8 @@ repos:
         files: \.rs$|(^|/)Cargo\.(toml|lock)$|^(clippy|rustfmt)\.toml$|^apps/desktop/src-tauri/tauri[^/]*\.json$
         stages: [pre-push]
 
-  # Shell tests (unit tier): the engine build script and the container entrypoint. No network, no Docker.
+  # Shell tests (unit tier): the engine build script, the container entrypoint and the top-level scripts. No network,
+  # no Docker.
   - repo: local
     hooks:
       - id: prepare-test
@@ -256,6 +257,12 @@ repos:
         language: system
         pass_filenames: false
         files: ^docker/entrypoint(_test)?\.sh$
+      - id: shell-scripts-test
+        name: opencutroom.sh, setup-opencutroom.sh and scripts/common.sh (tests/shell, fake docker)
+        entry: bash -c 'for t in tests/shell/test_*.sh; do "$t" > /dev/null || { "$t" | grep FAIL; exit 1; }; done'
+        language: system
+        pass_filenames: false
+        files: ^(opencutroom\.sh|setup-opencutroom\.sh|scripts/common\.sh|tests/shell/.*\.sh|\.env\.example)$
       # Every overlay resolves on top of the main file. Placeholder values only: .env is never read here.
       - id: compose-config
         name: docker compose config (each overlay)
