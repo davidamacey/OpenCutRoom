@@ -6,6 +6,7 @@ import { createScarletMcpServer } from "@scarlet/mcp";
 import { SCARLET_TOOL_NAMES, ScarletClient } from "@scarlet/shared";
 import { afterEach, describe, expect, it } from "vitest";
 import { ApiError, type CutroomApi } from "./api.js";
+import { CUE_TOOL_NAMES } from "./cueTools.js";
 import { CUTROOM_TOOL_NAMES, registerCutroomTools } from "./tools.js";
 
 type Call = [method: string, path: string, body?: unknown];
@@ -155,7 +156,7 @@ describe("calls", () => {
 
 describe("shipped skills", () => {
   const skills = fileURLToPath(new URL("../../skills", import.meta.url));
-  const known = new Set<string>([...SCARLET_TOOL_NAMES, ...CUTROOM_TOOL_NAMES]);
+  const known = new Set<string>([...SCARLET_TOOL_NAMES, ...CUTROOM_TOOL_NAMES, ...CUE_TOOL_NAMES]);
   const ourArguments = new Set(["from_frame", "job_id", "project_id"]);
 
   it.each(readdirSync(skills))("%s has Scarlet's header and names only real tools", (name) => {

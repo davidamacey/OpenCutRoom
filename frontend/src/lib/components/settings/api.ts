@@ -15,12 +15,18 @@ export type Settings = {
   fcp_path_from: string | null;
   fcp_path_to: string | null;
   films_dir: string | null;
+  transcribe_backend_url: string | null;
+  transcribe_backend_token_set: boolean;
+  cues_enabled: boolean;
+  cues_emotion: boolean;
 };
 
 /** Keys are write-only: a key is sent to set it, `""` to remove it, and is never returned. */
 export type SettingsPatch = Partial<
   Record<`${SuiteId}_url` | `${SuiteId}_key`, string> &
-    Record<'fcp_path_from' | 'fcp_path_to' | 'films_dir', string>
+    Record<'fcp_path_from' | 'fcp_path_to' | 'films_dir', string> &
+    Record<'transcribe_backend_url' | 'transcribe_backend_token', string> &
+    Record<'cues_enabled' | 'cues_emotion', boolean>
 >;
 
 export interface ServiceStatus {
