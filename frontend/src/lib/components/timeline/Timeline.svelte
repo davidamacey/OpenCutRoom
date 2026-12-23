@@ -6,10 +6,10 @@
   import { untrack } from 'svelte';
   import EmptyState from '#lib/components/ui/EmptyState.svelte';
   import { editorSession } from '#lib/editor/session.svelte.js';
+  import { timelineController } from '#lib/editor/shared.js';
   import { engine } from '#lib/engine/client.js';
   import { timelineKeyTarget } from '#lib/keys.js';
   import { reviewState } from '#lib/review/review.svelte.js';
-  import { TimelineController } from '#lib/timeline/controller.svelte.js';
   import { commandFor } from '#lib/timeline/keyboard.js';
   import { engineWaveforms } from '#lib/timeline/waveforms.js';
   import Ruler from './Ruler.svelte';
@@ -19,7 +19,7 @@
 
   const session = editorSession();
   const review = reviewState();
-  const controller = new TimelineController(session, engine);
+  const controller = timelineController();
   const waveforms = engineWaveforms(engine);
   const frameUrl = (mediaId: string, time: number, width: number) =>
     engine.frameUrl(mediaId, time, width);

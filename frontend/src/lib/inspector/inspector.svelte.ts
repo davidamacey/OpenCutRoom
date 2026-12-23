@@ -6,7 +6,7 @@ import { clipEnd, type Timeline, type TimelineOp } from '@scarlet/timeline';
 import type { EditorSession } from '#lib/editor/session.svelte.js';
 import { engineError } from '#lib/engine/client.js';
 import { toast } from '#lib/stores/toast.svelte.js';
-import { TimelineController, type ControllerEngine } from '#lib/timeline/controller.svelte.js';
+import type { ControllerEngine, TimelineController } from '#lib/timeline/controller.svelte.js';
 import { TranscriptStore } from '#lib/transcript/transcriptStore.svelte.js';
 import { speechAssets } from '#lib/transcript/transcriptMap.js';
 import { askColorMatch } from './colorMatch';
@@ -30,10 +30,11 @@ export class Inspector {
   readonly timeline: TimelineController;
   readonly #engine: InspectorEngine;
 
-  constructor(session: EditorSession, engine: InspectorEngine) {
+  /** `timeline` is the editor's one controller, shared with the timeline panel. */
+  constructor(session: EditorSession, timeline: TimelineController, engine: InspectorEngine) {
     this.session = session;
     this.#engine = engine;
-    this.timeline = new TimelineController(session, engine);
+    this.timeline = timeline;
   }
 
   selected = $derived.by(() =>

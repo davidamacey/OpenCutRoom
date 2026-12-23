@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { flushSync } from 'svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ChatStore } from '#lib/chat/chatStore.svelte.js';
 import { mountUi } from '#lib/test/mountUi.js';
 import ChatPanel from './ChatPanel.svelte';
 
@@ -62,6 +63,9 @@ const mocks = vi.hoisted(() => {
 });
 
 vi.mock('#lib/editor/session.svelte.js', () => ({ editorSession: () => mocks.session }));
+// The editor makes one chat store and starts it; the panel only reads it.
+const shared = vi.hoisted(() => ({ chat: null as unknown }));
+vi.mock('#lib/editor/shared.js', () => ({ chatStore: () => shared.chat }));
 vi.mock('#lib/engine/client.js', () => ({
   engine: mocks.engine,
   engineError: (e: Error) => e.message,
@@ -71,6 +75,9 @@ vi.mock('#lib/engine/events.svelte.js', () => ({
 }));
 
 async function open() {
+  const chat = new ChatStore('prj_1');
+  shared.chat = chat;
+  void chat.load();
   const target = mountUi(ChatPanel as never);
   await vi.waitFor(() => expect(target.textContent).toContain('Which take?'));
   return target;
@@ -91,6 +98,11 @@ const button = (target: HTMLElement, label: string) =>
 
 describe('ChatPanel', () => {
   beforeEach(() => vi.clearAllMocks());
+
+  it("reads the chat through the editor's one store and opens the latest thread", async () => {
+    await open();
+    expect(mocks.engine.tasks).toHaveBeenCalledTimes(1);
+  });
 
   it('shows the thread, its words as text, and answers with a choice', async () => {
     const target = await open();

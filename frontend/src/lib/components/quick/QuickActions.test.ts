@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { flushSync } from 'svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ChatStore } from '#lib/chat/chatStore.svelte.js';
 import { mountUi } from '#lib/test/mountUi.js';
 import QuickActions from './QuickActions.svelte';
 
@@ -60,6 +61,9 @@ const mocks = vi.hoisted(() => {
 });
 
 vi.mock('#lib/editor/session.svelte.js', () => ({ editorSession: () => mocks.session }));
+// The editor makes one chat store and starts it; the panel only reads it.
+const shared = vi.hoisted(() => ({ chat: null as unknown }));
+vi.mock('#lib/editor/shared.js', () => ({ chatStore: () => shared.chat }));
 vi.mock('#lib/engine/client.js', () => ({
   engine: mocks.engine,
   engineError: (e: Error) => e.message,
@@ -72,6 +76,9 @@ const run = (target: HTMLElement, label: string) =>
   target.querySelector<HTMLButtonElement>(`button[aria-label="Run ${label}"]`)!;
 
 async function open() {
+  const chat = new ChatStore('prj_1');
+  shared.chat = chat;
+  void chat.load();
   const target = mountUi(QuickActions as never);
   await vi.waitFor(() => expect(run(target, 'Remove fillers and retakes').disabled).toBe(false));
   return target;
@@ -85,6 +92,12 @@ describe('QuickActions', () => {
     mocks.session.project.media = [];
     mocks.session.range = null;
     mocks.session.selectedClipIds = [];
+  });
+
+  it("reads the chat through the editor's one store, not a second one of its own", async () => {
+    await open();
+    expect(mocks.engine.tasks).toHaveBeenCalledTimes(1);
+    expect(mocks.engine.hosts).toHaveBeenCalledTimes(1);
   });
 
   it('sends one request with the skill, the options and the place, then shows it running', async () => {

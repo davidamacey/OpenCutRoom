@@ -3,12 +3,14 @@ import { Timeline as TimelineSchema } from '@scarlet/timeline';
 import { flushSync } from 'svelte';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mountUi } from '#lib/test/mountUi.js';
+import { TimelineController } from '#lib/timeline/controller.svelte.js';
 import { asset, caption, media, timeline, track } from '#lib/timeline/testFixtures.js';
 import Timeline from './Timeline.svelte';
 
 const fake = vi.hoisted(() => ({
   session: null as unknown as Record<string, unknown>,
   review: { comparison: null as unknown },
+  controller: null as unknown,
   engine: {
     proposeChangeSummary: vi.fn(),
     waveform: vi.fn(),
@@ -19,6 +21,7 @@ const fake = vi.hoisted(() => ({
 vi.mock('#lib/editor/session.svelte.js', () => ({ editorSession: () => fake.session }));
 vi.mock('#lib/engine/client.js', () => ({ engine: fake.engine, engineError: String }));
 vi.mock('#lib/review/review.svelte.js', () => ({ reviewState: () => fake.review }));
+vi.mock('#lib/editor/shared.js', () => ({ timelineController: () => fake.controller }));
 
 const tl = TimelineSchema.parse(
   timeline([
@@ -56,6 +59,7 @@ beforeEach(() => {
     seek: vi.fn(),
     refresh: vi.fn().mockResolvedValue(undefined),
   };
+  fake.controller = new TimelineController(fake.session as never, fake.engine as never);
 });
 
 const key = (k: string) => window.dispatchEvent(new KeyboardEvent('keydown', { key: k }));
