@@ -39,6 +39,9 @@ beforeAll(() => {
       disconnect() {}
     }
   );
+  // jsdom has no showModal.
+  HTMLDialogElement.prototype.showModal ??= function () {};
+  HTMLDialogElement.prototype.close ??= function () {};
   // jsdom draws nothing.
   HTMLCanvasElement.prototype.getContext = () => null;
 });
@@ -166,6 +169,41 @@ describe('Timeline', () => {
     expect(el.querySelector('[data-clip="a"]')?.getAttribute('aria-label')).toContain(
       '2 opacity keys'
     );
+  });
+
+  const press = (el: Element, name: string) =>
+    [...el.querySelectorAll('button')]
+      .find((b) => (b.getAttribute('aria-label') ?? b.textContent?.trim()) === name)!
+      .click();
+
+  it('flags the markers on the ruler and goes to one', () => {
+    fake.session.timeline = {
+      ...tl,
+      markers: [{ id: 'k', time: 3, kind: 'chapter', text: 'Sea' }],
+    };
+    fake.controller = new TimelineController(fake.session as never, fake.engine as never);
+    const el = mountUi(Timeline as never);
+    const flag = el.querySelector<HTMLElement>('[data-marker="k"]')!;
+    expect(flag.style.left).toBe('150px');
+    press(el, 'chapter marker at 0:03.000: Sea');
+    expect(fake.session.seek).toHaveBeenCalledWith(3);
+  });
+
+  it('adds a chapter marker at the playhead from the markers list', async () => {
+    const el = mountUi(Timeline as never);
+    press(el, 'Markers');
+    flushSync();
+    const kind = el.querySelector<HTMLSelectElement>('dialog select')!;
+    kind.value = 'chapter';
+    kind.dispatchEvent(new Event('change', { bubbles: true }));
+    const text = el.querySelector<HTMLInputElement>('dialog input')!;
+    text.value = 'Sea';
+    text.dispatchEvent(new Event('input', { bubbles: true }));
+    press(el, 'Add marker here');
+    await vi.waitFor(() => expect(fake.engine.proposeChangeSummary).toHaveBeenCalled());
+    expect(fake.engine.proposeChangeSummary.mock.calls[0][1].ops).toMatchObject([
+      { op: 'addMarker', marker: { time: 2, kind: 'chapter', text: 'Sea' } },
+    ]);
   });
 
   it('sets a track level typed in dB', async () => {

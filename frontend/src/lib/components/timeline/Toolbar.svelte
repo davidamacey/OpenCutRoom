@@ -2,6 +2,7 @@
 <script lang="ts">
   import Icon from '#lib/components/ui/Icon.svelte';
   import Segmented from '#lib/components/ui/Segmented.svelte';
+  import MarkersDialog from './MarkersDialog.svelte';
   import NarrationDialog from '#lib/components/voice/NarrationDialog.svelte';
   import type { TimelineController } from '#lib/timeline/controller.svelte.js';
   import type { Tool } from '#lib/timeline/drag.js';
@@ -19,6 +20,7 @@
   const range = $derived(controller.session.range);
   const busy = $derived(controller.busy);
   let narrating = $state(false);
+  let marking = $state(false);
 </script>
 
 <div
@@ -161,10 +163,16 @@
     <Icon name="zoom-in" />
   </button>
   <button type="button" class="btn-sm" onclick={() => controller.fit()}>Fit</button>
+  <button type="button" class="btn-sm" onclick={() => (marking = true)}>
+    <Icon name="tag" /> Markers
+  </button>
   <button type="button" class="btn-sm" onclick={() => (narrating = true)}>
     <Icon name="mic" /> Narration
   </button>
 </div>
+{#if marking}
+  <MarkersDialog {controller} onclose={() => (marking = false)} />
+{/if}
 {#if narrating}
   <NarrationDialog onclose={() => (narrating = false)} />
 {/if}

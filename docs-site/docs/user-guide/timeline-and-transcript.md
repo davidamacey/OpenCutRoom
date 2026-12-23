@@ -51,6 +51,10 @@ Picture and sound can be linked, so they move, split and trim together:
 
 On macOS, use Command in place of Ctrl.
 
+## Markers
+
+**Markers** in the toolbar adds a note, to-do or chapter marker at the playhead, and lists the markers there are so you can rename, retype or remove them. Press a marker on the ruler to jump to it. Clips snap to markers. Chapter markers become chapters in an [exported file](exports.md#download-a-file).
+
 ## Transcript
 
 The **Transcript** tab shows the words of the cut or of one media file. Click a word to go there, search the text, or select words and choose **Cut** to remove them from the video. Word times need [transcription](../integrations/suite.md#opentranscribe).
