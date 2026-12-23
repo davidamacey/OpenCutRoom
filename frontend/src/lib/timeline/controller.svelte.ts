@@ -51,6 +51,8 @@ export type ControllerEngine = TimelineEngine & Pick<ScarletClient, 'timeline'>;
 /** A press that travels less than this is a click. */
 /** Pointer travel under which a press is a click, not a drag. */
 export const DRAG_SLOP_PX = 3;
+/** A zoom with no other step for this long has stopped: pictures and waveforms are fetched for it then. */
+const ZOOM_SETTLE_MS = 150;
 
 const TOOL_KEYS: Partial<Record<Command, Tool>> = {
   toolSelect: 'select',
@@ -94,6 +96,14 @@ interface Drag {
 
 export class TimelineController {
   pps = $state(50);
+  /** The zoom held for pictures and waveforms while a zoom gesture runs; null when they follow `pps`. */
+  #heldPps = $state<number | null>(null);
+  #zoomTimer: ReturnType<typeof setTimeout> | undefined;
+  /**
+   * The zoom pictures and waveforms are fetched at. During a zoom it stays where the zoom began and they are stretched
+   * to fit, so each step does not ask the engine for a new set that the next step throws away.
+   */
+  picturePps = $derived(this.#heldPps ?? this.pps);
   tool = $state<Tool>('select');
   snapping = $state(true);
   linking = $state(true);
@@ -322,6 +332,9 @@ export class TimelineController {
   /** Zoom about `x` pixels from the left of the view; the view follows `scrollLeft`. */
   zoom(factor: number, x = this.viewWidth / 2): void {
     const next = zoomAround(this.pps, factor, x, this.scrollLeft);
+    this.#heldPps ??= this.pps;
+    clearTimeout(this.#zoomTimer);
+    this.#zoomTimer = setTimeout(() => (this.#heldPps = null), ZOOM_SETTLE_MS);
     this.pps = next.pps;
     this.scrollLeft = next.scrollLeft;
   }

@@ -450,3 +450,22 @@ describe('moving the playhead by clicking the timeline', () => {
     expect(session.seek).toHaveBeenLastCalledWith(controller.duration);
   });
 });
+
+describe('pictures and waveforms while zooming', () => {
+  it('keep the zoom they were fetched at until the zoom stops, then follow it', () => {
+    vi.useFakeTimers();
+    try {
+      const { controller } = setup();
+      expect(controller.picturePps).toBe(100);
+      controller.zoom(1.5);
+      controller.zoom(1.5);
+      vi.advanceTimersByTime(100);
+      controller.zoom(1.5);
+      expect(controller.picturePps).toBe(100);
+      vi.advanceTimersByTime(300);
+      expect(controller.picturePps).toBeCloseTo(337.5);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
