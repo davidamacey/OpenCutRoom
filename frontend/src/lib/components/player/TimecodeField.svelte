@@ -27,7 +27,6 @@
 {#if controller.timecodeOpen && !disabled}
   <input
     type="text"
-    inputmode="text"
     autocomplete="off"
     spellcheck="false"
     aria-label="Go to timecode"

@@ -422,15 +422,35 @@ describe('moving the playhead by clicking the timeline', () => {
   });
 });
 
+/** The same cut with `a` and its sound linked, as Ctrl+L stores it. */
+const linkedCut: Timeline = timeline([
+  track('v1', 'video', [media('a', 0, 10, 14, { link: 'l1' }), media('b', 4, 20, 24)]),
+  track('a1', 'audio', [media('s', 0, 10, 14, { link: 'l1' })]),
+]);
+
+function setupLinked() {
+  const set = setup();
+  set.session.timeline = linkedCut;
+  return set;
+}
+
 describe('the blade tool', () => {
   it('is picked by its command, and cuts the clip clicked, with its sound, at the point clicked', async () => {
-    const { controller, saved } = setup();
+    const { controller, saved } = setupLinked();
     await controller.run('toolBlade');
     expect(controller.tool).toBe('blade');
     await controller.bladeAt('a', 150);
+    // The engine splits the linked sound along with the picture named.
+    expect(saved().ops).toMatchObject([{ op: 'splitClip', clipId: 'a', at: 1.5 }]);
+  });
+
+  it('cuts only the side clicked with Alt held, leaving the other linked', async () => {
+    const { controller, saved } = setupLinked();
+    await controller.bladeAt('a', 150, true);
     expect(saved().ops).toMatchObject([
+      { op: 'updateClip', clipId: 's', patch: { link: null } },
       { op: 'splitClip', clipId: 'a', at: 1.5 },
-      { op: 'splitClip', clipId: 's', at: 1.5 },
+      { op: 'updateClip', clipId: 's', patch: { link: 'l1' } },
     ]);
   });
 
@@ -545,7 +565,7 @@ describe('marking a clip and match frame', () => {
 
 describe('selecting with a box', () => {
   it('takes the clips it covers with their linked sound, on top of what was kept', () => {
-    const { controller, session } = setup();
+    const { controller, session } = setupLinked();
     controller.selectBox(['v1'], 1, 2);
     expect(session.selectedClipIds.sort()).toEqual(['a', 's']);
     controller.selectBox(['v1'], 5, 6, ['s']);
