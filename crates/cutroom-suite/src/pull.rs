@@ -5,13 +5,14 @@ use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::path::Path;
 
+use cutroom_core::id::safe_segment;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::SuiteError;
 use crate::op::wire::{Detail, MediaKind, TimelineDocument};
-use crate::op::{OpClient, Original, is_safe_segment};
+use crate::op::{OpClient, Original};
 use crate::privacy::{self, ItemDetail};
 use crate::timeline::{self, Proposal, SourceMedia};
 
@@ -61,7 +62,7 @@ impl PullRequest {
             .chain(&self.memory_id)
             .chain(&self.item_ids)
             .chain(self.moments.iter().map(|m| &m.image_id));
-        if !ids.all(|id| is_safe_segment(id)) {
+        if !ids.all(|id| safe_segment(id)) {
             return bad("That is not an OpenProcessor id.");
         }
         if self.item_ids.len() > MAX_PULL_ITEMS || self.moments.len() > MAX_PULL_ITEMS {
@@ -169,7 +170,7 @@ pub struct PullContext<'a, E> {
 /// An error is returned only when nothing was copied: a bad request, or a failure that would hit every item.
 pub async fn run_pull<E: PullEngine>(ctx: PullContext<'_, E>, request: &PullRequest) -> Result<PullResult, SuiteError> {
     request.validate()?;
-    if !is_safe_segment(ctx.project) {
+    if !safe_segment(ctx.project) {
         return Err(SuiteError::BadRequest("That is not a project id.".into()));
     }
     let op_project = match &request.op_project {
@@ -247,7 +248,7 @@ async fn copy_all<E: PullEngine>(
     let mut sources = HashMap::new();
     for (done, detail) in planned.into_iter().enumerate() {
         let image_id = detail.image_id.clone();
-        if !is_safe_segment(&image_id) {
+        if !safe_segment(&image_id) {
             result.failed.push(FailedItem { image_id, reason: "The library sent an unusable id.".into() });
             continue;
         }

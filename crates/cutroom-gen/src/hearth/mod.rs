@@ -7,6 +7,7 @@ mod status;
 use std::{path::Path, time::Duration};
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
+use cutroom_core::id::safe_segment;
 use reqwest::{Client, RequestBuilder, Url, multipart};
 use serde::Deserialize;
 use serde_json::json;
@@ -238,7 +239,7 @@ impl HearthProvider {
     }
 
     fn video_url(&self, id: &str, tail: &str) -> Result<String, GenError> {
-        if id.is_empty() || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
+        if !safe_segment(id) {
             return Err(GenError::Upstream("Hearth sent an unusable video id.".into()));
         }
         Ok(self.gateway(&format!("/v1/videos/{id}{tail}")))

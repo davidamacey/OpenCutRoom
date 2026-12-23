@@ -7,6 +7,7 @@ use axum::extract::{Path, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
+use cutroom_core::id::safe_segment;
 use serde::{Deserialize, Serialize};
 use utoipa::{OpenApi, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
@@ -114,8 +115,7 @@ impl IntoResponse for ApiError {
 
 /// Engine ids go into engine URLs, so only plain id characters are let through.
 fn id(value: String, what: &str) -> Result<String, ApiError> {
-    let plain = value.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
-    if value.is_empty() || value.len() > 64 || !plain {
+    if !safe_segment(&value) || value.len() > 64 {
         return Err(ApiError(ExportError::Invalid(format!("{what} is not an id"))));
     }
     Ok(value)
@@ -246,6 +246,15 @@ mod tests {
         let (status, body) = error_of(error.into_response()).await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
         assert_eq!(body["error"]["code"], "invalid_export");
+    }
+
+    #[test]
+    fn engine_ids_are_plain_and_at_most_64_long() {
+        assert!(id("a-B_9".into(), "project").is_ok());
+        assert!(id("a".repeat(64), "project").is_ok());
+        for bad in [String::new(), "a".repeat(65), "a.b".into(), "a/b".into(), "é".into()] {
+            assert!(id(bad.clone(), "project").is_err(), "{bad}");
+        }
     }
 
     #[tokio::test]

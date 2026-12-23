@@ -112,6 +112,16 @@ async fn a_video_that_is_gone_leaves_no_file() {
 }
 
 #[tokio::test]
+async fn an_over_long_video_id_never_reaches_the_url() {
+    let (hearth, log) = provider(hearth).await;
+    let error = hearth.video_state(&"v".repeat(129)).await.unwrap_err();
+    assert_eq!(error.to_string(), "Hearth sent an unusable video id.");
+    assert!(log.lock().unwrap().is_empty());
+    let longest = hearth.video_state(&"v".repeat(128)).await.unwrap_err();
+    assert_eq!(longest.to_string(), "Hearth said: no such video.");
+}
+
+#[tokio::test]
 async fn rewrite_sends_no_key_to_the_chat_server() {
     let (hearth, log) = provider(hearth).await;
     assert_eq!(hearth.rewrite("glimmer", "system", "user").await.unwrap(), "a better prompt");

@@ -9,13 +9,14 @@ use axum::extract::{Path, Query, State};
 use axum::http::{StatusCode, header};
 use axum::response::IntoResponse;
 use axum::routing::{get, post};
+use cutroom_core::id::safe_segment;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use utoipa::{OpenApi, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
 
 use crate::SuiteError;
-use crate::op::{OpClient, Page, is_safe_segment, wire};
+use crate::op::{OpClient, Page, wire};
 use crate::privacy::{self, List};
 use crate::pull::PullRequest;
 
@@ -267,7 +268,7 @@ async fn links<S: SuiteState>(
     parsed: Result<Query<LinkQuery>, QueryRejection>,
 ) -> Result<Json<List<SuiteLink>>, SuiteError> {
     let Query(query) = parsed.map_err(|e| SuiteError::BadRequest(e.body_text()))?;
-    if !is_safe_segment(&query.asset) {
+    if !safe_segment(&query.asset) {
         return Err(SuiteError::BadRequest("That is not an OpenProcessor id.".into()));
     }
     let mut items = state.pull_links(&query.asset).await?;
@@ -285,7 +286,7 @@ async fn pull<S: SuiteState>(
     body: Result<Json<PullRequest>, JsonRejection>,
 ) -> Result<impl IntoResponse, SuiteError> {
     let project_id = path(ids)?;
-    if !is_safe_segment(&project_id) {
+    if !safe_segment(&project_id) {
         return Err(SuiteError::BadRequest("That is not a project id.".into()));
     }
     let Json(request) = body.map_err(|e| SuiteError::BadRequest(e.body_text()))?;

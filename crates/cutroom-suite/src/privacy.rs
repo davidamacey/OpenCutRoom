@@ -3,9 +3,10 @@
 //! only people somebody has named. `OpenProcessor` does not say whether a person also confirmed each face match,
 //! and the pages say that names come from the library (build plan C3).
 
+use cutroom_core::id::safe_segment;
 use serde::Serialize;
 
-use crate::op::{is_safe_segment, wire};
+use crate::op::wire;
 
 /// A page of a list, in cutroom's list shape.
 #[derive(Debug, Serialize, utoipa::ToSchema)]
@@ -125,7 +126,7 @@ fn filled(text: Option<String>) -> Option<String> {
 fn cover_id(url: Option<&str>) -> Option<String> {
     let path = url?.split('?').next()?;
     let id = path.strip_suffix("/thumbnail")?.rsplit('/').next()?;
-    is_safe_segment(id).then(|| id.to_owned())
+    safe_segment(id).then(|| id.to_owned())
 }
 
 /// Only the libraries of a project list, the server's default first.

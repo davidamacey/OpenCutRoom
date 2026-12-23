@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use cutroom_core::FailedPolls;
+use cutroom_core::id::safe_segment;
 use serde::{Deserialize, Serialize};
 use tokio::fs;
 
@@ -149,7 +150,8 @@ async fn check(inputs: &FilmInputs) -> Result<(), ExportError> {
     let keep = Keep { media_roots: &inputs.media_roots, exempt: inputs.configured_films_dir.as_deref(), outside: None };
     check_output_dir(&inputs.films_dir, keep, "films").await?;
     let id = &inputs.job_id;
-    if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+    // A UUID has no `_`.
+    if !safe_segment(id) || id.contains('_') {
         return Err(ExportError::Invalid("the job id is not a UUID".into()));
     }
     Ok(())
@@ -577,6 +579,17 @@ mod tests {
             .expect("exported");
 
         assert_eq!(done.bytes, 5);
+    }
+
+    #[tokio::test]
+    async fn a_job_id_that_is_not_a_uuid_is_refused() {
+        for bad in [String::new(), "../x".into(), "a_b".into(), "a.b".into(), "a".repeat(129)] {
+            let dir = Scratch::new("film-job-id");
+            let mut inputs = inputs(dir.path(), false);
+            inputs.job_id = bad.clone();
+            let refused = check(&inputs).await;
+            assert!(matches!(refused, Err(ExportError::Invalid(_))), "{bad}: {refused:?}");
+        }
     }
 
     #[tokio::test]

@@ -2,10 +2,11 @@
 
 use std::path::Path;
 
+use cutroom_core::id::safe_segment;
 use serde::de::DeserializeOwned;
 
 use super::client::OpClient;
-use super::{is_safe_segment, wire};
+use super::wire;
 use crate::SuiteError;
 
 /// `OpenProcessor`'s largest page.
@@ -195,11 +196,7 @@ impl OpClient {
 }
 
 fn segment(value: &str) -> Result<&str, SuiteError> {
-    if is_safe_segment(value) {
-        Ok(value)
-    } else {
-        Err(SuiteError::BadRequest("That is not an OpenProcessor id.".into()))
-    }
+    if safe_segment(value) { Ok(value) } else { Err(SuiteError::BadRequest("That is not an OpenProcessor id.".into())) }
 }
 
 fn library(project: &str) -> Result<String, SuiteError> {

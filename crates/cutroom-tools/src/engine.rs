@@ -1,6 +1,7 @@
 //! The few engine calls the tools make (Scarlet v0.1.1538), reading only the fields they answer with. Every other
 //! field the engine sends (paths, settings, operations, timelines) is dropped here and can never reach an answer.
 
+use cutroom_core::id::safe_segment;
 use reqwest::{Method, StatusCode};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -137,8 +138,7 @@ struct RefusalBody {
 
 /// An id that is safe to put into an engine URL.
 pub(crate) fn id<'a>(value: &'a str, what: &str) -> Result<&'a str, ToolError> {
-    let plain = value.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
-    if value.is_empty() || value.len() > 64 || !plain {
+    if !safe_segment(value) || value.len() > 64 {
         return Err(ToolError::Invalid(format!("That is not a {what} id.")));
     }
     Ok(value)
@@ -224,4 +224,18 @@ impl<'a> Engine<'a> {
 fn failed(error: &reqwest::Error) -> ToolError {
     tracing::warn!(timeout = error.is_timeout(), connect = error.is_connect(), "engine call failed");
     if error.is_connect() { ToolError::EngineDown } else { ToolError::Engine("it did not answer in time.".into()) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::id;
+
+    #[test]
+    fn engine_ids_are_plain_and_at_most_64_long() {
+        assert!(id("a-B_9", "project").is_ok());
+        assert!(id(&"a".repeat(64), "project").is_ok());
+        for bad in ["", &"a".repeat(65), "a.b", "a/b", "é"] {
+            assert!(id(bad, "project").is_err(), "{bad}");
+        }
+    }
 }

@@ -14,6 +14,7 @@ use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::routing::get;
+use cutroom_core::id::safe_segment;
 use serde::{Deserialize, Serialize};
 use utoipa::{OpenApi, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
@@ -21,7 +22,6 @@ use uuid::Uuid;
 
 use super::model::{self, CueList, CueState, EmotionShown, Range};
 use super::{CueError, TranscribeBackend};
-use crate::op::is_safe_segment;
 
 /// The settings the cue routes read, as they are now.
 #[derive(Debug, Clone, Default)]
@@ -117,7 +117,7 @@ pub struct CueLink {
 
 fn ids(parsed: Result<Path<(String, String)>, PathRejection>) -> Result<(String, String), CueError> {
     let Path((project, media)) = parsed.map_err(|e| CueError::BadRequest(e.body_text()))?;
-    if !is_safe_segment(&project) || !is_safe_segment(&media) {
+    if !safe_segment(&project) || !safe_segment(&media) {
         return Err(CueError::BadRequest("That is not a project or media id.".into()));
     }
     Ok((project, media))
