@@ -53,6 +53,17 @@ describe('keeping', () => {
     expect(toast.items.map((t) => t.text)).toEqual(['Kept, applied onto the newer cut.']);
   });
 
+  it('says a keep that could not be applied, or was sent back, is not a success', async () => {
+    api.approveChange.mockResolvedValueOnce({ outcome: 'conflict' } as never);
+    await setup().keep(item({ itemType: 'pending_change' }));
+    api.approveChange.mockResolvedValueOnce({ outcome: 'sent_back' } as never);
+    await setup().keep(item({ itemType: 'pending_change' }));
+    expect(toast.items.map((t) => [t.kind, t.text])).toEqual([
+      ['error', 'It could not be applied to the current cut.'],
+      ['info', 'It overlaps a newer edit, so the assistant is redoing it.'],
+    ]);
+  });
+
   it('records a keep of an applied edit under its review identity', async () => {
     await setup().keep(item({ reviewRef: { changeId: 'first', spot: 2 }, check: 'Listen' }));
     expect(api.keepEdits).toHaveBeenCalledWith('project', {

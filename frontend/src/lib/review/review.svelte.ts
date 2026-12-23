@@ -72,7 +72,11 @@ export class ReviewState {
     await this.#decide(item, async () => {
       if (item.itemType === 'pending_change') {
         const result = await engine.approveChange(changeId);
-        return outcomeMessage(result.outcome, result.reason);
+        const message = outcomeMessage(result.outcome, result.reason);
+        // Neither of these kept the edit as it is: say so as what it is, not as a success.
+        if (result.outcome === 'conflict') throw new Error(message);
+        if (result.outcome === 'sent_back') return void toast.info(message);
+        return message;
       }
       if (spot === undefined) return;
       const target = item.reviewRef ?? { changeId, spot };
