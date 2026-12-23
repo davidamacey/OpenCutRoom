@@ -1,0 +1,114 @@
+// The review list: Scarlet's edit rows (`workspaceState`) sorted into its three tabs, and what each row offers.
+import type { WorkspaceEditItem } from '@scarlet/shared';
+
+export const REVIEW_TABS = [
+  { id: 'needs_review', label: 'Needs review' },
+  { id: 'working', label: 'Working' },
+  { id: 'done', label: 'Done' },
+] as const;
+export type ReviewTab = (typeof REVIEW_TABS)[number]['id'];
+
+const byTime = (a: WorkspaceEditItem, b: WorkspaceEditItem) => (a.at ?? -1) - (b.at ?? -1);
+
+export function groupItems(
+  items: readonly WorkspaceEditItem[]
+): Record<ReviewTab, WorkspaceEditItem[]> {
+  const grouped: Record<ReviewTab, WorkspaceEditItem[]> = {
+    needs_review: [],
+    working: [],
+    done: [],
+  };
+  // `safe_edits` is the engine's older name for part of Done.
+  for (const item of items)
+    grouped[item.section === 'safe_edits' ? 'done' : item.section].push(item);
+  grouped.needs_review.sort(byTime);
+  grouped.done.sort(byTime);
+  return grouped;
+}
+
+export function itemKey(item: WorkspaceEditItem): string {
+  const part = item.spot ?? (item.cutIndex === undefined ? item.taskId : `call${item.cutIndex}`);
+  return `${item.threadId}/${item.changeId ?? ''}/${part ?? ''}`;
+}
+
+export interface ItemActions {
+  /** The label of the button that accepts it. */
+  keep?: string;
+  reject?: string;
+  revise: boolean;
+  unkeep: boolean;
+  /** An open call: cut the footage or leave it in. */
+  choose: boolean;
+  answer: boolean;
+  /** There is a Before and an After to play. */
+  compare: boolean;
+}
+
+const NONE: ItemActions = {
+  revise: false,
+  unkeep: false,
+  choose: false,
+  answer: false,
+  compare: false,
+};
+
+export function actionsFor(item: WorkspaceEditItem): ItemActions {
+  const compare =
+    item.changeId !== undefined &&
+    item.itemType !== 'todo_marker' &&
+    (item.range !== undefined || item.removed !== undefined);
+  const actions = { ...NONE, compare };
+  switch (item.status) {
+    case 'needs_answer':
+      return { ...actions, answer: true };
+    case 'call_open':
+      return { ...actions, choose: true };
+    case 'pending_approval':
+    case 'flagged':
+    case 'applied':
+      return { ...actions, keep: 'Keep', reject: 'Reject', revise: true };
+    case 'todo':
+      return { ...actions, keep: 'Done', reject: 'Reject', revise: true };
+    case 'kept':
+      return { ...actions, reject: 'Reject', revise: true, unkeep: item.canUnkeep === true };
+    case 'call_cut':
+    case 'call_kept':
+      return actions;
+    default:
+      // Rejected, or the assistant is working on it: there is nothing to decide or to play.
+      return NONE;
+  }
+}
+
+const STATUS: Record<string, string> = {
+  needs_answer: 'Question for you',
+  up_next: 'Up next',
+  queued: 'Queued',
+  revising: 'Revising',
+  call_open: 'Your call',
+  call_cut: 'Cut',
+  call_kept: 'Footage kept',
+  pending_approval: 'Proposed',
+  rejected: 'Rejected',
+  rejecting: 'Rejecting',
+  adding: 'Adding',
+  todo: 'To do',
+  flagged: 'Check',
+  kept: 'Kept',
+  applied: 'Applied',
+};
+
+export const statusLabel = (status: string): string => STATUS[status] ?? status;
+
+const OUTCOME: Record<string, string> = {
+  applied: 'Kept.',
+  rebased: 'Kept, applied onto the newer cut.',
+  partial: 'Kept the parts you chose.',
+  sent_back: 'It overlaps a newer edit, so the assistant is redoing it.',
+  conflict: 'It could not be applied to the current cut.',
+};
+
+export function outcomeMessage(outcome: string, reason?: string): string {
+  const text = OUTCOME[outcome] ?? 'Saved.';
+  return reason ? `${text} ${reason}` : text;
+}
