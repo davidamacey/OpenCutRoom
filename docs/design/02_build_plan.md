@@ -387,3 +387,18 @@ After merging a wave's lanes (`--no-ff`, one at a time, guards after each):
 5. `docker compose build` (background, niced host), `docker compose up -d`, health, then Playwright and the engine
    contract tests (00_plan §4.8) against :5673; a real look in Chrome on `DISPLAY=:11`.
 6. Green: annotated tag `wave-a` / `wave-b`. Red: back to one lane.
+
+## 7. Scarlet fixes (owner decision, 2026-12-22)
+
+The owner cleared fixing Scarlet itself for bugs and for features a regular video editor should have. This relaxes
+"patching Scarlet is a last resort" for those two cases only.
+
+- **Where:** branch `opencutroom/fixes` in the Scarlet checkout, from tag `v0.1.1538`. The worktree is
+  `<scarlet>/.claude/worktrees/ocr-fixes`. The owner's `feat/web-host` branch is never touched.
+- **What ships:** one commit per fix, with a test where Scarlet has a test for that area. Each fix is exported with
+  `git format-patch` into `engine/patches/NNNN-<slug>.patch`, which `prepare.sh` applies. Each patch names the bug or
+  missing feature and how it was shown.
+- **Upstream:** nothing goes upstream without the owner's OK. Fixes are written so they could go upstream: small,
+  Scarlet's style, and Scarlet's tests pass.
+- **Order:** an audit (`.claude/work/scarlet-audit.md`) comes first, then fix lanes by area. A pin change later
+  means rebasing the branch and regenerating the patches.
