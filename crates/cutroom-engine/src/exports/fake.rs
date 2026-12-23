@@ -39,6 +39,7 @@ struct Calls {
     released: Vec<String>,
     staging_released: Vec<String>,
     handoff_folder: Option<String>,
+    handoff_mix: Option<String>,
 }
 
 pub(super) struct FakeEngine {
@@ -70,6 +71,10 @@ impl FakeEngine {
 
     pub(super) fn handoff_folder(&self) -> Option<String> {
         self.calls.lock().expect("lock").handoff_folder.clone()
+    }
+
+    pub(super) fn handoff_mix(&self) -> Option<String> {
+        self.calls.lock().expect("lock").handoff_mix.clone()
     }
 
     fn render(&self, state: RenderState) -> Render {
@@ -104,8 +109,17 @@ impl ExportEngine for FakeEngine {
         std::fs::write(dest, b"movie").map_err(ExportError::io("write"))
     }
 
-    async fn handoff(&self, _: &str, _: &str, folder: &str, _: bool) -> Result<HandoffBundle, ExportError> {
-        self.calls.lock().expect("lock").handoff_folder = Some(folder.into());
+    async fn handoff(
+        &self,
+        _: &str,
+        _: &str,
+        branch: Option<&str>,
+        folder: &str,
+        _: bool,
+    ) -> Result<HandoffBundle, ExportError> {
+        let mut calls = self.calls.lock().expect("lock");
+        calls.handoff_folder = Some(folder.into());
+        calls.handoff_mix = branch.map(Into::into);
         Ok(self.bundle.clone())
     }
 

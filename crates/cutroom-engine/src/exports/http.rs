@@ -33,6 +33,8 @@ pub enum ExportRequest {
         project_id: String,
         /// The timeline version.
         version: String,
+        /// The mix the timeline files are titled after.
+        branch: Option<String>,
         /// Also write the processed audio stems.
         processed_audio: bool,
     },
@@ -71,6 +73,10 @@ struct FilmBody {
 #[serde(deny_unknown_fields)]
 struct HandoffBody {
     version: String,
+    /// The mix being exported. The timeline files are titled after it; without one they read "Main".
+    #[serde(default)]
+    #[schema(min_length = 1, max_length = 80)]
+    branch: Option<String>,
     #[serde(default)]
     processed_audio: bool,
 }
@@ -113,6 +119,20 @@ fn id(value: String, what: &str) -> Result<String, ApiError> {
         return Err(ApiError(ExportError::Invalid(format!("{what} is not an id"))));
     }
     Ok(value)
+}
+
+/// Longest mix name the engine takes (its `POST /projects/:id/branches` caps it here).
+const MAX_MIX_NAME: usize = 80;
+
+/// A mix name goes into the engine's query, percent-encoded; whether the project has it is the engine's answer.
+fn mix(name: Option<String>) -> Result<Option<String>, ApiError> {
+    if let Some(name) = &name
+        && (name.trim().is_empty() || name.chars().count() > MAX_MIX_NAME)
+    {
+        let why = format!("the mix name must have 1 to {MAX_MIX_NAME} characters");
+        return Err(ApiError(ExportError::Invalid(why)));
+    }
+    Ok(name)
 }
 
 fn body<T>(body: Result<Json<T>, JsonRejection>) -> Result<T, ApiError> {
@@ -176,6 +196,7 @@ async fn handoff<S: ExportsState>(
     let request = ExportRequest::Handoff {
         project_id: id(project_id, "the project")?,
         version: id(request.version, "the version")?,
+        branch: mix(request.branch)?,
         processed_audio: request.processed_audio,
     };
     start(&state, request).await
@@ -225,6 +246,33 @@ mod tests {
         let (status, body) = error_of(error.into_response()).await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
         assert_eq!(body["error"]["code"], "invalid_export");
+    }
+
+    #[tokio::test]
+    async fn a_handoff_carries_the_mix_it_is_for() {
+        let request = json(r#"{"version":"v7","branch":"Teaser – 9:16"}"#);
+        let (_, Json(answer)) =
+            handoff(State(Echo), Path("p1".into()), Ok(request)).await.map_err(|error| error.0).expect("queued");
+        let expected = ExportRequest::Handoff {
+            project_id: "p1".into(),
+            version: "v7".into(),
+            branch: Some("Teaser – 9:16".into()),
+            processed_audio: false,
+        };
+        assert_eq!(answer.job, format!("{expected:?}"));
+    }
+
+    #[tokio::test]
+    async fn a_mix_name_no_project_could_have_is_refused() {
+        for bad in [String::new(), "   ".into(), "x".repeat(81)] {
+            let request = json(&serde_json::json!({"version": "v7", "branch": bad}).to_string());
+            let error = handoff(State(Echo), Path("p1".into()), Ok(request)).await.map(|_| ()).expect_err("accepted");
+            let (status, body) = error_of(error.into_response()).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{bad:?}");
+            assert_eq!(body["error"]["code"], "invalid_export");
+        }
+        let longest = json(&serde_json::json!({"version": "v7", "branch": "é".repeat(80)}).to_string());
+        assert!(handoff(State(Echo), Path("p1".into()), Ok(longest)).await.is_ok());
     }
 
     #[tokio::test]

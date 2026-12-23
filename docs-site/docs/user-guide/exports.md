@@ -47,6 +47,6 @@ OTIO carries reversed clips, and a speed ramp at its average speed. It does not 
 
 ## Final Cut handoff
 
-**Create folder** writes a folder into the exports folder with the timeline and copies of its footage, plus timeline files for DaVinci Resolve and Premiere Pro. **Include processed audio** adds the processed sound.
+**Create folder** writes a folder into the exports folder with the timeline and copies of its footage, plus timeline files for DaVinci Resolve and Premiere Pro. **Include processed audio** adds the processed sound. The timeline files are titled after the open mix.
 
 The timeline file points at the media by absolute path. If Final Cut runs on a Mac that sees the folder under another path, set both under **Final Cut path map** in **Settings**: the path **On this server** and the path **On the Mac**.

@@ -505,6 +505,10 @@ export type GenParams = {
 };
 
 export type HandoffBody = {
+  /**
+   * The mix being exported. The timeline files are titled after it; without one they read "Main".
+   */
+  branch?: string | null;
   processed_audio?: boolean;
   version: string;
 };

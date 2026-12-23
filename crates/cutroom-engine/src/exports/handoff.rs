@@ -23,6 +23,8 @@ pub struct HandoffInputs {
     pub project_id: String,
     /// The timeline version to hand off.
     pub version: String,
+    /// The mix the timeline files are titled after; the engine calls it "Main" when none is named.
+    pub branch: Option<String>,
     /// Also write the processed audio stems.
     pub processed_audio: bool,
     /// The configured exports folder.
@@ -193,8 +195,9 @@ async fn fill<E: ExportEngine>(
 ) -> Result<HandoffResult, ExportError> {
     let path_map = inputs.path_map.as_ref();
     let mac = mac_folder(folder, path_map)?;
-    let bundle =
-        cancellable(control, engine.handoff(&inputs.project_id, &inputs.version, &mac, inputs.processed_audio)).await?;
+    let branch = inputs.branch.as_deref();
+    let asked = engine.handoff(&inputs.project_id, &inputs.version, branch, &mac, inputs.processed_audio);
+    let bundle = cancellable(control, asked).await?;
     control.progress(PREPARE_SHARE);
     let written = write_bundle(folder, &bundle, path_map, control).await;
     if let Some(staging) = &bundle.staging
@@ -250,6 +253,7 @@ mod tests {
         HandoffInputs {
             project_id: "p1".into(),
             version: "v7".into(),
+            branch: None,
             processed_audio: true,
             exports_dir: dir.join("exports"),
             media_roots: vec![dir.join("media")],
@@ -274,6 +278,18 @@ mod tests {
             assert!(entry_path(bad).is_err(), "{bad:?}");
         }
         assert_eq!(entry_path("Media/a..b.mov").expect("ok"), Path::new("Media/a..b.mov"));
+    }
+
+    #[tokio::test]
+    async fn the_engine_is_asked_for_the_mix_being_handed_off() {
+        let dir = Scratch::new("handoff-mix");
+        let engine = FakeEngine::new();
+        let mut asked = inputs(dir.path(), None);
+        asked.branch = Some("9:16".into());
+
+        run_handoff(&engine, &asked, &Control::default()).await.expect("handoff");
+
+        assert_eq!(engine.handoff_mix().as_deref(), Some("9:16"));
     }
 
     #[tokio::test]

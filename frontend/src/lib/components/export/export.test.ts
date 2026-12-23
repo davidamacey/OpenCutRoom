@@ -8,6 +8,7 @@ import { startHandoff, type Job } from './api.js';
 import CaptionLinks from './CaptionLinks.svelte';
 import CustomExport from './CustomExport.svelte';
 import FilmExport from './FilmExport.svelte';
+import HandoffExport from './HandoffExport.svelte';
 import Interchange from './Interchange.svelte';
 import StillExport from './StillExport.svelte';
 import { resultLines } from './results.js';
@@ -135,6 +136,22 @@ describe('FilmExport', () => {
     expect([box(el).checked, box(el).disabled]).toEqual([false, true]);
     expect(el.textContent).toContain('CUTROOM_OP_PROJECT');
     expect(body).toMatchObject({ ingest: false });
+  });
+});
+
+describe('HandoffExport', () => {
+  it('asks for the handoff of the shown version and its mix', async () => {
+    fetchMock.mockResolvedValue(answer({ job: job() }, 202));
+    const el = mountUi(HandoffExport, { projectId: 'p1', version: 'v7', mix: '9:16' });
+
+    el.querySelector<HTMLButtonElement>('button.btn-primary')!.click();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toEqual({
+      version: 'v7',
+      branch: '9:16',
+      processed_audio: false,
+    });
   });
 });
 

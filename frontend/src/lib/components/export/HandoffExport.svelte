@@ -5,7 +5,7 @@
   import JobStatus from './JobStatus.svelte';
   import { JobFollower } from '#lib/api/jobFollower.svelte.js';
 
-  let { projectId, version }: { projectId: string; version: string } = $props();
+  let { projectId, version, mix }: { projectId: string; version: string; mix: string } = $props();
 
   let processedAudio = $state(false);
   const run = new JobFollower();
@@ -27,7 +27,9 @@
     class="btn btn-primary self-start"
     aria-disabled={run.active}
     onclick={() =>
-      run.start(() => startHandoff(projectId, { version, processed_audio: processedAudio }))}
+      run.start(() =>
+        startHandoff(projectId, { version, branch: mix, processed_audio: processedAudio })
+      )}
   >
     <Icon name="folder-open" /> Create folder
   </button>

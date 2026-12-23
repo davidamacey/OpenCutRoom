@@ -86,7 +86,7 @@ async fn film(state: AppState, request: ExportRequest, ctx: JobContext) -> Resul
 }
 
 async fn handoff(state: AppState, request: ExportRequest, ctx: JobContext) -> Result<Value, JobFailure> {
-    let ExportRequest::Handoff { project_id, version, processed_audio } = request else {
+    let ExportRequest::Handoff { project_id, version, branch, processed_audio } = request else {
         return Err(JobFailure::new("not a handoff"));
     };
     let settings = state.settings.get();
@@ -98,6 +98,7 @@ async fn handoff(state: AppState, request: ExportRequest, ctx: JobContext) -> Re
     let inputs = HandoffInputs {
         project_id,
         version,
+        branch,
         processed_audio,
         exports_dir: state.config.exports_dir.clone(),
         media_roots: state.config.media_roots.clone(),
@@ -117,8 +118,9 @@ pub async fn start(state: &AppState, request: ExportRequest) -> Result<Job, Expo
         ExportRequest::Film { project_id, version, quality, ingest } => {
             (FILM_KIND, project_id.clone(), json!({ "version": version, "quality": quality, "ingest": ingest }))
         }
-        ExportRequest::Handoff { project_id, version, processed_audio } => {
-            (HANDOFF_KIND, project_id.clone(), json!({ "version": version, "processed_audio": processed_audio }))
+        ExportRequest::Handoff { project_id, version, branch, processed_audio } => {
+            let input = json!({ "version": version, "branch": branch, "processed_audio": processed_audio });
+            (HANDOFF_KIND, project_id.clone(), input)
         }
     };
     let worker = state.clone();

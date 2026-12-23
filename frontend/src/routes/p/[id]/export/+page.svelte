@@ -75,7 +75,7 @@
             duration={timelineDuration(timeline)}
             at={times.at}
           />
-          <HandoffExport {projectId} version={timeline.version} />
+          <HandoffExport {projectId} version={timeline.version} {mix} />
           <Interchange {projectId} version={timeline.version} {mix} />
           <CaptionLinks
             {projectId}
