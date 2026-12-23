@@ -5,9 +5,9 @@ and this file keeps what it taught.
 
 | # | State | Date |
 | --- | --- | --- |
-| G1, G2 | not started (owner runs them in `scarlet/webhost`) | |
-| S1 | see below | 2026-12-22 |
-| S7 | see below | 2026-12-22 |
+| G1, G2 | deferred by the owner (build first) | 2026-12-22 |
+| S1 | passed | 2026-12-22 |
+| S7 | passed | 2026-12-22 |
 | S2–S6 | not started | |
 
 ## Pin
@@ -74,7 +74,18 @@ through cutroom's proxy with Scarlet's own stream player.
 
 ### Result
 
-_Pending build._
+**Passed, 2026-12-22.** The same scratch page played the sample cut in a Tauri 2 window (WebKitGTK 2.52 on Linux), to
+24 s of 31.5 s, through `cutroom_spike::serve` running in the app's process.
+
+- **Sidecar:** Scarlet's `build-sea.mjs` single-file engine, 141 MB, built inside the same `node:24` container as the
+  web engine (`engine/prepare.sh --sea`). Tauri copies it beside the program from `externalBin`.
+  - It uses the host's ffmpeg (9.1, NVENC found).
+  - It exits with the app: `kill_on_drop` plus the stdin rule, so nothing was left running.
+- **Access:** a random token in the first URL becomes an HttpOnly cookie, and the page's engine calls then succeed.
+- **Data:** the desktop library goes to `~/.local/share/<identifier>/`, which is on the root disk on superserver.
+  That's fine for a laptop, but note it.
+- **Build:** the debug build compiled about 400 crates in ~10 min on the loaded host, with sccache and mold.
+- `getrandom` 0.3 needs its `std` feature for `?` into `Box<dyn Error>`.
 
 ## Open items for phase 1 and 2
 
