@@ -125,14 +125,17 @@ FROM node:24.24.0-trixie-slim@sha256:fc3d17e5f2086c620cceb5410af6a7b1e44e6e30798
 # graphics (what chrome-headless-shell links, its deb.deps); bubblewrap and socat for the assistant's sandbox
 # (docker-compose.sandbox.yml); tini for the entrypoint; ca-certificates for HTTPS. Nothing at runtime runs git.
 # upgrade takes Debian's security fixes released since the base image was built.
-# Claude Code for the assistant host is one native program (bin/claude.exe); npm installs it, then npm, npx, corepack
-# and yarn go: nothing at runtime installs packages, and npm's bundled dependencies would ship with them.
+# Claude Code is not in the published image (its licence may not allow it; scripts/release/check_image_contents.sh
+# refuses an image that holds it). A build for your own computer can add it: CLAUDE_CODE_VERSION (a version such as
+# 2.1.356, or latest) installs that release from npm. Either way npm, npx, corepack and yarn go: nothing at runtime
+# installs packages, and npm's bundled dependencies would ship with them.
+ARG CLAUDE_CODE_VERSION=
 RUN apt-get update && apt-get upgrade -y --no-install-recommends \
   && apt-get install -y --no-install-recommends ffmpeg ca-certificates tini bubblewrap socat \
     fonts-liberation libnss3 libnspr4 libgbm1 libasound2t64 libatk-bridge2.0-0t64 libatk1.0-0t64 libdbus-1-3 \
     libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 \
   && rm -rf /var/lib/apt/lists/* \
-  && npm install -g @anthropic-ai/claude-code@2.1.356 \
+  && if [ -n "$CLAUDE_CODE_VERSION" ]; then npm install -g "@anthropic-ai/claude-code@$CLAUDE_CODE_VERSION"; fi \
   && rm -rf /root/.npm /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /opt/yarn-v* \
     /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg \
   && mkdir -p /data && chown node:node /data
@@ -147,7 +150,7 @@ COPY skills /app/skills
 COPY --from=licenses /app/licenses /app/licenses
 COPY docker/entrypoint.sh /usr/local/bin/cutroom-entrypoint
 USER 1000
-# Everything that grows lives under /data: HOME (Claude Code's ~/.cache and ~/.local, yt-dlp), TMPDIR (Scarlet's render
+# Everything that grows lives under /data: HOME (an agent program's ~/.cache and ~/.local, yt-dlp), TMPDIR (Scarlet's render
 # scratch and Chrome profiles; Scarlet sweeps its own leftovers there at start) and Scarlet's device-transfer videos.
 # The entrypoint makes these folders. Claude Code's telemetry, error reports and self-update are off, as on the desktop.
 # Node's four default threads make a playing video queue behind other file reads (Scarlet's desktop uses 16).

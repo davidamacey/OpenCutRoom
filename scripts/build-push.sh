@@ -36,7 +36,8 @@ main() {
     command -v trivy > /dev/null 2>&1 || die "trivy is required: https://trivy.dev/latest/getting-started/installation/"
 
     log_header "$image:$version"
-    docker build --target runtime --tag "$image:$version" --tag "$image:latest" .
+    # The published image never holds Claude Code (Dockerfile, CLAUDE_CODE_VERSION); the contents check enforces it.
+    docker build --target runtime --build-arg CLAUDE_CODE_VERSION= --tag "$image:$version" --tag "$image:latest" .
     scripts/release/check_image_contents.sh "$image:$version"
     scripts/release/trivy_gate.sh image "$image:$version"
 

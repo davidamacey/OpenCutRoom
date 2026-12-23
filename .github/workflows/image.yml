@@ -68,6 +68,8 @@ jobs:
           load: true
           push: false
           tags: ${{ env.IMAGE }}
+          # Never Claude Code in an image we publish or check (Dockerfile); the contents check below fails on it.
+          build-args: CLAUDE_CODE_VERSION=
           cache-from: type=gha
           cache-to: type=gha,mode=max
       - name: Image contents check

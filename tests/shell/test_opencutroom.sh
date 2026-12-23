@@ -286,7 +286,7 @@ chmod +x "$project/scripts/release/"*.sh "$tmp/bin/trivy"
 run -- push --no-push --version=1.2.3
 check "push succeeds" 0 "$status"
 check "push builds with the options given, and --no-push pushes nothing" \
-    "build --target runtime --tag davidamacey/opencutroom:1.2.3 --tag davidamacey/opencutroom:latest ." "$calls"
+    "build --target runtime --build-arg CLAUDE_CODE_VERSION= --tag davidamacey/opencutroom:1.2.3 --tag davidamacey/opencutroom:latest ." "$calls"
 
 run -- help
 check_contains "help lists the commands" "restore FILE" "$output"

@@ -75,7 +75,7 @@ contents() { run_in scripts/release/check_image_contents.sh "$@"; }
 pushed() { grep '^docker push ' <<< "$calls" || true; }
 
 image=davidamacey/opencutroom
-build="docker build --target runtime --tag $image:$version --tag $image:latest ."
+build="docker build --target runtime --build-arg CLAUDE_CODE_VERSION= --tag $image:$version --tag $image:latest ."
 
 push -- --no-push
 check "--no-push succeeds" 0 "$status"
@@ -105,7 +105,7 @@ rmdir "$FAKE_ROOT/app/tests"
 
 push -- --version=9.8.7
 check "--version= names both tags" \
-    "docker build --target runtime --tag $image:9.8.7 --tag $image:latest ." "$(head -n1 <<< "$calls")"
+    "docker build --target runtime --build-arg CLAUDE_CODE_VERSION= --tag $image:9.8.7 --tag $image:latest ." "$(head -n1 <<< "$calls")"
 check "and pushes them" $'docker push '"$image:9.8.7"$'\ndocker push '"$image:latest" "$(pushed)"
 push CUTROOM_REPOSITORY=someone -- --no-push
 check_contains "CUTROOM_REPOSITORY names the repository" "--tag someone/opencutroom:$version" "$calls"
@@ -141,6 +141,28 @@ for bad in app/tests/ app/docs/ app/docs-site/ app/.git/ app/.env app/.env.local
     check_contains "$bad is named" "holds /$path" "$output"
     rm -rf "${FAKE_ROOT:?}/$top"
 done
+# Claude Code is never published (its licence): a `claude` on the image's PATH, or its npm package anywhere, also
+# inside node_modules, fails the check.
+for bad in usr/local/bin/claude usr/local/lib/node_modules/@anthropic-ai/claude-code/ \
+    app/engine/node_modules/@anthropic-ai/claude-code-linux-x64/; do
+    path="${bad%/}"
+    if [[ "$bad" == */ ]]; then
+        mkdir -p "$FAKE_ROOT/$path"
+    else
+        mkdir -p "$(dirname "$FAKE_ROOT/$path")"
+        touch "$FAKE_ROOT/$path"
+    fi
+    contents -- "$image:test"
+    check "$bad is refused" 1 "$status"
+    check_contains "$bad is named as Claude Code" "holds Claude Code: /$path" "$output"
+    rm -rf "${FAKE_ROOT:?}/$path"
+done
+ln -s ../lib/node_modules/@anthropic-ai/claude-code/bin/claude.exe "$FAKE_ROOT/usr/local/bin/claude"
+contents -- "$image:test"
+check "a dangling claude link on PATH is refused too" 1 "$status"
+rm "$FAKE_ROOT/usr/local/bin/claude"
+contents -- "$image:test"
+check "and the image without it passes again" 0 "$status"
 for file in LICENSE NOTICE; do
     mv "$FAKE_ROOT/app/licenses/$file" "$tmp/$file"
     contents -- "$image:test"
