@@ -1,0 +1,151 @@
+#!/bin/bash
+# scripts/build-push.sh and scripts/release/check_image_contents.sh with a fake docker and a fake trivy: what is built,
+# checked and pushed, and what the contents check refuses. The fake `docker run` runs the check's real listing against
+# a folder that stands for the image's filesystem.
+set -euo pipefail
+# shellcheck source=tests/shell/lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+export CALLS="$tmp/calls.log" FAKE_ROOT="$tmp/image"
+project="$tmp/project"
+project_copy "$project"
+mkdir -p "$project/scripts/release"
+cp "$ROOT/scripts/build-push.sh" "$project/scripts/"
+cp "$ROOT/scripts/release/check_image_contents.sh" "$ROOT/scripts/release/trivy_gate.sh" \
+    "$ROOT/scripts/release/trivy-allowlist.txt" "$project/scripts/release/"
+version="$(< "$project/VERSION")"
+unset CUTROOM_REPOSITORY SCAN_SEVERITY FAKE_USER RUN_FAIL BUILD_FAIL TRIVY_RC
+
+mkdir -p "$tmp/bin"
+cat > "$tmp/bin/docker" << 'FAKE'
+#!/bin/bash
+# The listing of `docker run` spans lines: only its first words go to the log.
+if [[ $1 == run ]]; then echo "docker run" >> "$CALLS"; else echo "docker $*" >> "$CALLS"; fi
+case "$1 ${2:-}" in
+    "image inspect") printf '%s\n' "${FAKE_USER-1000}" ;;
+    "build "*) [[ -z "${BUILD_FAIL:-}" ]] || exit 1 ;;
+    "run "*)
+        [[ -z "${RUN_FAIL:-}" ]] || exit 125
+        script="${!#}"
+        root_line=$'\ncd /\n' here_line=$'\ncd "$FAKE_ROOT"\n'
+        [[ "$script" == *"$root_line"* ]] || exit 125
+        sh -c "${script/"$root_line"/"$here_line"}"
+        ;;
+esac
+FAKE
+cat > "$tmp/bin/trivy" << 'FAKE'
+#!/bin/bash
+echo "trivy $1 ${!#}" >> "$CALLS"
+exit "${TRIVY_RC:-0}"
+FAKE
+chmod +x "$tmp/bin/docker" "$tmp/bin/trivy"
+export PATH="$tmp/bin:$PATH"
+
+# A clean image: what runs, the licences, and the places the check leaves alone.
+mkdir -p "$FAKE_ROOT"/app/{licenses,static,engine/node_modules/pkg/{tests,docs}} "$FAKE_ROOT/usr/share/doc/tool/docs"
+touch "$FAKE_ROOT"/app/licenses/{LICENSE,NOTICE} "$FAKE_ROOT/app/static/index.html" "$FAKE_ROOT/app/.env.example" \
+    "$FAKE_ROOT"/app/engine/node_modules/pkg/{.env,vitest.config.ts,x.test.ts}
+
+# run_in SCRIPT [VAR=VALUE...] -- [ARGS...]: sets $status, $output and $calls.
+run_in() {
+    local script="$1" vars=()
+    shift
+    while [[ "$1" != -- ]]; do
+        vars+=("$1")
+        shift
+    done
+    shift
+    : > "$CALLS"
+    status=0
+    output="$(env "${vars[@]}" bash "$project/$script" "$@" 2>&1 < /dev/null)" || status=$?
+    calls="$(grep -vE '^docker (info|compose version)$' "$CALLS" || true)"
+}
+push() { run_in scripts/build-push.sh "$@"; }
+contents() { run_in scripts/release/check_image_contents.sh "$@"; }
+pushed() { grep '^docker push ' <<< "$calls" || true; }
+
+image=davidamacey/opencutroom
+build="docker build --target runtime --tag $image:$version --tag $image:latest ."
+
+push -- --no-push
+check "--no-push succeeds" 0 "$status"
+check "it builds the runtime stage with both tags" "$build" "$(head -n1 <<< "$calls")"
+check_contains "scans the image it built" "trivy image $image:$version" "$calls"
+check_contains "and looks inside it" "docker run" "$calls"
+check "--no-push never pushes" "" "$(pushed)"
+
+push --
+check "a push succeeds" 0 "$status"
+check "both tags are pushed" $'docker push '"$image:$version"$'\ndocker push '"$image:latest" "$(pushed)"
+check "after the contents check and the scan" \
+    "docker build docker image docker run trivy image docker push docker push" \
+    "$(awk '{ print $1, $2 }' <<< "$calls" | paste -sd' ' -)"
+
+push TRIVY_RC=1 --
+check "a failing scan fails" 1 "$status"
+check "and nothing is pushed" "" "$(pushed)"
+push BUILD_FAIL=1 --
+check "a failing build fails" 1 "$status"
+check "and nothing is scanned or pushed" "$build" "$calls"
+mkdir "$FAKE_ROOT/app/tests"
+push --
+check "forbidden content fails" 1 "$status"
+check "and nothing is pushed" "" "$(pushed)"
+rmdir "$FAKE_ROOT/app/tests"
+
+push -- --version=9.8.7
+check "--version= names both tags" \
+    "docker build --target runtime --tag $image:9.8.7 --tag $image:latest ." "$(head -n1 <<< "$calls")"
+check "and pushes them" $'docker push '"$image:9.8.7"$'\ndocker push '"$image:latest" "$(pushed)"
+push CUTROOM_REPOSITORY=someone -- --no-push
+check_contains "CUTROOM_REPOSITORY names the repository" "--tag someone/opencutroom:$version" "$calls"
+push -- --version=
+check "an empty version is refused" 1 "$status"
+check "before anything is built" "" "$calls"
+push -- --bogus
+check "an unknown option is refused" 1 "$status"
+check "and builds nothing" "" "$calls"
+push -- --help
+check "--help succeeds" 0 "$status"
+check_contains "and names the options" "--no-push" "$output"
+check "without docker" "" "$calls"
+
+contents -- "$image:test"
+check "a clean image passes" 0 "$status"
+check "and says nothing" "" "$output"
+
+# Each of these alone makes the check fail; a path that ends in / is a folder.
+for bad in app/tests/ app/docs/ app/docs-site/ app/.git/ app/.env app/.env.local app/frontend/src/ app/frontend/e2e/ \
+    app/cutroom-mcp/src/tools.test.ts app/Dockerfile app/playwright.config.ts app/engine/vitest.config.ts; do
+    path="${bad%/}"
+    top="$path"
+    while [[ ! -e "$FAKE_ROOT/$(dirname "$top")" ]]; do top="$(dirname "$top")"; done
+    if [[ "$bad" == */ ]]; then
+        mkdir -p "$FAKE_ROOT/$path"
+    else
+        mkdir -p "$(dirname "$FAKE_ROOT/$path")"
+        touch "$FAKE_ROOT/$path"
+    fi
+    contents -- "$image:test"
+    check "$bad is refused" 1 "$status"
+    check_contains "$bad is named" "holds /$path" "$output"
+    rm -rf "${FAKE_ROOT:?}/$top"
+done
+for file in LICENSE NOTICE; do
+    mv "$FAKE_ROOT/app/licenses/$file" "$tmp/$file"
+    contents -- "$image:test"
+    check "a missing $file fails" 1 "$status"
+    check_contains "and is named" "lacks /app/licenses/$file" "$output"
+    mv "$tmp/$file" "$FAKE_ROOT/app/licenses/$file"
+done
+for user in "" root 0 0:0; do
+    contents FAKE_USER="$user" -- "$image:test"
+    check "USER [$user] is refused" 1 "$status"
+done
+contents RUN_FAIL=1 -- "$image:test"
+check "an image that cannot be inspected is not clean" 2 "$status"
+contents --
+check "no image is a usage error" 2 "$status"
+finish
