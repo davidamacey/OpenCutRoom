@@ -1,4 +1,7 @@
-<!-- Speed, reverse, freeze and speed ramps. Linked sound follows, and later clips on those tracks move to fit. -->
+<!--
+  Speed, reverse, freeze and speed ramps. Linked sound that is selected too changes with the clip, and later clips on
+  those tracks move to fit.
+-->
 <script lang="ts">
   import { speedAt } from '@scarlet/timeline';
   import type { Inspector } from '#lib/inspector/inspector.svelte.js';
@@ -12,6 +15,7 @@
     reversed,
     type Retime,
   } from '#lib/inspector/speed.js';
+  import { selectedGroup } from '#lib/timeline/linked.js';
   import Group from './Group.svelte';
   import KeyList from './KeyList.svelte';
   import NumberField from './NumberField.svelte';
@@ -23,7 +27,10 @@
   const time = $derived(inspector.localTime(clip.id));
 
   const retime = (change: Retime, description: string) =>
-    void inspector.apply((t) => retimeOps(t, clip.id, change, inspector.timeline.fps), description);
+    void inspector.apply(
+      (t) => retimeOps(t, selectedGroup(clip.id, t, inspector.session.selectedClipIds), change),
+      description
+    );
 </script>
 
 <Group title="Speed">

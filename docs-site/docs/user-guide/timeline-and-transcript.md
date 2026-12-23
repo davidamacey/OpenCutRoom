@@ -165,6 +165,11 @@ The **Review** tab, beside **Clip**, lists the assistant's changes. Its tab show
 
 Select a clip and open the **Clip** tab. It covers sound (volume, level keys, fades, mute, loudness, ducking under speech), picture (position, size, opacity, speed, reverse, freeze frame, effects and looks), transitions and caption style.
 
+Speed, reverse, freeze frame and speed ramps change the clip and the clips linked to it that are selected with it, and
+later clips on those tracks move to fit. With **Linked** on, a click selects a picture and its linked sound, so both
+change together. To change one side alone, hold **Alt** as you click it, or turn **Linked** off. If that makes it
+shorter and the other side keeps the linked clips after it from moving up, a gap is left.
+
 In the **Captions** tab, the background and the spoken word colour each have an opacity, set as a percentage like a clip's opacity.
 
 ### Effects
