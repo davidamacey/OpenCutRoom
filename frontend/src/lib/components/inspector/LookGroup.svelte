@@ -1,14 +1,29 @@
 <!-- How the picture looks: opacity, blending, fades, effects, a LUT and matching another clip's colour. -->
 <script lang="ts">
-  import { BlendMode, clipEnd } from '@scarlet/timeline';
+  import {
+    BlendMode,
+    clipEnd,
+    EASE_PRESETS,
+    opacityAt,
+    type KeyframeEase,
+  } from '@scarlet/timeline';
   import { findEffect, PICTURE_DEFS } from '#lib/inspector/effects.js';
   import type { Inspector } from '#lib/inspector/inspector.svelte.js';
   import { RANGES } from '#lib/inspector/numbers.js';
-  import { clipOps, effectOps, fadeOps } from '#lib/inspector/ops.js';
+  import {
+    clearOpacityKeyOps,
+    clipOps,
+    effectOps,
+    fadeOps,
+    moveOpacityKeyOps,
+    opacityKeyAt,
+    opacityKeyOps,
+  } from '#lib/inspector/ops.js';
   import { fits, type Placed } from '#lib/inspector/targets.js';
   import { formatTimestamp } from '#lib/format.js';
   import EffectList from './EffectList.svelte';
   import Group from './Group.svelte';
+  import KeyList from './KeyList.svelte';
   import NumberField from './NumberField.svelte';
 
   let { inspector, placed }: { inspector: Inspector; placed: Placed } = $props();
@@ -16,6 +31,7 @@
   let reference = $state('');
 
   const clip = $derived(placed.clip);
+  const time = $derived(inspector.localTime(clip.id));
   const lut = $derived(findEffect(clip.effects, 'lut'));
   const others = $derived(
     (inspector.timeline.base?.tracks ?? []).flatMap((track) =>
@@ -38,6 +54,9 @@
       change ? `Set ${type}` : `Remove ${type}`
     );
 
+  const setKey = (at: number, opacity: number | null, description: string, ease?: KeyframeEase) =>
+    void inspector.apply((t) => opacityKeyOps(t, clip.id, at, opacity, ease), description);
+
   function upload(e: Event & { currentTarget: HTMLInputElement }) {
     const file = e.currentTarget.files?.[0];
     e.currentTarget.value = '';
@@ -52,6 +71,56 @@
     value={clip.opacity}
     onchange={(opacity) => set(() => ({ opacity }), 'Set opacity')}
   />
+  {#if time === null}
+    <p class="text-meta text-fg-2">Move the playhead over the clip to key its opacity there.</p>
+  {:else}
+    <NumberField
+      label="Opacity key at the playhead (share of the opacity)"
+      range={RANGES.opacity}
+      slider={false}
+      value={opacityKeyAt(clip, time)}
+      onchange={(v) => setKey(time, v, 'Set an opacity key')}
+    />
+    <p class="text-meta text-fg-2">Shown at {Math.round(opacityAt(clip, time) * 100)}% here.</p>
+    <button
+      type="button"
+      class="btn-sm self-start"
+      onclick={() => setKey(time, opacityKeyAt(clip, time), 'Add an opacity key')}
+    >
+      Add an opacity key here
+    </button>
+  {/if}
+  <KeyList
+    label="Opacity keys"
+    keys={(clip.opacityKeyframes ?? []).map((k) => ({
+      time: k.time,
+      ease: k.ease,
+      text: `${Math.round(k.opacity * 100)}%`,
+    }))}
+    eases={EASE_PRESETS}
+    onremove={(at) => setKey(at, null, 'Remove an opacity key')}
+    onease={(at, ease) => {
+      const key = clip.opacityKeyframes?.find((k) => k.time === at);
+      if (key) setKey(at, key.opacity, 'Change a curve', ease as KeyframeEase);
+    }}
+    onmove={time === null
+      ? undefined
+      : (from) =>
+          void inspector.apply(
+            (t) => moveOpacityKeyOps(t, clip.id, from, time),
+            'Move an opacity key'
+          )}
+  />
+  {#if clip.opacityKeyframes?.length}
+    <button
+      type="button"
+      class="btn-sm self-start"
+      onclick={() =>
+        void inspector.apply((t) => clearOpacityKeyOps(t, clip.id), 'Remove opacity keys')}
+    >
+      Remove all opacity keys
+    </button>
+  {/if}
   <label>
     <span class="label">Blend</span>
     <select

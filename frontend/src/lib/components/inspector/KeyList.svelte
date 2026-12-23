@@ -9,6 +9,7 @@
     onremove,
     eases,
     onease,
+    onmove,
   }: {
     keys: { time: number; text: string; ease?: unknown }[];
     label: string;
@@ -16,6 +17,8 @@
     /** Given with `onease`, each key's curve can be chosen. */
     eases?: readonly string[];
     onease?: (time: number, ease: string) => void;
+    /** Given while the playhead is over the clip: take a key there. */
+    onmove?: (time: number) => void;
   } = $props();
 </script>
 
@@ -34,6 +37,17 @@
           >
             {#each eases as ease (ease)}<option value={ease}>{ease}</option>{/each}
           </select>
+        {/if}
+        {#if onmove}
+          <button
+            type="button"
+            class="btn-sm btn-ghost btn-icon"
+            aria-label="Move the key at {formatTimestamp(key.time)} to the playhead"
+            title="Move to the playhead"
+            onclick={() => onmove(key.time)}
+          >
+            <Icon name="crosshair" size={14} />
+          </button>
         {/if}
         <button
           type="button"

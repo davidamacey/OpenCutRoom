@@ -2,6 +2,7 @@
 <script lang="ts">
   import { clipDuration, type Clip, type TrackKind } from '@scarlet/timeline';
   import Icon from '#lib/components/ui/Icon.svelte';
+  import { plural } from '#lib/format.js';
   import type { TimelineController } from '#lib/timeline/controller.svelte.js';
   import type { Zone } from '#lib/timeline/drag.js';
   import type { WaveformLoader } from '#lib/timeline/waveforms.js';
@@ -32,6 +33,12 @@
   const selected = $derived(controller.session.selectedClipIds.includes(clip.id));
   const name = $derived(
     clip.kind === 'caption' ? clip.text : (clip.label ?? asset?.name ?? 'Colour')
+  );
+  // Keys a trim left outside the clip still shape it, but have no place on it.
+  const opacityKeys = $derived(
+    clip.kind === 'caption'
+      ? []
+      : (clip.opacityKeyframes ?? []).filter((k) => k.time >= 0 && k.time <= clipDuration(clip))
   );
   const speed = $derived(clip.kind === 'media' && clip.speed !== 1 ? `${clip.speed}x` : null);
   const tone = $derived(
@@ -72,7 +79,7 @@
   aria-pressed={selected}
   aria-label="{name}, {clipDuration(clip).toFixed(2)} seconds{clip.link ? ', linked' : ''}{locked
     ? ', locked'
-    : ''}"
+    : ''}{opacityKeys.length ? `, ${plural(opacityKeys.length, 'opacity key')}` : ''}"
   title={name}
   class={[
     'absolute inset-y-0.5 touch-none overflow-hidden rounded-chip border text-left',
@@ -120,6 +127,13 @@
     <span class="truncate">{name}</span>
     {#if speed}<span class="text-fg-2">{speed}</span>{/if}
   </span>
+  {#each opacityKeys as key (key.time)}
+    <span
+      data-opacity-key
+      class="pointer-events-none absolute bottom-0.5 size-1.5 -translate-x-1/2 rotate-45 bg-fg-1"
+      style:left="{key.time * controller.pps}px"
+    ></span>
+  {/each}
   {#if !locked}
     <span data-edge="head" class="absolute inset-y-0 left-0 w-1.5 cursor-ew-resize hover:bg-accent"
     ></span>

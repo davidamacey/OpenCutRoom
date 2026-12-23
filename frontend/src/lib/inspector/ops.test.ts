@@ -1,4 +1,4 @@
-import { applyOps, Timeline, type MediaClip, type TimelineOp } from '@scarlet/timeline';
+import { applyOps, opacityAt, Timeline, type MediaClip, type TimelineOp } from '@scarlet/timeline';
 import { describe, expect, it } from 'vitest';
 import { media, timeline, track } from '#lib/timeline/testFixtures.js';
 import { dbFromGain, gainFromDb, RANGES, clamp, SILENT_DB } from './numbers';
@@ -9,8 +9,12 @@ import {
   keyEaseOps,
   levelKeyOps,
   mixLoudnessOps,
+  clearOpacityKeyOps,
   motionKeyOps,
+  moveOpacityKeyOps,
   muteOps,
+  opacityKeyAt,
+  opacityKeyOps,
   poseAt,
   removeMotionKeyOps,
   transformOps,
@@ -141,5 +145,57 @@ describe('picture edits', () => {
       })
     );
     expect(pack.transitionIn).toMatchObject({ packId: 'p', packName: 'Ink', packMode: 'luma' });
+  });
+});
+
+describe('opacity keys', () => {
+  const fading = () =>
+    base({
+      opacity: 0.8,
+      opacityKeyframes: [
+        { time: 0, opacity: 0, ease: 'linear' },
+        { time: 2, opacity: 1, ease: 'linear' },
+      ],
+    });
+
+  it('adds a key in time order and keeps the ease of the key it replaces', () => {
+    const added = after(base(), opacityKeyOps(base(), 'b', 1, 0.5));
+    expect(added.opacityKeyframes).toEqual([{ time: 1, opacity: 0.5, ease: 'linear' }]);
+    const tl = fading();
+    const eased = after(tl, opacityKeyOps(tl, 'b', 2, 0.4, 'easeIn'));
+    expect(eased.opacityKeyframes?.[1]).toEqual({ time: 2, opacity: 0.4, ease: 'easeIn' });
+    const kept = after(Timeline.parse({ ...tl }), opacityKeyOps(tl, 'b', 1, 3));
+    expect(kept.opacityKeyframes?.map((k) => [k.time, k.opacity])).toEqual([
+      [0, 0],
+      [1, 1],
+      [2, 1],
+    ]);
+  });
+
+  it('reads a key as a share of the opacity, so a key at the value shown changes nothing', () => {
+    const clip = after(fading(), []);
+    expect(opacityAt(clip, 1)).toBeCloseTo(0.4);
+    expect(opacityKeyAt(clip, 1)).toBeCloseTo(0.5);
+    expect(opacityKeyAt(after(base(), []), 1)).toBe(1);
+  });
+
+  it('moves a key to another time, taking the place of one already there', () => {
+    const tl = fading();
+    expect(after(tl, moveOpacityKeyOps(tl, 'b', 0, 1.5)).opacityKeyframes).toEqual([
+      { time: 1.5, opacity: 0, ease: 'linear' },
+      { time: 2, opacity: 1, ease: 'linear' },
+    ]);
+    expect(after(tl, moveOpacityKeyOps(tl, 'b', 0, 2)).opacityKeyframes).toEqual([
+      { time: 2, opacity: 0, ease: 'linear' },
+    ]);
+    expect(moveOpacityKeyOps(tl, 'b', 3, 1)).toEqual([]);
+  });
+
+  it('takes the last key off as null, which the engine reads as removed', () => {
+    const one = base({ opacityKeyframes: [{ time: 1, opacity: 0.2, ease: 'hold' }] });
+    const ops = opacityKeyOps(one, 'b', 1, null);
+    expect(ops).toEqual([{ op: 'updateClip', clipId: 'b', patch: { opacityKeyframes: null } }]);
+    expect(after(one, ops).opacityKeyframes).toBeUndefined();
+    expect(clearOpacityKeyOps(fading(), 'b')).toEqual(ops);
   });
 });

@@ -154,6 +154,20 @@ describe('Timeline', () => {
     expect(clip.querySelector('[data-edge]')).toBeNull();
   });
 
+  it('marks a clip’s opacity keys where they are, leaving out those trimmed off', () => {
+    const keys = [-1, 1, 2.5, 9].map((time) => ({ time, opacity: 0.5, ease: 'linear' as const }));
+    fake.session.timeline = TimelineSchema.parse(
+      timeline([track('v1', 'video', [media('a', 0, 10, 14, { opacityKeyframes: keys })])])
+    );
+    fake.controller = new TimelineController(fake.session as never, fake.engine as never);
+    const el = mountUi(Timeline as never);
+    const marks = [...el.querySelectorAll<HTMLElement>('[data-clip="a"] [data-opacity-key]')];
+    expect(marks.map((m) => m.style.left)).toEqual(['50px', '125px']);
+    expect(el.querySelector('[data-clip="a"]')?.getAttribute('aria-label')).toContain(
+      '2 opacity keys'
+    );
+  });
+
   it('sets a track level typed in dB', async () => {
     const el = mountUi(Timeline as never);
     const field = el.querySelector<HTMLInputElement>(

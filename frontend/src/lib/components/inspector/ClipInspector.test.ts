@@ -251,6 +251,40 @@ describe('ClipInspector', () => {
     });
   });
 
+  const press = (el: HTMLElement, name: string) =>
+    [...el.querySelectorAll('button')]
+      .find((b) => (b.getAttribute('aria-label') ?? b.textContent?.trim()) === name)!
+      .click();
+  const keyed = () =>
+    TimelineSchema.parse(
+      timeline([
+        track('v1', 'video', [
+          media('b', 4, 10, 14, {
+            opacityKeyframes: [{ time: 0, opacity: 0.5, ease: 'linear' }],
+          }),
+        ]),
+      ])
+    );
+
+  it('adds an opacity key at the playhead', async () => {
+    const el = open(['b']);
+    press(el, 'Add an opacity key here');
+    await vi.waitFor(() => expect(fake.engine.proposeChangeSummary).toHaveBeenCalled());
+    expect(saved().ops[0].patch).toEqual({
+      opacityKeyframes: [{ time: 1, opacity: 1, ease: 'linear' }],
+    });
+  });
+
+  it('moves an opacity key to the playhead and shows the opacity there', async () => {
+    const el = open(['b'], keyed());
+    expect(el.textContent).toContain('Shown at 50% here');
+    press(el, 'Move the key at 0:00.000 to the playhead');
+    await vi.waitFor(() => expect(fake.engine.proposeChangeSummary).toHaveBeenCalled());
+    expect(saved().ops[0].patch).toEqual({
+      opacityKeyframes: [{ time: 1, opacity: 0.5, ease: 'linear' }],
+    });
+  });
+
   it('says so when the library cannot be read', async () => {
     fake.engine.luts.mockRejectedValue(new Error('Engine down.'));
     const el = open(['b']);
