@@ -109,8 +109,14 @@ const V6: &str = "
 CREATE INDEX jobs_finished_updated ON jobs (updated_at) WHERE state IN ('succeeded', 'failed', 'cancelled');
 ";
 
+/// The assistant's and the tool server's "what is this project waiting for".
+const V7: &str = "
+-- jobs::unfinished_jobs: WHERE project = ? AND state IN ('queued', 'running') ORDER BY id DESC
+CREATE INDEX jobs_unfinished_project ON jobs (project, id) WHERE state IN ('queued', 'running');
+";
+
 fn migrations() -> Migrations<'static> {
-    Migrations::new(vec![M::up(V1), M::up(V2), M::up(V3), M::up(V4), M::up(V5), M::up(V6)])
+    Migrations::new(vec![M::up(V1), M::up(V2), M::up(V3), M::up(V4), M::up(V5), M::up(V6), M::up(V7)])
 }
 
 /// Brings `conn`'s schema to the latest version.

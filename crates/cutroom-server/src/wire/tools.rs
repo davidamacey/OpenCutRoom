@@ -1,7 +1,7 @@
 //! The Open `WebUI` tool server (`cutroom-tools`): the engine's address, the privacy-safe default model, and the jobs
 //! it reports on or starts.
 
-use cutroom_core::{Job, JobFilter, JobState as CoreState, PageRequest, Store};
+use cutroom_core::{Job, JobState as CoreState, Store};
 use cutroom_engine::exports::{ExportError, Quality};
 use cutroom_engine::providers::{DefaultReason, DefaultView};
 use cutroom_tools::{EngineEndpoint, FilmQuality, HostError, HostJob, JobState, ModelChoice, Tools, ToolsHost};
@@ -41,6 +41,12 @@ async fn recent_exports(store: &Store, project: Option<&str>, limit: u32) -> Res
     Ok(jobs.into_iter().map(host_job).collect())
 }
 
+/// A project's queued and running jobs, newest first.
+async fn unfinished(store: &Store, project: &str, limit: u32) -> Result<Vec<HostJob>, HostError> {
+    let jobs = store.unfinished_jobs(project.to_owned(), limit).await.map_err(|e| store_error(&e))?;
+    Ok(jobs.into_iter().map(host_job).collect())
+}
+
 /// The model a tool request runs on: the owner's pick, or a local model. A cloud model the owner did not pick is
 /// never chosen for a request that came from outside the editor (plan §1 privacy rule): the request is refused.
 fn tool_model(view: &DefaultView) -> Option<ModelChoice> {
@@ -71,11 +77,7 @@ impl ToolsHost for AppState {
     }
 
     async fn active_jobs(&self, project: &str, limit: u32) -> Result<Vec<HostJob>, HostError> {
-        let filter = JobFilter { project: Some(project.to_owned()) };
-        let page =
-            self.jobs.list(filter, PageRequest { cursor: None, limit: 200 }).await.map_err(|e| store_error(&e))?;
-        let active = page.items.into_iter().filter(|j| !j.state.is_finished()).map(host_job);
-        Ok(active.take(usize::try_from(limit).unwrap_or(usize::MAX)).collect())
+        unfinished(&self.store, project, limit).await
     }
 
     async fn export_jobs(&self, project: Option<&str>, limit: u32) -> Result<Vec<HostJob>, HostError> {
@@ -103,12 +105,29 @@ impl ToolsHost for AppState {
 
 #[cfg(test)]
 mod tests {
+    use cutroom_core::store::jobs::JobOutcome;
     use cutroom_engine::providers::{AgentId, ModelChoice as Pick};
 
     use super::*;
 
     fn view(choice: Option<Pick>, reason: DefaultReason) -> DefaultView {
         DefaultView { choice, reason, owner_choice: None, local: reason == DefaultReason::Local, options: Vec::new() }
+    }
+
+    #[tokio::test]
+    async fn a_waiting_job_is_still_reported_behind_two_hundred_finished_ones() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("t.sqlite")).await.unwrap();
+        let add = |project: &str| store.insert_job("gen_image".into(), Some(project.into()), serde_json::Value::Null);
+        let (_, waiting) = add("p").await.unwrap();
+        for _ in 0..200 {
+            let (key, _) = add("p").await.unwrap();
+            let done = JobOutcome { state: CoreState::Succeeded, result: None, error: None };
+            store.finish_job(key, done).await.unwrap();
+        }
+        add("q").await.unwrap();
+        let listed = unfinished(&store, "p", 5).await.unwrap();
+        assert_eq!(listed.iter().map(|j| j.id.clone()).collect::<Vec<_>>(), [waiting.id.to_string()]);
     }
 
     #[tokio::test]

@@ -114,6 +114,9 @@ pub(crate) const BY_KEY: &str = select_jobs!("WHERE id = ?1");
 pub(crate) const RECENT_OF_KIND: &str = select_jobs!("WHERE kind = ?1 ORDER BY id DESC LIMIT ?2");
 pub(crate) const RECENT_OF_KIND_IN_PROJECT: &str =
     select_jobs!("WHERE project = ?3 AND kind = ?1 ORDER BY id DESC LIMIT ?2");
+// The state list is the partial index's own, so that the planner can use it.
+pub(crate) const UNFINISHED_IN_PROJECT: &str =
+    select_jobs!("WHERE project = ?1 AND state IN ('queued', 'running') ORDER BY id DESC LIMIT ?2");
 pub(crate) const KEY_OF: &str = "SELECT id FROM jobs WHERE public_id = ?1";
 pub(crate) const FAIL_UNFINISHED: &str =
     "UPDATE jobs SET state = 'failed', error = ?1, updated_at = ?2 WHERE state IN ('queued', 'running')";
@@ -298,6 +301,21 @@ impl Store {
         .await
     }
 
+    /// A project's newest `limit` queued or running jobs, however many finished ones are newer.
+    ///
+    /// # Errors
+    /// [`Error::Db`].
+    pub async fn unfinished_jobs(&self, project: String, limit: u32) -> Result<Vec<Job>> {
+        self.run(move |c| {
+            let jobs = c
+                .prepare_cached(UNFINISHED_IN_PROJECT)?
+                .query_map(params![project, limit], job_from_row)?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            Ok(jobs)
+        })
+        .await
+    }
+
     /// Lists jobs newest first, by keyset.
     ///
     /// # Errors
@@ -360,6 +378,30 @@ mod tests {
             let plan = query_plan(&test_support::connection(), sql);
             assert!(!plan.iter().any(|l| l.contains("TEMP B-TREE")), "{sql}: {plan:?}");
         }
+    }
+
+    #[test]
+    fn a_projects_unfinished_jobs_are_read_from_their_index_without_sorting() {
+        plan_uses(UNFINISHED_IN_PROJECT, "USING INDEX jobs_unfinished_project");
+        let plan = query_plan(&test_support::connection(), UNFINISHED_IN_PROJECT);
+        assert!(!plan.iter().any(|l| l.contains("TEMP B-TREE")), "{plan:?}");
+    }
+
+    #[tokio::test]
+    async fn unfinished_jobs_are_one_projects_queued_and_running_ones_newest_first() {
+        let (store, _dir) = test_support::store().await;
+        let add = |project: &str| store.insert_job("k".into(), Some(project.into()), serde_json::Value::Null);
+        let (_, queued) = add("p").await.unwrap();
+        let (running_key, running) = add("p").await.unwrap();
+        store.set_job_running(running_key).await.unwrap();
+        for state in [JobState::Succeeded, JobState::Failed, JobState::Cancelled] {
+            let (key, _) = add("p").await.unwrap();
+            store.finish_job(key, JobOutcome { state, result: None, error: None }).await.unwrap();
+        }
+        add("q").await.unwrap();
+        let of = |jobs: Vec<Job>| jobs.into_iter().map(|j| j.id).collect::<Vec<_>>();
+        assert_eq!(of(store.unfinished_jobs("p".into(), 10).await.unwrap()), [running.id, queued.id]);
+        assert_eq!(of(store.unfinished_jobs("p".into(), 1).await.unwrap()), [running.id]);
     }
 
     #[tokio::test]
