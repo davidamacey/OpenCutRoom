@@ -12,6 +12,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Behind a home gate (web app, off by default): with `docker-compose.gate.yml`, a request carrying the gate's shared
+  secret and `Remote-User` is signed in without the password (`CUTROOM_GATE_SECRET_FILE`).
 - Project scaffold: Rust workspace (`crates/`), Svelte frontend from the Cropwright kit, `cutroom-mcp`, the Scarlet
   engine pin and build script (`engine/`).
 - Editor (wave A): runes timeline on Scarlet's operations with trims, snapping, waveforms and engine undo; chat with

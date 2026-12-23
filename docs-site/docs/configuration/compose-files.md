@@ -26,6 +26,7 @@ Add these after the first part:
 | `docker-compose.suite.yml` | the suite network, and the suite addresses and keys from `.env` | the network `CUTROOM_SUITE_NETWORK` (default `open-suite`) exists |
 | `docker-compose.audio.yml` | the folder shared with the audio engine, for sound clean-up | the suite file before it; `CUTROOM_AUDIO_SHARE_HOST_DIR` and `CUTROOM_AUDIO_ENGINE_SHARE_DIR` |
 | `docker-compose.openwebui.yml` | Open WebUI's network, so it reaches the [tool server](../integrations/open-webui.md) by name | `CUTROOM_OPENWEBUI_NETWORK` |
+| `docker-compose.gate.yml` | [sign-in by the home gate](../installation/security.md#behind-the-home-gate): joins the network `homelab_gate` and binds port 5673 to `127.0.0.1` | the network `homelab_gate` exists; `CUTROOM_PUBLIC_URL` and `CUTROOM_GATE_SECRET_HOST_FILE` |
 
 For example, published images with the GPU and the suite:
 

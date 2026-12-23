@@ -53,6 +53,15 @@ The audio engine reads the sound from a folder that it and OpenCutRoom both moun
 | `CUTROOM_AUDIO_SHARE_DIR` | `/audio-share` | where the folder is mounted inside OpenCutRoom |
 | `CUTROOM_AUDIO_GRPC_URL` | the transcription host, port 8711 | the engine's gRPC address (needs only the suite file) |
 
+## Behind the home gate
+
+Off by default. These apply when `docker-compose.gate.yml` is in `COMPOSE_FILE`; see [behind the home gate](../installation/security.md#behind-the-home-gate).
+
+| Variable | What it is |
+| --- | --- |
+| `CUTROOM_GATE_SECRET_HOST_FILE` | the file on the host that holds the gate's secret for this app: 32 characters or more, mode 600, owned by user 1000 |
+| `CUTROOM_PUBLIC_URL` | required here: `https://cutroom.home.<domain>` |
+
 ## Advanced
 
 | Variable | Default | What it is |
@@ -84,6 +93,7 @@ The image, the compose files or the desktop app set these. Writing them in `.env
 | `CUTROOM_FILMS_DIR` | `/data/films` | finished films; **Settings** can move it |
 | `CUTROOM_EXPORTS_DIR` | `/data/exports` | Final Cut handoff folders |
 | `CUTROOM_ACCESS_TOKEN`, `CUTROOM_ACCESS_TOKEN_FILE` | not set | the desktop app's one-time sign-in |
+| `CUTROOM_GATE_SECRET_FILE` | not set; `/run/secrets/cutroom_gate_secret` with `docker-compose.gate.yml` | the gate's secret as the web app reads it at start. It does not start if the file cannot be read or holds under 32 characters. The desktop app ignores it |
 | `CUTROOM_API_URL`, `CUTROOM_API_TOKEN` | made at start | how the assistant's tools reach the app |
 
 ## Tests

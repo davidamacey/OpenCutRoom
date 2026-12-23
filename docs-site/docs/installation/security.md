@@ -21,6 +21,31 @@ Whoever signs in can read the media folder, change and delete projects, run an a
 - The container runs as user 1000 with all capabilities dropped except `SYS_CHROOT`, `no-new-privileges`, a seccomp profile and a read-only root file system; footage is mounted read-only.
 - The [Open WebUI tools](../integrations/open-webui.md) use their own keys, stored only as hashes.
 
+## Behind the home gate
+
+A home gate is a reverse proxy on your own network that signs each person in once and then passes them through to your apps. `docker-compose.gate.yml` lets OpenCutRoom accept that sign-in, so it does not ask for the password again. It is off unless you add the file.
+
+A request is signed in when it carries both:
+
+- `X-Gate-Secret` with the secret this app and the gate share, and
+- `Remote-User` with the person's name.
+
+The gate sets both on every request and replaces any copy a browser sent. No cookie is made for such a request, and no header gives anyone more rights: OpenCutRoom has no accounts or roles. Without the right secret the headers are ignored and the password is asked as usual; a `Remote-User` without it is logged once per peer.
+
+To set it up:
+
+1. Put the gate's secret for this app in a file of 32 characters or more, mode 600, owned by user 1000. `secrets/` in the checkout is git-ignored.
+2. In `.env`, add `docker-compose.gate.yml` to `COMPOSE_FILE` and set `CUTROOM_GATE_SECRET_HOST_FILE` to that file and `CUTROOM_PUBLIC_URL` to `https://cutroom.home.<domain>`.
+3. Point the gate at `opencutroom-app:5673` on the network `homelab_gate`, then run `./opencutroom.sh start`.
+
+The app does not start if the secret file is missing, unreadable or too short.
+
+Anyone the gate lets through gets everything a password holder gets, so limit this app in the gate to the people you would give the password to. **Sign out** here does not end the gate's sign-in: sign out at the gate.
+
+### The way back in
+
+Port 5673 answers `127.0.0.1` only, where the password still works. If the gate is down, open `http://127.0.0.1:5673` on that computer, or forward the port over SSH (`ssh -L 5673:127.0.0.1:5673 <server>`). To go back without the gate, remove `docker-compose.gate.yml` from `COMPOSE_FILE`, set `CUTROOM_BIND_ADDR` as you had it, and start again.
+
 ## Data that can leave your machine
 
 - With a cloud model, what the assistant reads and looks at, including transcripts and frames, goes to that provider. A local model avoids this. See [AI providers](../ai-providers/overview.md).
