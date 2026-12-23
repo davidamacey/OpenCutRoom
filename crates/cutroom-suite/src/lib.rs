@@ -15,7 +15,7 @@ pub mod pull;
 mod timeline;
 
 pub use error::SuiteError;
-pub use http::{PullJob, SuiteLink, SuiteState, router};
+pub use http::{PullAccepted, PullJob, SuiteLink, SuiteState, router};
 pub use op::{OpClient, OpConfig};
 pub use pull::{
     FailedItem, MomentRange, Progress, PullContext, PullEngine, PullRequest, PullResult, PulledItem, run_pull,

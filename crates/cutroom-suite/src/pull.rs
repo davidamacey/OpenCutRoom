@@ -19,7 +19,7 @@ use crate::timeline::{self, Proposal, SourceMedia};
 pub const MAX_PULL_ITEMS: usize = 500;
 
 /// A span of a video to place on the timeline.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MomentRange {
     /// The video (or photo).
@@ -31,7 +31,7 @@ pub struct MomentRange {
 }
 
 /// The body of `POST /api/projects/{pid}/pull`.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PullRequest {
     /// Library slug; the default library when absent.

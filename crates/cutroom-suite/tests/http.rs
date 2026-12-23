@@ -43,7 +43,7 @@ impl SuiteState for State {
 async fn serve(state: State) -> String {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
-    let app = router::<State>().with_state(state);
+    let app = router::<State>().split_for_parts().0.with_state(state);
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     base
 }
@@ -112,4 +112,26 @@ async fn links_can_be_narrowed_to_a_library() {
     assert_eq!(body["items"].as_array().map(Vec::len), Some(1));
     let (status, _) = call(http.get(format!("{base}/api/op/links?asset=a%2Fb"))).await;
     assert_eq!(status, 400);
+}
+
+#[test]
+fn every_route_is_in_the_openapi_document() {
+    let (_, document) = router::<State>().split_for_parts();
+    let mut paths: Vec<&str> = document.paths.paths.keys().map(String::as_str).collect();
+    paths.sort_unstable();
+    assert_eq!(
+        paths,
+        [
+            "/api/op/links",
+            "/api/op/moments",
+            "/api/op/people",
+            "/api/op/projects",
+            "/api/op/projects/{id}/albums",
+            "/api/op/projects/{id}/items",
+            "/api/op/projects/{id}/items/{image_id}",
+            "/api/op/projects/{id}/memories",
+            "/api/op/projects/{id}/thumbnails/{image_id}",
+            "/api/projects/{pid}/pull",
+        ]
+    );
 }

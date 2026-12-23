@@ -4,7 +4,8 @@
 use serde::Deserialize;
 
 /// Photo or video.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, serde::Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, serde::Serialize, utoipa::ToSchema)]
+#[schema(as = OpMediaKind)]
 #[serde(rename_all = "lowercase")]
 pub enum MediaKind {
     /// A still picture.
@@ -120,7 +121,8 @@ pub struct Tile {
 }
 
 /// One span of a video that a search matched.
-#[derive(Debug, Clone, Deserialize, serde::Serialize)]
+#[derive(Debug, Clone, Deserialize, serde::Serialize, utoipa::ToSchema)]
+#[schema(as = OpMoment)]
 pub struct Moment {
     /// Best second.
     pub t_s: f64,

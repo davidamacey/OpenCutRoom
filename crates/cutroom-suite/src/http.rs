@@ -3,14 +3,16 @@
 
 use std::future::Future;
 
+use axum::Json;
 use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use axum::http::{StatusCode, header};
 use axum::response::IntoResponse;
 use axum::routing::{get, post};
-use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::Value;
+use utoipa::{OpenApi, ToSchema};
+use utoipa_axum::router::OpenApiRouter;
 
 use crate::SuiteError;
 use crate::op::{OpClient, Page, is_safe_segment, wire};
@@ -31,7 +33,8 @@ pub struct PullJob {
 }
 
 /// Where one library item lives in cutroom, from the record a finished pull leaves.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
+#[schema(as = OpPullLink)]
 pub struct SuiteLink {
     /// Engine project.
     pub project_id: String,
@@ -56,9 +59,21 @@ pub trait SuiteState: Clone + Send + Sync + 'static {
     fn pull_links(&self, image_id: &str) -> impl Future<Output = Result<Vec<SuiteLink>, SuiteError>> + Send;
 }
 
+/// The `OpenAPI` paths and schemas of these routes.
+#[derive(OpenApi)]
+#[openapi(paths(projects, albums, items, item, thumbnail, memories, moments, people, links, pull))]
+struct SuiteApi;
+
+/// The answer to a pull request.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PullAccepted {
+    /// The queued job, as `GET /api/jobs/{id}` shows it.
+    pub job: Value,
+}
+
 /// The suite routes, with their full `/api` paths, ready to merge into the server's router.
-pub fn router<S: SuiteState>() -> Router<S> {
-    Router::new()
+pub fn router<S: SuiteState>() -> OpenApiRouter<S> {
+    OpenApiRouter::with_openapi(SuiteApi::openapi())
         .route("/api/op/projects", get(projects::<S>))
         .route("/api/op/projects/{id}/albums", get(albums::<S>))
         .route("/api/op/projects/{id}/items", get(items::<S>))
@@ -117,6 +132,9 @@ fn path<T>(parsed: Ids<T>) -> Result<T, SuiteError> {
     parsed.map(|Path(p)| p).map_err(|e| SuiteError::BadRequest(e.body_text()))
 }
 
+#[utoipa::path(get, path = "/api/op/projects", tag = "suite",
+    params(("cursor" = Option<String>, Query), ("limit" = Option<u32>, Query)),
+    responses((status = 200, body = List<privacy::Library>), (status = 400), (status = 409), (status = 502)))]
 async fn projects<S: SuiteState>(
     State(state): State<S>,
     parsed: Parsed,
@@ -126,6 +144,9 @@ async fn projects<S: SuiteState>(
     Ok(Json(privacy::libraries(answer)))
 }
 
+#[utoipa::path(get, path = "/api/op/projects/{id}/albums", tag = "suite",
+    params(("id" = String, Path), ("q" = Option<String>, Query), ("cursor" = Option<String>, Query), ("limit" = Option<u32>, Query)),
+    responses((status = 200, body = List<privacy::Album>), (status = 400), (status = 409), (status = 502)))]
 async fn albums<S: SuiteState>(
     State(state): State<S>,
     ids: Ids<String>,
@@ -137,6 +158,9 @@ async fn albums<S: SuiteState>(
 }
 
 /// An album's photos and videos, or every video when no album is named.
+#[utoipa::path(get, path = "/api/op/projects/{id}/items", tag = "suite",
+    params(("id" = String, Path), ("album" = Option<String>, Query), ("cursor" = Option<String>, Query), ("limit" = Option<u32>, Query)),
+    responses((status = 200, body = List<privacy::Item>), (status = 400), (status = 409), (status = 502)))]
 async fn items<S: SuiteState>(
     State(state): State<S>,
     ids: Ids<String>,
@@ -151,6 +175,9 @@ async fn items<S: SuiteState>(
     Ok(Json(list))
 }
 
+#[utoipa::path(get, path = "/api/op/projects/{id}/items/{image_id}", tag = "suite",
+    params(("id" = String, Path), ("image_id" = String, Path)),
+    responses((status = 200, body = privacy::ItemDetail), (status = 400), (status = 409), (status = 502)))]
 async fn item<S: SuiteState>(
     State(state): State<S>,
     ids: Ids<(String, String)>,
@@ -161,6 +188,9 @@ async fn item<S: SuiteState>(
 }
 
 /// The thumbnail needs the key, so the browser gets it through cutroom.
+#[utoipa::path(get, path = "/api/op/projects/{id}/thumbnails/{image_id}", tag = "suite",
+    params(("id" = String, Path), ("image_id" = String, Path)),
+    responses((status = 200, body = Vec<u8>, content_type = "image/*"), (status = 404), (status = 409), (status = 502)))]
 async fn thumbnail<S: SuiteState>(
     State(state): State<S>,
     ids: Ids<(String, String)>,
@@ -175,6 +205,9 @@ async fn thumbnail<S: SuiteState>(
     Ok((headers, bytes))
 }
 
+#[utoipa::path(get, path = "/api/op/projects/{id}/memories", tag = "suite",
+    params(("id" = String, Path), ("cursor" = Option<String>, Query), ("limit" = Option<u32>, Query)),
+    responses((status = 200, body = List<privacy::Memory>), (status = 400), (status = 409), (status = 502)))]
 async fn memories<S: SuiteState>(
     State(state): State<S>,
     ids: Ids<String>,
@@ -186,6 +219,10 @@ async fn memories<S: SuiteState>(
 }
 
 /// Library search; a video that matched carries the span.
+#[utoipa::path(get, path = "/api/op/moments", tag = "suite",
+    params(("q" = Option<String>, Query), ("person" = Option<String>, Query, description = "Person ids, comma separated"),
+        ("op_project" = Option<String>, Query), ("cursor" = Option<String>, Query), ("limit" = Option<u32>, Query)),
+    responses((status = 200, body = List<privacy::Item>), (status = 400), (status = 409), (status = 502)))]
 async fn moments<S: SuiteState>(
     State(state): State<S>,
     parsed: Parsed,
@@ -202,6 +239,9 @@ async fn moments<S: SuiteState>(
     Ok(Json(privacy::tiles(answer)))
 }
 
+#[utoipa::path(get, path = "/api/op/people", tag = "suite",
+    params(("op_project" = Option<String>, Query), ("cursor" = Option<String>, Query), ("limit" = Option<u32>, Query)),
+    responses((status = 200, body = List<privacy::Person>), (status = 400), (status = 409), (status = 502)))]
 async fn people<S: SuiteState>(
     State(state): State<S>,
     parsed: Parsed,
@@ -219,6 +259,9 @@ struct LinkQuery {
     op_project: Option<String>,
 }
 
+#[utoipa::path(get, path = "/api/op/links", tag = "suite",
+    params(("asset" = String, Query), ("op_project" = Option<String>, Query)),
+    responses((status = 200, body = List<SuiteLink>), (status = 400)))]
 async fn links<S: SuiteState>(
     State(state): State<S>,
     parsed: Result<Query<LinkQuery>, QueryRejection>,
@@ -232,6 +275,10 @@ async fn links<S: SuiteState>(
     Ok(Json(List { items, next_cursor: None }))
 }
 
+#[utoipa::path(post, path = "/api/projects/{pid}/pull", tag = "suite",
+    params(("pid" = String, Path)),
+    request_body = PullRequest,
+    responses((status = 202, body = PullAccepted), (status = 400), (status = 409)))]
 async fn pull<S: SuiteState>(
     State(state): State<S>,
     ids: Ids<String>,
@@ -246,5 +293,5 @@ async fn pull<S: SuiteState>(
     // Fail now, not in the job, when OpenProcessor is not set up.
     state.op_client().await?;
     let job = state.submit_pull(PullJob { project_id, request }).await?;
-    Ok((StatusCode::ACCEPTED, Json(json!({ "job": job }))))
+    Ok((StatusCode::ACCEPTED, Json(PullAccepted { job })))
 }

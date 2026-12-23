@@ -8,7 +8,8 @@ use serde::Serialize;
 use crate::op::{is_safe_segment, wire};
 
 /// A page of a list, in cutroom's list shape.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+#[schema(as = OpList)]
 pub struct List<T> {
     /// The page.
     pub items: Vec<T>,
@@ -17,7 +18,8 @@ pub struct List<T> {
 }
 
 /// A photo library.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+#[schema(as = OpLibrary)]
 pub struct Library {
     /// Slug.
     pub id: String,
@@ -30,7 +32,8 @@ pub struct Library {
 }
 
 /// An album.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+#[schema(as = OpAlbum)]
 pub struct Album {
     /// Id.
     pub album_id: String,
@@ -45,7 +48,8 @@ pub struct Album {
 }
 
 /// A photo or video in a grid.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+#[schema(as = OpItem)]
 pub struct Item {
     /// Id.
     pub image_id: String,
@@ -66,7 +70,8 @@ pub struct Item {
 }
 
 /// One item with the context the assistant may use.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+#[schema(as = OpItemDetail)]
 pub struct ItemDetail {
     /// Id.
     pub image_id: String,
@@ -85,7 +90,8 @@ pub struct ItemDetail {
 }
 
 /// A named person.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+#[schema(as = OpPerson)]
 pub struct Person {
     /// Id, for filtering a search.
     pub person_id: String,
@@ -96,7 +102,8 @@ pub struct Person {
 }
 
 /// A memory.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+#[schema(as = OpMemory)]
 pub struct Memory {
     /// Id.
     pub memory_id: String,
