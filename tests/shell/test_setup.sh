@@ -101,6 +101,31 @@ setup NO_GPU=1 CUTROOM_PASSWORD=given-password-123 -- --env-only
 check "a password from the environment is kept" given-password-123 "$(get_env_value CUTROOM_PASSWORD "$env_file")"
 check "and not printed" "" "$(grep -F given-password-123 <<< "$output" || true)"
 
+# What comes from the shell is written so that it is read back as given (Compose would interpolate a $ and drop
+# what follows " #" in a bare value), and is named.
+# written VALUE LINE WHAT: a password of VALUE from the shell becomes LINE in .env and reads back as VALUE.
+written() {
+    rm -f "$env_file"
+    setup NO_GPU=1 CUTROOM_PASSWORD="$1" -- --env-only
+    check "$3: the line in .env" "$2" "$(grep '^CUTROOM_PASSWORD=' "$env_file")"
+    check "$3: read back as given" "$1" "$(get_env_value CUTROOM_PASSWORD "$env_file")"
+}
+written 'pa$word #1 long-enough' "CUTROOM_PASSWORD='pa\$word #1 long-enough'" "a dollar and a hash"
+written "it's-\$5-long-enough" "CUTROOM_PASSWORD='it\\'s-\$5-long-enough'" "a quote inside"
+written '"quoted"-long-enough' "CUTROOM_PASSWORD='\"quoted\"-long-enough'" "a quote first"
+written 'plain#back\slash-long-enough' 'CUTROOM_PASSWORD=plain#back\slash-long-enough' "a value that is safe bare"
+rm -f "$env_file"
+setup NO_GPU=1 CUTROOM_PASSWORD='ends-in-$-long-enough\' -- --env-only
+check "a value no quoting keeps is refused" 1 "$status"
+check_contains "and names the key" "CUTROOM_PASSWORD" "$output"
+rm -f "$env_file"
+setup NO_GPU=1 CUTROOM_PORT=6001 ANTHROPIC_API_KEY=not-a-real-key -- --env-only
+check_contains "the settings taken from the shell are named" "from your environment" "$output"
+named="$(grep 'from your environment' <<< "$output" || true)"
+check_contains "the set one" "CUTROOM_PORT" "$named"
+check_contains "and the commented-out one" "ANTHROPIC_API_KEY" "$named"
+check "without their values" "" "$(grep -E 'not-a-real-key|6001' <<< "$named" || true)"
+
 # The modes.
 setup NO_GPU=1 -- --env-only --dev
 check "--dev chooses the development overlay" docker-compose.yml:docker-compose.override.yml "$(files)"
@@ -229,6 +254,9 @@ check "and leaves .env as it was" docker-compose.yml:docker-compose.prod.yml \
 piped "$tmp/cwd" -- --yes --env-only
 check "without OPENCUTROOM_DIR it installs into ./opencutroom" yes \
     "$([[ -f "$tmp/cwd/opencutroom/.env" ]] && echo yes)"
+piped "$tmp/cwd" OPENCUTROOM_DIR="$tmp/in\$tall" -- --yes --env-only
+check "a folder with a dollar in its name is quoted" "CUTROOM_DATA_DIR='$tmp/in\$tall/data'" \
+    "$(grep '^CUTROOM_DATA_DIR=' "$tmp/in\$tall/.env" 2> /dev/null)"
 piped "$tmp/cwd" -- --help
 check "--help works from the one-liner" 0 "$status"
 check_contains "and names the install folder setting" OPENCUTROOM_DIR "$output"
