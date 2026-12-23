@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { openPullRequest, parseOpenLink, projectAddress, pullRequest } from './pick.js';
+import {
+  openPullRequest,
+  parseOpenLink,
+  parseEditorLink,
+  projectAddress,
+  pullRequest,
+} from './pick.js';
 import type { Item } from './types.js';
 
 function item(image_id: string, more: Partial<Item> = {}): Item {
@@ -69,5 +75,18 @@ describe('the /open link', () => {
 
   it('opens an existing project at the moment', () => {
     expect(projectAddress('p1', 'm1', parse('asset=ab&t=5')!)).toBe('/p/p1?media=m1&t=5');
+  });
+
+  it('reads back in the editor what the address put there', () => {
+    const address = projectAddress('p1', 'm1', parse('asset=ab&t=5&end=9')!);
+    const params = new URL(address, 'http://x').searchParams;
+    expect(parseEditorLink(params)).toEqual({ media: 'm1', t: 5, end: 9 });
+    expect(parseEditorLink(new URLSearchParams('media=m1&t=-1&end=2'))).toEqual({
+      media: 'm1',
+      t: 0,
+      end: 2,
+    });
+    expect(parseEditorLink(new URLSearchParams('media=../x'))).toBeNull();
+    expect(parseEditorLink(new URLSearchParams('t=4'))).toBeNull();
   });
 });

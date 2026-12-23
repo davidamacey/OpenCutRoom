@@ -15,7 +15,7 @@ const SERVICE: &str = "The editing engine";
 /// The largest source file copied to cut its sound out.
 const MAX_SOURCE: u64 = 64 * 1024 * 1024 * 1024;
 /// How long the engine may take to read an uploaded file.
-const INGEST: Duration = Duration::from_mins(5);
+const INGEST: Duration = Duration::from_secs(300);
 
 /// One media file of a project.
 #[derive(Debug, Clone, Deserialize)]

@@ -19,7 +19,7 @@ use super::{ProjectEngine, VoiceConfig, VoiceError, edit, extract};
 pub const MAX_PROMPT_CHARS: usize = 200;
 /// Longest text of a preview.
 pub const MAX_PREVIEW_CHARS: usize = 200;
-const PREVIEW_AGE: Duration = Duration::from_hours(1);
+const PREVIEW_AGE: Duration = Duration::from_secs(3600);
 const EDITOR: &str = "The editing engine";
 
 /// Which part of a separation replaces the clip's sound.

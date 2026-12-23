@@ -84,9 +84,8 @@ fn parse_cursor(cursor: &str) -> Result<(FileKind, String, String), FilesError> 
     Ok(sort_key(kind, name))
 }
 
-/// Resolves `dir` (default: the first root) inside the roots.
+/// Resolves `dir` (default: the first root) inside the roots, which are already resolved.
 fn resolve(roots: &[PathBuf], dir: Option<&str>) -> Result<PathBuf, FilesError> {
-    let roots: Vec<PathBuf> = roots.iter().filter_map(|r| std::fs::canonicalize(r).ok()).collect();
     let first = roots.first().ok_or(FilesError::NoRoots)?;
     let wanted = match dir.filter(|d| !d.is_empty()) {
         Some(d) => std::fs::canonicalize(d).map_err(|_| FilesError::NotFound)?,
@@ -101,7 +100,13 @@ fn resolve(roots: &[PathBuf], dir: Option<&str>) -> Result<PathBuf, FilesError> 
     Ok(wanted)
 }
 
-fn read_folder(dir: &Path) -> Result<Vec<FileEntry>, FilesError> {
+/// Whether a link leads somewhere inside the (resolved) roots; a link out is not offered (review D2), as importing it
+/// would hand the engine a file outside the media folders.
+fn link_stays_inside(path: &Path, roots: &[PathBuf]) -> bool {
+    std::fs::canonicalize(path).is_ok_and(|target| roots.iter().any(|root| target.starts_with(root)))
+}
+
+fn read_folder(dir: &Path, roots: &[PathBuf]) -> Result<Vec<FileEntry>, FilesError> {
     let mut out = Vec::new();
     for entry in std::fs::read_dir(dir).map_err(|_| FilesError::NotFound)? {
         let Ok(entry) = entry else { continue };
@@ -109,7 +114,11 @@ fn read_folder(dir: &Path) -> Result<Vec<FileEntry>, FilesError> {
         if name.starts_with('.') {
             continue;
         }
-        // Follows links, so a link to a folder lists as a folder; resolve() keeps browsing inside the roots.
+        let is_link = entry.file_type().is_ok_and(|t| t.is_symlink());
+        if is_link && !link_stays_inside(&entry.path(), roots) {
+            continue;
+        }
+        // Follows links, so a link to a folder lists as a folder.
         let Ok(meta) = std::fs::metadata(entry.path()) else { continue };
         let (kind, size) = if meta.is_dir() {
             (FileKind::Dir, None)
@@ -131,8 +140,9 @@ fn read_folder(dir: &Path) -> Result<Vec<FileEntry>, FilesError> {
 /// # Errors
 /// [`FilesError`] as described there.
 pub fn list(roots: &[PathBuf], dir: Option<&str>, page: &PageRequest) -> Result<FileList, FilesError> {
-    let dir = resolve(roots, dir)?;
-    let mut entries = read_folder(&dir)?;
+    let roots: Vec<PathBuf> = roots.iter().filter_map(|r| std::fs::canonicalize(r).ok()).collect();
+    let dir = resolve(&roots, dir)?;
+    let mut entries = read_folder(&dir, &roots)?;
     entries.sort_by_cached_key(|e| sort_key(e.kind, &e.name));
     let after = page.cursor.as_deref().map(parse_cursor).transpose()?;
     let start = after.map_or(0, |key| entries.partition_point(|e| sort_key(e.kind, &e.name) <= key));
@@ -155,7 +165,10 @@ mod tests {
         std::fs::write(root.join("A.mp4"), b"1").unwrap();
         std::fs::write(root.join(".hidden"), b"").unwrap();
         std::fs::create_dir_all(dir.path().join("outside")).unwrap();
+        std::fs::write(dir.path().join("outside/secret.sqlite"), b"x").unwrap();
         std::os::unix::fs::symlink(dir.path().join("outside"), root.join("escape")).unwrap();
+        std::os::unix::fs::symlink(dir.path().join("outside/secret.sqlite"), root.join("db.mov")).unwrap();
+        std::os::unix::fs::symlink(root.join("b.mov"), root.join("same.mov")).unwrap();
         (dir, root)
     }
 
@@ -164,7 +177,8 @@ mod tests {
         let (_dir, root) = tree();
         let page = list(std::slice::from_ref(&root), None, &PageRequest::first()).unwrap();
         let names: Vec<&str> = page.items.iter().map(|e| e.name.as_str()).collect();
-        assert_eq!(names, ["alps", "Beach", "escape", "A.mp4", "b.mov"]);
+        // Links that lead out of the media folders are not offered (review D2); one inside them is.
+        assert_eq!(names, ["alps", "Beach", "A.mp4", "b.mov", "same.mov"]);
         assert_eq!(page.items[4].size, Some(5));
         assert_eq!(page.items[0].kind, FileKind::Dir);
         assert!(page.next_cursor.is_none());
@@ -177,7 +191,7 @@ mod tests {
         let first = list(&roots, None, &PageRequest::new(None, Some(2)).unwrap()).unwrap();
         assert_eq!(first.items.len(), 2);
         let second = list(&roots, None, &PageRequest::new(first.next_cursor, Some(2)).unwrap()).unwrap();
-        assert_eq!(second.items.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(), ["escape", "A.mp4"]);
+        assert_eq!(second.items.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(), ["A.mp4", "b.mov"]);
         let third = list(&roots, None, &PageRequest::new(second.next_cursor, Some(2)).unwrap()).unwrap();
         assert_eq!(third.items.len(), 1);
         assert!(third.next_cursor.is_none());

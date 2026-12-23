@@ -16,6 +16,7 @@ fn usage() -> ExitCode {
 }
 
 async fn shutdown_signal() {
+    #[cfg(unix)]
     let term = async {
         match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
             Ok(mut s) => {
@@ -27,6 +28,9 @@ async fn shutdown_signal() {
             }
         }
     };
+    // Windows has no SIGTERM; a service stop or console close arrives as Ctrl-C there.
+    #[cfg(not(unix))]
+    let term = std::future::pending::<()>();
     tokio::select! {
         r = tokio::signal::ctrl_c() => if let Err(e) = r { tracing::warn!(error = %e, "cannot listen for Ctrl-C") },
         () = term => {}
@@ -40,7 +44,11 @@ async fn serve() -> ExitCode {
                 .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
         )
         .init();
-    let config = match Config::from_env() {
+    // Reads the `<NAME>_FILE` secrets: a few small files, once, off the async threads.
+    let config = match tokio::task::spawn_blocking(Config::from_env)
+        .await
+        .unwrap_or_else(|e| Err(cutroom_core::Error::Config(format!("reading the configuration stopped: {e}"))))
+    {
         Ok(c) => c,
         Err(e) => {
             tracing::error!(error = %e, "cannot start");

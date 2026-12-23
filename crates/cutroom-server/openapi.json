@@ -4,7 +4,8 @@
     "title": "cutroom",
     "description": "OpenCutRoom's server API. The engine's own API is under /engine.",
     "license": {
-      "name": ""
+      "name": "AGPL-3.0-or-later",
+      "identifier": "AGPL-3.0-or-later"
     },
     "version": "0.0.1"
   },
@@ -14,8 +15,19 @@
         "tags": [
           "assistant"
         ],
-        "summary": "The assistant's local model and host status.",
+        "summary": "The assistant's models, keys (whether set, never the value), programs and default model.",
         "operationId": "get",
+        "parameters": [
+          {
+            "name": "refresh",
+            "in": "path",
+            "description": "Look for programs and Claude's sign-in again instead of using the last answer.",
+            "required": true,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -32,7 +44,7 @@
         "tags": [
           "assistant"
         ],
-        "summary": "Changes the local model; the assistant host restarts to read it.",
+        "summary": "Changes the assistant's settings: `\"\"` removes a key, `null` clears the owner's pick. The host restarts.",
         "operationId": "patch",
         "requestBody": {
           "content": {
@@ -55,6 +67,91 @@
             }
           },
           "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/assistant/check": {
+      "post": {
+        "tags": [
+          "assistant"
+        ],
+        "summary": "Tests one provider with what is saved.",
+        "operationId": "check",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderCheck"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/assistant/claude-login": {
+      "post": {
+        "tags": [
+          "assistant"
+        ],
+        "summary": "Claude sign-in: start, send the code, cancel, or sign out. Answers the sign-in as it is now (`null` after a\nsign-out).",
+        "operationId": "claude_login",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginAction"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/LoginView"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
             "content": {
               "application/json": {
                 "schema": {
@@ -138,6 +235,25 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/gen/models": {
+      "get": {
+        "tags": [
+          "gen"
+        ],
+        "operationId": "models",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelsResponse"
                 }
               }
             }
@@ -305,6 +421,776 @@
         }
       }
     },
+    "/api/op/links": {
+      "get": {
+        "tags": [
+          "suite"
+        ],
+        "operationId": "links",
+        "parameters": [
+          {
+            "name": "asset",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "op_project",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpList_OpPullLink"
+                }
+              }
+            }
+          },
+          "400": {}
+        }
+      }
+    },
+    "/api/op/moments": {
+      "get": {
+        "tags": [
+          "suite"
+        ],
+        "summary": "Library search; a video that matched carries the span.",
+        "operationId": "moments",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "person",
+            "in": "query",
+            "description": "Person ids, comma separated",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "op_project",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpList_OpItem"
+                }
+              }
+            }
+          },
+          "400": {},
+          "409": {},
+          "502": {}
+        }
+      }
+    },
+    "/api/op/people": {
+      "get": {
+        "tags": [
+          "suite"
+        ],
+        "operationId": "people",
+        "parameters": [
+          {
+            "name": "op_project",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpList_OpPerson"
+                }
+              }
+            }
+          },
+          "400": {},
+          "409": {},
+          "502": {}
+        }
+      }
+    },
+    "/api/op/projects": {
+      "get": {
+        "tags": [
+          "suite"
+        ],
+        "operationId": "projects",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpList_OpLibrary"
+                }
+              }
+            }
+          },
+          "400": {},
+          "409": {},
+          "502": {}
+        }
+      }
+    },
+    "/api/op/projects/{id}/albums": {
+      "get": {
+        "tags": [
+          "suite"
+        ],
+        "operationId": "albums",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpList_OpAlbum"
+                }
+              }
+            }
+          },
+          "400": {},
+          "409": {},
+          "502": {}
+        }
+      }
+    },
+    "/api/op/projects/{id}/items": {
+      "get": {
+        "tags": [
+          "suite"
+        ],
+        "summary": "An album's photos and videos, or every video when no album is named.",
+        "operationId": "items",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "album",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpList_OpItem"
+                }
+              }
+            }
+          },
+          "400": {},
+          "409": {},
+          "502": {}
+        }
+      }
+    },
+    "/api/op/projects/{id}/items/{image_id}": {
+      "get": {
+        "tags": [
+          "suite"
+        ],
+        "operationId": "item",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "image_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpItemDetail"
+                }
+              }
+            }
+          },
+          "400": {},
+          "409": {},
+          "502": {}
+        }
+      }
+    },
+    "/api/op/projects/{id}/memories": {
+      "get": {
+        "tags": [
+          "suite"
+        ],
+        "operationId": "memories",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpList_OpMemory"
+                }
+              }
+            }
+          },
+          "400": {},
+          "409": {},
+          "502": {}
+        }
+      }
+    },
+    "/api/op/projects/{id}/thumbnails/{image_id}": {
+      "get": {
+        "tags": [
+          "suite"
+        ],
+        "summary": "The thumbnail needs the key, so the browser gets it through cutroom.",
+        "operationId": "thumbnail",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "image_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/*": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "404": {},
+          "409": {},
+          "502": {}
+        }
+      }
+    },
+    "/api/projects/{pid}/exports/film": {
+      "post": {
+        "tags": [
+          "exports"
+        ],
+        "operationId": "export_film",
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "description": "Engine project id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FilmBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Queued: {\"job\": Job}",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is wrong"
+          },
+          "409": {
+            "description": "A setting the export needs is missing"
+          },
+          "503": {
+            "description": "The job queue is full; see Retry-After"
+          }
+        }
+      }
+    },
+    "/api/projects/{pid}/exports/handoff": {
+      "post": {
+        "tags": [
+          "exports"
+        ],
+        "operationId": "export_handoff",
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "description": "Engine project id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HandoffBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Queued: {\"job\": Job}",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is wrong"
+          },
+          "409": {
+            "description": "A setting the export needs is missing"
+          },
+          "503": {
+            "description": "The job queue is full; see Retry-After"
+          }
+        }
+      }
+    },
+    "/api/projects/{pid}/gen/image": {
+      "post": {
+        "tags": [
+          "gen"
+        ],
+        "operationId": "image",
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenParams"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobAccepted"
+                }
+              }
+            }
+          },
+          "400": {},
+          "409": {}
+        }
+      }
+    },
+    "/api/projects/{pid}/gen/video": {
+      "post": {
+        "tags": [
+          "gen"
+        ],
+        "operationId": "video",
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenParams"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobAccepted"
+                }
+              }
+            }
+          },
+          "400": {},
+          "409": {}
+        }
+      }
+    },
+    "/api/projects/{pid}/pull": {
+      "post": {
+        "tags": [
+          "suite"
+        ],
+        "operationId": "pull",
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PullRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PullAccepted"
+                }
+              }
+            }
+          },
+          "400": {},
+          "409": {}
+        }
+      }
+    },
+    "/api/projects/{pid}/takes": {
+      "get": {
+        "tags": [
+          "gen"
+        ],
+        "operationId": "takes",
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "clip",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TakesPage"
+                }
+              }
+            }
+          },
+          "400": {}
+        }
+      }
+    },
+    "/api/projects/{pid}/takes/{take}/use": {
+      "post": {
+        "tags": [
+          "gen"
+        ],
+        "operationId": "use_take",
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "take",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UseResponse"
+                }
+              }
+            }
+          },
+          "404": {},
+          "502": {}
+        }
+      }
+    },
     "/api/settings": {
       "get": {
         "tags": [
@@ -378,6 +1264,102 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/api/tools/keys": {
+      "get": {
+        "tags": [
+          "tools"
+        ],
+        "operationId": "list_tool_keys",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "`next_cursor` of the page before.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "How many, 1 to 200 (default 50).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ToolKeyPage"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "tools"
+        ],
+        "operationId": "create_tool_key",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateToolKey"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The key, answered only this once",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NewToolKey"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/tools/keys/{id}": {
+      "delete": {
+        "tags": [
+          "tools"
+        ],
+        "operationId": "revoke_tool_key",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The key's id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Revoked"
+          },
+          "404": {
+            "description": "No such key"
           }
         }
       }
@@ -493,6 +1475,20 @@
   },
   "components": {
     "schemas": {
+      "AgentId": {
+        "type": "string",
+        "description": "Scarlet's agent ids (`packages/timeline/src/projectSchema.ts`, `AgentId`), without `api`, which has no runner.",
+        "enum": [
+          "claude",
+          "codex",
+          "gemini",
+          "opencode",
+          "ollama",
+          "lmstudio",
+          "openrouter",
+          "custom"
+        ]
+      },
       "AgentStatus": {
         "oneOf": [
           {
@@ -580,13 +1576,79 @@
       },
       "AssistantPatch": {
         "type": "object",
-        "description": "`PATCH /api/assistant` body.",
+        "description": "A change to the providers. Every part is optional; a key is sent to set it and `\"\"` removes it. An address or\nkey that is set turns its provider on unless `enabled` says otherwise; an address that is removed turns it off.",
         "properties": {
+          "anthropic": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/KeyPatch",
+                "description": "The Anthropic API key."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "claude": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ClaudePatch",
+                "description": "Claude Code."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "custom": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CustomPatch",
+                "description": "The custom endpoint."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "default_model": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ModelChoice",
+                "description": "The owner's default model; `null` clears the pick so the privacy rule chooses again."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "local": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/LocalModelPatch",
-                "description": "The local model; a missing field is kept, an empty `url` removes it."
+                "$ref": "#/components/schemas/LocalPatch",
+                "description": "The local model."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ollama": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/UrlPatch",
+                "description": "Ollama."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "openrouter": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/KeyedPatch",
+                "description": "`OpenRouter`."
               },
               {
                 "type": "null"
@@ -598,19 +1660,57 @@
       },
       "AssistantView": {
         "type": "object",
-        "description": "`GET /api/assistant`.",
+        "description": "Everything the settings page shows about the assistant's models.",
         "required": [
+          "claude",
+          "anthropic",
+          "openrouter",
           "local",
-          "host"
+          "ollama",
+          "custom",
+          "clis",
+          "default_model",
+          "desktop"
         ],
         "properties": {
-          "host": {
-            "$ref": "#/components/schemas/AgentStatus",
-            "description": "The assistant host."
+          "anthropic": {
+            "$ref": "#/components/schemas/KeyView",
+            "description": "The Anthropic API key Claude Code uses when `claude.uses` is `api_key`."
+          },
+          "claude": {
+            "$ref": "#/components/schemas/ClaudeView",
+            "description": "Claude Code: the subscription sign-in, a subscription token, or the API key."
+          },
+          "clis": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CliView"
+            },
+            "description": "The agent programs found on this computer, with versions."
+          },
+          "custom": {
+            "$ref": "#/components/schemas/CustomView",
+            "description": "Any other server or gateway that speaks Anthropic's API."
+          },
+          "default_model": {
+            "$ref": "#/components/schemas/DefaultView",
+            "description": "The model new requests use when nobody picks one."
+          },
+          "desktop": {
+            "type": "boolean",
+            "description": "True in the desktop app: Claude Code uses the owner's own sign-in, and their own programs are found."
           },
           "local": {
-            "$ref": "#/components/schemas/LocalModelView",
-            "description": "The local model."
+            "$ref": "#/components/schemas/LocalView",
+            "description": "A model on the owner's own hardware with an Anthropic-style API (for example vLLM), offered to the assistant\nas LM Studio."
+          },
+          "ollama": {
+            "$ref": "#/components/schemas/OllamaView",
+            "description": "An Ollama server."
+          },
+          "openrouter": {
+            "$ref": "#/components/schemas/OpenRouterView",
+            "description": "`OpenRouter`, run through Claude Code."
           }
         }
       },
@@ -621,6 +1721,322 @@
           "password",
           "desktop"
         ]
+      },
+      "Capability": {
+        "type": "string",
+        "description": "One thing a model (and its provider) can do.",
+        "enum": [
+          "t2v",
+          "i2v",
+          "image",
+          "image_edit"
+        ]
+      },
+      "CheckRequest": {
+        "type": "object",
+        "description": "`POST /api/assistant/check`.",
+        "required": [
+          "provider"
+        ],
+        "properties": {
+          "provider": {
+            "$ref": "#/components/schemas/ProviderId",
+            "description": "The provider to test."
+          }
+        },
+        "additionalProperties": false
+      },
+      "ClaudeAuth": {
+        "type": "string",
+        "description": "What the assistant runs Claude Code with.",
+        "enum": [
+          "subscription",
+          "api_key"
+        ]
+      },
+      "ClaudePatch": {
+        "type": "object",
+        "description": "A change to Claude Code's settings.",
+        "properties": {
+          "token": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A subscription token from `claude setup-token`; `\"\"` removes it."
+          },
+          "uses": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ClaudeAuth",
+                "description": "Run with the subscription or with the API key."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "ClaudeView": {
+        "type": "object",
+        "description": "Claude Code's state.",
+        "required": [
+          "installed",
+          "signed_in",
+          "uses",
+          "token_set"
+        ],
+        "properties": {
+          "installed": {
+            "type": "boolean",
+            "description": "Claude Code was found."
+          },
+          "login": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LoginView",
+                "description": "The sign-in under way or last finished, if any."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "plan": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The subscription's plan as Claude Code names it (`pro`, `max`, ...)."
+          },
+          "signed_in": {
+            "type": "boolean",
+            "description": "`claude auth status` says it is signed in (with the subscription sign-in or the saved token)."
+          },
+          "signed_in_with": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SignInKind",
+                "description": "How it is signed in, when it is."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "token_set": {
+            "type": "boolean",
+            "description": "A subscription token from `claude setup-token` is saved."
+          },
+          "uses": {
+            "$ref": "#/components/schemas/ClaudeAuth",
+            "description": "What the assistant runs Claude Code with: the subscription, or the API key."
+          },
+          "version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its version."
+          }
+        }
+      },
+      "CliId": {
+        "type": "string",
+        "description": "The agent programs Scarlet can run.",
+        "enum": [
+          "claude",
+          "codex",
+          "gemini",
+          "opencode"
+        ]
+      },
+      "CliView": {
+        "type": "object",
+        "description": "One agent program.",
+        "required": [
+          "id",
+          "installed",
+          "bundled"
+        ],
+        "properties": {
+          "bundled": {
+            "type": "boolean",
+            "description": "Shipped in the Docker image (only Claude Code is)."
+          },
+          "id": {
+            "$ref": "#/components/schemas/CliId",
+            "description": "Which program."
+          },
+          "installed": {
+            "type": "boolean",
+            "description": "Found on this computer."
+          },
+          "version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its version."
+          }
+        }
+      },
+      "CreateToolKey": {
+        "type": "object",
+        "description": "A key to make.",
+        "required": [
+          "name",
+          "scope"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "A name to recognise it by, for example `Open WebUI`."
+          },
+          "scope": {
+            "$ref": "#/components/schemas/Scope",
+            "description": "What it may do."
+          }
+        },
+        "additionalProperties": false
+      },
+      "CustomPatch": {
+        "type": "object",
+        "description": "A change to the custom endpoint.",
+        "properties": {
+          "enabled": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Offer it to the assistant."
+          },
+          "key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The key; `\"\"` removes it."
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The address; `\"\"` removes it."
+          }
+        },
+        "additionalProperties": false
+      },
+      "CustomView": {
+        "type": "object",
+        "description": "A custom Anthropic-style endpoint.",
+        "required": [
+          "key_set",
+          "enabled"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "Offered to the assistant."
+          },
+          "key_set": {
+            "type": "boolean",
+            "description": "A key is saved."
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its address."
+          }
+        }
+      },
+      "DefaultOption": {
+        "type": "object",
+        "description": "An agent the owner can pick as the default.",
+        "required": [
+          "agent",
+          "local"
+        ],
+        "properties": {
+          "agent": {
+            "$ref": "#/components/schemas/AgentId",
+            "description": "The agent."
+          },
+          "local": {
+            "type": "boolean",
+            "description": "It runs on the owner's own hardware or network."
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The model the settings name for it, if any (the local model's id)."
+          }
+        }
+      },
+      "DefaultReason": {
+        "type": "string",
+        "description": "Why the default is what it is.",
+        "enum": [
+          "owner",
+          "local",
+          "cloud",
+          "none"
+        ]
+      },
+      "DefaultView": {
+        "type": "object",
+        "description": "The default model and why it is the default.",
+        "required": [
+          "reason",
+          "local",
+          "options"
+        ],
+        "properties": {
+          "choice": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ModelChoice",
+                "description": "The model new requests use; `None` when nothing is set up."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "local": {
+            "type": "boolean",
+            "description": "Whether `choice` runs on the owner's own hardware."
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DefaultOption"
+            },
+            "description": "The agents set up and ready to be picked, local ones first."
+          },
+          "owner_choice": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ModelChoice",
+                "description": "The owner's own pick, if any (it wins over every rule)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "$ref": "#/components/schemas/DefaultReason",
+            "description": "Why: the owner picked it, a local model is set, only a cloud model is set up, or nothing is."
+          }
+        }
       },
       "EngineView": {
         "type": "object",
@@ -743,6 +2159,252 @@
           }
         }
       },
+      "FilmBody": {
+        "type": "object",
+        "required": [
+          "version",
+          "quality"
+        ],
+        "properties": {
+          "ingest": {
+            "type": "boolean"
+          },
+          "quality": {
+            "$ref": "#/components/schemas/Quality"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "FromFrame": {
+        "type": "object",
+        "description": "Where the first frame of an image-to-video clip comes from.",
+        "required": [
+          "time"
+        ],
+        "properties": {
+          "media_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A source file; `time` is then seconds within it."
+          },
+          "time": {
+            "type": "number",
+            "format": "double",
+            "description": "Seconds."
+          },
+          "version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A timeline version; the head when absent. Only without `media_id`."
+          }
+        }
+      },
+      "Gap": {
+        "type": "object",
+        "description": "A stretch of a video track with nothing on it.",
+        "required": [
+          "track_id",
+          "start",
+          "end"
+        ],
+        "properties": {
+          "end": {
+            "type": "number",
+            "format": "double",
+            "description": "Seconds."
+          },
+          "start": {
+            "type": "number",
+            "format": "double",
+            "description": "Seconds."
+          },
+          "track_id": {
+            "type": "string",
+            "description": "The video track."
+          }
+        }
+      },
+      "GenModel": {
+        "type": "object",
+        "description": "A model the generation server lists, with the choices the page offers for it.",
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "capabilities",
+          "available",
+          "state",
+          "sizes",
+          "default_size"
+        ],
+        "properties": {
+          "available": {
+            "type": "boolean",
+            "description": "False when the server says it cannot run it."
+          },
+          "best_for": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What it is good for."
+          },
+          "capabilities": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Capability"
+            },
+            "description": "What it can do through this provider."
+          },
+          "default_seconds": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Clip length used when none is asked for (video only)."
+          },
+          "default_size": {
+            "type": "string",
+            "description": "The size used when none is asked for."
+          },
+          "id": {
+            "type": "string",
+            "description": "The id sent back when generating."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ModelKind",
+            "description": "Image or video."
+          },
+          "max_seconds": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Longest clip it makes (video only)."
+          },
+          "name": {
+            "type": "string",
+            "description": "The name shown."
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it is unavailable, if the server says."
+          },
+          "sizes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Sizes to offer, `WxH`."
+          },
+          "state": {
+            "type": "string",
+            "description": "The server's state word (`stopped`, `ready`, ...)."
+          },
+          "summary": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "One line about the model."
+          }
+        }
+      },
+      "GenParams": {
+        "type": "object",
+        "description": "What a person asked for. It is stored with the job, so a retry sends it again unchanged.",
+        "required": [
+          "prompt"
+        ],
+        "properties": {
+          "clip_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Add the result as a take of this clip."
+          },
+          "enhance": {
+            "type": "boolean",
+            "description": "Have the chat model rewrite the prompt first."
+          },
+          "from_frame": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FromFrame",
+                "description": "First frame (video only)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "gap": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Gap",
+                "description": "Lay the result into this gap, as a change to review."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Model id; the first that can when absent."
+          },
+          "prompt": {
+            "type": "string",
+            "description": "What to make."
+          },
+          "seconds": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Clip length (video only)."
+          },
+          "size": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`WxH`; the model's default when absent."
+          }
+        }
+      },
+      "HandoffBody": {
+        "type": "object",
+        "required": [
+          "version"
+        ],
+        "properties": {
+          "processed_audio": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
       "Health": {
         "type": "object",
         "description": "`GET /healthz` answer.",
@@ -829,6 +2491,18 @@
           }
         }
       },
+      "JobAccepted": {
+        "type": "object",
+        "description": "The answer to a generation request.",
+        "required": [
+          "job"
+        ],
+        "properties": {
+          "job": {
+            "description": "The queued job, as `GET /api/jobs/{id}` shows it."
+          }
+        }
+      },
       "JobList": {
         "type": "object",
         "description": "A page of jobs.",
@@ -863,52 +2537,196 @@
           "cancelled"
         ]
       },
-      "LocalModelPatch": {
+      "KeyPatch": {
+        "type": "object",
+        "description": "A change to a key.",
+        "properties": {
+          "key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The key; `\"\"` removes it."
+          }
+        },
+        "additionalProperties": false
+      },
+      "KeyView": {
+        "type": "object",
+        "description": "A provider that takes only a key.",
+        "required": [
+          "key_set"
+        ],
+        "properties": {
+          "key_set": {
+            "type": "boolean",
+            "description": "A key is saved."
+          }
+        }
+      },
+      "KeyedPatch": {
+        "type": "object",
+        "description": "A change to a provider with a key and a switch.",
+        "properties": {
+          "enabled": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Offer it to the assistant."
+          },
+          "key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The key; `\"\"` removes it."
+          }
+        },
+        "additionalProperties": false
+      },
+      "LocalPatch": {
         "type": "object",
         "description": "A change to the local model.",
         "properties": {
+          "enabled": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Offer it to the assistant."
+          },
           "inputs": {
             "type": [
               "array",
               "null"
             ],
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/ModelInput"
             },
-            "description": "New inputs."
+            "description": "What it takes; `text` is always added."
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The model id; `\"\"` leaves the choice to the chat."
           },
           "url": {
             "type": [
               "string",
               "null"
             ],
-            "description": "New URL; `\"\"` removes the local model, a missing field keeps it."
+            "description": "The address; `\"\"` removes it."
           }
         },
         "additionalProperties": false
       },
-      "LocalModelView": {
+      "LocalView": {
         "type": "object",
-        "description": "The local model as the page sees it.",
+        "description": "The local model.",
         "required": [
-          "inputs"
+          "inputs",
+          "enabled"
         ],
         "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "Offered to the assistant."
+          },
           "inputs": {
             "type": "array",
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/ModelInput"
             },
-            "description": "`[\"text\"]` or `[\"text\", \"image\"]`."
+            "description": "What it takes: always `text`, and `image` when it can look at frames."
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The model id to use; `None` leaves the choice to the chat."
           },
           "url": {
             "type": [
               "string",
               "null"
             ],
-            "description": "Anthropic-style base URL (for example vLLM), or none."
+            "description": "Its address, without `/v1`."
           }
         }
+      },
+      "LoginAction": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "Start (or restart) a sign-in.",
+            "required": [
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "start"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Send the code from the sign-in page.",
+            "required": [
+              "code",
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "code"
+                ]
+              },
+              "code": {
+                "type": "string",
+                "description": "The code; only its first word is sent."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Stop the sign-in under way.",
+            "required": [
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "cancel"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Sign Claude Code out (`claude auth logout`).",
+            "required": [
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "sign_out"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "`POST /api/assistant/claude-login`."
       },
       "LoginRequest": {
         "type": "object",
@@ -922,6 +2740,1035 @@
             "description": "The password."
           }
         }
+      },
+      "LoginState": {
+        "type": "string",
+        "description": "Where a sign-in is.",
+        "enum": [
+          "waiting",
+          "done",
+          "failed",
+          "cancelled"
+        ]
+      },
+      "LoginView": {
+        "type": "object",
+        "description": "A sign-in as the page shows it.",
+        "required": [
+          "state",
+          "accepts_code"
+        ],
+        "properties": {
+          "accepts_code": {
+            "type": "boolean",
+            "description": "Claude Code takes a pasted code."
+          },
+          "message": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it failed, or what Claude Code said about a pasted code."
+          },
+          "state": {
+            "$ref": "#/components/schemas/LoginState",
+            "description": "Where it is."
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The sign-in page Claude Code printed (https only)."
+          }
+        }
+      },
+      "ModelChoice": {
+        "type": "object",
+        "description": "A model: the agent that runs it and, when chosen, the model id (Scarlet's `ChatModel` without effort).",
+        "required": [
+          "agent"
+        ],
+        "properties": {
+          "agent": {
+            "$ref": "#/components/schemas/AgentId",
+            "description": "The agent."
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The model id; `None` leaves it to the agent's own default."
+          }
+        }
+      },
+      "ModelInfo": {
+        "type": "object",
+        "description": "One model a provider offers.",
+        "required": [
+          "id",
+          "inputs"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The id the assistant is given."
+          },
+          "inputs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ModelInput"
+            },
+            "description": "What it takes, when the provider says."
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A display name, when the provider has one."
+          }
+        }
+      },
+      "ModelInput": {
+        "type": "string",
+        "description": "What a model takes.",
+        "enum": [
+          "text",
+          "image"
+        ]
+      },
+      "ModelKind": {
+        "type": "string",
+        "description": "What kind of thing a model makes.",
+        "enum": [
+          "image",
+          "video"
+        ]
+      },
+      "ModelsResponse": {
+        "type": "object",
+        "description": "`GET /api/gen/models`: the provider's models, or why there are none.",
+        "required": [
+          "available",
+          "items"
+        ],
+        "properties": {
+          "available": {
+            "type": "boolean",
+            "description": "False when generation cannot be used now."
+          },
+          "chat_model": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The chat model that can rewrite prompts, when one is reachable."
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GenModel"
+            },
+            "description": "Image and video models."
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Always `None`: the whole list comes at once."
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why not."
+          }
+        }
+      },
+      "MomentRange": {
+        "type": "object",
+        "description": "A span of a video to place on the timeline.",
+        "required": [
+          "image_id",
+          "start_s",
+          "end_s"
+        ],
+        "properties": {
+          "end_s": {
+            "type": "number",
+            "format": "double",
+            "description": "End in the video, seconds."
+          },
+          "image_id": {
+            "type": "string",
+            "description": "The video (or photo)."
+          },
+          "start_s": {
+            "type": "number",
+            "format": "double",
+            "description": "Start in the video, seconds."
+          }
+        },
+        "additionalProperties": false
+      },
+      "NewToolKey": {
+        "type": "object",
+        "description": "A new key. `key` is answered this once and cannot be read again.",
+        "required": [
+          "key",
+          "item"
+        ],
+        "properties": {
+          "item": {
+            "$ref": "#/components/schemas/ToolKey",
+            "description": "How it is listed from now on."
+          },
+          "key": {
+            "type": "string",
+            "description": "The key to paste into Open `WebUI`."
+          }
+        }
+      },
+      "OllamaView": {
+        "type": "object",
+        "description": "Ollama.",
+        "required": [
+          "enabled"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "Offered to the assistant."
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its address; `None` means Ollama's own default on this computer."
+          }
+        }
+      },
+      "OpAlbum": {
+        "type": "object",
+        "description": "An album.",
+        "required": [
+          "album_id",
+          "title",
+          "count"
+        ],
+        "properties": {
+          "album_id": {
+            "type": "string",
+            "description": "Id."
+          },
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Number of items.",
+            "minimum": 0
+          },
+          "cover_image_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Item whose thumbnail is the cover."
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Free text."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title."
+          }
+        }
+      },
+      "OpItem": {
+        "type": "object",
+        "description": "A photo or video in a grid.",
+        "required": [
+          "image_id",
+          "kind",
+          "favourite"
+        ],
+        "properties": {
+          "alt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Alternative text."
+          },
+          "aspect": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Width over height."
+          },
+          "duration_s": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Length of a video."
+          },
+          "favourite": {
+            "type": "boolean",
+            "description": "Favourite."
+          },
+          "image_id": {
+            "type": "string",
+            "description": "Id."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/OpMediaKind",
+            "description": "Photo or video."
+          },
+          "moment": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/OpMoment",
+                "description": "The span a search matched."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "taken_local": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Local capture time."
+          }
+        }
+      },
+      "OpItemDetail": {
+        "type": "object",
+        "description": "One item with the context the assistant may use.",
+        "required": [
+          "image_id",
+          "kind",
+          "file_name",
+          "people"
+        ],
+        "properties": {
+          "caption": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Caption. Untrusted text."
+          },
+          "file_name": {
+            "type": "string",
+            "description": "Name of the original file."
+          },
+          "image_id": {
+            "type": "string",
+            "description": "Id."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/OpMediaKind",
+            "description": "Photo or video."
+          },
+          "people": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Named people."
+          },
+          "place": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Name of the place."
+          },
+          "taken_local": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Local capture time."
+          }
+        }
+      },
+      "OpLibrary": {
+        "type": "object",
+        "description": "A photo library.",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Free text."
+          },
+          "id": {
+            "type": "string",
+            "description": "Slug."
+          },
+          "image_count": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Number of images.",
+            "minimum": 0
+          },
+          "name": {
+            "type": "string",
+            "description": "Name."
+          }
+        }
+      },
+      "OpList_OpAlbum": {
+        "type": "object",
+        "description": "A page of a list, in cutroom's list shape.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "An album.",
+              "required": [
+                "album_id",
+                "title",
+                "count"
+              ],
+              "properties": {
+                "album_id": {
+                  "type": "string",
+                  "description": "Id."
+                },
+                "count": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "Number of items.",
+                  "minimum": 0
+                },
+                "cover_image_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Item whose thumbnail is the cover."
+                },
+                "description": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Free text."
+                },
+                "title": {
+                  "type": "string",
+                  "description": "Title."
+                }
+              }
+            },
+            "description": "The page."
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Cursor of the next page."
+          }
+        }
+      },
+      "OpList_OpItem": {
+        "type": "object",
+        "description": "A page of a list, in cutroom's list shape.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "A photo or video in a grid.",
+              "required": [
+                "image_id",
+                "kind",
+                "favourite"
+              ],
+              "properties": {
+                "alt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Alternative text."
+                },
+                "aspect": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "format": "double",
+                  "description": "Width over height."
+                },
+                "duration_s": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "format": "double",
+                  "description": "Length of a video."
+                },
+                "favourite": {
+                  "type": "boolean",
+                  "description": "Favourite."
+                },
+                "image_id": {
+                  "type": "string",
+                  "description": "Id."
+                },
+                "kind": {
+                  "$ref": "#/components/schemas/OpMediaKind",
+                  "description": "Photo or video."
+                },
+                "moment": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/OpMoment",
+                      "description": "The span a search matched."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "taken_local": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Local capture time."
+                }
+              }
+            },
+            "description": "The page."
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Cursor of the next page."
+          }
+        }
+      },
+      "OpList_OpLibrary": {
+        "type": "object",
+        "description": "A page of a list, in cutroom's list shape.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "A photo library.",
+              "required": [
+                "id",
+                "name"
+              ],
+              "properties": {
+                "description": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Free text."
+                },
+                "id": {
+                  "type": "string",
+                  "description": "Slug."
+                },
+                "image_count": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "int64",
+                  "description": "Number of images.",
+                  "minimum": 0
+                },
+                "name": {
+                  "type": "string",
+                  "description": "Name."
+                }
+              }
+            },
+            "description": "The page."
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Cursor of the next page."
+          }
+        }
+      },
+      "OpList_OpMemory": {
+        "type": "object",
+        "description": "A page of a list, in cutroom's list shape.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "A memory.",
+              "required": [
+                "memory_id",
+                "title",
+                "photo_count"
+              ],
+              "properties": {
+                "cover_image_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Item whose thumbnail is the cover."
+                },
+                "memory_id": {
+                  "type": "string",
+                  "description": "Id."
+                },
+                "photo_count": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "Number of photos.",
+                  "minimum": 0
+                },
+                "subtitle": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Second line."
+                },
+                "title": {
+                  "type": "string",
+                  "description": "Title."
+                }
+              }
+            },
+            "description": "The page."
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Cursor of the next page."
+          }
+        }
+      },
+      "OpList_OpPerson": {
+        "type": "object",
+        "description": "A page of a list, in cutroom's list shape.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "A named person.",
+              "required": [
+                "person_id",
+                "name",
+                "photo_count"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "description": "Name."
+                },
+                "person_id": {
+                  "type": "string",
+                  "description": "Id, for filtering a search."
+                },
+                "photo_count": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "Number of photos.",
+                  "minimum": 0
+                }
+              }
+            },
+            "description": "The page."
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Cursor of the next page."
+          }
+        }
+      },
+      "OpList_OpPullLink": {
+        "type": "object",
+        "description": "A page of a list, in cutroom's list shape.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "Where one library item lives in cutroom, from the record a finished pull leaves.",
+              "required": [
+                "project_id",
+                "media_id",
+                "op_project",
+                "image_id"
+              ],
+              "properties": {
+                "image_id": {
+                  "type": "string",
+                  "description": "`OpenProcessor` id."
+                },
+                "media_id": {
+                  "type": "string",
+                  "description": "Engine media."
+                },
+                "op_project": {
+                  "type": "string",
+                  "description": "Library slug."
+                },
+                "project_id": {
+                  "type": "string",
+                  "description": "Engine project."
+                }
+              }
+            },
+            "description": "The page."
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Cursor of the next page."
+          }
+        }
+      },
+      "OpMediaKind": {
+        "type": "string",
+        "description": "Photo or video.",
+        "enum": [
+          "photo",
+          "video"
+        ]
+      },
+      "OpMemory": {
+        "type": "object",
+        "description": "A memory.",
+        "required": [
+          "memory_id",
+          "title",
+          "photo_count"
+        ],
+        "properties": {
+          "cover_image_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Item whose thumbnail is the cover."
+          },
+          "memory_id": {
+            "type": "string",
+            "description": "Id."
+          },
+          "photo_count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Number of photos.",
+            "minimum": 0
+          },
+          "subtitle": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Second line."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title."
+          }
+        }
+      },
+      "OpMoment": {
+        "type": "object",
+        "description": "One span of a video that a search matched.",
+        "required": [
+          "t_s",
+          "start_s",
+          "end_s"
+        ],
+        "properties": {
+          "end_s": {
+            "type": "number",
+            "format": "double",
+            "description": "End of the span."
+          },
+          "start_s": {
+            "type": "number",
+            "format": "double",
+            "description": "Start of the span."
+          },
+          "t_s": {
+            "type": "number",
+            "format": "double",
+            "description": "Best second."
+          },
+          "time_words": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`t_s` as clock words."
+          },
+          "why_words": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it matched."
+          }
+        }
+      },
+      "OpPerson": {
+        "type": "object",
+        "description": "A named person.",
+        "required": [
+          "person_id",
+          "name",
+          "photo_count"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Name."
+          },
+          "person_id": {
+            "type": "string",
+            "description": "Id, for filtering a search."
+          },
+          "photo_count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Number of photos.",
+            "minimum": 0
+          }
+        }
+      },
+      "OpPullLink": {
+        "type": "object",
+        "description": "Where one library item lives in cutroom, from the record a finished pull leaves.",
+        "required": [
+          "project_id",
+          "media_id",
+          "op_project",
+          "image_id"
+        ],
+        "properties": {
+          "image_id": {
+            "type": "string",
+            "description": "`OpenProcessor` id."
+          },
+          "media_id": {
+            "type": "string",
+            "description": "Engine media."
+          },
+          "op_project": {
+            "type": "string",
+            "description": "Library slug."
+          },
+          "project_id": {
+            "type": "string",
+            "description": "Engine project."
+          }
+        }
+      },
+      "OpenRouterView": {
+        "type": "object",
+        "description": "`OpenRouter`.",
+        "required": [
+          "key_set",
+          "enabled"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "Offered to the assistant."
+          },
+          "key_set": {
+            "type": "boolean",
+            "description": "A key is saved."
+          }
+        }
+      },
+      "ProviderCheck": {
+        "type": "object",
+        "description": "What a test of one provider found.",
+        "required": [
+          "provider",
+          "configured",
+          "reachable",
+          "models"
+        ],
+        "properties": {
+          "configured": {
+            "type": "boolean",
+            "description": "It is set up (an address or a key is saved, or Claude Code is installed)."
+          },
+          "message": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What went wrong, in plain words."
+          },
+          "models": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ModelInfo"
+            },
+            "description": "The models it offers (at most [`super::check::MAX_MODELS`])."
+          },
+          "provider": {
+            "$ref": "#/components/schemas/ProviderId",
+            "description": "The provider tested."
+          },
+          "reachable": {
+            "type": "boolean",
+            "description": "It answered."
+          },
+          "signed_in": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "It took the key or sign-in; `None` when it has none to take."
+          }
+        }
+      },
+      "ProviderId": {
+        "type": "string",
+        "description": "Which provider to test.",
+        "enum": [
+          "claude",
+          "anthropic",
+          "openrouter",
+          "local",
+          "ollama",
+          "custom"
+        ]
+      },
+      "PullAccepted": {
+        "type": "object",
+        "description": "The answer to a pull request.",
+        "required": [
+          "job"
+        ],
+        "properties": {
+          "job": {
+            "description": "The queued job, as `GET /api/jobs/{id}` shows it."
+          }
+        }
+      },
+      "PullRequest": {
+        "type": "object",
+        "description": "The body of `POST /api/projects/{pid}/pull`.",
+        "properties": {
+          "item_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Items to copy."
+          },
+          "memory_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A memory whose items are copied and whose edit becomes the timeline proposal."
+          },
+          "moments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MomentRange"
+            },
+            "description": "Spans to copy and place on the timeline, in this order."
+          },
+          "op_project": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Library slug; the default library when absent."
+          }
+        },
+        "additionalProperties": false
+      },
+      "Quality": {
+        "type": "string",
+        "description": "The export page's MP4 levels.",
+        "enum": [
+          "compressed",
+          "high",
+          "original"
+        ]
+      },
+      "Scope": {
+        "type": "string",
+        "description": "What a key may do.",
+        "enum": [
+          "read",
+          "read+run"
+        ]
       },
       "ServiceStatus": {
         "type": "object",
@@ -970,6 +3817,30 @@
         "type": "object",
         "description": "A change to the settings. A missing field is left alone; `null` or `\"\"` clears it; a value sets it.",
         "properties": {
+          "audio_engine_share_dir": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The same folder as the audio engine sees it (absolute).",
+            "default": null
+          },
+          "audio_grpc_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The audio engine's gRPC address.",
+            "default": null
+          },
+          "audio_share_dir": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The folder shared with the audio engine, as cutroom sees it (absolute).",
+            "default": null
+          },
           "fcp_path_from": {
             "type": [
               "string",
@@ -1010,6 +3881,22 @@
             "description": "Hearth base URL.",
             "default": null
           },
+          "op_films_dir": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The films folder as `OpenProcessor` sees it (absolute).",
+            "default": null
+          },
+          "op_project": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The `OpenProcessor` library films are ingested into (its slug).",
+            "default": null
+          },
           "openprocessor_key": {
             "type": [
               "string",
@@ -1024,6 +3911,22 @@
               "null"
             ],
             "description": "`OpenProcessor` base URL.",
+            "default": null
+          },
+          "openspeakers_key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`OpenSpeakers` key (write-only).",
+            "default": null
+          },
+          "openspeakers_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`OpenSpeakers` base URL.",
             "default": null
           },
           "transcribe_key": {
@@ -1061,9 +3964,31 @@
           "hearth_key_set",
           "transcribe_key_set",
           "transcribe_model",
-          "films_dir"
+          "films_dir",
+          "openspeakers_key_set"
         ],
         "properties": {
+          "audio_engine_share_dir": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The same folder as the audio engine sees it."
+          },
+          "audio_grpc_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The audio engine's gRPC address."
+          },
+          "audio_share_dir": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The folder shared with the audio engine, as cutroom sees it."
+          },
           "fcp_path_from": {
             "type": [
               "string",
@@ -1093,6 +4018,20 @@
             ],
             "description": "Hearth base URL."
           },
+          "op_films_dir": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The films folder as `OpenProcessor` sees it."
+          },
+          "op_project": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The `OpenProcessor` library films are ingested into."
+          },
           "openprocessor_key_set": {
             "type": "boolean",
             "description": "Whether an `OpenProcessor` key is saved."
@@ -1103,6 +4042,17 @@
               "null"
             ],
             "description": "`OpenProcessor` base URL."
+          },
+          "openspeakers_key_set": {
+            "type": "boolean",
+            "description": "Whether an `OpenSpeakers` key is saved."
+          },
+          "openspeakers_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`OpenSpeakers` base URL."
           },
           "transcribe_key_set": {
             "type": "boolean",
@@ -1120,6 +4070,15 @@
             "description": "`OpenTranscribe` engine base URL."
           }
         }
+      },
+      "SignInKind": {
+        "type": "string",
+        "description": "How Claude Code is signed in.",
+        "enum": [
+          "subscription",
+          "api_key",
+          "other"
+        ]
       },
       "StatusView": {
         "type": "object",
@@ -1171,6 +4130,226 @@
             "description": "The `OpenTranscribe` engine."
           }
         }
+      },
+      "Take": {
+        "type": "object",
+        "description": "One take.",
+        "required": [
+          "id",
+          "project",
+          "media_id",
+          "provider",
+          "prompt",
+          "created_at"
+        ],
+        "properties": {
+          "clip": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The engine clip."
+          },
+          "created_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When it was recorded (Unix milliseconds)."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Public id."
+          },
+          "job": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The job that made it."
+          },
+          "media_id": {
+            "type": "string",
+            "description": "The engine media file."
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The model id."
+          },
+          "project": {
+            "type": "string",
+            "description": "The engine project."
+          },
+          "prompt": {
+            "type": "string",
+            "description": "The prompt; empty for the original file."
+          },
+          "provider": {
+            "type": "string",
+            "description": "Who made it (`hearth`, or [`ORIGINAL`])."
+          },
+          "used_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "When it was last put on the timeline (Unix milliseconds)."
+          }
+        }
+      },
+      "TakeView": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Take",
+            "description": "The take."
+          },
+          {
+            "type": "object",
+            "required": [
+              "chosen"
+            ],
+            "properties": {
+              "chosen": {
+                "type": "boolean",
+                "description": "Whether this is the take in use."
+              }
+            }
+          }
+        ],
+        "description": "One take as listed."
+      },
+      "TakesPage": {
+        "type": "object",
+        "description": "A page of takes, newest first.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TakeView"
+            },
+            "description": "The takes."
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Pass as `cursor` for older ones."
+          }
+        }
+      },
+      "ToolKey": {
+        "type": "object",
+        "description": "A key as it is listed: never the key itself.",
+        "required": [
+          "id",
+          "name",
+          "scope",
+          "hint",
+          "created_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When it was made (Unix milliseconds)."
+          },
+          "hint": {
+            "type": "string",
+            "description": "The last four characters of the key."
+          },
+          "id": {
+            "type": "string",
+            "description": "Public id, used to revoke it."
+          },
+          "last_used_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "When it was last used, to the minute (Unix milliseconds)."
+          },
+          "name": {
+            "type": "string",
+            "description": "The name the owner gave it."
+          },
+          "scope": {
+            "$ref": "#/components/schemas/Scope",
+            "description": "What it may do."
+          }
+        }
+      },
+      "ToolKeyPage": {
+        "type": "object",
+        "description": "One page of keys, newest first.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ToolKey"
+            },
+            "description": "The keys."
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Pass back as `cursor` for the next page; `null` on the last one."
+          }
+        }
+      },
+      "UrlPatch": {
+        "type": "object",
+        "description": "A change to a provider with an address and a switch.",
+        "properties": {
+          "enabled": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Offer it to the assistant."
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The address; `\"\"` removes it."
+          }
+        },
+        "additionalProperties": false
+      },
+      "UseResponse": {
+        "type": "object",
+        "description": "The answer to `use`.",
+        "required": [
+          "take"
+        ],
+        "properties": {
+          "change_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The change to review; `None` when the clip already showed this take."
+          },
+          "take": {
+            "$ref": "#/components/schemas/Take",
+            "description": "The take now in use."
+          }
+        }
       }
     }
   },
@@ -1198,6 +4377,22 @@
     {
       "name": "jobs",
       "description": "Long work"
+    },
+    {
+      "name": "suite",
+      "description": "The OpenProcessor library"
+    },
+    {
+      "name": "gen",
+      "description": "Generation and takes"
+    },
+    {
+      "name": "exports",
+      "description": "Film export and the Final Cut handoff"
+    },
+    {
+      "name": "tools",
+      "description": "Keys for the Open WebUI tool server"
     }
   ]
 }

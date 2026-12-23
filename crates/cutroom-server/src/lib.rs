@@ -16,17 +16,21 @@ pub mod auth;
 mod background;
 pub mod error;
 pub mod files;
+mod import_guard;
 mod private_file;
 pub mod proxy;
+mod security;
 pub mod state;
 mod trace;
 pub mod transcription;
+pub mod wire;
 
 use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
 use cutroom_core::{Config, Jobs, Secret, Settings, Store};
+use cutroom_engine::providers::{Guarded, Mode, Providers, ProvidersOptions, Seed, model_proxy};
 use cutroom_engine::{AgentHandle, EngineClient, launch, skills};
 use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
@@ -54,6 +58,15 @@ pub enum ServeError {
     /// The listener failed.
     #[error("server: {0}")]
     Io(#[from] std::io::Error),
+    /// The assistant's provider settings could not be read.
+    #[error("assistant settings: {0}")]
+    Providers(#[from] cutroom_engine::providers::ProviderError),
+    /// The tool server's key database could not be opened.
+    #[error("tool server: {0}")]
+    Tools(#[from] cutroom_tools::ToolError),
+    /// The generation client could not be built.
+    #[error("generation client: {0}")]
+    Gen(#[from] cutroom_gen::error::GenError),
 }
 
 /// Content of `$SCARLET_HOME/cutroom-mcp.json`, how `cutroom-mcp` finds `/api` (build plan C5).
@@ -97,6 +110,78 @@ async fn skills_seed(config: &Config) -> Option<std::path::PathBuf> {
     }
 }
 
+/// Which build this is: the desktop app sets an access token and no password.
+fn mode(config: &Config) -> Mode {
+    if config.access_token.is_some() && config.password.is_none() { Mode::Desktop } else { Mode::Web }
+}
+
+/// The files and folders the assistant's tools must never read (review B12).
+fn guarded(config: &Config) -> Guarded {
+    let data = &config.data_dir;
+    let library = config.engine_data_dir();
+    let mut files = Vec::new();
+    for db in ["cutroom.sqlite", "tool_keys.sqlite"] {
+        for suffix in ["", "-wal", "-shm"] {
+            files.push(data.join(format!("{db}{suffix}")));
+        }
+    }
+    files.push(library.join("access-token"));
+    files.push(library.join("desktop-session.json"));
+    files.push(config.agent_home.join("cutroom-mcp.json"));
+    files.push(config.agent_home.join("agent.json"));
+    for name in cutroom_core::config::SECRET_VARS {
+        if let Some(path) = std::env::var_os(format!("{name}_FILE")) {
+            files.push(path.into());
+        }
+    }
+    Guarded { files, folders: vec![data.join("ai")] }
+}
+
+/// Opens the providers, with the modalities proxy listening on loopback in front of the local model.
+async fn providers(
+    config: &Config,
+    http: &reqwest::Client,
+    tasks: &TaskTracker,
+    stop: &CancellationToken,
+) -> Result<Providers, ServeError> {
+    let proxy = TcpListener::bind(("127.0.0.1", 0)).await?;
+    let mode = mode(config);
+    let seed = Seed {
+        local_url: config.seed.local_model_url.clone(),
+        local_inputs: config.seed.local_model_inputs.clone(),
+        // The owner's test key reaches the web build's assistant only; the desktop uses the owner's own sign-in.
+        anthropic_key: (mode == Mode::Web).then(|| config.seed.anthropic_key.clone()).flatten(),
+    };
+    let providers = Providers::open(ProvidersOptions {
+        dir: config.data_dir.join("ai"),
+        agent_json: config.agent_home.join("agent.json"),
+        claude_program: config.claude_bin.clone(),
+        mode,
+        seed,
+        local_proxy: Some(format!("http://127.0.0.1:{}", proxy.local_addr()?.port())),
+        search_path: None,
+        home: std::env::var_os("HOME").map(Into::into),
+    })
+    .await?;
+    let app = model_proxy(providers.clone(), http.clone());
+    let stopping = stop.clone();
+    tasks.spawn(async move {
+        let served = axum::serve(proxy, app).with_graceful_shutdown(async move { stopping.cancelled().await }).await;
+        if let Err(e) = served {
+            tracing::warn!(error = %e, "the local model proxy stopped");
+        }
+    });
+    if let Err(e) = providers.write_agent_json().await {
+        tracing::warn!(error = %e, "could not write the assistant host's settings");
+    }
+    match providers.write_claude_guard(guarded(config)).await {
+        Ok(Some(path)) => tracing::info!(path = %path.display(), "assistant read guard written"),
+        Ok(None) => {}
+        Err(e) => tracing::error!(error = %e, "could not write the assistant read guard"),
+    }
+    Ok(providers)
+}
+
 /// Runs `cutroom` on `listener` until `shutdown` resolves: the store and jobs, the engine and the assistant host, and
 /// the HTTP server. Then stops in order: stop accepting, jobs (up to 10 s), assistant host, engine.
 ///
@@ -113,6 +198,7 @@ pub async fn serve(
     let config = Arc::new(config);
     let store = Store::open(&config.database_path()).await?;
     let jobs = Jobs::start(store.clone(), MAX_PENDING_JOBS).await?;
+    wire::register_jobs(&jobs);
     let (http, engine_http) = clients()?;
     let stop = CancellationToken::new();
     let tasks = TaskTracker::new();
@@ -122,6 +208,8 @@ pub async fn serve(
     let settings = Settings::load(&store, &config).await?;
     let mcp = serde_json::to_vec(&McpConfig { url: &api_url, token: api_token.expose() }).unwrap_or_default();
     private_file::write_logged(config.agent_home.join("cutroom-mcp.json"), mcp, "cutroom-mcp config").await;
+    let providers = providers(&config, &engine_http, &tasks, &stop).await?;
+    let tools = cutroom_tools::Tools::open(&config.data_dir, cutroom_tools::public_url_from_env()).await?;
 
     let seed = skills_seed(&config).await;
     let (engine, engine_task) = cutroom_engine::supervisor::spawn(launch::engine(&config, seed), stop.child_token());
@@ -133,6 +221,7 @@ pub async fn serve(
         engine: engine.clone(),
         agent: AgentHandle::off(),
         engine_client: EngineClient::new(engine.clone(), http.clone()),
+        gen_engine: wire::generation::engine(engine.clone())?,
         http,
         engine_http,
         api_token,
@@ -140,11 +229,23 @@ pub async fn serve(
         login_gate: Arc::new(tokio::sync::Semaphore::new(1)),
         ws_slots: Arc::new(tokio::sync::Semaphore::new(proxy::WS_MAX)),
         settings_changed: Arc::new(tokio::sync::Notify::new()),
+        settings: state::SettingsCache::new(settings),
+        providers,
+        tools,
     };
     let agent_task = if config.agent_enabled {
-        let env = assistant::agent_env(&state, &settings);
-        let (agent, task) = cutroom_engine::agent::spawn(launch::agent(&config), engine, env, stop.child_token());
-        state.agent = agent;
+        let preload = match cutroom_engine::agent::write_exit_on_eof(launch::exit_on_eof_path(&config)).await {
+            Ok(path) => Some(path),
+            Err(e) => {
+                tracing::warn!(error = %e, "the assistant host runs without its exit watch");
+                None
+            }
+        };
+        let launch = launch::agent(&config, preload);
+        let (agent, task) =
+            cutroom_engine::agent::spawn(launch, engine, assistant::agent_env(&state), stop.child_token());
+        state.agent = agent.clone();
+        tasks.spawn(assistant::follow_providers(state.clone(), agent, stop.child_token()));
         Some(task)
     } else {
         None

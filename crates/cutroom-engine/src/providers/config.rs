@@ -6,9 +6,9 @@
 //! it), and a user, password, query or fragment is refused (the address ends up on a command line). A custom key goes
 //! only over https or to this computer (`canSendCustomKey`), and a model id has Scarlet's `MODEL_ID` form.
 
-use std::fmt;
 use std::net::IpAddr;
 
+use cutroom_core::Secret;
 use reqwest::Url;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -24,23 +24,6 @@ const MAX_URL: usize = 2048;
 const MAX_MODEL: usize = 200;
 /// Ollama's own port (Scarlet `DEFAULT_PORT`).
 pub(crate) const OLLAMA_PORT: u16 = 11434;
-
-/// A key or token. `Debug` never prints it, and no view carries it.
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(transparent)]
-pub(crate) struct Key(String);
-
-impl Key {
-    pub(crate) fn expose(&self) -> &str {
-        &self.0
-    }
-}
-
-impl fmt::Debug for Key {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("[hidden]")
-    }
-}
 
 /// What the assistant runs Claude Code with.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -116,13 +99,13 @@ pub struct ModelChoice {
 #[serde(default)]
 pub(crate) struct ClaudeConfig {
     pub(crate) uses: ClaudeAuth,
-    pub(crate) token: Option<Key>,
+    pub(crate) token: Option<Secret>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub(crate) struct KeyedConfig {
-    pub(crate) key: Option<Key>,
+    pub(crate) key: Option<Secret>,
     pub(crate) enabled: bool,
 }
 
@@ -152,7 +135,7 @@ pub(crate) struct UrlConfig {
 #[serde(default)]
 pub(crate) struct CustomConfig {
     pub(crate) url: Option<String>,
-    pub(crate) key: Option<Key>,
+    pub(crate) key: Option<Secret>,
     pub(crate) enabled: bool,
 }
 
@@ -161,7 +144,7 @@ pub(crate) struct CustomConfig {
 #[serde(default)]
 pub(crate) struct AiConfig {
     pub(crate) claude: ClaudeConfig,
-    pub(crate) anthropic_key: Option<Key>,
+    pub(crate) anthropic_key: Option<Secret>,
     pub(crate) openrouter: KeyedConfig,
     pub(crate) local: LocalConfig,
     pub(crate) ollama: UrlConfig,
@@ -178,6 +161,9 @@ pub struct Seed {
     pub local_url: Option<String>,
     /// What it takes: `text`, `image`.
     pub local_inputs: Vec<String>,
+    /// An Anthropic API key from the environment (`ANTHROPIC_API_KEY` in the web build). Seeded, Claude Code runs on
+    /// it rather than a subscription until the owner changes that.
+    pub anthropic_key: Option<Secret>,
 }
 
 impl AiConfig {
@@ -190,6 +176,10 @@ impl AiConfig {
         }
         let images = seed.local_inputs.iter().any(|i| i.trim().eq_ignore_ascii_case("image"));
         config.local.inputs = inputs(images.then_some(ModelInput::Image));
+        if let Some(key) = seed.anthropic_key.as_ref().and_then(|k| clean_key(k.expose()).ok().flatten()) {
+            config.anthropic_key = Some(key);
+            config.claude.uses = ClaudeAuth::ApiKey;
+        }
         config
     }
 
@@ -294,7 +284,7 @@ fn inputs(extra: Option<ModelInput>) -> Vec<ModelInput> {
 }
 
 /// A key as typed: `None` for empty (remove it), else one line of visible ASCII.
-pub(crate) fn clean_key(raw: &str) -> Result<Option<Key>, ProviderError> {
+pub(crate) fn clean_key(raw: &str) -> Result<Option<Secret>, ProviderError> {
     let key = raw.trim();
     if key.is_empty() {
         return Ok(None);
@@ -302,7 +292,7 @@ pub(crate) fn clean_key(raw: &str) -> Result<Option<Key>, ProviderError> {
     if key.len() > MAX_KEY || !key.bytes().all(|b| b.is_ascii_graphic()) {
         return Err(ProviderError::Invalid("A key is one line of letters, digits and symbols.".into()));
     }
-    Ok(Some(Key(key.to_owned())))
+    Ok(Some(Secret::new(key)))
 }
 
 /// A model id as typed: `None` for empty, else Scarlet's `MODEL_ID` form (`^[a-z0-9][a-z0-9._:/@+\[\]-]*$`, any
@@ -500,13 +490,26 @@ mod tests {
 
     #[test]
     fn the_environment_seeds_the_local_model() {
-        let seed =
-            Seed { local_url: Some("http://gpu:8000/v1".into()), local_inputs: vec!["text".into(), "image".into()] };
+        let seed = Seed {
+            local_url: Some("http://gpu:8000/v1".into()),
+            local_inputs: vec!["text".into(), "image".into()],
+            anthropic_key: None,
+        };
         let config = AiConfig::seeded(&seed);
         assert_eq!(config.local.url.as_deref(), Some("http://gpu:8000"));
         assert!(config.local.enabled);
         assert_eq!(config.local.inputs, [ModelInput::Text, ModelInput::Image]);
         assert_eq!(AiConfig::seeded(&Seed::default()).local, LocalConfig::default());
+    }
+
+    #[test]
+    fn an_anthropic_key_from_the_environment_runs_claude_on_the_key() {
+        let seed = Seed { anthropic_key: Some(Secret::new(" sk-ant-test ")), ..Seed::default() };
+        let config = AiConfig::seeded(&seed);
+        assert_eq!(config.anthropic_key.as_ref().map(Secret::expose), Some("sk-ant-test"));
+        assert_eq!(config.claude.uses, ClaudeAuth::ApiKey);
+        assert!(!format!("{config:?}").contains("sk-ant-test"));
+        assert_eq!(AiConfig::seeded(&Seed::default()).claude.uses, ClaudeAuth::Subscription);
     }
 
     #[test]

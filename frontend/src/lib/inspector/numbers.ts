@@ -35,6 +35,8 @@ export const RANGES = {
   speed: spec(0.1, 32, 0.05, 1),
   /** Transition.duration */
   transition: spec(0.1, 10, 0.1, 0.5),
+  /** How far the sound cuts from the picture at a J or L cut (the engine takes 0 to 5 s). */
+  splitJoin: spec(0, 5, 0.1, 0.5),
   unit: spec(0, 1, 0.01, 0),
 } satisfies Record<string, NumberSpec>;
 

@@ -1,7 +1,9 @@
 //! Writing small owner-only files (mode 0600) atomically: write a sibling, then rename over the target.
+//!
+//! On Windows there is no mode: the files live in the per-user data folder (`%APPDATA%`), whose ACL already gives
+//! only the owner (and administrators) access.
 
 use std::io::Write;
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
 /// Writes `bytes` to `path` with mode 0600, creating the folder. Blocking: call from a blocking task.
@@ -15,7 +17,11 @@ pub fn write(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let mut staging: PathBuf = path.to_path_buf();
     staging.as_mut_os_string().push(".new");
     let _ = std::fs::remove_file(&staging);
-    let mut file = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&staging)?;
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let mut file = options.open(&staging)?;
     file.write_all(bytes)?;
     file.sync_all()?;
     std::fs::rename(&staging, path)
@@ -37,7 +43,7 @@ pub async fn write_logged(path: PathBuf, bytes: Vec<u8>, what: &'static str) -> 
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use std::os::unix::fs::PermissionsExt;
 

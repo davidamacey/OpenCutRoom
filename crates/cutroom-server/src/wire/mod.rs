@@ -1,0 +1,16 @@
+//! The domain crates, wired to [`AppState`](crate::state::AppState): each submodule implements one crate's state
+//! trait and registers its job kinds.
+
+pub mod exports;
+pub mod generation;
+pub mod suite;
+pub mod tools;
+pub mod voice;
+
+/// Registers every job kind of every domain crate.
+pub fn register_jobs(jobs: &cutroom_core::Jobs) {
+    generation::register(jobs);
+    suite::register(jobs);
+    exports::register(jobs);
+    voice::register(jobs);
+}

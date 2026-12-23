@@ -45,15 +45,30 @@ pub fn engine(config: &Config, skills_seed: Option<PathBuf>) -> EngineLaunch {
         data_dir,
         port: config.engine_port,
         env,
-        env_remove: cutroom_env_names(),
+        env_remove: child_env_remove(),
         ready_timeout: Duration::from_secs(180),
         stop_grace: Duration::from_secs(15),
     }
 }
 
-/// The assistant host's launch.
+/// Where the assistant host's stdin watcher ([`crate::agent::EXIT_ON_EOF`]) is written.
 #[must_use]
-pub fn agent(config: &Config) -> AgentLaunch {
+pub fn exit_on_eof_path(config: &Config) -> PathBuf {
+    config.runtime_dir().join("exit-on-eof.cjs")
+}
+
+/// Variables no child inherits: `cutroom`'s own (`CUTROOM_*`: the password and suite keys) and the model keys and
+/// endpoints, which reach the assistant host only through [`crate::providers::Providers::host_env`].
+#[must_use]
+pub fn child_env_remove() -> Vec<OsString> {
+    let mut names = cutroom_env_names();
+    names.extend(crate::providers::HOST_ENV_REMOVE.iter().map(OsString::from));
+    names
+}
+
+/// The assistant host's launch. `exit_on_eof` is the written preload ([`crate::agent::write_exit_on_eof`]).
+#[must_use]
+pub fn agent(config: &Config, exit_on_eof: Option<PathBuf>) -> AgentLaunch {
     AgentLaunch {
         node: config.node.clone(),
         cli: config.scarlet_dir.join("apps/agent/dist/cli.js"),
@@ -61,7 +76,8 @@ pub fn agent(config: &Config) -> AgentLaunch {
         home: config.agent_home.clone(),
         token_file: config.engine_data_dir().join("access-token"),
         mcp_cli: config.mcp_cli.clone(),
-        env_remove: cutroom_env_names(),
+        env_remove: child_env_remove(),
+        exit_on_eof,
     }
 }
 
@@ -97,6 +113,12 @@ mod tests {
         let env = |k: &str| launch.env.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone());
         assert_eq!(env("SCARLET_TELEMETRY_ENABLED"), Some("false".into()));
         assert_eq!(env("SCARLET_SKILLS_SEED"), Some("/d/cutroom/skills-seed".into()));
-        assert_eq!(agent(&config).token_file, PathBuf::from("/d/library/access-token"));
+        let host = agent(&config, Some(exit_on_eof_path(&config)));
+        assert_eq!(host.token_file, PathBuf::from("/d/library/access-token"));
+        assert_eq!(host.exit_on_eof, Some(PathBuf::from("/d/cutroom/exit-on-eof.cjs")));
+        for removed in ["ANTHROPIC_API_KEY", "OPENROUTER_API_KEY"] {
+            assert!(host.env_remove.iter().any(|n| n == removed), "{removed}");
+            assert!(launch.env_remove.iter().any(|n| n == removed), "{removed}");
+        }
     }
 }

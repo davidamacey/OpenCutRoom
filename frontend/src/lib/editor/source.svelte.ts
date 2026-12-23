@@ -10,9 +10,16 @@ export class SourceMonitorState {
 
   readonly #marks = new SvelteMap<string, SourceMarks>();
   #seekHandler: ((time: number) => void) | null = null;
+  /** Where to start once the monitor shows the file (a deep link arrives before the monitor exists). */
+  #cued: number | null = null;
 
   onSeek(handler: (time: number) => void): () => void {
     this.#seekHandler = handler;
+    if (this.#cued !== null) {
+      const time = this.#cued;
+      this.#cued = null;
+      this.seek(time);
+    }
     return () => {
       if (this.#seekHandler === handler) this.#seekHandler = null;
     };
@@ -21,6 +28,12 @@ export class SourceMonitorState {
   seek(time: number): void {
     this.time = Math.max(0, time);
     this.#seekHandler?.(this.time);
+  }
+
+  /** Shows `time` once the monitor is ready, and marks `time` to `end` on the file when there is an end. */
+  cue(mediaId: string, time: number, end: number | null): void {
+    if (end !== null && end > time) this.#marks.set(mediaId, { in: time, out: end });
+    this.#cued = Math.max(0, time);
   }
 
   marksOf(mediaId: string): SourceMarks {

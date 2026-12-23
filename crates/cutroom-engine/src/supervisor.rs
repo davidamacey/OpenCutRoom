@@ -200,6 +200,7 @@ async fn run_once(launch: &EngineLaunch, status: &watch::Sender<EngineStatus>, s
     for name in &launch.env_remove {
         cmd.env_remove(name);
     }
+    process::isolate(&mut cmd);
     cmd.args(&launch.args)
         .args(["serve", "--solo", "--port", &launch.port.to_string(), "--data"])
         .arg(&launch.data_dir)

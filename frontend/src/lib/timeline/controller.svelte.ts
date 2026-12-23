@@ -6,6 +6,7 @@ import {
   timelineDuration,
   type TimeRange,
   type Timeline,
+  type ProposedOp,
   type TimelineOp,
   type Track,
 } from '@scarlet/timeline';
@@ -291,14 +292,31 @@ export class TimelineController {
     );
   }
 
+  /**
+   * Save steps the engine works out itself (`duckUnderSpeech`, `splitJoin`): nothing is shown before the answer, as
+   * this page cannot apply them.
+   */
+  async propose(steps: ProposedOp[], description: string): Promise<SaveResult> {
+    const base = this.base;
+    if (this.busy || !base || !steps.length)
+      return { ok: false, message: 'Another edit is being saved.' };
+    return this.#saved(() =>
+      saveOps(this.#engine, this.session.projectId, base.version, steps, description)
+    );
+  }
+
   async #saving(write: () => Promise<SaveResult>): Promise<boolean> {
-    if (this.busy) return false;
+    return (await this.#saved(write)).ok;
+  }
+
+  async #saved(write: () => Promise<SaveResult>): Promise<SaveResult> {
+    if (this.busy) return { ok: false, message: 'Another edit is being saved.' };
     this.busy = true;
     try {
       const result = await write();
       if (!result.ok) toast.error(result.message);
       await this.session.refresh();
-      return result.ok;
+      return result;
     } finally {
       this.preview = null;
       this.busy = false;

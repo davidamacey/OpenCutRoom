@@ -26,8 +26,10 @@ mod compose;
 mod config;
 mod detect;
 mod files;
+mod guard;
 mod login;
 mod privacy;
+mod proxy;
 mod view;
 
 use std::ffi::OsString;
@@ -42,8 +44,10 @@ pub use check::MAX_MODELS;
 pub use compose::HOST_ENV_REMOVE;
 pub use config::{AgentId, ClaudeAuth, ModelChoice, ModelInput, Seed};
 pub use detect::{CliId, SignInKind};
+pub use guard::{Guarded, deny_settings};
 pub use login::{LoginAction, LoginState, LoginView};
 pub use privacy::DefaultReason;
+pub use proxy::model_proxy;
 pub use view::{
     AssistantPatch, AssistantView, CheckRequest, ClaudePatch, ClaudeView, CliView, CustomPatch, CustomView,
     DefaultOption, DefaultView, KeyPatch, KeyView, KeyedPatch, LocalPatch, LocalView, ModelInfo, OllamaView,
@@ -460,6 +464,39 @@ impl Providers {
         }
     }
 
+    /// Claude Code's config folder when cutroom owns it (the web build's `<dir>/claude`); `None` on the desktop,
+    /// where it is the owner's own `~/.claude`.
+    #[must_use]
+    pub fn claude_config_dir(&self) -> Option<&Path> {
+        match self.claude_home() {
+            ClaudeHome::Data(dir) => Some(dir),
+            ClaudeHome::Own => None,
+        }
+    }
+
+    /// Writes the deny rules for `guarded` into Claude Code's `settings.json` in [`Self::claude_config_dir`], keeping
+    /// what else it holds (review B12). Returns the file written; `None` on the desktop, where cutroom does not change
+    /// the owner's own Claude settings.
+    ///
+    /// # Errors
+    /// [`ProviderError::Io`] when the file can't be read, isn't JSON, or can't be written.
+    pub async fn write_claude_guard(&self, guarded: Guarded) -> Result<Option<PathBuf>, ProviderError> {
+        let Some(dir) = self.claude_config_dir() else { return Ok(None) };
+        let path = dir.join("settings.json");
+        let target = path.clone();
+        blocking(&path, move || {
+            let existing = match files::read(&target)? {
+                Some(bytes) => parse::<Value>(&target, &bytes)?,
+                None => Value::Null,
+            };
+            let mut text = serde_json::to_vec_pretty(&deny_settings(existing, &guarded)).unwrap_or_default();
+            text.push(b'\n');
+            files::write(&target, &text)
+        })
+        .await?;
+        Ok(Some(path))
+    }
+
     /// Whether a Claude sign-in is waiting (the page polls while it is).
     #[must_use]
     pub fn login_waiting(&self) -> bool {
@@ -562,6 +599,27 @@ mod tests {
         let providers = open(dir.path(), Mode::Web).await;
         assert!(providers.write_agent_json().await.is_err());
         assert_eq!(std::fs::read_to_string(dir.path().join("agent/agent.json")).unwrap(), "[1]");
+    }
+
+    #[tokio::test]
+    async fn the_web_build_writes_the_deny_list_into_claudes_settings() {
+        let dir = tempfile::tempdir().unwrap();
+        let web = open(dir.path(), Mode::Web).await;
+        let data = dir.path().join("data");
+        let guarded = Guarded {
+            files: vec![data.join("cutroom.sqlite"), data.join("tool_keys.sqlite")],
+            folders: vec![dir.path().join("ai")],
+        };
+        let written = web.write_claude_guard(guarded.clone()).await.unwrap().unwrap();
+        assert_eq!(written, dir.path().join("ai/claude/settings.json"));
+        assert_eq!(std::fs::metadata(&written).unwrap().permissions().mode() & 0o777, 0o600);
+        let file: Value = serde_json::from_slice(&std::fs::read(&written).unwrap()).unwrap();
+        let deny = file["permissions"]["deny"].to_string();
+        for path in guarded.files.iter().chain(&guarded.folders) {
+            assert!(deny.contains(&format!("/{}", path.display())), "{path:?} not in {deny}");
+        }
+        let desktop = open(dir.path(), Mode::Desktop).await;
+        assert_eq!(desktop.write_claude_guard(guarded).await.unwrap(), None);
     }
 
     #[tokio::test]

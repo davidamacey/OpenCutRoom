@@ -10,7 +10,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use super::engine::{ExportEngine, HandoffBundle, HandoffFile};
 use super::names::{dated_stem, reserve_folder, today};
 use super::pathmap::PathMap;
-use super::{ExportError, JobControl, cancellable, check_output_dir};
+use super::{ExportError, JobControl, Keep, cancellable, check_output_dir};
 
 const COPY_CHUNK: usize = 1024 * 1024;
 /// The share of the progress bar that passes before the copying starts.
@@ -29,6 +29,9 @@ pub struct HandoffInputs {
     pub exports_dir: PathBuf,
     /// The media folders, which the exports folder must not be inside.
     pub media_roots: Vec<PathBuf>,
+    /// The films folder, which the exports folder must not be inside either (a library scan of the films would take
+    /// in the handoff's copies).
+    pub films_dir: PathBuf,
     /// How the Mac sees cutroom's folders, when it differs.
     pub path_map: Option<PathMap>,
 }
@@ -219,7 +222,9 @@ pub async fn run_handoff<E: ExportEngine>(
     inputs: &HandoffInputs,
     control: &dyn JobControl,
 ) -> Result<HandoffResult, ExportError> {
-    check_output_dir(&inputs.exports_dir, &inputs.media_roots, "exports")?;
+    let keep =
+        Keep { media_roots: &inputs.media_roots, exempt: None, outside: Some((inputs.films_dir.as_path(), "films")) };
+    check_output_dir(&inputs.exports_dir, keep, "exports").await?;
     let cut = engine.cut(&inputs.project_id, &inputs.version).await?;
     fs::create_dir_all(&inputs.exports_dir).await.map_err(ExportError::io("create the exports folder"))?;
     let stem = dated_stem(&cut.project_name, &today());
@@ -248,6 +253,7 @@ mod tests {
             processed_audio: true,
             exports_dir: dir.join("exports"),
             media_roots: vec![dir.join("media")],
+            films_dir: dir.join("films"),
             path_map,
         }
     }
@@ -314,6 +320,18 @@ mod tests {
         let error = run_handoff(&engine, &bad, &Control::default()).await.expect_err("refused");
 
         assert!(matches!(error, ExportError::NotConfigured(_)));
+        assert!(!bad.exports_dir.exists());
+    }
+
+    #[tokio::test]
+    async fn the_handoff_folder_is_never_inside_the_films_folder() {
+        let dir = Scratch::new("handoff-films");
+        let mut bad = inputs(dir.path(), None);
+        bad.exports_dir = dir.path().join("films/handoff");
+
+        let error = run_handoff(&FakeEngine::new(), &bad, &Control::default()).await.expect_err("refused");
+
+        assert!(matches!(error, ExportError::NotConfigured(_)), "{error:?}");
         assert!(!bad.exports_dir.exists());
     }
 

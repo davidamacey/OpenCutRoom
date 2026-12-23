@@ -41,6 +41,29 @@ pub struct AgentLaunch {
     pub mcp_cli: Option<PathBuf>,
     /// Variables of `cutroom`'s own environment the host must not inherit.
     pub env_remove: Vec<OsString>,
+    /// A script Node loads first (`--require`) that ends the host when its stdin closes ([`EXIT_ON_EOF`]), so a
+    /// `cutroom` that crashes or is killed leaves no host behind. Written by [`write_exit_on_eof`].
+    pub exit_on_eof: Option<PathBuf>,
+}
+
+/// The preload behind [`AgentLaunch::exit_on_eof`]. The host never reads its stdin (Scarlet `apps/agent/src/cli.ts`
+/// asks for a token only on a terminal), so watching it costs nothing.
+pub const EXIT_ON_EOF: &str = "// Written by cutroom: the assistant host ends when cutroom's end of its stdin closes.
+process.stdin.on(\"end\", () => process.exit(0));
+process.stdin.on(\"error\", () => process.exit(0));
+process.stdin.resume();
+";
+
+/// Writes [`EXIT_ON_EOF`] to `path` (creating its folder) and returns the path for [`AgentLaunch::exit_on_eof`].
+///
+/// # Errors
+/// When the folder or file cannot be written.
+pub async fn write_exit_on_eof(path: PathBuf) -> std::io::Result<PathBuf> {
+    if let Some(parent) = path.parent() {
+        tokio::fs::create_dir_all(parent).await?;
+    }
+    tokio::fs::write(&path, EXIT_ON_EOF).await?;
+    Ok(path)
 }
 
 /// Where the assistant host is.
@@ -170,6 +193,10 @@ fn command(launch: &AgentLaunch, server: &str, env: &[(String, String)]) -> Comm
     for name in &launch.env_remove {
         cmd.env_remove(name);
     }
+    if let Some(preload) = &launch.exit_on_eof {
+        cmd.arg("--require").arg(preload);
+    }
+    process::isolate(&mut cmd);
     cmd.arg(&launch.cli)
         .current_dir(&launch.work_dir)
         .env("SCARLET_HOME", &launch.home)
@@ -220,7 +247,7 @@ async fn run_once(
         return RunEnd::Failed(reason);
     }
     let mut cmd = command(launch, server, env);
-    cmd.arg("start");
+    cmd.arg("start").stdin(Stdio::piped());
     let mut child = match cmd.spawn() {
         Ok(child) => child,
         Err(e) => return RunEnd::Failed(format!("could not start the assistant host: {e}")),
@@ -231,6 +258,8 @@ async fn run_once(
     if let Some(err) = child.stderr.take() {
         process::log_lines(err, "agent");
     }
+    // Held for the life of the run: its close ends the host (see `exit_on_eof`).
+    let stdin = child.stdin.take();
     status.send_replace(AgentStatus::Running);
     let server = server.to_owned();
     let engine_moved = engine_rx.wait_for(|s| !matches!(s, EngineStatus::Ready(r) if r.base_url() == server));
@@ -240,7 +269,9 @@ async fn run_once(
         _ = engine_moved => RunEnd::Changed,
         () = shutdown.cancelled() => RunEnd::Stopped,
     };
-    process::stop(&mut child, None, STOP_GRACE, "agent").await;
+    // Only a host that watches its stdin stops on the close; without the watch, waiting for it would only delay the stop.
+    let watched = stdin.filter(|_| launch.exit_on_eof.is_some());
+    process::stop(&mut child, watched, STOP_GRACE, "agent").await;
     end
 }
 
@@ -252,6 +283,7 @@ mod tests {
 
     /// A fake `node`: records each command line, `connect` exits at once, `start` lives until killed.
     const FAKE_NODE: &str = r#"#!/bin/sh
+while [ "$1" != cli.js ]; do shift; done
 shift
 echo "$1 $SCARLET_SERVER $LMSTUDIO_HOST" >> "$SCARLET_HOME/calls"
 if [ "$1" = start ]; then exec sleep 30; fi
@@ -293,6 +325,7 @@ if [ "$1" = start ]; then exec sleep 30; fi
             token_file: dir.path().join("access-token"),
             mcp_cli: None,
             env_remove: Vec::new(),
+            exit_on_eof: None,
         };
         let (engine_tx, engine_rx) = watch::channel(EngineStatus::Starting);
         let shutdown = CancellationToken::new();

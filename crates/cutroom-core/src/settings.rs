@@ -1,8 +1,8 @@
-//! `cutroom`'s own settings: suite addresses and keys, the Final Cut path map, the films folder, the local model.
+//! `cutroom`'s own settings: suite addresses and keys, the Final Cut path map, the films folder, the audio services.
 //!
 //! Values start from the environment ([`crate::config::SeedSettings`]); a saved value wins, and a saved `null` clears
-//! one. Keys are write-only: [`SettingsView`] says only whether one is set. The local model is changed through the
-//! assistant route ([`Settings::set_local_model`]), because changing it restarts the assistant host.
+//! one. Keys are write-only: [`SettingsView`] says only whether one is set. The assistant's models (the local model
+//! among them) are not here: `cutroom_engine::providers` keeps them, seeded from the same environment.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -36,14 +36,25 @@ pub struct Settings {
     pub fcp_path_to: Option<String>,
     /// Where finished films go; `None` means the configured `CUTROOM_FILMS_DIR`.
     pub films_dir: Option<String>,
-    /// Anthropic-style local model (vLLM) for the assistant.
-    pub local_model_url: Option<String>,
-    /// What the local model takes: `text`, `image`.
-    pub local_model_inputs: Vec<String>,
+    /// The `OpenProcessor` library (project slug) finished films are ingested into.
+    pub op_project: Option<String>,
+    /// The films folder as `OpenProcessor` sees it; without it, films are left for the library's own scan.
+    pub op_films_dir: Option<String>,
+    /// `OpenSpeakers` base URL (voices and narration).
+    pub openspeakers_url: Option<String>,
+    /// `OpenSpeakers` key.
+    pub openspeakers_key: Option<Secret>,
+    /// The audio engine's gRPC address; `None` means the transcribe host on port 8711.
+    pub audio_grpc_url: Option<String>,
+    /// A folder shared with the audio engine, as cutroom sees it.
+    pub audio_share_dir: Option<String>,
+    /// The same folder as the audio engine sees it.
+    pub audio_engine_share_dir: Option<String>,
 }
 
 /// The settings as the browser may see them: no key, only whether one is set.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+#[expect(clippy::struct_excessive_bools, reason = "one `*_key_set` flag per write-only key is the API's shape")]
 pub struct SettingsView {
     /// `OpenProcessor` base URL.
     pub openprocessor_url: Option<String>,
@@ -65,6 +76,20 @@ pub struct SettingsView {
     pub fcp_path_to: Option<String>,
     /// The films folder in effect.
     pub films_dir: String,
+    /// The `OpenProcessor` library films are ingested into.
+    pub op_project: Option<String>,
+    /// The films folder as `OpenProcessor` sees it.
+    pub op_films_dir: Option<String>,
+    /// `OpenSpeakers` base URL.
+    pub openspeakers_url: Option<String>,
+    /// Whether an `OpenSpeakers` key is saved.
+    pub openspeakers_key_set: bool,
+    /// The audio engine's gRPC address.
+    pub audio_grpc_url: Option<String>,
+    /// The folder shared with the audio engine, as cutroom sees it.
+    pub audio_share_dir: Option<String>,
+    /// The same folder as the audio engine sees it.
+    pub audio_engine_share_dir: Option<String>,
 }
 
 /// A change to the settings. A missing field is left alone; `null` or `""` clears it; a value sets it.
@@ -111,6 +136,34 @@ pub struct SettingsPatch {
     #[serde(deserialize_with = "some")]
     #[schema(value_type = Option<String>)]
     pub films_dir: Option<Option<String>>,
+    /// The `OpenProcessor` library films are ingested into (its slug).
+    #[serde(deserialize_with = "some")]
+    #[schema(value_type = Option<String>)]
+    pub op_project: Option<Option<String>>,
+    /// The films folder as `OpenProcessor` sees it (absolute).
+    #[serde(deserialize_with = "some")]
+    #[schema(value_type = Option<String>)]
+    pub op_films_dir: Option<Option<String>>,
+    /// `OpenSpeakers` base URL.
+    #[serde(deserialize_with = "some")]
+    #[schema(value_type = Option<String>)]
+    pub openspeakers_url: Option<Option<String>>,
+    /// `OpenSpeakers` key (write-only).
+    #[serde(deserialize_with = "some")]
+    #[schema(value_type = Option<String>)]
+    pub openspeakers_key: Option<Option<String>>,
+    /// The audio engine's gRPC address.
+    #[serde(deserialize_with = "some")]
+    #[schema(value_type = Option<String>)]
+    pub audio_grpc_url: Option<Option<String>>,
+    /// The folder shared with the audio engine, as cutroom sees it (absolute).
+    #[serde(deserialize_with = "some")]
+    #[schema(value_type = Option<String>)]
+    pub audio_share_dir: Option<Option<String>>,
+    /// The same folder as the audio engine sees it (absolute).
+    #[serde(deserialize_with = "some")]
+    #[schema(value_type = Option<String>)]
+    pub audio_engine_share_dir: Option<Option<String>>,
 }
 
 /// Tells "absent" (outer `None`, via `#[serde(default)]`) from "null" (`Some(None)`).
@@ -119,8 +172,6 @@ fn some<'de, D: Deserializer<'de>, T: Deserialize<'de>>(d: D) -> std::result::Re
     Option::<T>::deserialize(d).map(Some)
 }
 
-/// What a local model may say it takes (`serve.mjs`: `SCARLET_LOCAL_INPUTS`).
-pub const MODEL_INPUTS: [&str; 2] = ["text", "image"];
 /// The `OpenTranscribe` engine's default model id.
 pub const DEFAULT_TRANSCRIBE_MODEL: &str = "whisper-1";
 
@@ -136,8 +187,13 @@ impl Settings {
             hearth_key: seed.hearth_key.clone(),
             transcribe_url: seed.transcribe_url.clone(),
             transcribe_key: seed.transcribe_key.clone(),
-            local_model_url: seed.local_model_url.clone(),
-            local_model_inputs: seed.local_model_inputs.clone(),
+            op_project: seed.op_project.clone(),
+            op_films_dir: seed.op_films_dir.clone(),
+            openspeakers_url: seed.openspeakers_url.clone(),
+            openspeakers_key: seed.openspeakers_key.clone(),
+            audio_grpc_url: seed.audio_grpc_url.clone(),
+            audio_share_dir: seed.audio_share_dir.clone(),
+            audio_engine_share_dir: seed.audio_engine_share_dir.clone(),
             ..Self::default()
         }
     }
@@ -174,37 +230,6 @@ impl Settings {
         Self::load(store, config).await
     }
 
-    /// Saves the local model (`url` `None` or empty removes it) and returns the settings in effect.
-    ///
-    /// # Errors
-    /// [`Error::Invalid`] for a bad URL or an input other than `text` and `image`; [`Error::Db`].
-    pub async fn set_local_model(
-        store: &Store,
-        config: &Config,
-        url: Option<String>,
-        inputs: Option<Vec<String>>,
-    ) -> Result<Self> {
-        let mut changes = Vec::new();
-        if let Some(url) = url.map(|u| u.trim().to_owned()) {
-            if url.is_empty() {
-                changes.push(("local_model_url".to_owned(), serde_json::Value::Null));
-            } else {
-                check_url("local url", &url)?;
-                changes.push(("local_model_url".to_owned(), serde_json::Value::String(url)));
-            }
-        }
-        if let Some(inputs) = inputs {
-            if !inputs.iter().any(|i| i == "text") || inputs.iter().any(|i| !MODEL_INPUTS.contains(&i.as_str())) {
-                return Err(Error::Invalid("inputs are [\"text\"] or [\"text\", \"image\"]".into()));
-            }
-            changes.push(("local_model_inputs".to_owned(), serde_json::to_value(inputs)?));
-        }
-        if !changes.is_empty() {
-            store.write_settings(changes).await?;
-        }
-        Self::load(store, config).await
-    }
-
     /// The films folder in effect.
     #[must_use]
     pub fn films_dir(&self, config: &Config) -> PathBuf {
@@ -225,13 +250,20 @@ impl Settings {
             fcp_path_from: self.fcp_path_from.clone(),
             fcp_path_to: self.fcp_path_to.clone(),
             films_dir: self.films_dir(config).display().to_string(),
+            op_project: self.op_project.clone(),
+            op_films_dir: self.op_films_dir.clone(),
+            openspeakers_url: self.openspeakers_url.clone(),
+            openspeakers_key_set: self.openspeakers_key.is_some(),
+            audio_grpc_url: self.audio_grpc_url.clone(),
+            audio_share_dir: self.audio_share_dir.clone(),
+            audio_engine_share_dir: self.audio_engine_share_dir.clone(),
         }
     }
 }
 
 impl SettingsPatch {
     fn into_changes(self) -> Result<Vec<(String, serde_json::Value)>> {
-        let fields: [Field; 10] = [
+        let fields: [Field; 17] = [
             ("openprocessor_url", self.openprocessor_url, Some(check_url)),
             ("openprocessor_key", self.openprocessor_key, None),
             ("hearth_url", self.hearth_url, Some(check_url)),
@@ -242,6 +274,13 @@ impl SettingsPatch {
             ("fcp_path_from", self.fcp_path_from, Some(check_absolute)),
             ("fcp_path_to", self.fcp_path_to, Some(check_absolute)),
             ("films_dir", self.films_dir, Some(check_absolute)),
+            ("op_project", self.op_project, Some(check_slug)),
+            ("op_films_dir", self.op_films_dir, Some(check_absolute)),
+            ("openspeakers_url", self.openspeakers_url, Some(check_url)),
+            ("openspeakers_key", self.openspeakers_key, None),
+            ("audio_grpc_url", self.audio_grpc_url, Some(check_url)),
+            ("audio_share_dir", self.audio_share_dir, Some(check_absolute)),
+            ("audio_engine_share_dir", self.audio_engine_share_dir, Some(check_absolute)),
         ];
         let mut out = Vec::new();
         for (key, value, check) in fields {
@@ -268,8 +307,21 @@ fn check_url(key: &str, value: &str) -> Result<()> {
     }
 }
 
+fn check_slug(key: &str, value: &str) -> Result<()> {
+    let plain = value.len() <= 128 && value.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'));
+    if plain && !value.starts_with('.') {
+        Ok(())
+    } else {
+        Err(Error::Invalid(format!("{key} must be a library id (letters, digits, - _ .)")))
+    }
+}
+
 fn check_absolute(key: &str, value: &str) -> Result<()> {
-    if value.starts_with('/') && !value.split('/').any(|part| part == "..") {
+    let bytes = value.as_bytes();
+    // A Windows desktop's folders are `C:\...` (or `C:/...`).
+    let drive =
+        bytes.len() >= 3 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' && matches!(bytes[2], b'\\' | b'/');
+    if (value.starts_with('/') || drive) && !value.split(['/', '\\']).any(|part| part == "..") {
         Ok(())
     } else {
         Err(Error::Invalid(format!("{key} must be an absolute path without ..")))
@@ -307,6 +359,11 @@ mod tests {
         assert!(bad(r#"{"films_dir": "relative"}"#));
         assert!(bad(r#"{"films_dir": "/a/../b"}"#));
         assert!(!bad(r#"{"hearth_url": "https://h", "hearth_key": ""}"#));
+        assert!(bad(r#"{"op_project": "../x"}"#));
+        assert!(bad(r#"{"openspeakers_url": "speakers"}"#));
+        assert!(!bad(r#"{"op_project": "family", "op_films_dir": "/library/films", "openspeakers_key": "k"}"#));
+        assert!(!bad(r#"{"films_dir": "C:\\Users\\o\\Videos\\OpenCutRoom"}"#));
+        assert!(bad(r#"{"films_dir": "C:\\a\\..\\b"}"#));
     }
 
     #[tokio::test]
@@ -326,26 +383,5 @@ mod tests {
         assert!(!view.hearth_key_set);
         assert_eq!(view.films_dir, "/films");
         assert!(!serde_json::to_string(&view).unwrap().contains("op_x"));
-    }
-
-    #[tokio::test]
-    async fn local_model_inputs_must_include_text() {
-        let dir = tempfile::tempdir().unwrap();
-        let store = Store::open(&dir.path().join("s.sqlite")).await.unwrap();
-        let config = config();
-        let image_only = Settings::set_local_model(&store, &config, None, Some(vec!["image".into()])).await;
-        assert!(matches!(image_only, Err(Error::Invalid(_))));
-        let set = Settings::set_local_model(
-            &store,
-            &config,
-            Some("http://vllm:8000".into()),
-            Some(vec!["text".into(), "image".into()]),
-        )
-        .await
-        .unwrap();
-        assert_eq!(set.local_model_url.as_deref(), Some("http://vllm:8000"));
-        let cleared = Settings::set_local_model(&store, &config, Some(String::new()), None).await.unwrap();
-        assert_eq!(cleared.local_model_url, None);
-        assert_eq!(cleared.local_model_inputs, vec!["text", "image"]);
     }
 }

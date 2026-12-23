@@ -1,4 +1,4 @@
-// What a selection asks the server to pull, and the `/open?asset=&t=&end=` deep link.
+// What a selection asks the server to pull, the `/open?asset=&t=&end=` deep link, and the editor address it leads to.
 import type { Item, PullRequest } from './types.js';
 
 /** Seconds taken from a video when a deep link names a start but no end. */
@@ -75,4 +75,19 @@ export function projectAddress(project: string, media: string, link: OpenLink): 
   if (link.t !== null) params.set('t', String(link.t));
   if (link.end !== null) params.set('end', String(link.end));
   return `/p/${encodeURIComponent(project)}?${params}`;
+}
+
+export interface EditorLink {
+  media: string;
+  t: number;
+  end: number | null;
+}
+
+/** What `projectAddress` put in the editor's address: the file to show, where, and the span to mark. */
+export function parseEditorLink(params: Pick<URLSearchParams, 'get'>): EditorLink | null {
+  const media = params.get('media') ?? '';
+  if (!SAFE_ID.test(media)) return null;
+  const t = seconds(params.get('t')) ?? 0;
+  const end = seconds(params.get('end'));
+  return { media, t, end: end !== null && end > t ? end : null };
 }

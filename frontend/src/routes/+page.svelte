@@ -1,4 +1,4 @@
-<!-- The projects: newest first, a new one, Scarlet's sample, and delete to the engine's Trash. -->
+<!-- The projects: newest first, a new one, one from the library, Scarlet's sample, and delete to the engine's Trash. -->
 <script lang="ts">
   import { onMount } from 'svelte';
   import { goto } from '$app/navigation';
@@ -6,6 +6,7 @@
   import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
   import NewProjectDialog from '#lib/components/projects/NewProjectDialog.svelte';
   import ProjectCard from '#lib/components/projects/ProjectCard.svelte';
+  import FromAlbumDialog from '#lib/components/suite/FromAlbumDialog.svelte';
   import EmptyState from '#lib/components/ui/EmptyState.svelte';
   import ErrorState from '#lib/components/ui/ErrorState.svelte';
   import Icon from '#lib/components/ui/Icon.svelte';
@@ -19,6 +20,7 @@
   let error = $state<string | null>(null);
   let busy = $state(false);
   let naming = $state(false);
+  let fromAlbum = $state(false);
   let deleting = $state.raw<ProjectSummary | null>(null);
 
   async function load() {
@@ -63,6 +65,9 @@
   <PageHeader title="Projects" description="Your edits, newest first.">
     {#snippet actions()}
       <button type="button" class="btn" disabled={busy} onclick={sample}>Sample project</button>
+      <button type="button" class="btn" onclick={() => (fromAlbum = true)}>
+        <Icon name="library" /> From album
+      </button>
       <button type="button" class="btn btn-primary" onclick={() => (naming = true)}>
         <Icon name="plus" /> New project
       </button>
@@ -96,6 +101,14 @@
     onclose={() => (naming = false)}
   />
 {/if}
+<FromAlbumDialog
+  open={fromAlbum}
+  onclose={() => (fromAlbum = false)}
+  oncreated={(id) => {
+    fromAlbum = false;
+    void goto(`/p/${encodeURIComponent(id)}`);
+  }}
+/>
 {#if deleting}
   <ConfirmDialog
     title="Delete project"

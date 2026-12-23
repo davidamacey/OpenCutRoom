@@ -42,13 +42,16 @@ describe("createCutroomServer", () => {
   it("builds the task's server with Scarlet's tools and ours", async () => {
     engine(task());
     const names = await toolNames(await createCutroomServer(options, {}));
-    expect(names).toEqual(expect.arrayContaining(["timeline_get", "generate_video", "find_moments"]));
+    expect(names).toEqual(
+      expect.arrayContaining(["timeline_get", "generate_video", "find_moments", "pull_moments", "clean_audio"]),
+    );
   });
 
   it("gives a check that only reads evidence none of our tools", async () => {
     engine(task({ evidenceOnly: true }));
     const names = await toolNames(await createCutroomServer(options, {}));
     expect(names).not.toContain("generate_video");
+    expect(names).not.toContain("pull_moments");
   });
 
   it("refuses a task attempt that has been replaced", async () => {

@@ -73,8 +73,15 @@ CREATE TABLE suite_links (
 CREATE INDEX suite_links_project_id ON suite_links (project, id);
 ";
 
+/// The library a pulled item came from, and the lookup "where is this library item used" across projects.
+const V2: &str = "
+ALTER TABLE suite_links ADD COLUMN op_project TEXT;   -- the OpenProcessor library slug, for service 'openprocessor'
+-- suite_links::by_remote: WHERE service = ? AND remote_id = ? ORDER BY id DESC
+CREATE INDEX suite_links_remote_id ON suite_links (service, remote_id, id);
+";
+
 fn migrations() -> Migrations<'static> {
-    Migrations::new(vec![M::up(V1)])
+    Migrations::new(vec![M::up(V1), M::up(V2)])
 }
 
 /// Brings `conn`'s schema to the latest version.

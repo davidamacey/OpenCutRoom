@@ -8,6 +8,7 @@ import {
   volumeDbAt,
   type Effect,
   type MediaClip,
+  type ProposedOp,
   type Timeline,
   type TimelineOp,
   type Transition,
@@ -208,3 +209,34 @@ export function transitionOps(
     };
   });
 }
+
+/** The media clip that ends where `clipId` starts on its track: the other side of the cut into it. */
+export function clipBefore(timeline: Timeline, clipId: string): MediaClip | null {
+  const found = mediaClip(timeline, clipId);
+  if (!found) return null;
+  const start = found.clip.timelineIn;
+  return (
+    found.track.clips.find(
+      (c): c is MediaClip =>
+        c.kind === 'media' && c.id !== clipId && Math.abs(clipEnd(c) - start) < 1e-3
+    ) ?? null
+  );
+}
+
+export type SplitKind = 'leads' | 'trails';
+
+/**
+ * The step for a J cut (the incoming sound `leads` its picture) or an L cut (the outgoing sound `trails` past it) at
+ * the cut from `left` to `right`, by `seconds`; 0 puts the sound back on the cut. The engine works out the clip ops.
+ */
+export const splitJoinStep = (
+  left: string,
+  right: string,
+  kind: SplitKind,
+  seconds: number
+): ProposedOp => ({
+  op: 'splitJoin',
+  leftClipId: left,
+  rightClipId: right,
+  [kind]: clamp(seconds, { ...RANGES.splitJoin, min: 0 }),
+});

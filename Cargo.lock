@@ -332,8 +332,12 @@ name = "cutroom-server"
 version = "0.0.1"
 dependencies = [
  "axum",
+ "base64 0.23.1",
  "cutroom-core",
  "cutroom-engine",
+ "cutroom-gen",
+ "cutroom-suite",
+ "cutroom-tools",
  "futures-util",
  "getrandom 0.4.4",
  "reqwest",

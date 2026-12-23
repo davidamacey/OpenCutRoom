@@ -1,87 +1,50 @@
-//! The assistant host's settings as `cutroom` holds them, behind the thin `/api/assistant` handlers.
-//!
-//! This covers what the server lane owns: the local model saved in settings and the host's environment
-//! (`CUTROOM_API_*` for `cutroom-mcp`, `LMSTUDIO_HOST` for a local model, build plan C5). Provider setup (Claude
-//! sign-in, API keys, the `/v1/models` rewrite) belongs to `cutroom_engine::providers` (ai-providers lane), which
-//! replaces [`agent_env`]'s `LMSTUDIO_HOST` with its proxy address and adds the `claude` part of the view.
+//! The assistant host and its models: the thin `/api/assistant*` handlers call [`Providers`]; this module starts the
+//! host with the providers' environment, restarts it when they change, and runs the modalities proxy in front of a
+//! local model.
 
-use cutroom_core::Settings;
-use cutroom_engine::AgentStatus;
-use serde::{Deserialize, Serialize};
+use std::time::Duration;
 
-use crate::error::ApiResult;
+use cutroom_engine::AgentHandle;
+use cutroom_engine::providers::ProviderError;
+use tokio_util::sync::CancellationToken;
+
+use crate::error::ApiError;
 use crate::state::AppState;
 
-/// The local model as the page sees it.
-#[derive(Clone, Debug, Serialize, Deserialize, utoipa::ToSchema)]
-pub struct LocalModelView {
-    /// Anthropic-style base URL (for example vLLM), or none.
-    pub url: Option<String>,
-    /// `["text"]` or `["text", "image"]`.
-    pub inputs: Vec<String>,
-}
-
-/// `GET /api/assistant`.
-#[derive(Debug, Serialize, utoipa::ToSchema)]
-pub struct AssistantView {
-    /// The local model.
-    pub local: LocalModelView,
-    /// The assistant host.
-    pub host: AgentStatus,
-}
-
-/// `PATCH /api/assistant` body.
-#[derive(Debug, Deserialize, utoipa::ToSchema)]
-#[serde(deny_unknown_fields)]
-pub struct AssistantPatch {
-    /// The local model; a missing field is kept, an empty `url` removes it.
-    pub local: Option<LocalModelPatch>,
-}
-
-/// A change to the local model.
-#[derive(Debug, Deserialize, utoipa::ToSchema)]
-#[serde(deny_unknown_fields)]
-pub struct LocalModelPatch {
-    /// New URL; `""` removes the local model, a missing field keeps it.
-    pub url: Option<String>,
-    /// New inputs.
-    pub inputs: Option<Vec<String>>,
-}
-
-fn local_view(settings: &Settings) -> LocalModelView {
-    LocalModelView { url: settings.local_model_url.clone(), inputs: settings.local_model_inputs.clone() }
-}
-
-/// The assistant host's extra environment for these settings.
-#[must_use]
-pub fn agent_env(state: &AppState, settings: &Settings) -> Vec<(String, String)> {
-    let mut env = vec![
-        ("CUTROOM_API_URL".to_owned(), state.api_url.clone()),
-        ("CUTROOM_API_TOKEN".to_owned(), state.api_token.expose().to_owned()),
-    ];
-    if let Some(url) = &settings.local_model_url {
-        env.push(("LMSTUDIO_HOST".to_owned(), url.clone()));
+impl From<ProviderError> for ApiError {
+    fn from(error: ProviderError) -> Self {
+        if let ProviderError::Io { .. } = &error {
+            tracing::error!(%error, "assistant settings");
+        }
+        let status =
+            axum::http::StatusCode::from_u16(error.status()).unwrap_or(axum::http::StatusCode::INTERNAL_SERVER_ERROR);
+        Self::new(status, error.code(), error.public_message())
     }
+}
+
+/// The assistant host's whole extra environment: the providers' (keys, Claude's config folder) and the pair
+/// `cutroom-mcp` reaches `/api` with. Never log it.
+#[must_use]
+pub fn agent_env(state: &AppState) -> Vec<(String, String)> {
+    let mut env = state.providers.host_env();
+    env.push(("CUTROOM_API_URL".to_owned(), state.api_url.clone()));
+    env.push(("CUTROOM_API_TOKEN".to_owned(), state.api_token.expose().to_owned()));
     env
 }
 
-/// The view now.
-///
-/// # Errors
-/// When the settings cannot be read.
-pub async fn view(state: &AppState) -> ApiResult<AssistantView> {
-    let settings = Settings::load(&state.store, &state.config).await?;
-    Ok(AssistantView { local: local_view(&settings), host: state.agent.status() })
-}
-
-/// Saves a change and restarts the host when its environment changed.
-///
-/// # Errors
-/// [`cutroom_core::Error::Invalid`] for a bad URL or inputs.
-pub async fn update(state: &AppState, patch: AssistantPatch) -> ApiResult<AssistantView> {
-    if let Some(local) = patch.local {
-        let settings = Settings::set_local_model(&state.store, &state.config, local.url, local.inputs).await?;
-        state.agent.set_env(agent_env(state, &settings));
+/// Restarts the assistant host with the new environment each time the providers change (a save, a sign-in, a
+/// sign-out). Ends with `shutdown`.
+pub async fn follow_providers(state: AppState, agent: AgentHandle, shutdown: CancellationToken) {
+    let mut changes = state.providers.subscribe();
+    loop {
+        tokio::select! {
+            next = changes.changed() => if next.is_err() { return },
+            () = shutdown.cancelled() => return,
+        }
+        // Let a burst of saves settle into one restart.
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        changes.borrow_and_update();
+        agent.set_env(agent_env(&state));
+        agent.restart();
     }
-    view(state).await
 }

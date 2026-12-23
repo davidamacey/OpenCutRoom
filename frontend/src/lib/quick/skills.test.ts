@@ -31,12 +31,20 @@ const stock = readSkills('engine/.scarlet/skills');
 const library = [...stock, ...readSkills('skills')];
 const category = (skill: Skill) => /^category: (.+)$/m.exec(skill.content)?.[1];
 
-// The names cutroom-mcp registers, read from its source.
-const cutroomTools = [
-  ...readFileSync(`${root}cutroom-mcp/src/tools.ts`, 'utf8').matchAll(
-    /registerTool\(\s*"([a-z_]+)"/g
-  ),
-].map((match) => match[1]);
+// The names cutroom-mcp registers, read from its source files.
+const cutroomTools = readdirSync(`${root}cutroom-mcp/src`)
+  .filter((file) => file.endsWith('.ts') && !file.endsWith('.test.ts'))
+  .flatMap((file) => [
+    ...readFileSync(`${root}cutroom-mcp/src/${file}`, 'utf8').matchAll(
+      /registerTool\(\s*(?:"([a-z_]+)"|[A-Z_]+_NAME)/g
+    ),
+  ])
+  .map((match) => match[1] ?? '');
+const named = (file: string, constant: string) =>
+  new RegExp(`${constant} = "([a-z_]+)"`).exec(
+    readFileSync(`${root}cutroom-mcp/src/${file}`, 'utf8')
+  )?.[1] ?? '';
+cutroomTools.push(named('libraryPullTools.ts', 'LIBRARY_PULL_TOOL_NAME'));
 const tools = new Set<string>([...SCARLET_TOOL_NAMES, ...cutroomTools]);
 
 describe('quick-action skills', () => {

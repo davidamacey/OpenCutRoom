@@ -40,14 +40,54 @@ async function failure(response: Response): Promise<ApiError> {
   );
 }
 
-/** GET a JSON body from cutroom's `/api`. */
-export async function apiGet<T>(path: string): Promise<T> {
-  const response = await sessionFetch(`${API_BASE}${path}`, {
-    signal: AbortSignal.timeout(API_TIMEOUT_MS),
-  });
-  if (!response.ok) throw await failure(response);
-  return (await response.json()) as T;
+export type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+
+export interface RequestOptions {
+  /** Defaults to 30 seconds. */
+  timeoutMs?: number;
+  /** The caller's own signal (a closed dialog), on top of the timeout. */
+  signal?: AbortSignal;
 }
+
+/**
+ * The one request to cutroom's `/api`: a JSON body out, a JSON body back (or nothing on 204), and cutroom's error
+ * body as an `ApiError`. A lost connection is an `ApiError` with status 0.
+ */
+export async function apiRequest<T>(
+  method: Method,
+  path: string,
+  body?: unknown,
+  { timeoutMs = API_TIMEOUT_MS, signal }: RequestOptions = {}
+): Promise<T> {
+  const timeout = AbortSignal.timeout(timeoutMs);
+  let response: Response;
+  try {
+    response = await sessionFetch(`${API_BASE}${path}`, {
+      method,
+      headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
+    });
+  } catch (e) {
+    if (signal?.aborted) throw e;
+    throw new ApiError(0, 'unreachable', 'The server did not answer.');
+  }
+  if (!response.ok) throw await failure(response);
+  if (response.status === 204) return undefined as T;
+  const text = await response.text();
+  return (text ? JSON.parse(text) : undefined) as T;
+}
+
+/** GET a JSON body from cutroom's `/api`. */
+export const apiGet = <T>(path: string, options?: RequestOptions) =>
+  apiRequest<T>('GET', path, undefined, options);
+
+/** POST to cutroom's `/api`, with a JSON body when there is one. */
+export const apiPost = <T>(path: string, body?: unknown, options?: RequestOptions) =>
+  apiRequest<T>('POST', path, body, options);
+
+/** A failure as a sentence for the page. */
+export const errorMessage = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /** Start a session. A wrong password is an `ApiError` with status 401, not a redirect. */
 export async function login(password: string): Promise<void> {

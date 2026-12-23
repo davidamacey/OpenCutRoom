@@ -10,6 +10,7 @@ mod handoff;
 mod http;
 mod names;
 mod pathmap;
+mod scarlet;
 
 pub use engine::{CutInfo, CutSource, ExportEngine, HandoffBundle, HandoffFile, Render, RenderSpec, RenderState};
 pub use film::{FilmInputs, FilmLibrary, FilmResult, IngestState, Quality, run_film};
@@ -18,6 +19,8 @@ pub use http::{ExportRequest, ExportsState, router};
 pub use pathmap::PathMap;
 
 use std::path::{Component, Path, PathBuf};
+
+use cutroom_core::paths::resolved;
 use std::time::Duration;
 
 /// How often a running step looks for a cancel request.
@@ -63,16 +66,42 @@ impl ExportError {
     }
 }
 
-/// Refuses an output folder that is not a full path or is among the originals. `what` names it.
-fn check_output_dir(dir: &Path, media_roots: &[PathBuf], what: &str) -> Result<(), ExportError> {
+/// Where an output folder must not be.
+struct Keep<'a> {
+    /// The read-only media folders.
+    media_roots: &'a [PathBuf],
+    /// The one folder allowed inside a media folder (but never a media folder itself).
+    exempt: Option<&'a Path>,
+    /// Another folder it must stay out of, with its name for the message.
+    outside: Option<(&'a Path, &'a str)>,
+}
+
+/// Refuses an output folder that is not a full path, is among the originals, or is inside `keep.outside`. Links are
+/// resolved on both sides first. `what` names the folder.
+async fn check_output_dir(dir: &Path, keep: Keep<'_>, what: &str) -> Result<(), ExportError> {
     // `..` would get past the comparison with the media folders.
     if !dir.is_absolute() || dir.components().any(|c| c == Component::ParentDir) {
         return Err(ExportError::NotConfigured(format!("set the {what} folder to a full path first")));
     }
-    if media_roots.iter().any(|root| dir.starts_with(root)) {
-        return Err(ExportError::NotConfigured(format!(
-            "the {what} folder is inside a media folder; exports never go among the originals"
-        )));
+    let real = resolved(dir).await;
+    let exempt = match keep.exempt {
+        Some(exempt) => Some(resolved(exempt).await),
+        None => None,
+    };
+    for root in keep.media_roots {
+        let root = resolved(root).await;
+        let inside = real.starts_with(&root);
+        let allowed = real != root && exempt.as_ref().is_some_and(|e| *e == real);
+        if inside && !allowed {
+            return Err(ExportError::NotConfigured(format!(
+                "the {what} folder is inside a media folder; exports never go among the originals"
+            )));
+        }
+    }
+    if let Some((other, name)) = keep.outside
+        && real.starts_with(resolved(other).await)
+    {
+        return Err(ExportError::NotConfigured(format!("the {what} folder must not be inside the {name} folder")));
     }
     Ok(())
 }

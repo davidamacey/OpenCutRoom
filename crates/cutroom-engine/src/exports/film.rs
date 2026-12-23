@@ -9,7 +9,7 @@ use tokio::fs;
 
 use super::engine::{CutInfo, ExportEngine, ExportOptions, Render, RenderSpec, RenderState};
 use super::names::{dated_stem, reserve_film, today};
-use super::{ExportError, JobControl, cancellable, check_output_dir};
+use super::{ExportError, JobControl, Keep, cancellable, check_output_dir};
 
 /// Longest a render may take.
 const RENDER_TIMEOUT: Duration = Duration::from_secs(6 * 60 * 60);
@@ -67,6 +67,9 @@ pub struct FilmInputs {
     pub films_dir: PathBuf,
     /// The read-only media folders, which the films folder must not be inside.
     pub media_roots: Vec<PathBuf>,
+    /// The films folder the operator configured (`CUTROOM_FILMS_DIR`). It alone may sit inside a media folder, as the
+    /// desktop default `~/Videos/OpenCutRoom` does; a folder picked in the settings may not.
+    pub configured_films_dir: Option<PathBuf>,
 }
 
 /// The library a finished film is sent to.
@@ -137,8 +140,9 @@ struct SidecarRender<'a> {
     quality: Quality,
 }
 
-fn check(inputs: &FilmInputs) -> Result<(), ExportError> {
-    check_output_dir(&inputs.films_dir, &inputs.media_roots, "films")?;
+async fn check(inputs: &FilmInputs) -> Result<(), ExportError> {
+    let keep = Keep { media_roots: &inputs.media_roots, exempt: inputs.configured_films_dir.as_deref(), outside: None };
+    check_output_dir(&inputs.films_dir, keep, "films").await?;
     let id = &inputs.job_id;
     if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
         return Err(ExportError::Invalid("the job id is not a UUID".into()));
@@ -259,7 +263,7 @@ pub async fn run_film<E: ExportEngine, L: FilmLibrary>(
     inputs: &FilmInputs,
     control: &dyn JobControl,
 ) -> Result<FilmResult, ExportError> {
-    check(inputs)?;
+    check(inputs).await?;
     let cut = engine.cut(&inputs.project_id, &inputs.version).await?;
     fs::create_dir_all(&inputs.films_dir).await.map_err(ExportError::io("create the films folder"))?;
     // Not an .mp4 name, so a library scan never takes a half-written film.
@@ -308,6 +312,7 @@ mod tests {
             job_id: "0f6c9a52-7d0e-4f0a-9a57-1f2f6e4b8c11".into(),
             films_dir: dir.join("films"),
             media_roots: vec![dir.join("media")],
+            configured_films_dir: None,
         }
     }
 
@@ -438,6 +443,44 @@ mod tests {
         bad.films_dir = dir.path().join("films/../media/films");
         let error =
             run_film(&engine, &FakeLibrary::new(Ok(None)), &bad, &Control::default()).await.expect_err("refused");
+        assert!(matches!(error, ExportError::NotConfigured(_)));
+    }
+
+    #[tokio::test]
+    async fn the_configured_films_folder_may_sit_in_a_media_folder_but_no_other_may() {
+        // The desktop default: ~/Videos/OpenCutRoom, with ~/Videos a media folder.
+        let dir = Scratch::new("film-configured");
+        let engine = FakeEngine::new();
+        let mut desktop = inputs(dir.path(), false);
+        desktop.films_dir = dir.path().join("media/OpenCutRoom");
+        desktop.configured_films_dir = Some(desktop.films_dir.clone());
+        run_film(&engine, &FakeLibrary::new(Ok(None)), &desktop, &Control::default()).await.expect("exported");
+
+        let mut other = desktop.clone();
+        other.films_dir = dir.path().join("media/Holiday");
+        let error =
+            run_film(&engine, &FakeLibrary::new(Ok(None)), &other, &Control::default()).await.expect_err("refused");
+        assert!(matches!(error, ExportError::NotConfigured(_)));
+
+        let mut root = desktop.clone();
+        root.films_dir = dir.path().join("media");
+        root.configured_films_dir = Some(root.films_dir.clone());
+        let error =
+            run_film(&engine, &FakeLibrary::new(Ok(None)), &root, &Control::default()).await.expect_err("refused");
+        assert!(matches!(error, ExportError::NotConfigured(_)), "a media folder itself is never the films folder");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_link_into_a_media_folder_is_seen_through() {
+        let dir = Scratch::new("film-link");
+        std::fs::create_dir_all(dir.path().join("media/inside")).expect("media");
+        std::os::unix::fs::symlink(dir.path().join("media/inside"), dir.path().join("linked")).expect("link");
+        let mut bad = inputs(dir.path(), false);
+        bad.films_dir = dir.path().join("linked/films");
+        let error = run_film(&FakeEngine::new(), &FakeLibrary::new(Ok(None)), &bad, &Control::default())
+            .await
+            .expect_err("refused");
         assert!(matches!(error, ExportError::NotConfigured(_)));
     }
 }

@@ -5,6 +5,7 @@
 <script lang="ts">
   import { SOUND_EFFECTS, type Effect } from '@scarlet/timeline';
   import { defaults, findEffect, paramValue, type EffectDef } from '#lib/inspector/effects.js';
+  import ColorField from './ColorField.svelte';
   import NumberField from './NumberField.svelte';
   import Toggle from './Toggle.svelte';
 
@@ -47,6 +48,16 @@
     <Toggle label={def.label} checked={!!effect} onchange={(on) => switched(def, on)} />
     {#if effect}
       <div class="flex flex-col gap-2 pl-6">
+        {#each def.colors ?? [] as color (color.key)}
+          <ColorField
+            label={color.label}
+            value={typeof effect.params[color.key] === 'string'
+              ? String(effect.params[color.key])
+              : undefined}
+            fallback={color.fallback.toLowerCase()}
+            onchange={(v) => onset(def.type, { [color.key]: v })}
+          />
+        {/each}
         {#each def.params as param (param.key)}
           <NumberField
             label={param.label}
@@ -55,6 +66,7 @@
             onchange={(v) => onset(def.type, { [param.key]: v })}
           />
         {/each}
+        {#if def.note}<p class="text-meta text-fg-3">{def.note}</p>{/if}
       </div>
     {/if}
   </div>

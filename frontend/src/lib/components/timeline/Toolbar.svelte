@@ -1,7 +1,8 @@
-<!-- Tools, edit commands, zoom and captions in and out. -->
+<!-- Tools, edit commands, zoom, captions in and out, and narration at the playhead. -->
 <script lang="ts">
   import Icon from '#lib/components/ui/Icon.svelte';
   import Segmented from '#lib/components/ui/Segmented.svelte';
+  import NarrationDialog from '#lib/components/voice/NarrationDialog.svelte';
   import type { TimelineController } from '#lib/timeline/controller.svelte.js';
   import type { Tool } from '#lib/timeline/drag.js';
 
@@ -17,6 +18,7 @@
   const selection = $derived(controller.session.selectedClipIds.length > 0);
   const range = $derived(controller.session.range);
   const busy = $derived(controller.busy);
+  let narrating = $state(false);
 </script>
 
 <div
@@ -159,4 +161,10 @@
     <Icon name="zoom-in" />
   </button>
   <button type="button" class="btn-sm" onclick={() => controller.fit()}>Fit</button>
+  <button type="button" class="btn-sm" onclick={() => (narrating = true)}>
+    <Icon name="mic" /> Narration
+  </button>
 </div>
+{#if narrating}
+  <NarrationDialog onclose={() => (narrating = false)} />
+{/if}
