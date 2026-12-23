@@ -6,7 +6,17 @@ import globals from 'globals';
 import ts from 'typescript-eslint';
 
 export default ts.config(
-  { ignores: ['build/', '.svelte-kit/', 'e2e/.artifacts/', 'src/lib/api/types.ts'] },
+  {
+    ignores: [
+      'build/',
+      '.svelte-kit/',
+      'e2e/.artifacts/',
+      'src/lib/api/types.ts',
+      // Verbatim copies from Scarlet (engine/check_copies.sh diffs them).
+      'src/lib/scarlet/',
+      'src/lib/transcript/transcriptMap.ts',
+    ],
+  },
   js.configs.recommended,
   ...ts.configs.recommended,
   ...svelte.configs.recommended,
