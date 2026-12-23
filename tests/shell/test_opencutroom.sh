@@ -10,7 +10,7 @@ export DOCKER_LOG="$tmp/docker.log"
 fake_docker "$tmp/bin"
 project="$tmp/project"
 project_copy "$project"
-unset COMPOSE_FILE COMPOSE_PROJECT_NAME CUTROOM_DATA_DIR CUTROOM_BIND_ADDR DOCKER_PS DOCKER_RUN_OUT DOCKER_RUN_IN \
+unset COMPOSE_FILE COMPOSE_PROJECT_NAME CUTROOM_DATA_DIR CUTROOM_BIND_ADDR CUTROOM_PORT DOCKER_PS DOCKER_RUN_OUT DOCKER_RUN_IN \
     DOCKER_RUN_FAIL
 
 # run [VAR=VALUE...] -- ARGS...: sets $status, $output and $calls (the docker calls, one a line).
@@ -41,6 +41,19 @@ version="$(< "$project/VERSION")"
 run -- start
 check "start waits for health" "compose up -d --wait --wait-timeout 300" "$calls"
 check_contains "and says where to open it" "http://127.0.0.1:5673" "$output"
+echo "CUTROOM_PORT=6001" >> "$project/.env"
+run -- start
+check_contains "CUTROOM_PORT of .env is the port named" "http://127.0.0.1:6001" "$output"
+run CUTROOM_PORT=6002 -- start
+check_contains "the shell's CUTROOM_PORT wins, as in Compose" "http://127.0.0.1:6002" "$output"
+echo "CUTROOM_BIND_ADDR=0.0.0.0" >> "$project/.env"
+run -- restart
+check_contains "and with another address" "port 6001 on 0.0.0.0" "$output"
+sed -i '/^CUTROOM_PORT=\|^CUTROOM_BIND_ADDR=/d' "$project/.env"
+# The host side follows CUTROOM_PORT; the port inside the container never changes.
+check "docker-compose.yml publishes CUTROOM_PORT, 5673 unless set" \
+    '    ports: ["${CUTROOM_BIND_ADDR:-127.0.0.1}:${CUTROOM_PORT:-5673}:5673"]' \
+    "$(grep '^    ports:' "$ROOT/docker-compose.yml")"
 run -- start --build
 check "start --build builds" "compose up -d --wait --wait-timeout 300 --build" "$calls"
 run -- start --bogus

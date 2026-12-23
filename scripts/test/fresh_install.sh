@@ -91,6 +91,8 @@ install_instance() {
     local dir="$1" settings=(
         PATH="$2" OPENCUTROOM_DIR="$1" COMPOSE_PROJECT_NAME="$COMPOSE_PROJECT_NAME"
         CUTROOM_DATA_DIR="$1/data" CUTROOM_MEDIA_DIR="$1/media" CUTROOM_GPUS="$GPUS"
+        # The live instance may hold 5673.
+        CUTROOM_PORT="$PORT"
         # No such network, so the test never joins the live suite's.
         CUTROOM_SUITE_NETWORK=opencutroom-fresh-none
     )
@@ -164,9 +166,6 @@ run_mode() {
         [[ "$files" != *:docker-compose.gpu.yml:* ]] || fail "the GPU overlay was added without a GPU"
     fi
 
-    # The compose files publish 5673, which the live instance may hold: this instance gets its own port.
-    printf 'services:\n  app:\n    ports: !override ["127.0.0.1:%s:5673"]\n' "$PORT" > docker-compose.fresh.yml
-    set_env_value COMPOSE_FILE "$(get_env_value COMPOSE_FILE):docker-compose.fresh.yml"
     # A local image with the release's tag would otherwise stand in for the published one.
     [[ -z "$PUBLISHED" ]] || docker compose pull --policy always
 

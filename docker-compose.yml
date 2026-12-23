@@ -8,7 +8,7 @@ services:
     image: davidamacey/opencutroom:${VERSION:-dev}
     container_name: ${COMPOSE_PROJECT_NAME:-opencutroom}-app
     restart: unless-stopped
-    ports: ["${CUTROOM_BIND_ADDR:-127.0.0.1}:5673:5673"]
+    ports: ["${CUTROOM_BIND_ADDR:-127.0.0.1}:${CUTROOM_PORT:-5673}:5673"]
     environment:
       # Not required by Compose, so CUTROOM_PASSWORD_FILE can stand in: cutroom refuses to start without either.
       CUTROOM_PASSWORD: ${CUTROOM_PASSWORD:-}

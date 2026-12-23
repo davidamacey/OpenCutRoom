@@ -18,6 +18,7 @@ All notable changes to this project are documented here. The format follows
   shows them with the version and a link to the source, the sign-in page links the source, and `/licenses/` serves
   them as text. NOTICE now says Scarlet is patched, drops LTX-Desktop as a code source (ideas only) and lists the
   programs shipped beside OpenCutRoom, with a written offer of the FFmpeg source for the macOS and Windows packages.
+- `CUTROOM_PORT` sets the host port (5673 unless set), so a second instance can share an address with the first.
 - Project scaffold: Rust workspace (`crates/`), Svelte frontend from the Cropwright kit, `cutroom-mcp`, the Scarlet
   engine pin and build script (`engine/`).
 - Editor (wave A): runes timeline on Scarlet's operations with trims, snapping, waveforms and engine undo; chat with

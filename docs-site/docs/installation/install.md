@@ -51,7 +51,7 @@ Leave `--build` out to use the published image of the checkout's `VERSION` (from
 
 Running it again keeps `.env` and only fills what is missing. It also names any setting in `.env` that `.env.example` does not, which nothing reads any more. The [compose files](../configuration/compose-files.md) page says what each mode and overlay does.
 
-`./opencutroom.sh start` returns when the app is healthy. Open `http://127.0.0.1:5673` and sign in with `CUTROOM_PASSWORD`.
+`./opencutroom.sh start` returns when the app is healthy. Open `http://127.0.0.1:5673` (`CUTROOM_PORT` changes the port) and sign in with `CUTROOM_PASSWORD`.
 
 ## By hand
 
