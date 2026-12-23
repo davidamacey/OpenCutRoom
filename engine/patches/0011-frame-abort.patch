@@ -1,0 +1,169 @@
+Scarlet fixes from lane frame-abort (branch ocr/frame-abort), merged into opencutroom/fixes at 82119cd2b.
+Commits:
+  bff6c98a7 fix(server): answer 404 for work stopped when its project is deleted (frame-abort)
+---
+diff --git a/apps/server/src/app.ts b/apps/server/src/app.ts
+index 9eb6ad5c3..dca28c33e 100644
+--- a/apps/server/src/app.ts
++++ b/apps/server/src/app.ts
+@@ -16,6 +16,7 @@ import { startFileLog } from "./files.js";
+ import { logStateChanges } from "./eventLog.js";
+ import { deviceRoutes } from "./routes/devices.js";
+ import { authRoutes } from "./routes/auth.js";
++import { goneSinceAsked } from "./routes/util.js";
+ import { changeRoutes } from "./routes/changes.js";
+ import { hostRoutes } from "./routes/hosts.js";
+ import { inspectionRoutes } from "./routes/inspection.js";
+@@ -305,6 +306,9 @@ export function createApp(options: ServerOptions): ScarletApp {
+     // fault: no stack in the log, and the same answer the routes that check for it give.
+     const cancelled = err.name === "AbortError" || (err as NodeJS.ErrnoException).code === "ECONNRESET" || err.message === "aborted";
+     if (cancelled && (c.req.raw.signal?.aborted || ctx.shutdown.aborted)) return new Response(null, { status: ctx.shutdown.aborted ? 503 : 499 });
++    // Work stopped because its project went to the trash is no fault either.
++    const gone = cancelled ? goneSinceAsked(ctx, c.req.path) : undefined;
++    if (gone) return c.json({ error: { code: gone.code, message: gone.message } }, gone.status as ContentfulStatusCode);
+     if (isOutOfDiskError(err)) {
+       const diskErr = outOfDiskError();
+       ctx.log(`[error] ${c.req.method} ${c.req.path}: out of disk space (${clip(err.message, 200)})`);
+diff --git a/apps/server/src/context.ts b/apps/server/src/context.ts
+index d82ef23dc..c86e3a399 100644
+--- a/apps/server/src/context.ts
++++ b/apps/server/src/context.ts
+@@ -356,7 +356,7 @@ export function createContext(options: ServerOptions): Omit<Ctx, "renders"> {
+     pending,
+     shutdown: shutdown.signal,
+     projectSignal(id) {
+-      if (!repos.projects.header(id)) return AbortSignal.abort(new Error("Project is in Trash."));
++      if (!repos.projects.header(id)) return AbortSignal.abort(new DOMException("Project is in Trash.", "AbortError"));
+       return workerSignal(projectWorkScopes, id);
+     },
+     mediaSignal(id) {
+diff --git a/apps/server/src/routes/media.test.ts b/apps/server/src/routes/media.test.ts
+index 8aebe9e1e..059f93606 100644
+--- a/apps/server/src/routes/media.test.ts
++++ b/apps/server/src/routes/media.test.ts
+@@ -600,6 +600,52 @@ it.each(["a source's frame", "the video's frame", "a piece of a source's video"]
+   } finally { free(); make(); await Promise.all(busy); }
+ });
+ 
++it.each(["waiting its turn", "being decoded", "being looked up", "of a source's preview piece"] as const)(
++  "answers 404, not an engine error, when the project goes to the trash with a frame %s", async stage => {
++    const { ctx } = workspace;
++    await settle(); // The first Mac memory reading opens the lane.
++    const lines: string[] = [];
++    ctx.log = line => lines.push(line);
++    ctx.paths.ensureProject(project.id);
++    writeFileSync(join(ctx.paths.media(project.id), "clip.mp4"), "stands for a recording");
++    ctx.repos.projects.putMedia(project.id, { id: "clip", name: "Clip", path: "clip.mp4", kind: "video", duration: 60, fps: 25, width: 160, height: 90, hasAudio: false, color: { read: 2 } }, "ready");
++    const trash = () => api("DELETE", `/projects/${project.id}`);
++    // A decoder that runs until the request's work is stopped, as FFmpeg does.
++    const running = vi.fn();
++    const untilStopped = (signal: AbortSignal) => new Promise<never>((_, reject) => {
++      running();
++      signal.addEventListener("abort", () => reject(Object.assign(new Error("aborted"), { name: "AbortError" })), { once: true });
++    });
++    vi.spyOn(ctx.render, "extractFrame").mockImplementation((_file, _t, opts) => untilStopped(opts!.signal!));
++    vi.spyOn(ctx.render, "makeProxy").mockImplementation((_file, _out, opts) => untilStopped(opts!.signal!));
++    const frame = `/projects/${project.id}/media/clip/frame?t=1&w=160&priority=interactive`;
++    let free!: () => void;
++    const taken = new Promise<void>(resolve => { free = resolve; }), lane = pictureLane(ctx);
++    const busy = stage === "waiting its turn"
++      ? Array.from({ length: lane.slots + lane.reserved }, () => lane.run(() => taken, { priority: "monitor" })) : [];
++    try {
++      let answer: Response;
++      if (stage === "being looked up") {
++        // The project goes between finding the recording and starting on its picture.
++        const signalOf = ctx.projectSignal.bind(ctx);
++        vi.spyOn(ctx, "projectSignal").mockImplementationOnce(id => {
++          ctx.repos.projects.softDelete(id);
++          ctx.stopMedia(id, true);
++          return signalOf(id);
++        });
++        answer = await api("GET", "/media/clip/frame?t=1&w=160");
++      } else {
++        const asked = api("GET", stage === "of a source's preview piece" ? "/media/clip/preview/0" : frame);
++        await vi.waitFor(() => stage === "waiting its turn" ? expect(lane.queued).toBe(1) : expect(running).toHaveBeenCalled());
++        expect((await trash()).status).toBe(200);
++        answer = await asked;
++      }
++      expect([answer.status, await answer.json()]).toEqual([404, { error: { code: "not_found",
++        message: stage === "waiting its turn" || stage === "being decoded" ? `project ${project.id} not found` : "media clip not found" } }]);
++      expect(lines.filter(line => line.startsWith("[error]"))).toEqual([]);
++    } finally { free(); await Promise.all(busy); }
++  });
++
+ it("shows a still's picture at any time in its clip, whatever its file is called", async () => {
+   // A JPEG saved as .jfif is imported under that name: it is a still by what it holds, not by how it is spelled.
+   const source = join(directory, "Chart.jfif");
+diff --git a/apps/server/src/routes/renders.test.ts b/apps/server/src/routes/renders.test.ts
+index a193ee08b..e2a755578 100644
+--- a/apps/server/src/routes/renders.test.ts
++++ b/apps/server/src/routes/renders.test.ts
+@@ -349,6 +349,19 @@ function cutPlayback(start: number, end: number, savedVersion = version, urgent?
+   });
+ }
+ 
++it("answers 404, not that its caller left, for a cut's movie whose project goes to the trash while it is made", async () => {
++  const { ctx, app } = workspace;
++  const lookup = Promise.withResolvers<undefined>();
++  const levels = vi.spyOn(ctx.renders, "playbackLevels").mockReturnValue(lookup.promise);
++  const movie = cutPlayback(1, 3);
++  await vi.waitFor(() => expect(levels).toHaveBeenCalled());
++  const trashed = await app.request(`/api/projects/${project.id}`, { method: "DELETE", headers: { Authorization: `Bearer ${accessToken(ctx)}` } });
++  expect(trashed.status).toBe(200);
++  const answer = await movie;
++  lookup.resolve(undefined);
++  expect([answer.status, await answer.json()]).toEqual([404, { error: { code: "not_found", message: `project ${project.id} not found` } }]);
++});
++
+ it("skips speculative playback during low memory and releases a warming request if pressure returns", async () => {
+   const { ctx } = workspace;
+   const low = { concurrency: 2, burst: 0, lowMemory: true };
+diff --git a/apps/server/src/routes/renders.ts b/apps/server/src/routes/renders.ts
+index 1124b2a6c..055651a75 100644
+--- a/apps/server/src/routes/renders.ts
++++ b/apps/server/src/routes/renders.ts
+@@ -345,6 +345,8 @@ export function renderRoutes(ctx: Ctx) {
+         c.header("X-Scarlet-Playback-Deferred", "1");
+         throw conflict("playback_unavailable", "This preview can be prepared when more memory or disk space is available.");
+       }
++      // Trashing the project stops this too, with the caller still waiting.
++      if (!ctx.shutdown.aborted && !c.req.raw.signal.aborted) requireProjectHeader(ctx, project.id);
+       return new Response(null, { status: ctx.shutdown.aborted ? 503 : 499 });
+     }
+     return c.json({ renderId: render.id, temporaryLevels: render.temporaryLevels, ...(render.range ?? { start: 0, end: duration, full: true }) });
+diff --git a/apps/server/src/routes/util.ts b/apps/server/src/routes/util.ts
+index dadba07f1..034b213a2 100644
+--- a/apps/server/src/routes/util.ts
++++ b/apps/server/src/routes/util.ts
+@@ -79,6 +79,22 @@ export function requireProjectHeader(ctx: Ctx, projectId: string): Omit<Project,
+   return project;
+ }
+ 
++/**
++ * The 404 for a request whose project went to the trash while it was being answered: what the same request gets from
++ * now on. Undefined while the project or recording its path names is still there.
++ */
++export function goneSinceAsked(ctx: Ctx, path: string): HttpError | undefined {
++  const [, kind, id] = /^\/api\/(projects|media)\/([^/]+)\//.exec(path) ?? [];
++  if (!id) return;
++  try {
++    if (kind === "media") requireMedia(ctx, id);
++    else requireProjectHeader(ctx, id);
++  } catch (error) {
++    if (error instanceof HttpError) return error;
++    throw error;
++  }
++}
++
+ /** Load a row by id (and optional project ownership), throwing 404 with `<label> <id>` when missing. */
+ export function requireScoped<T extends object>(
+   repo: { get(id: string): T | null | undefined },
+diff --git a/changelog/2026-12-23-delete-project-while-loading-pictures.md b/changelog/2026-12-23-delete-project-while-loading-pictures.md
+new file mode 100644
+index 000000000..27f5f0978
+--- /dev/null
++++ b/changelog/2026-12-23-delete-project-while-loading-pictures.md
+@@ -0,0 +1,3 @@
++## December 23, 2026
++
++- Deleting a project while Scarlet is still making its pictures no longer shows an internal error.
