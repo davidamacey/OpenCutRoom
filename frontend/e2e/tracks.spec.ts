@@ -74,10 +74,10 @@ test('detaches the sound to its own track, unlinks it and links it again', async
   await expect.poll(links).toEqual([false, false]);
   await saved(page);
 
-  // Both are still selected from before: start over, then pick them one by one.
+  // Unlinked but still in sync: with Linked on, a click on the picture takes its sound with it.
   await page.keyboard.press('Escape');
   await clipBlock(page, await cut.clip('V1')).click();
-  await clipBlock(page, await cut.clip('A1')).click({ modifiers: ['Shift'] });
+  await expect(clipBlock(page, await cut.clip('A1'))).toHaveAttribute('aria-pressed', 'true');
   await page.keyboard.press('Control+l');
   await expect.poll(links).toEqual([true, true]);
 });
@@ -100,7 +100,7 @@ test('adds, renames and removes a marker', async ({ page, cut }) => {
   await expect.poll(markers).toEqual([[2, 'chapter', 'Intro']]);
   await page.keyboard.press('Escape');
   await expect(
-    panel(page, 'Timeline').getByRole('button', { name: /^chapter marker at .*Intro/ })
+    panel(page, 'Timeline').getByRole('button', { name: /^Chapter marker at .*Intro/ })
   ).toBeVisible();
 
   await toolButton(page, 'Markers').click();

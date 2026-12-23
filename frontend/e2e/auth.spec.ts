@@ -4,11 +4,17 @@ import { expect, test } from './support/test';
 
 test.use({ storageState: { cookies: [], origins: [] } });
 
+// The login page leaves as soon as the answer's status arrives, and Chromium can then report the finished request as
+// aborted. That the sign-in worked is asserted by the page it lands on.
+const SIGN_IN_LEFT = /^requestfailed fetch POST \/auth\/login net::ERR_ABORTED$/;
+const SIGN_IN_LEFT_REASON = 'the page navigates away from the answered sign-in';
+
 test('a wrong password is refused, the right one signs in, and Sign out ends the session', async ({
   page,
   monitor,
 }) => {
   monitor.allow(/^http 401 POST \/auth\/login$/, 'the wrong password sent below');
+  monitor.allow(SIGN_IN_LEFT, SIGN_IN_LEFT_REASON);
   await page.goto('/login');
   await expect(page.getByRole('navigation', { name: 'Main' })).toHaveCount(0);
   const password = page.getByLabel('Password');
@@ -34,7 +40,11 @@ test('a wrong password is refused, the right one signs in, and Sign out ends the
   await expect(page).toHaveURL(/\/login/);
 });
 
-test('a signed-out visitor is sent to sign in, then to the page asked for', async ({ page }) => {
+test('a signed-out visitor is sent to sign in, then to the page asked for', async ({
+  page,
+  monitor,
+}) => {
+  monitor.allow(SIGN_IN_LEFT, SIGN_IN_LEFT_REASON);
   await page.goto('/settings');
   await expect(page).toHaveURL(/\/login\?next=/);
   await page.getByLabel('Password').fill(stack.password);
