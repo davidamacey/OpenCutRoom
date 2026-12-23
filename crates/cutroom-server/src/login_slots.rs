@@ -1,4 +1,4 @@
-//! Sign-in attempts in progress: one at a time from each address and [`LOGINS_AT_ONCE`] in all, with no queue. A
+//! Sign-in attempts in progress: one at a time from each address and `LOGINS_AT_ONCE` in all, with no queue. A
 //! flood from one computer is turned away at once and does not hold up a sign-in from another.
 
 use std::collections::HashSet;
