@@ -2,7 +2,8 @@
 // The page creates one session and puts it in context; panels take it with `editorSession()`.
 import { getContext, setContext } from 'svelte';
 import type { Project, Timeline } from '@scarlet/timeline';
-import { engine } from '#lib/engine/client.js';
+import { coalesce } from '#lib/editor/coalesce.js';
+import { engine, engineError } from '#lib/engine/client.js';
 import { engineEvents } from '#lib/engine/events.svelte.js';
 
 const KEY = Symbol('editor-session');
@@ -47,17 +48,18 @@ export class EditorSession {
     };
   }
 
-  async refresh(): Promise<void> {
+  /** Read the workspace again. Calls made while a read runs share one follow-up read. */
+  readonly refresh = coalesce(async () => {
     try {
       const workspace = await engine.workspace(this.projectId);
       this.project = workspace.project as Project;
-      this.timeline = workspace.timeline as Timeline;
+      this.timeline = (workspace.timeline as Timeline | null) ?? null;
       this.playbackWindows = workspace.playbackWindows === true;
       this.error = null;
     } catch (e) {
-      this.error = e instanceof Error ? e.message : String(e);
+      this.error = engineError(e);
     }
-  }
+  });
 
   /** The player registers how to seek; everyone else calls `seek`. */
   onSeek(handler: (time: number) => void): () => void {
