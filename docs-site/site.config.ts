@@ -81,11 +81,13 @@ export const siteConfig = {
 
   // Landing-page quick start (rendered by src/components/QuickStart).
   quickStart: {
-    intro: 'Clone, run the setup script, start the stack, then open http://127.0.0.1:5673.',
+    intro:
+      'Clone, run the setup script, start the stack, then open http://127.0.0.1:5673. ' +
+      'Until the v0.1.0 image is published, a clone builds its own with --build.',
     command:
       'git clone https://github.com/davidamacey/OpenCutRoom.git\n' +
       'cd OpenCutRoom\n' +
-      './setup-opencutroom.sh\n' +
+      './setup-opencutroom.sh --build\n' +
       './opencutroom.sh start',
     guideLabel: 'Full quick-start guide',
     guidePath: '/docs/getting-started/quick-start',
