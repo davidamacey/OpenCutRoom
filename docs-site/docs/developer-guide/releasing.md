@@ -60,7 +60,13 @@ git push origin main vX.Y.Z
 `:latest`, checks its contents (`scripts/release/check_image_contents.sh`) and scans it with Trivy, and pushes nothing
 unless both pass. `scripts/release/trivy_gate.sh` fails on HIGH and CRITICAL findings unless
 `scripts/release/trivy-allowlist.txt` names them with an expiry date and a reason. The `image` workflow runs the same gate weekly and on
-every change to what goes into the image. A new `.env` from `./setup-opencutroom.sh` uses the published image.
+every change to what goes into the image. The allowlist holds only Debian findings that have no Debian fix yet; at
+each release, delete the lines whose fix has shipped and review the rest before their dates.
+
+The runtime image carries no npm, npx, corepack, yarn or git: nothing in a running container installs packages or runs
+git, and npm's own bundled packages were most of the image's Node findings. Scarlet's `scarlet-artifacts` helper is
+built with the Go of the Dockerfile's `go` stage (`SCARLET_GO`), not the older Go Scarlet's build script pins; bump that
+stage's tag and digest when Go ships a security release. A new `.env` from `./setup-opencutroom.sh` uses the published image.
 
 ### Desktop packages
 

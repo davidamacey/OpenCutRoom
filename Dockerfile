@@ -121,14 +121,20 @@ RUN /app/scripts/licenses/third_party.sh node "$(command -v node)" node.txt \
     && /app/scripts/licenses/third_party.sh index .
 
 FROM node:24.24.0-trixie-slim@sha256:fc3d17e5f2086c620cceb5410af6a7b1e44e6e3079865fbd991101784c896fe6 AS runtime
-# ffmpeg for renders (NVENC when the GPU overlay is on); Chrome's libraries for captions and graphics;
-# bubblewrap and socat for the assistant's sandbox (docker-compose.sandbox.yml); Claude Code for the assistant host.
-RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg ca-certificates tini git bubblewrap socat \
+# ffmpeg and ffprobe for renders and probes (NVENC when the GPU overlay is on); Chrome's libraries for captions and
+# graphics (what chrome-headless-shell links, its deb.deps); bubblewrap and socat for the assistant's sandbox
+# (docker-compose.sandbox.yml); tini for the entrypoint; ca-certificates for HTTPS. Nothing at runtime runs git.
+# upgrade takes Debian's security fixes released since the base image was built.
+# Claude Code for the assistant host is one native program (bin/claude.exe); npm installs it, then npm, npx, corepack
+# and yarn go: nothing at runtime installs packages, and npm's bundled dependencies would ship with them.
+RUN apt-get update && apt-get upgrade -y --no-install-recommends \
+  && apt-get install -y --no-install-recommends ffmpeg ca-certificates tini bubblewrap socat \
     fonts-liberation libnss3 libnspr4 libgbm1 libasound2t64 libatk-bridge2.0-0t64 libatk1.0-0t64 libdbus-1-3 \
     libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 \
   && rm -rf /var/lib/apt/lists/* \
   && npm install -g @anthropic-ai/claude-code@2.1.356 \
-  && npm cache clean --force \
+  && rm -rf /root/.npm /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /opt/yarn-v* \
+    /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg \
   && mkdir -p /data && chown node:node /data
 COPY --from=chrome /app/engine/.scarlet/apps/desktop/src-tauri/binaries/chrome-headless-shell /opt/chrome-headless-shell
 COPY --from=engine-runtime /scarlet-runtime /app/engine/.scarlet
