@@ -45,6 +45,9 @@ test('a new project gets a timeline, takes files from this computer and the serv
 
   await page.goto('/');
   const card = page.getByRole('article').filter({ has: page.locator(`a[href="${project.path}"]`) });
+  // Wait for the card's poster: a project deleted while its frame is being made gets a 500 from the engine.
+  await card.scrollIntoViewIfNeeded();
+  await expect(card.locator('img')).not.toHaveJSProperty('naturalWidth', 0);
   await card.getByRole('button', { name: `Delete ${name}` }).click();
   await page
     .getByRole('dialog', { name: 'Delete project' })
