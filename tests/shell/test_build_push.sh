@@ -11,7 +11,7 @@ while read -r var; do unset "$var"; done < <(git rev-parse --local-env-vars)
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
-export CALLS="$tmp/calls.log" FAKE_ROOT="$tmp/image" TRIVY_ARGS="$tmp/trivy.args"
+export CALLS="$tmp/calls.log" FAKE_ROOT="$tmp/image" TRIVY_ARGS="$tmp/trivy.args" IGNORED="$tmp/trivy.ignore"
 project="$tmp/project"
 project_copy "$project"
 mkdir -p "$project/scripts/release"
@@ -42,6 +42,10 @@ cat > "$tmp/bin/trivy" << 'FAKE'
 #!/bin/bash
 echo "trivy $1 ${!#}" >> "$CALLS"
 printf '%s\n' "$@" > "$TRIVY_ARGS"
+while (($#)); do
+    [[ $1 != --ignorefile ]] || cp "$2" "$IGNORED"
+    shift
+done
 exit "${TRIVY_RC:-0}"
 FAKE
 chmod +x "$tmp/bin/docker" "$tmp/bin/trivy"
@@ -180,6 +184,23 @@ gate -- --allowlist "$tmp/allow" config "$tmp/plain"
 check "a folder outside git is scanned whole" "0 " "$status $(skipped)"
 gate -- --allowlist "$tmp/allow" fs "$tree"
 check "a lockfile scan skips nothing" "" "$(skipped)"
+
+# The allowlist: every entry has an expiry and a reason, and trivy gets the expiry in its own .trivyignore form.
+allow() {
+    printf '%s\n' "$@" > "$tmp/allow"
+    : > "$IGNORED"
+    gate -- --allowlist "$tmp/allow" image x:1
+}
+allow '# a comment' '' 'CVE-2025-0001 exp:2999-01-01 # no fix yet' 'CVE-2025-0002 exp:2996-02-29 # leap day'
+check "entries with an expiry and a reason are accepted" 0 "$status"
+check "and handed to trivy with their expiry" \
+    $'CVE-2025-0001 exp:2999-01-01\nCVE-2025-0002 exp:2996-02-29' "$(cat "$IGNORED")"
+for bad in 'CVE-2025-0001 # no date' 'CVE-2025-0001 exp:2999-01-01' 'CVE-2025-0001 exp:2000-01-01 # past' \
+    "CVE-2025-0001 exp:$(date -u +%F) # today" 'CVE-2025-0001 exp:2999-02-29 # no such day' \
+    'CVE-2025-0001 exp:2999-13-01 # no such month'; do
+    allow "$bad"
+    check "[$bad] is refused before any scan" "2 " "$status $calls"
+done
 
 # The round's preflight: engine/.scarlet must be what engine/prepare.sh would make of this tree's pin and patches. The
 # real prepare.sh writes the stamp, from a stand-in Scarlet; the other tools and the free disk are stand-ins too.
