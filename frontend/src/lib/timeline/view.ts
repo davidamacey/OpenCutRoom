@@ -127,6 +127,9 @@ export function thumbnailSlots(
   const length = (clipEnd(clip) - clip.timelineIn) * pps;
   const first = Math.max(0, Math.floor(((visibleFrom - clip.timelineIn) * pps) / width));
   const stop = Math.min(length, (visibleTo - clip.timelineIn) * pps);
+  // Times sit on a grid in source time, half a slot or finer, so a trim or a slip drag asks for few new pictures and
+  // the browser draws the others from what it has.
+  const grid = 2 ** (Math.floor(Math.log2((width / pps) * clip.speed)) - 1);
   const out: Thumbnail[] = [];
   for (let n = first; n * width < stop; n++) {
     const into = (Math.min(n * width + width / 2, length) / pps) * clip.speed;
@@ -135,8 +138,8 @@ export function thumbnailSlots(
       : clip.reverse
         ? clip.sourceOut - into
         : clip.sourceIn + into;
-    // A tenth of a second is close enough for a thumbnail, and lets the browser reuse it across small moves.
-    out.push({ x: n * width, time: Math.round(Math.max(0, time) * 10) / 10 });
+    const snapped = clip.freezeFrame ? time : Math.floor(time / grid) * grid;
+    out.push({ x: n * width, time: Math.max(0, snapped) });
   }
   return out;
 }
