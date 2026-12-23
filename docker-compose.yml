@@ -1,4 +1,4 @@
-# OpenCutRoom web app. cp .env.example .env, set the values, then: ./opencutroom.sh up --build
+# OpenCutRoom web app. ./setup-opencutroom.sh writes .env, then: ./opencutroom.sh start --build
 # (or docker compose up -d --build). The image builds Scarlet from engine/scarlet.pin itself.
 # The image tag is the VERSION file's: VERSION="$(cat VERSION)" docker compose build (opencutroom.sh exports it).
 name: ${COMPOSE_PROJECT_NAME:-opencutroom}

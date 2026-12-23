@@ -1,0 +1,49 @@
+# Compose files
+
+`docker-compose.yml` is the app. The other files add to it. `COMPOSE_FILE` in `.env` names the ones in use, separated by `:`, and both `./opencutroom.sh` and a plain `docker compose` read it. `./setup-opencutroom.sh` writes it.
+
+## Where the image comes from
+
+Use exactly one of these lines as the start of `COMPOSE_FILE`:
+
+| `COMPOSE_FILE` starts with | Image | Setup option |
+| --- | --- | --- |
+| `docker-compose.yml` | built from this checkout | `--build` (the default) |
+| `docker-compose.yml:docker-compose.prod.yml` | `davidamacey/opencutroom` from Docker Hub, the tag in `VERSION` | `--prod` |
+| `docker-compose.yml:docker-compose.override.yml` | built from this checkout, for development | `--dev` |
+
+No image is published yet, so `docker-compose.prod.yml` is for the first release on.
+
+`docker-compose.override.yml` turns on debug logging and serves the page from `frontend/build` and the skills from `skills/` in your checkout, read-only. Build the page once first (`cd frontend && npm run build`); after that, a new build shows on a browser reload. Because Compose loads `docker-compose.override.yml` by itself when `COMPOSE_FILE` is unset, keep `COMPOSE_FILE` set.
+
+## Optional additions
+
+Add these after the first part:
+
+| File | Adds | Needs |
+| --- | --- | --- |
+| `docker-compose.gpu.yml` | NVENC encoding and CUDA decoding for renders | an NVIDIA GPU with the NVIDIA Container Toolkit; `CUTROOM_GPU` picks the card |
+| `docker-compose.suite.yml` | the suite network, and the suite addresses and keys from `.env` | the network `CUTROOM_SUITE_NETWORK` (default `open-suite`) exists |
+| `docker-compose.audio.yml` | the folder shared with the audio engine, for sound clean-up | the suite file before it; `CUTROOM_AUDIO_SHARE_HOST_DIR` and `CUTROOM_AUDIO_ENGINE_SHARE_DIR` |
+| `docker-compose.openwebui.yml` | Open WebUI's network, so it reaches the [tool server](../integrations/open-webui.md) by name | `CUTROOM_OPENWEBUI_NETWORK` |
+
+For example, published images with the GPU and the suite:
+
+```bash
+COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml:docker-compose.gpu.yml:docker-compose.suite.yml
+```
+
+If Open WebUI is already on the suite network, the suite file is enough and `docker-compose.openwebui.yml` is not needed.
+
+## Files you do not add for normal use
+
+- `docker-compose.test.yml` passes an Anthropic API key from `.env` to the app for the AI tests. Normal use signs in to Claude in **Settings**.
+- `docker-compose.sandbox.yml` is the assistant's shell sandbox. It is off and stays out of `COMPOSE_FILE` for now: the file says why.
+
+## Check a combination
+
+```bash
+docker compose config --quiet && echo ok
+```
+
+prints `ok` when the files in `COMPOSE_FILE` fit together and every setting they need is in `.env`.

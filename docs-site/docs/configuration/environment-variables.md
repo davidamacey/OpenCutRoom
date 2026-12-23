@@ -4,7 +4,7 @@ The web app reads these from `.env`. Start from `.env.example`. Where the **Sett
 
 ## Secrets from files
 
-`CUTROOM_PASSWORD` and every key also has a `_FILE` form, for example `CUTROOM_HEARTH_KEY_FILE`. It is the path, **inside the container**, of a small file that holds the value: a file in the data folder (`/data/...`), or a Docker secret you add in your own `docker-compose.override.yml`. A file that is set wins over the plain variable. Set a `_FILE` variable only when the file exists: the app does not start if it cannot read it.
+`CUTROOM_PASSWORD` and every key also has a `_FILE` form, for example `CUTROOM_HEARTH_KEY_FILE`. It is the path, **inside the container**, of a small file that holds the value: a file in the data folder (`/data/...`), or a Docker secret you add in a compose file of your own. A file that is set wins over the plain variable. Set a `_FILE` variable only when the file exists: the app does not start if it cannot read it.
 
 ## Required
 
@@ -18,7 +18,7 @@ The web app reads these from `.env`. Start from `.env.example`. Where the **Sett
 
 | Variable | Default | What it is |
 | --- | --- | --- |
-| `COMPOSE_FILE` | `docker-compose.yml` | the compose files to use, separated by `:` |
+| `COMPOSE_FILE` | `docker-compose.yml` | the compose files to use, separated by `:`; see [compose files](compose-files.md) |
 | `CUTROOM_BIND_ADDR` | `127.0.0.1` | host address the port 5673 listens on |
 | `CUTROOM_PUBLIC_URL` | none | the address you open the app on, for full links from the Open WebUI tools |
 | `CUTROOM_GPU` | `0` | GPU used by `docker-compose.gpu.yml` |
@@ -59,6 +59,7 @@ The audio engine reads the sound from a folder that it and OpenCutRoom both moun
 | --- | --- | --- |
 | `COMPOSE_PROJECT_NAME` | `opencutroom` | names the containers; use another for a second instance |
 | `CUTROOM_SUITE_NETWORK` | `open-suite` | existing Docker network `docker-compose.suite.yml` joins |
+| `CUTROOM_OPENWEBUI_NETWORK` | none, required by the file | Open WebUI's existing Docker network, which `docker-compose.openwebui.yml` joins |
 | `CUTROOM_AGENT` | `on` | `off` runs without the assistant |
 | `CUTROOM_ENGINE_PORT` | `4000` | the engine's loopback port in the container; `0` picks a free one at each start |
 | `CUTROOM_FFMPEG` | `ffmpeg` | the program for the sound jobs, a path inside the container |

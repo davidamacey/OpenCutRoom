@@ -1,0 +1,15 @@
+# Puts the app on an existing Docker network so Open WebUI reaches its tool server (/tools) by name:
+# http://opencutroom-app:5673/tools, or <COMPOSE_PROJECT_NAME>-app for an instance with another name. Add this file to
+# COMPOSE_FILE and set CUTROOM_OPENWEBUI_NETWORK. The tool keys guard /tools; the rest of the app needs the sign-in.
+# With docker-compose.suite.yml on the same network as Open WebUI, this file is not needed.
+services:
+  app:
+    networks:
+      default:
+      openwebui:
+        aliases:
+          - ${COMPOSE_PROJECT_NAME:-opencutroom}-app
+networks:
+  openwebui:
+    external: true
+    name: ${CUTROOM_OPENWEBUI_NETWORK:?set CUTROOM_OPENWEBUI_NETWORK to an existing Docker network}
