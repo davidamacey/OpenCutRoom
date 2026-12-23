@@ -2,11 +2,12 @@
 
 [tier.unit]
 description = "Pure unit tests: Rust #[test] in crates, Vitest in frontend and cutroom-mcp. No engine, no network."
-runs = "cargo test --workspace --locked; cd frontend && npx vitest run; cd cutroom-mcp && npx vitest run"
+runs = "cargo test --workspace --locked; cd frontend && npx vitest run; cd cutroom-mcp && npx vitest run; engine/prepare_test.sh"
 needs = []
-paths = ["frontend/src/**/*.test.ts", "frontend/src/lib/test/**", "cutroom-mcp/src/**/*.test.ts"]
+paths = ["frontend/src/**/*.test.ts", "frontend/src/lib/test/**", "cutroom-mcp/src/**/*.test.ts", "engine/prepare_test.sh"]
 markers = []
-# Lanes add a tier.e2e (frontend/e2e/**) and crates/*/tests/** with their first tests.
+# Lanes add crates/*/tests/** with their first tests. The desktop crate (apps/desktop/src-tauri, its own workspace)
+# keeps its tests inline in src/; the desktop-cargo-test hook runs them with --manifest-path.
 
 [tier.e2e]
 description = "Playwright against a running stack: cutroom with Scarlet's engine."

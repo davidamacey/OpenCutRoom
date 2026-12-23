@@ -207,6 +207,16 @@ repos:
         files: \.rs$|(^|/)Cargo\.(toml|lock)$|^(clippy|rustfmt)\.toml$|^apps/desktop/src-tauri/tauri[^/]*\.json$
         stages: [pre-push]
 
+  # Shell tests (unit tier): the engine build script. No network, no Docker.
+  - repo: local
+    hooks:
+      - id: prepare-test
+        name: engine/prepare.sh applies, checks and stamps patches
+        entry: engine/prepare_test.sh
+        language: system
+        pass_filenames: false
+        files: ^engine/prepare(_test)?\.sh$
+
   - repo: https://github.com/shellcheck-py/shellcheck-py
     rev: v0.12.0.1
     hooks:
