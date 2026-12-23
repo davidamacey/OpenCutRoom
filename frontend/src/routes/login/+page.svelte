@@ -3,6 +3,7 @@
   import { page } from '$app/state';
   import { ApiError, login } from '#lib/api/http.js';
   import { safeNext } from '#lib/api/redirect.js';
+  import SourceNotice from '#lib/components/settings/SourceNotice.svelte';
   import PageShell from '#lib/components/ui/PageShell.svelte';
 
   const uid = $props.id();
@@ -48,4 +49,5 @@
     <p id="{uid}-error" class="text-meta text-danger-text" role="alert">{error ?? ''}</p>
     <button type="submit" class="btn btn-primary" disabled={busy || !password}>Sign in</button>
   </form>
+  <div class="mx-auto mt-4 max-w-sm"><SourceNotice /></div>
 </PageShell>

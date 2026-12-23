@@ -17,6 +17,7 @@ mod background;
 pub mod error;
 pub mod files;
 mod import_guard;
+pub mod licenses;
 mod private_file;
 pub mod proxy;
 mod security;

@@ -1,4 +1,4 @@
-//! Builds the router: auth, `/api`, the engine proxy, `/openapi.json` and the static page.
+//! Builds the router: auth, `/api`, the engine proxy, `/openapi.json`, `/licenses` and the static page.
 //!
 //! # Merging a domain crate
 //!
@@ -21,7 +21,7 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 use crate::state::AppState;
-use crate::{api, auth, proxy, security, trace};
+use crate::{api, auth, licenses, proxy, security, trace};
 
 #[derive(OpenApi)]
 #[openapi(
@@ -104,6 +104,7 @@ pub fn build(state: AppState) -> Router {
         .merge(public)
         .merge(api.route_layer(session))
         .merge(engine)
+        .merge(licenses::router(&state.config.licenses_dir()))
         .route(
             "/openapi.json",
             get(move || async move { ([(header::CONTENT_TYPE, "application/json")], (*doc).clone()).into_response() }),

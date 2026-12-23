@@ -7,7 +7,7 @@
 #
 # Windows has its own script, build_desktop.ps1, with the same steps.
 #
-# Needs: Rust, Node with npm, cmake, unzip, curl; Linux also Docker, ffmpeg and the Tauri system libraries
+# Needs: Rust, Node 24 with npm, cmake, unzip, curl; Linux also Docker, ffmpeg and the Tauri system libraries
 # (https://v2.tauri.app/start/prerequisites/); macOS also Xcode command line tools and Node 24 from nodejs.org.
 #
 # macOS signing is ad hoc unless these are set (https://v2.tauri.app/distribute/sign/macos/):
@@ -115,8 +115,6 @@ node "$repo/apps/desktop/scripts/bundle-node.mjs" "$resources"
 cp -R "$scarlet/skills" "$resources/scarlet/skills"
 cp -R "$scarlet/samples/first-project" "$resources/scarlet/samples/first-project"
 cp -R "$repo/skills" "$resources/skills"
-cp "$repo/NOTICE" "$resources/licenses/NOTICE"
-cp "$scarlet/LICENSE" "$resources/licenses/scarlet.txt"
 # The engine looks for these two beside itself (macOS: in ../Resources).
 cp -R "$scarlet/build/uhm-runtime" "$scarlet/build/speaker-runtime" "$resources/bin/"
 
@@ -173,7 +171,13 @@ for variant in whisper-cpu/whisper-cli whisper-vulkan/whisper-cli-x64 whisper-cu
     cp "$scarlet_bin/$variant" "$resources/bin/${variant%/*}/whisper-cli"
 done
 
-for file in page/index.html mcp/dist/index.js scarlet/apps/agent/dist/cli.js chrome-headless-shell/chrome-headless-shell; do
+step "licences: LICENSE, NOTICE and the notices of everything the package carries, checked against deny.toml"
+node_program="$resources/bin/cutroom-node"
+[[ $platform == macos ]] && node_program="$sidecars/cutroom-node-$triple"
+"$repo/scripts/licenses/third_party.sh" desktop "$resources/licenses" "$triple" "$node_program"
+
+for file in page/index.html mcp/dist/index.js scarlet/apps/agent/dist/cli.js chrome-headless-shell/chrome-headless-shell \
+    licenses/LICENSE licenses/NOTICE licenses/index.json; do
     [[ -s $resources/$file ]] || die "missing or empty: resources/$file"
 done
 if [[ $stage_only == 1 ]]; then

@@ -32,6 +32,13 @@ RUN --mount=type=cache,id=ocr-pnpm,target=/pnpm-store --mount=type=cache,id=ocr-
 FROM engine AS engine-prod
 RUN --mount=type=cache,id=ocr-pnpm,target=/pnpm-store --mount=type=cache,id=ocr-npm,target=/root/.npm \
     SCARLET_PNPM_STORE=/pnpm-store ./prepare.sh --prune
+# The licences of the npm packages the engine, assistant host and MCP server run with, and the allowlist check.
+COPY deny.toml /app/deny.toml
+COPY scripts/licenses /app/scripts/licenses
+RUN --mount=type=cache,id=ocr-npm,target=/root/.npm \
+    for package in apps/server apps/agent packages/mcp; do \
+      /app/scripts/licenses/third_party.sh npm ".scarlet/$package" "/licenses/npm-engine-${package##*/}.txt"; \
+    done
 
 FROM engine AS mcp
 WORKDIR /app/cutroom-mcp
@@ -39,6 +46,10 @@ COPY cutroom-mcp/package.json cutroom-mcp/package-lock.json cutroom-mcp/tsconfig
 RUN --mount=type=cache,id=ocr-npm,target=/root/.npm npm ci --no-audit --no-fund
 COPY cutroom-mcp/src ./src
 RUN npm run build && npm prune --omit=dev --no-audit --no-fund
+COPY deny.toml /app/deny.toml
+COPY scripts/licenses /app/scripts/licenses
+RUN --mount=type=cache,id=ocr-npm,target=/root/.npm \
+    /app/scripts/licenses/third_party.sh npm . /licenses/npm-cutroom-mcp.txt
 
 FROM engine AS frontend
 WORKDIR /app/frontend
@@ -46,14 +57,48 @@ COPY frontend/package.json frontend/package-lock.json ./
 RUN --mount=type=cache,id=ocr-npm,target=/root/.npm npm ci --no-audit --no-fund
 COPY frontend ./
 RUN npm run build
+# The packages the page bundles, as its build listed them (src/lib/build/bundledPackages.ts).
+COPY deny.toml /app/deny.toml
+COPY scripts/licenses /app/scripts/licenses
+RUN --mount=type=cache,id=ocr-npm,target=/root/.npm \
+    /app/scripts/licenses/third_party.sh npm . /licenses/npm-page.txt .svelte-kit/bundled-packages.txt
+
+# cargo-about, built once in its own stage so a source change does not build it again. Only the build uses it.
+FROM rust:1.100.1-slim-trixie@sha256:bdf548b9314415469f081d13981d641e7720fb716ca288af2006993cdf8fd819 AS cargo-about
+RUN --mount=type=cache,id=ocr-cargo-reg,target=/usr/local/cargo/registry \
+    cargo install cargo-about --version 0.9.3 --locked --root /opt/cargo-about
 
 FROM rust:1.100.1-slim-trixie@sha256:bdf548b9314415469f081d13981d641e7720fb716ca288af2006993cdf8fd819 AS rust
 WORKDIR /src
-COPY Cargo.toml Cargo.lock clippy.toml rustfmt.toml ./
+COPY Cargo.toml Cargo.lock clippy.toml rustfmt.toml deny.toml ./
 COPY crates crates
+COPY scripts/licenses scripts/licenses
+# cargo-about lists the crates compiled in, with their licence texts, and refuses one deny.toml does not allow.
 RUN --mount=type=cache,id=ocr-cargo-reg,target=/usr/local/cargo/registry \
     --mount=type=cache,id=ocr-cargo-target,target=/src/target \
     cargo build --release --locked -p cutroom-server && cp target/release/cutroom /cutroom
+COPY --from=cargo-about /opt/cargo-about/bin/cargo-about /usr/local/bin/cargo-about
+RUN --mount=type=cache,id=ocr-cargo-reg,target=/usr/local/cargo/registry \
+    scripts/licenses/third_party.sh rust Cargo.toml /licenses/rust-crates.txt x86_64-unknown-linux-gnu
+
+# /app/licenses: the licence, NOTICE and every third-party licence of what the image ships, served at /licenses.
+FROM engine-builder AS licenses
+WORKDIR /app/licenses
+COPY LICENSE NOTICE ./
+COPY --from=rust /licenses/ ./
+COPY --from=engine-prod /licenses/ ./
+COPY --from=mcp /licenses/ ./
+COPY --from=frontend /licenses/ ./
+COPY --from=chrome /app/engine/.scarlet/apps/desktop/src-tauri/binaries/chrome-headless-shell/LICENSE.headless_shell \
+     chrome-headless-shell.txt
+# Scarlet's notices for the speech, filler and text-reading runtimes and models its engine uses.
+COPY --from=engine-source /app/engine/.scarlet/apps/desktop/src-tauri/licenses/ scarlet-runtime/
+COPY scripts/licenses/third_party.sh /app/scripts/licenses/third_party.sh
+# Where the page says the source is (AGPL-3.0 §13); a changed image built for others must name its own.
+ARG OPENCUTROOM_SOURCE_URL=https://github.com/davidamacey/OpenCutRoom
+# The runtime stage is the same Node image, so this is the Node it runs.
+RUN /app/scripts/licenses/third_party.sh node "$(command -v node)" node.txt \
+    && /app/scripts/licenses/third_party.sh index .
 
 FROM node:24.24.0-trixie-slim@sha256:fc3d17e5f2086c620cceb5410af6a7b1e44e6e3079865fbd991101784c896fe6 AS runtime
 # ffmpeg for renders (NVENC when the GPU overlay is on); Chrome's libraries for captions and graphics;
@@ -71,6 +116,7 @@ COPY --from=mcp /app/cutroom-mcp /app/cutroom-mcp
 COPY --from=frontend /app/frontend/build /app/static
 COPY --from=rust /cutroom /usr/local/bin/cutroom
 COPY skills /app/skills
+COPY --from=licenses /app/licenses /app/licenses
 COPY docker/entrypoint.sh /usr/local/bin/cutroom-entrypoint
 USER 1000
 # Everything that grows lives under /data: HOME (Claude Code's ~/.cache and ~/.local, yt-dlp), TMPDIR (Scarlet's render

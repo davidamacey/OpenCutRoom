@@ -32,6 +32,10 @@ The path map rewrites media paths in a [Final Cut handoff](../user-guide/exports
 
 Make, list and revoke the keys of the tool server. See [Open WebUI](../integrations/open-webui.md).
 
+## About
+
+The version, the licence (GNU AGPL v3 or later), the notices and every third-party licence the build carries, each readable in the app, and a link to the source. The **About** link at the foot of the sidebar opens it. See [About and licences](../about.md).
+
 ## Through the API
 
 `GET /api/settings` reads these (never the keys), and `PATCH /api/settings` changes them: a missing field is kept, and `null` or `""` clears one. `POST /api/settings/check` tests a connection. The assistant's part is `GET /api/assistant` and `PATCH /api/assistant`. See the [API reference](../api-reference/overview.md).

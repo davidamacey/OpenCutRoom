@@ -10,6 +10,7 @@ The browser talks only to the `cutroom` server, on port 5673. Its own routes are
 | `/engine` | the editing engine's API and WebSocket, passed through with the engine's token | session cookie |
 | `/tools` | the tool server for Open WebUI, with its own OpenAPI document | a tool key |
 | `/openapi.json` | the document for `/auth`, `/healthz` and `/api` | none |
+| `/licenses/` | the licence, NOTICE and third-party licence files, read-only plain text; `index.json` lists them and names the source ([About and licences](../about.md)) | none |
 
 ## Signing in
 

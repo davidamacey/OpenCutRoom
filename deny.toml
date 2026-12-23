@@ -3,6 +3,7 @@
 
 [licenses]
 # Licences whose code may ship in an AGPL-3.0-or-later program. Anything else, GPL-2.0-only included, is refused.
+# The one list: scripts/licenses/third_party.sh gives it to cargo-about and to the npm check too.
 allow = [
     "Apache-2.0",
     "Apache-2.0 WITH LLVM-exception",
@@ -15,6 +16,8 @@ allow = [
     "MIT",
     "MIT-0",
     "MPL-2.0",
+    # Fonts shipped with the page (@fontsource): a separate work beside the program, which the OFL allows.
+    "OFL-1.1",
     "Unicode-3.0",
     "Unlicense",
     "Zlib",

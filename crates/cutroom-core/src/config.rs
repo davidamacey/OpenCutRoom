@@ -251,6 +251,13 @@ impl Config {
         }
     }
 
+    /// The licence, NOTICE and third-party licence files, served at `/licenses`: the `licenses` folder beside the page
+    /// (`/app/licenses` in the image, `resources/licenses` in the desktop app).
+    #[must_use]
+    pub fn licenses_dir(&self) -> PathBuf {
+        self.static_dir.parent().unwrap_or(Path::new("/")).join("licenses")
+    }
+
     /// `cutroom`'s own database file.
     #[must_use]
     pub fn database_path(&self) -> PathBuf {

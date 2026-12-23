@@ -1,4 +1,5 @@
 <script lang="ts">
+  import AboutCard from '#lib/components/settings/AboutCard.svelte';
   import AiSection from '#lib/components/settings/ai/AiSection.svelte';
   import FoldersCard from '#lib/components/settings/FoldersCard.svelte';
   import GenModels from '#lib/components/settings/GenModels.svelte';
@@ -51,7 +52,7 @@
 <PageShell title="Settings">
   <PageHeader
     title="Settings"
-    description="The assistant's models, the suite, where films go and the Open WebUI tools."
+    description="The assistant's models, the suite, where films go, the Open WebUI tools and the licences."
   />
 
   <section class="mb-8" aria-labelledby="assistant-heading">
@@ -95,4 +96,9 @@
   {:else}
     <Skeleton />
   {/if}
+
+  <section id="about" class="mt-8 max-w-2xl scroll-mt-4" aria-labelledby="about-heading">
+    <h2 id="about-heading" class="mb-3 text-title font-semibold">About</h2>
+    <AboutCard version={status.version} />
+  </section>
 </PageShell>

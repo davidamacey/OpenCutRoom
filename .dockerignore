@@ -16,6 +16,7 @@ test-results
 playwright-report
 apps/desktop
 scripts
+!scripts/licenses
 frontend/build
 frontend/.svelte-kit
 frontend/e2e

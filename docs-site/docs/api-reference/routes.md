@@ -17,6 +17,8 @@ The routes of `/auth`, `/healthz` and `/api`, from `crates/cutroom-server/openap
 | `GET /api/status` | Engine, assistant host and suite reachability. |
 | `GET /healthz` | 200 when the engine is ready, else 503. |
 
+`GET /licenses/<file>` serves the licence files as plain text without a session; it is a static folder, not part of the OpenAPI document ([About and licences](../about.md)).
+
 ## Settings
 
 | Route | What |
