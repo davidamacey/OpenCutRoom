@@ -3,7 +3,7 @@
 #
 # usage: trivy_gate.sh [--allowlist FILE] [--severity LIST] [--ignore-unfixed] [image|fs|config] TARGET
 #   image  scan a built image (default)         fs  scan a directory (lockfiles)
-#   config scan Dockerfiles and compose files
+#   config scan Dockerfiles and compose files; when TARGET is a repository's top folder, not the folders git ignores
 #
 # Allowlist (default scripts/release/trivy-allowlist.txt): one entry per line, `CVE-2025-0001 # reason`.
 # A line with no reason is rejected (exit 2). Blank lines and lines that start with # are comments.
@@ -58,4 +58,22 @@ fi
 args=(--severity "$severity" --exit-code 1 --ignorefile "$ignorefile")
 # `trivy config` rejects --no-progress and --scanners (0.76) and would print its usage instead of scanning.
 [[ "$mode" == "config" ]] || args+=(--no-progress --scanners vuln)
+
+# git in TARGET, whatever repository a caller's GIT_* variables name.
+in_target() {
+    (
+        while read -r var; do unset "$var"; done < <(git rev-parse --local-env-vars)
+        git -C "$target" "$@"
+    )
+}
+
+# `trivy config` reads every file under TARGET. What git ignores there (build output, caches, lane worktrees) is not
+# ours to fix, and a file that vanishes mid-scan stops it. Anything but a repository's top folder is scanned whole.
+if [[ "$mode" == "config" ]] && prefix="$(in_target rev-parse --show-prefix 2> /dev/null)" && [[ -z "$prefix" ]]; then
+    while IFS= read -r -d '' path; do
+        if [[ "$path" == */ ]]; then
+            args+=(--skip-dirs "${path%/}")
+        fi
+    done < <(in_target ls-files -z --others --ignored --exclude-standard --directory)
+fi
 exec trivy "$mode" "${args[@]}" "${extra[@]}" "$target"

@@ -1,14 +1,17 @@
 #!/bin/bash
 # scripts/build-push.sh and scripts/release/check_image_contents.sh with a fake docker and a fake trivy: what is built,
 # checked and pushed, and what the contents check refuses. The fake `docker run` runs the check's real listing against
-# a folder that stands for the image's filesystem.
+# a folder that stands for the image's filesystem. Then the release gates' own rules: what trivy_gate.sh hands trivy.
 set -euo pipefail
 # shellcheck source=tests/shell/lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
+# A git hook's variables would point the git calls below at this repository.
+while read -r var; do unset "$var"; done < <(git rev-parse --local-env-vars)
+
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
-export CALLS="$tmp/calls.log" FAKE_ROOT="$tmp/image"
+export CALLS="$tmp/calls.log" FAKE_ROOT="$tmp/image" TRIVY_ARGS="$tmp/trivy.args"
 project="$tmp/project"
 project_copy "$project"
 mkdir -p "$project/scripts/release"
@@ -38,6 +41,7 @@ FAKE
 cat > "$tmp/bin/trivy" << 'FAKE'
 #!/bin/bash
 echo "trivy $1 ${!#}" >> "$CALLS"
+printf '%s\n' "$@" > "$TRIVY_ARGS"
 exit "${TRIVY_RC:-0}"
 FAKE
 chmod +x "$tmp/bin/docker" "$tmp/bin/trivy"
@@ -148,4 +152,32 @@ contents RUN_FAIL=1 -- "$image:test"
 check "an image that cannot be inspected is not clean" 2 "$status"
 contents --
 check "no image is a usage error" 2 "$status"
+
+# The config scan reads every file under its target. What git ignores there (build output, caches, lane worktrees) is
+# skipped; every file of ours is still scanned.
+tree="$tmp/tree"
+mkdir -p "$tree"/{engine/.home/go,.claude/worktrees/x,new,kept/build} "$tmp/plain/build"
+git -C "$tree" init -q
+printf 'engine/.home/\nbuild/\n' > "$tree/.gitignore"
+echo '.claude/' >> "$tree/.git/info/exclude"
+touch "$tree"/{Dockerfile,engine/prepare.sh,engine/.home/go/Dockerfile,.claude/worktrees/x/Dockerfile} \
+    "$tree"/{new/Dockerfile,kept/build/Dockerfile} "$tmp/plain/build/Dockerfile"
+git -C "$tree" add -f engine/prepare.sh kept/build/Dockerfile
+: > "$tmp/allow"
+
+gate() { run_in scripts/release/trivy_gate.sh "$@"; }
+skipped() { awk 'last == "--skip-dirs" { print } { last = $0 }' "$TRIVY_ARGS" | LC_ALL=C sort | paste -sd' ' -; }
+
+gate -- --allowlist "$tmp/allow" config "$tree"
+check "a config scan passes" 0 "$status"
+check "and skips only the ignored folders: not new ones, nor a tracked file's" ".claude engine/.home" "$(skipped)"
+gate GIT_DIR="$tmp/nowhere" -- --allowlist "$tmp/allow" config "$tree"
+check "a caller's git variables change nothing" ".claude engine/.home" "$(skipped)"
+gate -- --allowlist "$tmp/allow" config "$tree/engine"
+check "a folder below the top is scanned whole" "" "$(skipped)"
+check_contains "and is the one scanned" "trivy config $tree/engine" "$calls"
+gate -- --allowlist "$tmp/allow" config "$tmp/plain"
+check "a folder outside git is scanned whole" "0 " "$status $(skipped)"
+gate -- --allowlist "$tmp/allow" fs "$tree"
+check "a lockfile scan skips nothing" "" "$(skipped)"
 finish
