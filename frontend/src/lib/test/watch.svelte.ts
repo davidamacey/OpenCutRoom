@@ -19,3 +19,9 @@ export function watch(read: () => unknown): { runs: () => number; stop: () => vo
     stop,
   };
 }
+
+/** Props a test can change after mounting: a deep state object. */
+export function reactive<T extends object>(value: T): T {
+  const state = $state(value);
+  return state;
+}
