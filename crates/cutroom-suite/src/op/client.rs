@@ -6,7 +6,6 @@ use std::time::Duration;
 
 use reqwest::header::{AUTHORIZATION, CONTENT_LENGTH, CONTENT_TYPE, RETRY_AFTER};
 use reqwest::{Method, RequestBuilder, Response, StatusCode, Url, redirect};
-use serde::Serialize;
 use serde::de::DeserializeOwned;
 use tokio::io::AsyncWriteExt;
 
@@ -79,24 +78,6 @@ impl OpClient {
     /// Transport, status and shape errors.
     pub async fn get_json<T: DeserializeOwned>(&self, path: &str, query: &[(&str, &str)]) -> Result<T, SuiteError> {
         let request = self.request(Method::GET, path, query).timeout(CALL_TIMEOUT);
-        let response = self.send(request).await?;
-        decode(response).await
-    }
-
-    /// `POST path` with a JSON body and an optional `Idempotency-Key` header.
-    ///
-    /// # Errors
-    /// Transport, status and shape errors.
-    pub async fn post_json<B: Serialize + ?Sized, T: DeserializeOwned>(
-        &self,
-        path: &str,
-        body: &B,
-        idempotency_key: Option<&str>,
-    ) -> Result<T, SuiteError> {
-        let mut request = self.request(Method::POST, path, &[]).timeout(CALL_TIMEOUT).json(body);
-        if let Some(key) = idempotency_key {
-            request = request.header("Idempotency-Key", key);
-        }
         let response = self.send(request).await?;
         decode(response).await
     }

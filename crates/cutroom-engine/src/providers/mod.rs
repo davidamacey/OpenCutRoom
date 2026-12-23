@@ -503,12 +503,6 @@ impl Providers {
         .await?;
         Ok(Some(path))
     }
-
-    /// Whether a Claude sign-in is waiting (the page polls while it is).
-    #[must_use]
-    pub fn login_waiting(&self) -> bool {
-        self.0.login.waiting()
-    }
 }
 
 #[cfg(all(test, unix))]
