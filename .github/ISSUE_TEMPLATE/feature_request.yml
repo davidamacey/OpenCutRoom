@@ -1,0 +1,24 @@
+name: Feature request
+description: Suggest an idea
+title: "[Feature] "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem does this solve?
+      description: Describe the edit you are trying to make, not only the control you want.
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: What would you like to happen?
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: What do you do today?
+  - type: textarea
+    id: additional
+    attributes:
+      label: Anything else
