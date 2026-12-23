@@ -11,7 +11,7 @@ FROM golang:1.27.5-trixie@sha256:9e90ede802d84ae4c908cea5ebd9751386bd5c925d94e51
 
 # Node, git, Go and a compiler for Scarlet's native modules. prepare.sh also builds this stage as
 # `opencutroom-engine-builder` to build on a host, and the desktop build takes its Node from that image.
-FROM node:24.24.0-trixie-slim@sha256:fc3d17e5f2086c620cceb5410af6a7b1e44e6e3079865fbd991101784c896fe6 AS engine-builder
+FROM node:26.15.1-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS engine-builder
 RUN apt-get update \
   && apt-get install -y --no-install-recommends ca-certificates curl git python3 build-essential unzip \
   && rm -rf /var/lib/apt/lists/*
@@ -120,7 +120,7 @@ ARG OPENCUTROOM_SOURCE_URL=https://github.com/davidamacey/OpenCutRoom
 RUN /app/scripts/licenses/third_party.sh node "$(command -v node)" node.txt \
     && /app/scripts/licenses/third_party.sh index .
 
-FROM node:24.24.0-trixie-slim@sha256:fc3d17e5f2086c620cceb5410af6a7b1e44e6e3079865fbd991101784c896fe6 AS runtime
+FROM node:26.15.1-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS runtime
 # ffmpeg and ffprobe for renders and probes (NVENC when the GPU overlay is on); Chrome's libraries for captions and
 # graphics (what chrome-headless-shell links, its deb.deps); bubblewrap and socat for the assistant's sandbox
 # (docker-compose.sandbox.yml); tini for the entrypoint; ca-certificates for HTTPS. Nothing at runtime runs git.
