@@ -320,7 +320,7 @@ repos:
 
   # Python: only the hook guards in scripts/guards/ (copied from the standards kit) are Python here.
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.17.8
+    rev: v0.17.6
     hooks:
       - id: ruff-check
         args: [--fix, --show-fixes]
