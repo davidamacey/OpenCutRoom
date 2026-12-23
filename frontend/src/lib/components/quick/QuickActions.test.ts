@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { flushSync } from 'svelte';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ChatStore } from '#lib/chat/chatStore.svelte.js';
 import { mountUi } from '#lib/test/mountUi.js';
 import QuickActions from './QuickActions.svelte';
@@ -85,8 +85,15 @@ async function open() {
 }
 
 describe('QuickActions', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
   beforeEach(() => {
     vi.clearAllMocks();
+    // `GET /api/assistant`: no default named.
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(JSON.stringify({ default_model: { choice: null } })))
+    );
     mocks.data.tasks = [];
     mocks.data.changes = [];
     mocks.session.project.media = [];
@@ -98,6 +105,25 @@ describe('QuickActions', () => {
     await open();
     expect(mocks.engine.tasks).toHaveBeenCalledTimes(1);
     expect(mocks.engine.hosts).toHaveBeenCalledTimes(1);
+  });
+
+  it('says it is the default model that is missing, not one the project never had', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({ default_model: { choice: { agent: 'claude', model: 'claude-x' } } })
+          )
+      )
+    );
+    const chat = new ChatStore('prj_1');
+    shared.chat = chat;
+    void chat.load();
+    const target = mountUi(QuickActions as never);
+    await vi.waitFor(() => expect(target.textContent).toContain('default model is not offered'));
+    expect(target.textContent).not.toContain('project’s model');
+    expect(run(target, 'Remove fillers and retakes').disabled).toBe(true);
   });
 
   it('sends one request with the skill, the options and the place, then shows it running', async () => {

@@ -42,6 +42,7 @@
         aria-invalid={error !== null}
         aria-describedby="{uid}-error"
         bind:value={password}
+        oninput={() => (error = null)}
       />
     </div>
     <p id="{uid}-error" class="text-meta text-danger-text" role="alert">{error ?? ''}</p>

@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { flushSync } from 'svelte';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ChatStore } from '#lib/chat/chatStore.svelte.js';
+import { defaultModel } from '#lib/chat/defaultModel.svelte.js';
 import { mountUi } from '#lib/test/mountUi.js';
 import ChatPanel from './ChatPanel.svelte';
 
@@ -31,7 +32,7 @@ const mocks = vi.hoisted(() => {
           {
             id: 'hst_1',
             online: true,
-            agents: [{ id: 'claude', installed: true, loggedIn: true, models: ['opus'] }],
+            agents: [{ id: 'claude', installed: true, loggedIn: true, models: ['opus', 'haiku'] }],
           },
         ],
       })),
@@ -97,7 +98,20 @@ const button = (target: HTMLElement, label: string) =>
   [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === label)!;
 
 describe('ChatPanel', () => {
-  beforeEach(() => vi.clearAllMocks());
+  /** `GET /api/assistant`, as far as the chat reads it. */
+  const defaults = (choice: unknown) =>
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(JSON.stringify({ default_model: { choice } })))
+    );
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    defaultModel.state = 'idle';
+    defaultModel.choice = null;
+    defaults(null);
+  });
+  afterEach(() => vi.unstubAllGlobals());
 
   it("reads the chat through the editor's one store and opens the latest thread", async () => {
     await open();
@@ -146,6 +160,31 @@ describe('ChatPanel', () => {
       context: { skillIds: ['skl_1'], version: 'ver_1', time: 4 },
     });
     await vi.waitFor(() => expect(box.value).toBe(''));
+  });
+
+  it("starts a new chat on the owner's default model and says which that is", async () => {
+    defaults({ agent: 'claude', model: 'claude-haiku-5-5' });
+    const target = await open();
+    button(target, 'New').click();
+    flushSync();
+    const picker = target.querySelector<HTMLSelectElement>('select[aria-label="Model"]')!;
+    await vi.waitFor(() => expect(picker.value).toBe('claude:haiku'));
+    expect(picker.selectedOptions[0]!.textContent).toBe('haiku (default)');
+    const box = type(target, 'tighten it');
+    box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await vi.waitFor(() => expect(mocks.engine.createTask).toHaveBeenCalled());
+    expect(mocks.engine.createTask.mock.calls[0]).toMatchObject(['prj_1', { model: 'haiku' }]);
+  });
+
+  it('chooses no model itself when the default cannot be read', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('{}', { status: 500 }))
+    );
+    const target = await open();
+    button(target, 'New').click();
+    await vi.waitFor(() => expect(target.textContent).toContain('default model could not be read'));
+    expect(target.querySelector<HTMLSelectElement>('select[aria-label="Model"]')!.value).toBe('');
   });
 
   it('keeps the draft and says why a command cannot be sent', async () => {

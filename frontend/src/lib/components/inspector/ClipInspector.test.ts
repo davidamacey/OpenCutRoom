@@ -107,13 +107,13 @@ describe('ClipInspector', () => {
   it("saves through the timeline's own controller, so the timeline shows the edit and one save runs at a time", async () => {
     const el = open(['b']);
     const commit = vi.spyOn(shared.timeline as TimelineController, 'commit');
-    change(field(el, 'Opacity'), '0.5');
+    change(field(el, 'Opacity (%)'), '50');
     await vi.waitFor(() => expect(commit).toHaveBeenCalledTimes(1));
   });
 
   it('saves a picture change as an approved updateClip on the version it was made on', async () => {
     const el = open(['b']);
-    change(field(el, 'Opacity'), '0.5');
+    change(field(el, 'Opacity (%)'), '50');
     await vi.waitFor(() => expect(fake.engine.proposeChangeSummary).toHaveBeenCalled());
     expect(saved()).toEqual({
       fromVersion: 'v1',
@@ -126,7 +126,7 @@ describe('ClipInspector', () => {
 
   it('saves quick successive changes one after the other, dropping none', async () => {
     const el = open(['b']);
-    change(field(el, 'Opacity'), '0.5');
+    change(field(el, 'Opacity (%)'), '50');
     change(field(el, 'Picture fade in (s)'), '1');
     await vi.waitFor(() => expect(fake.engine.proposeChangeSummary).toHaveBeenCalledTimes(2));
     expect(saved(1).ops[0].patch).toEqual({ videoFadeIn: 1 });
@@ -285,6 +285,16 @@ describe('ClipInspector', () => {
     expect(saved().ops[0].patch).toEqual({
       opacityKeyframes: [{ time: 1, opacity: 0.5, ease: 'linear' }],
     });
+  });
+
+  it('names blend modes and curves in words, keeping their ids as the values', () => {
+    const el = open(['b'], keyed());
+    const options = (select: Element) =>
+      [...select.querySelectorAll('option')].map((o) => [o.value, o.textContent]);
+    expect(options(field(el, 'Blend'))).toContainEqual(['screen', 'Screen']);
+    const curve = el.querySelector('select[aria-label="Curve after 0:00.000"]')!;
+    expect(options(curve)).toContainEqual(['easeInOut', 'Ease in out']);
+    expect(options(curve)).toContainEqual(['expoIn', 'Exponential in']);
   });
 
   it('adds an equaliser band to a clip’s sound', async () => {

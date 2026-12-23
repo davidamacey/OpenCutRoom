@@ -102,13 +102,23 @@ export type AuthMode = 'password' | 'desktop';
 export type Capability = 't2v' | 'i2v' | 'image' | 'image_edit';
 
 /**
- * `POST /api/assistant/check`.
+ * `POST /api/assistant/check`: a provider and the values typed on its card, tested without saving them. A value
+ * left out is the saved one; `""` means none.
  */
 export type CheckRequest = {
+  /**
+   * The key as typed (Anthropic, `OpenRouter` and custom endpoint). Without one, a saved key is used only for the
+   * address it was saved with.
+   */
+  key?: string | null;
   /**
    * The provider to test.
    */
   provider: ProviderId;
+  /**
+   * The address as typed (local model, Ollama and custom endpoint).
+   */
+  url?: string | null;
 };
 
 /**
@@ -603,7 +613,11 @@ export type KeyPatch = {
  */
 export type KeyView = {
   /**
-   * A key is saved.
+   * The key in use comes from `ANTHROPIC_API_KEY` on the server, not from a save here.
+   */
+  from_env: boolean;
+  /**
+   * A key is in use: the saved one, or the server's environment's.
    */
   key_set: boolean;
 };
@@ -778,6 +792,10 @@ export type ModelsResponse = {
    * The chat model that can rewrite prompts, when one is reachable.
    */
   chat_model?: string | null;
+  /**
+   * A generation server is set up; when false, the page asks for one rather than reporting a failure.
+   */
+  configured: boolean;
   /**
    * Image and video models.
    */
@@ -1347,6 +1365,20 @@ export type Quality = 'compressed' | 'high' | 'original';
 export type Scope = 'read' | 'read+run';
 
 /**
+ * What a test found.
+ */
+export type ServiceCheck = {
+  /**
+   * What was found, in one sentence.
+   */
+  message: string;
+  /**
+   * It answered and took the key.
+   */
+  ok: boolean;
+};
+
+/**
  * One suite service's reachability.
  */
 export type ServiceStatus = {
@@ -1554,6 +1586,30 @@ export type StatusView = {
 };
 
 /**
+ * `POST /api/settings/check`: a suite service and the values typed on its card. A value left out is the saved one;
+ * `""` means none.
+ */
+export type SuiteCheckRequest = {
+  /**
+   * The key as typed. Without one, the saved key is used only for the address it was saved with.
+   */
+  key?: string | null;
+  /**
+   * The service to test.
+   */
+  service: SuiteService;
+  /**
+   * The address as typed.
+   */
+  url?: string | null;
+};
+
+/**
+ * A suite service whose connection the settings page can test.
+ */
+export type SuiteService = 'openprocessor' | 'hearth' | 'transcribe';
+
+/**
  * The suite services.
  */
 export type SuiteStatus = {
@@ -1756,6 +1812,12 @@ export type CheckData = {
   query?: never;
   url: '/api/assistant/check';
 };
+
+export type CheckErrors = {
+  400: ErrorBody;
+};
+
+export type CheckError = CheckErrors[keyof CheckErrors];
 
 export type CheckResponses = {
   200: ProviderCheck;
@@ -2335,6 +2397,25 @@ export type Patch2Responses = {
 };
 
 export type Patch2Response = Patch2Responses[keyof Patch2Responses];
+
+export type Check2Data = {
+  body: SuiteCheckRequest;
+  path?: never;
+  query?: never;
+  url: '/api/settings/check';
+};
+
+export type Check2Errors = {
+  400: ErrorBody;
+};
+
+export type Check2Error = Check2Errors[keyof Check2Errors];
+
+export type Check2Responses = {
+  200: ServiceCheck;
+};
+
+export type Check2Response = Check2Responses[keyof Check2Responses];
 
 export type StatusData = {
   body?: never;

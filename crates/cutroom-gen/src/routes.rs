@@ -78,6 +78,8 @@ pub fn router<S: GenState>() -> OpenApiRouter<S> {
 pub struct ModelsResponse {
     /// False when generation cannot be used now.
     pub available: bool,
+    /// A generation server is set up; when false, the page asks for one rather than reporting a failure.
+    pub configured: bool,
     /// Why not.
     pub reason: Option<String>,
     /// Image and video models.
@@ -90,7 +92,9 @@ pub struct ModelsResponse {
 
 #[utoipa::path(get, path = "/api/gen/models", tag = "gen", responses((status = 200, body = ModelsResponse)))]
 async fn models<S: GenState>(State(state): State<S>) -> Json<ModelsResponse> {
-    let answer = match state.provider() {
+    let provider = state.provider();
+    let configured = provider.is_some();
+    let answer = match provider {
         Some(provider) => provider.catalog().await,
         None => Err(GenError::NotConfigured),
     };
@@ -100,6 +104,7 @@ async fn models<S: GenState>(State(state): State<S>) -> Json<ModelsResponse> {
     };
     Json(ModelsResponse {
         available: reason.is_none(),
+        configured,
         reason,
         items: catalog.models,
         next_cursor: None,

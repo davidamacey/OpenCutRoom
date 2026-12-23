@@ -209,7 +209,7 @@ impl Providers {
         let seed = options.seed.clone();
         let path = file.clone();
         let config = blocking(&file, move || match files::read(&path)? {
-            Some(bytes) => parse::<AiConfig>(&path, &bytes),
+            Some(bytes) => Ok(parse::<AiConfig>(&path, &bytes)?.with_environment(&seed)),
             None => Ok(AiConfig::seeded(&seed)),
         })
         .await?;
@@ -363,7 +363,10 @@ impl Providers {
                 token_set: config.claude.token.is_some(),
                 login: self.0.login.view(),
             },
-            anthropic: KeyView { key_set: config.anthropic_key.is_some() },
+            anthropic: KeyView {
+                key_set: config.anthropic_key().is_some(),
+                from_env: config.saved_anthropic_key.is_none() && config.env_anthropic_key.is_some(),
+            },
             openrouter: OpenRouterView { key_set: config.openrouter.key.is_some(), enabled: config.openrouter.enabled },
             local: LocalView {
                 url: config.local.url.clone(),
@@ -397,12 +400,16 @@ impl Providers {
         }
     }
 
-    /// Tests one provider with what is saved.
-    pub async fn check(&self, provider: ProviderId) -> ProviderCheck {
+    /// Tests one provider with the request's typed values, else what is saved. Saves nothing.
+    ///
+    /// # Errors
+    /// [`ProviderError::Invalid`] for typed values a save would refuse.
+    pub async fn check(&self, request: CheckRequest) -> Result<ProviderCheck, ProviderError> {
+        let provider = request.provider;
+        let config = self.config().candidate(&request)?;
         if provider == ProviderId::Claude {
             let (clis, status) = self.detected(true).await;
             let installed = clis.iter().any(|f| f.id == CliId::Claude && f.program.is_some());
-            let config = self.config();
             let ready = privacy::claude_ready(&config, installed, status.signed_in);
             let message = if !installed {
                 Some("Claude Code is not installed.".to_owned())
@@ -414,16 +421,16 @@ impl Providers {
             } else {
                 None
             };
-            return ProviderCheck {
+            return Ok(ProviderCheck {
                 provider,
                 configured: installed,
                 reachable: installed,
                 signed_in: installed.then_some(ready),
                 models: Vec::new(),
                 message,
-            };
+            });
         }
-        check::check(&self.0.http, &self.0.endpoints, &self.config(), provider).await
+        Ok(check::check(&self.0.http, &self.0.endpoints, &config, provider).await)
     }
 
     /// Runs a Claude sign-in action; answers the sign-in as it is now (`None` after a sign-out).
@@ -507,17 +514,22 @@ impl Providers {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+    use cutroom_core::Secret;
     use serde_json::json;
     use std::os::unix::fs::PermissionsExt;
 
-    #[expect(clippy::unwrap_used, reason = "a test fixture")]
     async fn open(dir: &Path, mode: Mode) -> Providers {
+        open_seeded(dir, mode, Seed::default()).await
+    }
+
+    #[expect(clippy::unwrap_used, reason = "a test fixture")]
+    async fn open_seeded(dir: &Path, mode: Mode, seed: Seed) -> Providers {
         Providers::open(ProvidersOptions {
             dir: dir.join("ai"),
             agent_json: dir.join("agent").join("agent.json"),
             claude_program: dir.join("bin").join("claude"),
             mode,
-            seed: Seed::default(),
+            seed,
             local_proxy: Some("http://127.0.0.1:4002".into()),
             search_path: Some(dir.join("bin").into_os_string()),
             home: None,
@@ -622,12 +634,104 @@ mod tests {
         assert_eq!(desktop.write_claude_guard(guarded).await.unwrap(), None);
     }
 
+    /// Settings saved without a key, then `ANTHROPIC_API_KEY` added and the app restarted (the live stack).
+    #[tokio::test]
+    async fn the_environments_key_is_used_while_none_is_saved() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = open(dir.path(), Mode::Web).await;
+        let patch = serde_json::from_value(json!({"claude": {"uses": "api_key"}})).unwrap();
+        first.update(patch).await.unwrap();
+
+        let seed = Seed { anthropic_key: Some(Secret::new("sk-ant-env")), ..Seed::default() };
+        let again = open_seeded(dir.path(), Mode::Web, seed).await;
+        let view = serde_json::to_value(again.view(false).await).unwrap();
+        assert_eq!(view["anthropic"], json!({"key_set": true, "from_env": true}));
+        assert!(again.host_env().contains(&("ANTHROPIC_API_KEY".into(), "sk-ant-env".into())));
+        let saved = std::fs::read_to_string(dir.path().join("ai/providers.json")).unwrap();
+        assert!(!saved.contains("sk-ant-env"), "the environment's key is never written down");
+
+        // A saved key wins, and removing it goes back to the environment's.
+        let patch = serde_json::from_value(json!({"anthropic": {"key": "sk-ant-saved"}})).unwrap();
+        let view = again.update(patch).await.unwrap();
+        assert!(view.anthropic.key_set && !view.anthropic.from_env);
+        assert!(again.host_env().contains(&("ANTHROPIC_API_KEY".into(), "sk-ant-saved".into())));
+        let patch = serde_json::from_value(json!({"anthropic": {"key": ""}})).unwrap();
+        assert!(again.update(patch).await.unwrap().anthropic.from_env);
+    }
+
+    /// An endpoint that lists a model to anyone, recording the credential each request carried.
+    #[expect(clippy::unwrap_used, reason = "a test fixture")]
+    async fn gateway() -> (String, Arc<Mutex<Vec<String>>>) {
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let asked = Arc::clone(&seen);
+        let app = axum::Router::new().route(
+            "/v1/models",
+            axum::routing::get(move |headers: axum::http::HeaderMap| {
+                let asked = Arc::clone(&asked);
+                async move {
+                    let key = headers.get("authorization").and_then(|v| v.to_str().ok()).unwrap_or("").to_owned();
+                    asked.lock().unwrap().push(key);
+                    axum::Json(json!({"data": [{"id": "m1"}]}))
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        (url, seen)
+    }
+
+    fn typed(provider: ProviderId, url: Option<&str>, key: Option<&str>) -> CheckRequest {
+        CheckRequest { provider, url: url.map(str::to_owned), key: key.map(Secret::new) }
+    }
+
+    #[tokio::test]
+    async fn a_test_takes_the_typed_values_and_saves_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let providers = open(dir.path(), Mode::Web).await;
+        let (url, seen) = gateway().await;
+
+        let found = providers.check(typed(ProviderId::Custom, Some(&url), Some("typed"))).await.unwrap();
+        assert!(found.configured && found.reachable, "{found:?}");
+        assert_eq!(found.signed_in, Some(true));
+        assert_eq!(*seen.lock().unwrap(), ["Bearer typed"]);
+        assert!(!dir.path().join("ai/providers.json").exists(), "a test saves nothing");
+        assert_eq!(providers.view(false).await.custom.url, None);
+
+        // A saved key goes only to the address it was saved with.
+        let patch = json!({"custom": {"url": "http://127.0.0.1:9", "key": "saved"}});
+        providers.update(serde_json::from_value(patch).unwrap()).await.unwrap();
+        let err = providers.check(typed(ProviderId::Custom, Some(&url), None)).await.unwrap_err();
+        assert_eq!(err.status(), 400);
+        assert!(err.to_string().contains("Type the key again"), "{err}");
+        assert_eq!(seen.lock().unwrap().len(), 1, "the saved key never left");
+
+        let patch = json!({"custom": {"url": url}});
+        providers.update(serde_json::from_value(patch).unwrap()).await.unwrap();
+        providers.check(typed(ProviderId::Custom, Some(&format!("{url}/v1/")), None)).await.unwrap();
+        assert_eq!(seen.lock().unwrap().last().map(String::as_str), Some("Bearer saved"));
+    }
+
+    #[tokio::test]
+    async fn a_typed_value_a_save_would_refuse_is_refused_by_the_test_too() {
+        let dir = tempfile::tempdir().unwrap();
+        let providers = open(dir.path(), Mode::Web).await;
+        for request in [
+            typed(ProviderId::Local, Some("ftp://gpu"), None),
+            typed(ProviderId::Custom, Some("http://gpu:8000"), Some("k")),
+            typed(ProviderId::Claude, None, Some("sk-ant-oat01-x")),
+        ] {
+            let err = providers.check(request.clone()).await.unwrap_err();
+            assert_eq!(err.status(), 400, "{request:?}");
+        }
+    }
+
     #[tokio::test]
     async fn sign_in_needs_claude_code() {
         let dir = tempfile::tempdir().unwrap();
         let providers = open(dir.path(), Mode::Web).await;
         let err = providers.login(LoginAction::Start).await.unwrap_err();
         assert_eq!(err.status(), 503);
-        assert_eq!(providers.check(ProviderId::Claude).await.signed_in, None);
+        assert_eq!(providers.check(ProviderId::Claude.into()).await.unwrap().signed_in, None);
     }
 }

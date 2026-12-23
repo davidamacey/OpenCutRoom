@@ -67,7 +67,7 @@ the review, Delete and Enter act there and not on the timeline.
 
 ## Transcript
 
-The **Transcript** tab shows the words of the cut or of one media file. Click a word to go there, search the text, or select words and choose **Cut** to remove them from the video. Word times need [transcription](../integrations/suite.md#opentranscribe).
+The **Transcript** tab shows the words of the cut or of one media file. Click a word to go there, search the text, or select words and choose **Cut** to remove them from the video. Word times need [transcription](../integrations/suite.md#opentranscribe). With none set up, **Transcribe** is off and links to **Settings**.
 
 Where two tracks speak at once, each track's words are kept together under its name. **Cut** removes the time of the
 chosen words from every track, as it does elsewhere.

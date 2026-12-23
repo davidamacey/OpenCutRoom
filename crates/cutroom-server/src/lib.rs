@@ -21,6 +21,7 @@ mod private_file;
 pub mod proxy;
 mod security;
 pub mod state;
+mod suite_check;
 mod trace;
 pub mod transcription;
 pub mod wire;

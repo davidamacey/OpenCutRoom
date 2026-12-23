@@ -40,6 +40,8 @@
   let busy = $state(false);
   let error = $state<string | null>(null);
   let transcribing = $state<string[]>([]);
+  /** False once the engine says it has no transcriber. */
+  let canTranscribe = $state(true);
 
   const media = $derived(session.project?.media ?? []);
   const recordings = $derived(media.filter(carriesAudio));
@@ -89,6 +91,11 @@
 
   // Follows the transcription requests; file progress is the session's.
   onMount(() => {
+    // Unknown counts as yes: the request itself then says what is wrong.
+    engine
+      .settings()
+      .then((s) => (canTranscribe = s.transcriptionAvailable !== false))
+      .catch(() => {});
     const release = engineEvents.subscribe(session.projectId);
     const off = engineEvents.on((raw) => {
       const event = raw as unknown as WsEvent;
@@ -260,6 +267,12 @@
     {/if}
 
     {#if untranscribed.length}
+      {#if !canTranscribe}
+        <p class="mt-2 text-meta text-fg-2">
+          No transcriber is set up.
+          <a class="underline" href="/settings">Add OpenTranscribe in Settings</a>.
+        </p>
+      {/if}
       <ul class="mt-2 flex flex-col gap-1">
         {#each untranscribed as asset (asset.id)}
           <li class="flex items-center gap-2">
@@ -267,7 +280,12 @@
             {#if transcribing.includes(asset.id)}
               <span class="chip chip-accent">Transcribing</span>
             {:else}
-              <button type="button" class="btn-sm" onclick={() => void transcribe(asset.id)}>
+              <button
+                type="button"
+                class="btn-sm"
+                disabled={!canTranscribe}
+                onclick={() => void transcribe(asset.id)}
+              >
                 <Icon name="audio-lines" size={14} /> Transcribe
               </button>
             {/if}

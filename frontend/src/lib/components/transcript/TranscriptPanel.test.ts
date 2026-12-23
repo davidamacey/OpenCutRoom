@@ -32,6 +32,7 @@ const mocks = vi.hoisted(() => {
       })),
       proposeChangeSummary: vi.fn(async () => ({ change: { id: 'chg_1' } })),
       transcribe: vi.fn(async () => ({ task: {} })),
+      settings: vi.fn(async () => ({ transcriptionAvailable: true })),
     },
     events: { send: (() => {}) as (event: unknown) => void },
     session: {
@@ -88,6 +89,17 @@ function press(node: HTMLElement, init: MouseEventInit = {}) {
 }
 
 describe('TranscriptPanel', () => {
+  it('links to Settings instead of offering to transcribe with no transcriber set up', async () => {
+    mocks.engine.settings.mockResolvedValueOnce({ transcriptionAvailable: false });
+    mocks.session.sourceMediaId = 'med_2';
+    const target = await open(0);
+    const transcribe = () =>
+      [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Transcribe')!;
+    await vi.waitFor(() => expect(transcribe().disabled).toBe(true));
+    expect(target.querySelector('a[href="/settings"]')).not.toBeNull();
+    mocks.session.sourceMediaId = null;
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.session.sourceMediaId = null;

@@ -6,6 +6,7 @@
   import { onMount, untrack } from 'svelte';
   import { timelineDuration } from '@scarlet/timeline';
   import CutFrame from './CutFrame.svelte';
+  import EmptyState from '#lib/components/ui/EmptyState.svelte';
   import ErrorState from '#lib/components/ui/ErrorState.svelte';
   import Icon from '#lib/components/ui/Icon.svelte';
   import Segmented from '#lib/components/ui/Segmented.svelte';
@@ -107,8 +108,17 @@
     <ErrorState message={loadError} onretry={load} />
   {:else if !answer}
     <Skeleton count={1} height="h-40" />
+  {:else if !answer.configured}
+    <EmptyState
+      icon="wand-sparkles"
+      title="Generation is not set up"
+      description={answer.reason ?? 'Add a generation server in Settings.'}
+    >
+      {#snippet action()}<a class="btn" href="/settings">Open Settings</a>{/snippet}
+    </EmptyState>
   {:else if !answer.available}
     <ErrorState message={answer.reason ?? 'Generation is not available.'} onretry={load} />
+    <a class="self-start text-meta underline" href="/settings">Check the connection in Settings</a>
   {:else}
     <form class="flex flex-col gap-3" onsubmit={send}>
       <Segmented

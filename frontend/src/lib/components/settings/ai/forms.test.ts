@@ -22,7 +22,7 @@ function assistantView(over: Partial<AssistantView> = {}): AssistantView {
       token_set: false,
       login: null,
     },
-    anthropic: { key_set: false },
+    anthropic: { key_set: false, from_env: false },
     openrouter: { key_set: false, enabled: false },
     local: { url: 'http://gpu:8000', model: null, inputs: ['text'], enabled: true },
     ollama: { url: null, enabled: false },

@@ -2,6 +2,7 @@
  * The cutroom routes the settings page calls. The shapes are written here until the server's `openapi.json` is
  * generated into the app's API types.
  */
+import type { ServiceCheck, SuiteCheckRequest } from '#lib/api/generated/index.js';
 import { API_BASE } from '#lib/api/transport.js';
 
 export type SuiteId = 'openprocessor' | 'hearth' | 'transcribe';
@@ -63,6 +64,8 @@ export const settingsApi = {
   status: () => request<Status>('GET', '/status'),
   settings: () => request<Settings>('GET', '/settings'),
   saveSettings: (patch: SettingsPatch) => request<Settings>('PATCH', '/settings', patch),
+  /** Test a suite connection with the typed values, else what is saved. */
+  check: (body: SuiteCheckRequest) => request<ServiceCheck>('POST', '/settings/check', body),
   genModels: () => request<{ items: GenModel[] }>('GET', '/gen/models').then((r) => r.items),
 };
 

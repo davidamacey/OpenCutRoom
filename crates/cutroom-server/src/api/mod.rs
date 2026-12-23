@@ -16,6 +16,7 @@ pub fn router() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(status::status))
         .routes(routes!(settings::get, settings::patch))
+        .routes(routes!(settings::check))
         .routes(routes!(assistant::get, assistant::patch))
         .routes(routes!(assistant::check))
         .routes(routes!(assistant::claude_login))

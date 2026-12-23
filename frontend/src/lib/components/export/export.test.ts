@@ -80,21 +80,58 @@ describe('resultLines', () => {
 });
 
 describe('FilmExport', () => {
-  it('exports the shown version with the chosen level and library choice', async () => {
-    fetchMock.mockResolvedValue(answer({ job: job() }, 202));
-    const el = mountUi(FilmExport, { projectId: 'p1', version: 'v7' });
+  const library = {
+    openprocessor_url: 'http://op:8000',
+    openprocessor_key_set: true,
+    op_project: 'family',
+    op_films_dir: '/films',
+  };
 
-    el.querySelector<HTMLButtonElement>('[data-value="original"]')!.click();
-    el.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click();
+  /** Mounts the card against these settings and returns what an export then posts. */
+  async function exportWith(settings: object, before: (el: HTMLElement) => void = () => {}) {
+    fetchMock.mockImplementation(async (url) =>
+      String(url).endsWith('/api/settings') ? answer(settings) : answer({ job: job() }, 202)
+    );
+    const el = mountUi(FilmExport, { projectId: 'p1', version: 'v7' });
+    await vi.advanceTimersByTimeAsync(0);
+    before(el);
     flushSync();
     el.querySelector<HTMLButtonElement>('button.btn-primary')!.click();
     await vi.advanceTimersByTimeAsync(0);
+    const post = fetchMock.mock.calls.find(([, init]) => init?.method === 'POST')!;
+    return { el, body: JSON.parse(String(post[1]?.body)) as unknown };
+  }
 
-    expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toEqual({
-      version: 'v7',
-      quality: 'original',
-      ingest: false,
+  const box = (el: HTMLElement) => el.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+
+  it('exports the shown version with the chosen level and library choice', async () => {
+    const { el, body } = await exportWith(library, (el) =>
+      el.querySelector<HTMLButtonElement>('[data-value="original"]')!.click()
+    );
+    expect(box(el).checked).toBe(true);
+    expect(body).toEqual({ version: 'v7', quality: 'original', ingest: true });
+  });
+
+  it('keeps the film out of the library when the box is cleared', async () => {
+    const { body } = await exportWith(library, (el) => box(el).click());
+    expect(body).toMatchObject({ ingest: false });
+  });
+
+  it('does not tick, or send, when OpenProcessor is not set up', async () => {
+    const { el, body } = await exportWith({
+      openprocessor_url: null,
+      openprocessor_key_set: false,
     });
+    expect([box(el).checked, box(el).disabled]).toEqual([false, true]);
+    expect(el.querySelector('a[href="/settings"]')).not.toBeNull();
+    expect(body).toMatchObject({ ingest: false });
+  });
+
+  it('names what the server still needs before films can be sent', async () => {
+    const { el, body } = await exportWith({ ...library, op_project: null });
+    expect([box(el).checked, box(el).disabled]).toEqual([false, true]);
+    expect(el.textContent).toContain('CUTROOM_OP_PROJECT');
+    expect(body).toMatchObject({ ingest: false });
   });
 });
 

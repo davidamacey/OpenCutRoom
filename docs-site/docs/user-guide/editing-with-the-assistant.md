@@ -4,6 +4,8 @@
 
 The **Assistant** tab holds your chats about a project. Describe the edit in plain words. The request carries the playhead position and, when you have marked one, the in and out range, so "cut this" means what you are looking at.
 
+A new chat starts on your [default model](../ai-providers/overview.md#the-default-model), marked **(default)** in the model list. A project keeps the model you pick for it.
+
 Requests queue while another is running, and you can cancel one. When the assistant needs a decision it asks, with choices or a free answer.
 
 ## Skills

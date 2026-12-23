@@ -52,6 +52,45 @@ describe('settings cards', () => {
     expect(JSON.parse(String(init.body))).toEqual({ hearth_url: 'http://other:8000' });
   });
 
+  it('tests the address as typed, before saving it, and says what was found', async () => {
+    const fetched = vi.fn(
+      async () => new Response(JSON.stringify({ ok: false, message: 'It wants a key.' }))
+    );
+    vi.stubGlobal('fetch', fetched);
+    const el = mountUi(SuiteCard, {
+      id: 'openprocessor',
+      name: 'OpenProcessor',
+      unlocks: 'Library',
+      settings,
+      status: undefined,
+      onsaved: vi.fn(),
+    });
+    const test = [...el.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Test')!;
+    expect(test.disabled).toBe(true);
+    type(el.querySelector<HTMLInputElement>('input[type="url"]')!, 'http://op:8000');
+    expect(el.querySelector<HTMLInputElement>('input[type="password"]')!.placeholder).toBe(
+      'Paste a key'
+    );
+    test.click();
+    await vi.waitFor(() => expect(el.textContent).toContain('It wants a key.'));
+    const [url, init] = fetched.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toMatch(/\/settings\/check$/);
+    expect(JSON.parse(String(init.body))).toEqual({
+      service: 'openprocessor',
+      url: 'http://op:8000',
+    });
+  });
+
+  it('says under the films folder why Save is off', () => {
+    const el = mountUi(FoldersCard, { settings, onsaved: vi.fn() });
+    const films = el.querySelector<HTMLInputElement>('input')!;
+    type(films, 'films');
+    expect(submit(el).disabled).toBe(true);
+    expect(films.getAttribute('aria-invalid')).toBe('true');
+    const reason = films.getAttribute('aria-describedby')!.split(' ')[0];
+    expect(el.querySelector(`[id="${reason}"]`)?.textContent).toContain('full path');
+  });
+
   it('enables saving the folders once one is changed', () => {
     const el = mountUi(FoldersCard, { settings, onsaved: vi.fn() });
     expect(submit(el).disabled).toBe(true);

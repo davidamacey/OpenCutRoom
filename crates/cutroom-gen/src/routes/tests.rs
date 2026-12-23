@@ -65,6 +65,7 @@ async fn models_say_why_generation_is_off() {
     assert_eq!((status, body["available"].as_bool()), (200, Some(false)));
     assert_eq!(body["items"], json!([]));
     assert!(body["reason"].as_str().unwrap().contains("Settings"));
+    assert_eq!(body["configured"], false, "the page shows a setup notice, not a failure");
     let (status, body) =
         call(reqwest::Client::new().post(format!("{url}/api/projects/p1/gen/image")).json(&json!({ "prompt": "x" })))
             .await;
@@ -77,6 +78,7 @@ async fn a_video_request_is_queued_as_a_job() {
     let client = reqwest::Client::new();
     let (_, models) = call(client.get(format!("{url}/api/gen/models"))).await;
     assert_eq!((models["items"][1]["id"].as_str(), models["chat_model"].as_str()), (Some("vid"), Some("chat")));
+    assert_eq!(models["configured"], true);
     let request = json!({ "prompt": "x", "seconds": 4, "from_frame": { "time": 2.0 } });
     let (status, body) = call(client.post(format!("{url}/api/projects/p1/gen/video")).json(&request)).await;
     assert_eq!((status, body["job"]["id"].as_str()), (202, Some("job-1")));

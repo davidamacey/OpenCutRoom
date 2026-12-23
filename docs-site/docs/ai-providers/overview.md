@@ -11,11 +11,17 @@ The assistant needs a model. Set one up in **Settings**. Keys are stored in the 
 | Ollama | an address, or nothing for Ollama on the same computer | your hardware |
 | Custom endpoint | an address and a key; a key is only sent over HTTPS or to the same computer | wherever it is |
 
-Each has a test button. Settings also lists the agent programs it finds (`claude`, `codex`, `agy`, `opencode`). Only Claude Code is included in the Docker image.
+**Test** tries what is typed on the card before you save it, and saves nothing. A saved key is sent only to the address it was saved with, so type the key again to test a new address. A Claude subscription token can't be checked until it is saved.
+
+An `ANTHROPIC_API_KEY` in the server's environment is used whenever no Anthropic key is saved, and the card says **From the server's environment**. A key saved in Settings wins. Removing the saved key goes back to the environment's; to use none, take the variable out of the environment.
+
+Settings also lists the agent programs it finds (`claude`, `codex`, `agy`, `opencode`). Only Claude Code is included in the Docker image.
 
 ## The default model
 
 You can pick it yourself. Left on **Automatic, local first**, a local model is used when one is set up, and a cloud model only when nothing local is. A cloud model is never chosen for you while a local one is set.
+
+A new chat starts on the default, and the model list marks it **(default)**. A Claude model is matched to the assistant's list by its name, so `claude-haiku-5-5` is the list's `haiku`. If the assistant doesn't offer your default, or it can't be read, the chat asks you to choose a model instead of picking another one.
 
 ## Privacy
 

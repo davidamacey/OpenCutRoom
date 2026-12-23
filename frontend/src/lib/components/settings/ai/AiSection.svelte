@@ -46,7 +46,7 @@
     if (testing[provider]) return;
     testing[provider] = true;
     try {
-      checks[provider] = await aiApi.check(provider);
+      checks[provider] = await aiApi.check({ provider });
     } catch (err) {
       checks[provider] = {
         provider,

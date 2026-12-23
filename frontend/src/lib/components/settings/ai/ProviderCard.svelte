@@ -3,6 +3,7 @@
   import { untrack } from 'svelte';
   import { toast } from '#lib/stores/toast.svelte.js';
   import { errorText } from '../api.js';
+  import { TypedTest } from '../typedTest.svelte.js';
   import { urlError } from '../forms.js';
   import CheckLine from './CheckLine.svelte';
   import { aiApi, type AssistantView, type ProviderCheck } from './api.js';
@@ -13,6 +14,8 @@
     keySet,
     providerDraft,
     providerPatch,
+    testable,
+    typedValues,
     type CardSpec,
   } from './forms.js';
 
@@ -44,7 +47,19 @@
   const isSet = $derived(configured(view, spec.id));
   const chip = $derived(checkChip(check, isSet));
   const hasKey = $derived(keySet(view, spec.id));
-  const models = $derived(check?.models ?? []);
+  // Untouched, the card tests what is saved (and its chip follows). With something typed, it tests that instead.
+  const typed = $derived(typedValues(view, spec.id, draft));
+  const isTyped = $derived(Object.keys(typed).length > 0);
+  const typedTest = new TypedTest<ProviderCheck>();
+  const typedFound = $derived(typedTest.found(typed));
+  const shown = $derived(isTyped ? typedFound?.result : check);
+  const models = $derived(shown?.models ?? []);
+
+  function test() {
+    if (!isTyped) return ontest();
+    const values = typed;
+    void typedTest.run(values, () => aiApi.check({ provider: spec.id, ...values }));
+  }
 
   async function save(event: SubmitEvent) {
     event.preventDefault();
@@ -101,7 +116,7 @@
         class="input"
         type="password"
         autocomplete="new-password"
-        placeholder={hasKey ? 'Saved. Type to replace it.' : 'Not set'}
+        placeholder={hasKey ? 'Saved. Type to replace it.' : 'Paste a key'}
         disabled={draft.removeKey}
         bind:value={draft.key}
       />
@@ -150,7 +165,13 @@
     Offer it to the assistant
   </label>
 
-  <CheckLine {check} busy={testing} disabled={!isSet} {ontest} />
+  <CheckLine
+    check={shown}
+    error={isTyped ? typedFound?.error : undefined}
+    busy={testing || typedTest.busy}
+    disabled={!!invalid || !testable(view, spec.id, draft)}
+    ontest={test}
+  />
   {#if error}
     <p class="text-meta break-words text-danger-text" role="alert">{error}</p>
   {/if}
