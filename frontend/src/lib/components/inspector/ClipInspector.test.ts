@@ -511,3 +511,62 @@ describe('ClipInspector', () => {
     );
   });
 });
+
+describe('ClipInspector speed, reverse and freeze on a picture and its sound', () => {
+  // A picture and its sound on two tracks, in sync, and the pair after them.
+  const shot = (linked: boolean) => {
+    const link = (id: string) => (linked ? { link: id } : {});
+    return TimelineSchema.parse(
+      timeline([
+        track('v1', 'video', [
+          media('v', 0, 0, 4, link('one')),
+          media('v2', 4, 10, 12, link('two')),
+        ]),
+        track('a1', 'audio', [
+          media('s', 0, 0, 4, link('one')),
+          media('s2', 4, 10, 12, link('two')),
+        ]),
+      ])
+    );
+  };
+
+  const edits: [string, string | boolean, Record<string, unknown>][] = [
+    ['Speed (times)', '2', { speed: 2 }],
+    ['Play backwards', true, { reverse: true }],
+    ['Hold the first frame', true, { freezeFrame: true }],
+  ];
+
+  /** The clips the first save changed, with what it set on each. */
+  async function retimed(
+    linked: boolean,
+    selected: string[],
+    label: string,
+    value: string | boolean
+  ) {
+    const el = open(selected, shot(linked));
+    change(field(el, label), value);
+    await vi.waitFor(() => expect(fake.engine.proposeChangeSummary).toHaveBeenCalled());
+    const ops = saved().ops as { op: string; clipId: string; patch: unknown }[];
+    return ops.filter((o) => o.op === 'updateClip').map((o) => [o.clipId, o.patch]);
+  }
+
+  it.each(edits)('%s changes a linked pair selected together', async (label, value, patch) => {
+    // What a click selects with Linked selection on.
+    expect(await retimed(true, ['v', 's'], label, value)).toEqual([
+      ['v', patch],
+      ['s', patch],
+    ]);
+  });
+
+  it.each(edits)('%s leaves the linked sound not selected', async (label, value, patch) => {
+    // Alt-click, or a click with Linked selection off.
+    expect(await retimed(true, ['v'], label, value)).toEqual([['v', patch]]);
+  });
+
+  it.each(edits)(
+    '%s leaves sound that was unlinked, though in sync',
+    async (label, value, patch) => {
+      expect(await retimed(false, ['v'], label, value)).toEqual([['v', patch]]);
+    }
+  );
+});

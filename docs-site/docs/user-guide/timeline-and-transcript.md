@@ -152,6 +152,10 @@ The **Transcript** tab shows the words of the cut or of one media file. Click a 
 Where two tracks speak at once, each track's words are kept together under its name. **Cut** removes the time of the
 chosen words from every track, as it does elsewhere.
 
+A cut is an edit like any other: the words leave the video at once, and it is saved after the edits before it, as its
+own undo step. If it can't be saved, a message says why. Because a cut takes out a stretch of time, it is also dropped,
+with a message, when an edit before it was not saved and the chosen words are no longer where you chose them.
+
 ## Review
 
 The **Review** tab, beside **Clip**, lists the assistant's changes. Its tab shows how many wait for you. See
@@ -160,6 +164,11 @@ The **Review** tab, beside **Clip**, lists the assistant's changes. Its tab show
 ## Clip inspector
 
 Select a clip and open the **Clip** tab. It covers sound (volume, level keys, fades, mute, loudness, ducking under speech), picture (position, size, opacity, speed, reverse, freeze frame, effects and looks), transitions and caption style.
+
+Speed, reverse, freeze frame and speed ramps change the clip and the clips linked to it that are selected with it, and
+later clips on those tracks move to fit. With **Linked** on, a click selects a picture and its linked sound, so both
+change together. To change one side alone, hold **Alt** as you click it, or turn **Linked** off. If that makes it
+shorter and the other side keeps the linked clips after it from moving up, a gap is left.
 
 In the **Captions** tab, the background and the spoken word colour each have an opacity, set as a percentage like a clip's opacity.
 
