@@ -11,7 +11,7 @@ The assistant needs a model. Set one up in **Settings**. Keys are stored in the 
 | Ollama | an address, or nothing for Ollama on the same computer | your hardware |
 | Custom endpoint | an address and a key; a key is only sent over HTTPS or to the same computer | wherever it is |
 
-**Test** tries what is typed on the card before you save it, and saves nothing. A saved key is sent only to the address it was saved with, so type the key again to test a new address. A Claude subscription token can't be checked until it is saved.
+**Test** tries what is typed on the card before you save it, and saves nothing. A saved key is sent only to the address it was saved with, so type the key again to test a new address, and again when you save one: saving a new address without it removes the saved key. A Claude subscription token can't be checked until it is saved.
 
 An `ANTHROPIC_API_KEY` in the server's environment is used whenever no Anthropic key is saved, and the card says **From the server's environment**. A key saved in Settings wins. Removing the saved key goes back to the environment's; to use none, take the variable out of the environment.
 

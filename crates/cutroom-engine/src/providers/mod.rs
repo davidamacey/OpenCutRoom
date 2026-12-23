@@ -706,7 +706,11 @@ mod tests {
         assert!(err.to_string().contains("Type the key again"), "{err}");
         assert_eq!(seen.lock().unwrap().len(), 1, "the saved key never left");
 
+        // A new address saved without the key leaves the key behind; saved with it, the key is sent there.
         let patch = json!({"custom": {"url": url}});
+        providers.update(serde_json::from_value(patch).unwrap()).await.unwrap();
+        assert!(!providers.view(false).await.custom.key_set, "the key did not follow the address");
+        let patch = json!({"custom": {"key": "saved"}});
         providers.update(serde_json::from_value(patch).unwrap()).await.unwrap();
         providers.check(typed(ProviderId::Custom, Some(&format!("{url}/v1/")), None)).await.unwrap();
         assert_eq!(seen.lock().unwrap().last().map(String::as_str), Some("Bearer saved"));

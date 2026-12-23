@@ -1,7 +1,8 @@
 //! `cutroom`'s own settings: suite addresses and keys, the Final Cut path map, the films folder, the audio services.
 //!
 //! Values start from the environment ([`crate::config::SeedSettings`]); a saved value wins, and a saved `null` clears
-//! one. Keys are write-only: [`SettingsView`] says only whether one is set. The assistant's models (the local model
+//! one. A key stays with its address: changing the address without sending the key again removes the key. Keys are
+//! write-only: [`SettingsView`] says only whether one is set. The assistant's models (the local model
 //! among them) are not here: `cutroom_engine::providers` keeps them, seeded from the same environment.
 
 use std::collections::BTreeMap;
@@ -221,6 +222,33 @@ pub struct SuiteConnection {
     pub key: Option<Secret>,
 }
 
+/// Every address a key is sent to, with that key. The audio engine's gRPC address takes the transcribe key too.
+const KEYED_ADDRESSES: [(&str, &str); 6] = [
+    ("openprocessor_url", "openprocessor_key"),
+    ("hearth_url", "hearth_key"),
+    ("transcribe_url", "transcribe_key"),
+    ("audio_grpc_url", "transcribe_key"),
+    ("openspeakers_url", "openspeakers_key"),
+    ("transcribe_backend_url", "transcribe_backend_token"),
+];
+
+/// An address as two of them are compared: without spaces around it or a trailing slash, which change nothing.
+fn tidy(address: &str) -> String {
+    address.trim().trim_end_matches('/').to_owned()
+}
+
+/// The keys `changes` would leave behind at an address they were not saved with: each one in effect (`now`) whose
+/// address changes while no key comes with it, as a change that removes it. A saved key must not follow a new address.
+fn orphaned_keys(now: &serde_json::Value, changes: &[(String, serde_json::Value)]) -> Vec<(String, serde_json::Value)> {
+    let address_of = |value: &serde_json::Value| value.as_str().map(tidy);
+    let moves = |address: &str| changes.iter().any(|(k, v)| k == address && address_of(v) != address_of(&now[address]));
+    KEYED_ADDRESSES
+        .into_iter()
+        .filter(|(address, key)| !now[*key].is_null() && !changes.iter().any(|(k, _)| k == key) && moves(address))
+        .map(|(_, key)| (key.to_owned(), serde_json::Value::Null))
+        .collect()
+}
+
 /// The `OpenTranscribe` engine's default model id.
 pub const DEFAULT_TRANSCRIBE_MODEL: &str = "whisper-1";
 
@@ -269,13 +297,16 @@ impl Settings {
         Ok(serde_json::from_value(value)?)
     }
 
-    /// Checks and saves a change, then returns the settings in effect.
+    /// Checks and saves a change, then returns the settings in effect. An address that changes without its key takes
+    /// the key in effect with it, the environment's included.
     ///
     /// # Errors
     /// [`Error::Invalid`] for a bad URL or path; [`Error::Db`].
     pub async fn apply(store: &Store, config: &Config, patch: SettingsPatch) -> Result<Self> {
-        let changes = patch.into_changes()?;
+        let mut changes = patch.into_changes()?;
         if !changes.is_empty() {
+            let now = serde_json::to_value(Self::load(store, config).await?)?;
+            changes.extend(orphaned_keys(&now, &changes));
             store.write_settings(changes).await?;
         }
         Self::load(store, config).await
@@ -292,8 +323,7 @@ impl Settings {
             SuiteService::Hearth => (&self.hearth_url, &self.hearth_key, "hearth_url"),
             SuiteService::Transcribe => (&self.transcribe_url, &self.transcribe_key, "transcribe_url"),
         };
-        // The same text as a save would keep, without the trailing slash that changes nothing.
-        let tidy = |address: &str| address.trim().trim_end_matches('/').to_owned();
+        // The same comparison a save makes.
         let saved_url = saved_url.as_deref().map(tidy);
         let url = match url {
             Some(typed) => Some(tidy(typed)).filter(|u| !u.is_empty()),
@@ -503,6 +533,44 @@ mod tests {
         assert!(!view.hearth_key_set);
         assert_eq!(view.films_dir, "/films");
         assert!(!serde_json::to_string(&view).unwrap().contains("op_x"));
+    }
+
+    #[tokio::test]
+    async fn a_saved_key_does_not_follow_a_new_address() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("s.sqlite")).await.unwrap();
+        let config = config();
+        let apply = async |change: serde_json::Value| {
+            let patch: SettingsPatch = serde_json::from_value(change).unwrap();
+            serde_json::to_value(Settings::apply(&store, &config, patch).await.unwrap()).unwrap()
+        };
+        // The key from the environment does not follow an address saved here either.
+        let moved = apply(serde_json::json!({ "hearth_url": "http://elsewhere:1" })).await;
+        assert!(moved["hearth_key"].is_null(), "{moved}");
+
+        // Every address a key is sent to, with the key it takes there.
+        for (address, key) in [
+            ("openprocessor_url", "openprocessor_key"),
+            ("hearth_url", "hearth_key"),
+            ("transcribe_url", "transcribe_key"),
+            ("audio_grpc_url", "transcribe_key"),
+            ("openspeakers_url", "openspeakers_key"),
+            ("transcribe_backend_url", "transcribe_backend_token"),
+        ] {
+            let set = serde_json::json!({ address: "http://a:1", key: "k" });
+            assert_eq!(apply(set.clone()).await[key], "k", "{address}: set together");
+            let same = apply(serde_json::json!({ address: " http://a:1/ " })).await;
+            assert_eq!(same[key], "k", "{address}: the same address");
+            let other = apply(serde_json::json!({ "films_dir": "/films" })).await;
+            assert_eq!(other[key], "k", "{address}: another setting");
+            assert!(apply(serde_json::json!({ address: "http://b:1" })).await[key].is_null(), "{address}: moved");
+            let again = apply(serde_json::json!({ address: "http://c:1", key: "k2" })).await;
+            assert_eq!(again[key], "k2", "{address}: moved with its key");
+            // Removing the address first must not carry the key to the next one.
+            assert!(apply(serde_json::json!({ address: null })).await[key].is_null(), "{address}: removed");
+            apply(serde_json::json!({ key: "k" })).await;
+            assert!(apply(serde_json::json!({ address: "http://d:1" })).await[key].is_null(), "{address}: added");
+        }
     }
 
     #[tokio::test]
