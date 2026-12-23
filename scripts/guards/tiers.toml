@@ -7,3 +7,10 @@ needs = []
 paths = ["frontend/src/**/*.test.ts", "frontend/src/lib/test/**"]
 markers = []
 # Lanes add a tier.e2e (frontend/e2e/**) and crates/*/tests/** with their first tests.
+
+[tier.e2e]
+description = "Playwright against a running stack: cutroom with Scarlet's engine."
+runs = "cd frontend && BASE_URL=http://localhost:5673 E2E_CHANNEL=chrome npx playwright test"
+needs = ["a running cutroom stack", "Chrome"]
+paths = ["frontend/e2e/**"]
+markers = []
