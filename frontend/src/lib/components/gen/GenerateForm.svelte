@@ -44,7 +44,7 @@
   let sending = $state(false);
 
   const video = $derived(kind === 'video');
-  const models = $derived(modelsOfKind(answer?.models ?? [], video ? 'video' : 'image'));
+  const models = $derived(modelsOfKind(answer?.items ?? [], video ? 'video' : 'image'));
   const model = $derived(pickModel(models, wantedModel));
   const settings = $derived(session.project?.settings);
   const size = $derived(

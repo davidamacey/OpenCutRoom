@@ -23,7 +23,8 @@ export interface GenModel {
 export interface ModelsResponse {
   available: boolean;
   reason: string | null;
-  models: GenModel[];
+  items: GenModel[];
+  next_cursor: string | null;
   chat_model: string | null;
 }
 
