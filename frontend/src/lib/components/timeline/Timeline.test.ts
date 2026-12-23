@@ -71,7 +71,7 @@ describe('Timeline', () => {
   it('draws the default lanes, the clips and their pictures and sound', () => {
     const el = mountUi(Timeline as never);
     const lanes = [...el.querySelectorAll('[data-lane]')].map((l) => l.getAttribute('aria-label'));
-    expect(lanes).toEqual(['c1', 'Video 2', 'v1', 'Audio 1', 'Audio 2']);
+    expect(lanes).toEqual(['c1', 'V2', 'v1', 'A1', 'A2']);
     expect(el.querySelectorAll('[data-clip]')).toHaveLength(3);
     expect(el.querySelector('img')?.getAttribute('src')).toContain('/frame/m1');
     expect(fake.engine.waveform).toHaveBeenCalled();

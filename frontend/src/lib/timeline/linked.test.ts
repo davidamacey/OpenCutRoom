@@ -113,7 +113,7 @@ describe('detachSoundOps', () => {
     expect(sound).toMatchObject({ timelineIn: 2, sourceIn: 10, sourceOut: 14, volume: 1 });
     expect(sound.link).toBe(picture.link);
     // The bed is in the way on a1.
-    expect(ops[0]).toMatchObject({ op: 'addTrack', track: { kind: 'audio', name: 'Audio 2' } });
+    expect(ops[0]).toMatchObject({ op: 'addTrack', track: { kind: 'audio', name: 'A2' } });
   });
 
   it('has nothing to detach from a still, a silent clip or a clip already linked', () => {

@@ -19,7 +19,7 @@ describe('lanes', () => {
       ['video', 'v2', true],
       ['video', 'v1', true],
       ['audio', 'a1', true],
-      ['audio', 'Audio 2', false],
+      ['audio', 'A2', false],
     ]);
   });
 

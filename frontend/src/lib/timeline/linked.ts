@@ -155,7 +155,7 @@ export function detachSoundOps(
       !t.clips.some((c) => c.timelineIn < end && clipEnd(c) > start)
   );
   const audioTracks = timeline.tracks.filter((t) => t.kind === 'audio').length;
-  const track = free ?? newTrack('audio', `Audio ${audioTracks + 1}`);
+  const track = free ?? newTrack('audio', `A${audioTracks + 1}`);
   const link = clip.link ?? newId('link');
   return [
     ...(free ? [] : [{ op: 'addTrack' as const, track }]),

@@ -66,7 +66,7 @@ describe('destination', () => {
   it('puts detached sound on the first audio track free there, else a new one', () => {
     expect(soundDestination(tl, { start: 30, end: 32 })).toEqual({ trackId: 'a1' });
     expect(soundDestination(tl, { start: 2, end: 4 })).toMatchObject({
-      create: { kind: 'audio', name: 'Audio 2' },
+      create: { kind: 'audio', name: 'A2' },
     });
   });
 

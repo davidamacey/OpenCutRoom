@@ -20,8 +20,8 @@ export interface Lane {
 
 const DEFAULTS: Record<TrackKind, { count: number; name: (n: number) => string }> = {
   caption: { count: 1, name: () => 'Captions' },
-  video: { count: 2, name: (n) => `Video ${n}` },
-  audio: { count: 2, name: (n) => `Audio ${n}` },
+  video: { count: 2, name: (n) => `V${n}` },
+  audio: { count: 2, name: (n) => `A${n}` },
 };
 
 /** Captions, then video with the top layer (the last track) first, then audio. */
