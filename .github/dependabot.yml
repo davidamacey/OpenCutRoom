@@ -2,8 +2,12 @@ version: 2
 # Weekly, grouped: one pull request per ecosystem instead of one per package. Every group is declared twice because a
 # group applies to version updates only unless it says `applies-to: security-updates`.
 updates:
+  # The desktop crate has its own Cargo.lock; both folders in one group make one pull request that moves both locks,
+  # so the desktop's `--locked` checks see the same versions.
   - package-ecosystem: "cargo"
-    directory: "/"
+    directories:
+      - "/"
+      - "/apps/desktop/src-tauri"
     schedule:
       interval: "weekly"
     labels: ["dependencies"]
@@ -74,6 +78,10 @@ updates:
     schedule:
       interval: "monthly"
     labels: ["dependencies"]
+    ignore:
+      # Node's major follows the one Scarlet's engine is built and tested with (engine/scarlet_pin.md).
+      - dependency-name: "node"
+        update-types: ["version-update:semver-major"]
     groups:
       docker:
         applies-to: version-updates
