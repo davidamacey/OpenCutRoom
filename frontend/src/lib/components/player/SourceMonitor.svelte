@@ -1,8 +1,16 @@
-<!-- One source file over the programme monitor, played from the engine's preview copy. -->
+<!--
+  One source file over the programme monitor, played from the engine's preview copy, with in and out marks and the
+  buttons that put the marked stretch on the timeline (the same commands as I, O, comma, period and E).
+-->
 <script lang="ts">
   import Icon from '#lib/components/ui/Icon.svelte';
+  import Kbd from '#lib/components/ui/Kbd.svelte';
   import { editorSession } from '#lib/editor/session.svelte.js';
+  import { timelineController } from '#lib/editor/shared.js';
   import { engine } from '#lib/engine/client.js';
+  import { formatTimestamp } from '#lib/format.js';
+  import type { Command } from '#lib/timeline/keyboard.js';
+  import { sourceSpan } from '#lib/timeline/placement.js';
 
   let { mediaId }: { mediaId: string } = $props();
 
@@ -14,6 +22,26 @@
     engine.mediaFileUrl(mediaId, asset?.kind !== 'image' && noProxy !== mediaId)
   );
   let element = $state<HTMLMediaElement | null>(null);
+  const timeline = timelineController();
+  const marks = $derived(session.source.marksOf(mediaId));
+  const span = $derived(asset ? sourceSpan(asset, marks) : null);
+  const length = $derived(asset?.duration ?? 0);
+  const marked = $derived(marks.in !== undefined || marks.out !== undefined);
+
+  const MARKS: { command: Command; label: string; key: string }[] = [
+    { command: 'markIn', label: 'In', key: 'i' },
+    { command: 'markOut', label: 'Out', key: 'o' },
+  ];
+  const PLACE: { command: Command; label: string; key: string; title: string }[] = [
+    {
+      command: 'insert',
+      label: 'Insert',
+      key: ',',
+      title: 'Insert at the playhead, pushing the rest later',
+    },
+    { command: 'overwrite', label: 'Overwrite', key: '.', title: 'Overwrite at the playhead' },
+    { command: 'append', label: 'Append', key: 'e', title: 'Append to the end of the track' },
+  ];
 
   // A new file starts at its beginning; the transcript and the marks seek this element through the session.
   $effect(() => {
@@ -55,8 +83,56 @@
       <track kind="captions" />
     </video>
   {/if}
-  <div class="absolute top-2 left-2 flex max-w-[calc(100%-1rem)] items-center gap-2">
+  {#if marked && length > 0 && asset?.kind !== 'image'}
+    <div class="pointer-events-none absolute inset-x-2 bottom-14 h-1 rounded-chip bg-surface-3">
+      <div
+        class="absolute inset-y-0 rounded-chip bg-accent"
+        style:left="{((marks.in ?? 0) / length) * 100}%"
+        style:width="{(((marks.out ?? length) - (marks.in ?? 0)) / length) * 100}%"
+      ></div>
+    </div>
+  {/if}
+  <div
+    role="toolbar"
+    aria-label="Source marks and placing"
+    class="absolute top-2 right-2 flex max-w-[calc(100%-1rem)] flex-wrap justify-end gap-1"
+  >
+    {#each MARKS as mark (mark.command)}
+      <button
+        type="button"
+        class="btn-sm"
+        disabled={asset?.kind === 'image'}
+        onclick={() => void timeline.run(mark.command)}
+      >
+        {mark.label}
+        <Kbd combo={mark.key} />
+      </button>
+    {/each}
+    {#if marked}
+      <button type="button" class="btn-sm" onclick={() => void timeline.run('clearRange')}>
+        Clear <Kbd combo="x" />
+      </button>
+    {/if}
+    {#each PLACE as place (place.command)}
+      <button
+        type="button"
+        class="btn-sm"
+        title={place.title}
+        disabled={!span || timeline.busy}
+        onclick={() => void timeline.run(place.command)}
+      >
+        {place.label}
+        <Kbd combo={place.key} />
+      </button>
+    {/each}
+  </div>
+  <div class="absolute top-2 left-2 flex max-w-[calc(50%-1rem)] items-center gap-2">
     <span class="chip min-w-0"><span class="truncate">{asset?.name ?? 'Source'}</span></span>
+    {#if span && marked}
+      <span class="chip tabular-nums" role="status">
+        {formatTimestamp(span.sourceIn)} to {formatTimestamp(span.sourceOut)}
+      </span>
+    {/if}
     <button
       type="button"
       class="btn-sm btn-icon"

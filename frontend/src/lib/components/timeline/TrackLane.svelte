@@ -28,6 +28,11 @@
       ? findGaps(lane.track).filter((g) => inView(g.start, g.end))
       : []
   );
+  const ghost = $derived(controller.dropGhost?.laneId === lane.id ? controller.dropGhost : null);
+
+  /** Pixels from the lane's left edge, which is the timeline's zero. */
+  const laneX = (e: DragEvent) =>
+    e.clientX - (e.currentTarget as HTMLElement).getBoundingClientRect().left;
 </script>
 
 <div
@@ -38,7 +43,31 @@
   onpointerdown={(e) => {
     if (e.target === e.currentTarget) controller.clearSelection();
   }}
+  ondragover={(e) => {
+    // Only a file dragged from the media bin; the browser's own drops are left alone.
+    if (!controller.mediaDrag || !controller.hoverMediaDrop(lane.id, laneX(e))) return;
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+  }}
+  ondragleave={(e) => {
+    if (ghost && !e.currentTarget.contains(e.relatedTarget as Node | null)) {
+      controller.dropGhost = null;
+      controller.snapLine = null;
+    }
+  }}
+  ondrop={(e) => {
+    if (!controller.mediaDrag) return;
+    e.preventDefault();
+    void controller.dropMedia(lane.id, laneX(e), e.ctrlKey || e.metaKey);
+  }}
 >
+  {#if ghost}
+    <div
+      class="pointer-events-none absolute inset-y-0.5 rounded-chip border-2 border-dashed border-accent bg-accent-soft"
+      style:left="{ghost.start * controller.pps}px"
+      style:width="{(ghost.end - ghost.start) * controller.pps}px"
+    ></div>
+  {/if}
   {#each gaps as gap (gap.start)}
     {let selected = $derived(
       controller.selectedGap?.trackId === lane.id && controller.selectedGap.start === gap.start

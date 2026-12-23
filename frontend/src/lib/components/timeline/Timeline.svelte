@@ -13,6 +13,7 @@
   import { commandFor } from '#lib/timeline/keyboard.js';
   import { engineWaveforms } from '#lib/timeline/waveforms.js';
   import Ruler from './Ruler.svelte';
+  import ShortcutsSheet from './ShortcutsSheet.svelte';
   import Toolbar from './Toolbar.svelte';
   import TrackHeader from './TrackHeader.svelte';
   import TrackLane from './TrackLane.svelte';
@@ -145,3 +146,7 @@
     </div>
   {/if}
 </section>
+
+{#if controller.shortcutsOpen}
+  <ShortcutsSheet onclose={() => (controller.shortcutsOpen = false)} />
+{/if}

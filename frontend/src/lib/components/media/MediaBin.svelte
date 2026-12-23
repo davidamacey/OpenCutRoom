@@ -5,6 +5,7 @@
   import ErrorState from '#lib/components/ui/ErrorState.svelte';
   import Icon from '#lib/components/ui/Icon.svelte';
   import { editorSession } from '#lib/editor/session.svelte.js';
+  import { timelineController } from '#lib/editor/shared.js';
   import { engine } from '#lib/engine/client.js';
   import { formatTime, plural } from '#lib/format.js';
   import { MediaLibrary } from '#lib/media/library.svelte.js';
@@ -14,6 +15,7 @@
 
   const session = editorSession();
   const review = reviewState();
+  const timeline = timelineController();
   const library = new MediaLibrary(session.projectId);
   let adding = $state(false);
 
@@ -56,6 +58,17 @@
             ? 'border-accent-line bg-accent-soft'
             : 'border-transparent'}"
           aria-pressed={session.sourceMediaId === asset.id}
+          title={state.kind === 'ready'
+            ? 'Open in the source monitor, or drag onto a track (hold Ctrl to insert)'
+            : undefined}
+          draggable={state.kind === 'ready'}
+          ondragstart={(e) => {
+            // The drop reads the file from the timeline's state; the text is for browsers that need some.
+            e.dataTransfer?.setData('text/plain', asset.name);
+            if (e.dataTransfer) e.dataTransfer.effectAllowed = 'copy';
+            timeline.beginMediaDrag(asset.id);
+          }}
+          ondragend={() => timeline.endMediaDrag()}
           onclick={() => show(asset)}
         >
           <span

@@ -106,6 +106,15 @@
     <Icon name="link-2" /> Linked
   </button>
   <span class="ml-auto"></span>
+  <button
+    type="button"
+    class="btn-sm btn-icon"
+    aria-label="Keyboard shortcuts"
+    title="Keyboard shortcuts (?)"
+    onclick={() => controller.run('shortcuts')}
+  >
+    <Icon name="keyboard" />
+  </button>
   <label class="btn-sm file-target">
     <Icon name="upload" /> Import SRT
     <input

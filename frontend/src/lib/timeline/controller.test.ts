@@ -1,6 +1,7 @@
 import type { Project, Timeline } from '@scarlet/timeline';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EditorSession } from '#lib/editor/session.svelte.js';
+import { SourceMonitorState } from '#lib/editor/source.svelte.js';
 import { toast } from '#lib/stores/toast.svelte.js';
 import { TimelineController, type ControllerEngine } from './controller.svelte';
 import { FPS, asset, media, timeline, track } from './testFixtures';
@@ -30,6 +31,8 @@ function setup() {
     range: null as { start: number; end: number } | null,
     refresh: vi.fn().mockResolvedValue(undefined),
     seek: vi.fn(),
+    sourceMediaId: null as string | null,
+    source: new SourceMonitorState(),
   };
   const engine = {
     proposeChangeSummary: vi.fn().mockResolvedValue({ change: { id: 'c', state: 'approved' } }),
@@ -172,5 +175,64 @@ describe('importSrt', () => {
     await controller.importSrt(new File(['not captions'], 'a.srt'));
     expect(engine.proposeChangeSummary).not.toHaveBeenCalled();
     expect(toast.error).toHaveBeenCalled();
+  });
+});
+
+describe('placing by hand', () => {
+  const placed = (ops: { op: string; clip?: { mediaId?: string; timelineIn?: number } }[]) =>
+    ops.find((o) => o.op === 'addClip')?.clip;
+
+  it('overwrites the source marks at the playhead and moves the playhead after the clip', async () => {
+    const { controller, session, saved } = setup();
+    session.sourceMediaId = 'm1';
+    session.source.time = 30;
+    session.source.markIn('m1');
+    session.source.time = 31.5;
+    session.source.markOut('m1');
+    controller.run('overwrite');
+    await vi.waitFor(() => expect(saved()).toBeDefined());
+    expect(saved().description).toBe('Overwrite with m1.mp4');
+    expect(placed(saved().ops)).toMatchObject({ mediaId: 'm1', timelineIn: 2, sourceIn: 30 });
+    await vi.waitFor(() => expect(session.seek).toHaveBeenCalledWith(3.5));
+  });
+
+  it('marks the source, not the timeline, while the source monitor is open', async () => {
+    const { controller, session } = setup();
+    session.sourceMediaId = 'm1';
+    session.source.time = 7;
+    await controller.run('markIn');
+    expect(session.source.marksOf('m1')).toEqual({ in: 7 });
+    expect(session.range).toBeNull();
+  });
+
+  it('says what to do when nothing is open in the source monitor', async () => {
+    const { controller, engine } = setup();
+    await controller.run('insert');
+    expect(engine.proposeChangeSummary).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledWith('Open a file in the source monitor first.');
+  });
+
+  it('appends after the last clip of the track', async () => {
+    const { controller, session, saved } = setup();
+    session.sourceMediaId = 'm1';
+    await controller.run('append');
+    await vi.waitFor(() => expect(saved()).toBeDefined());
+    expect(placed(saved().ops)).toMatchObject({ timelineIn: 8 });
+  });
+
+  it('drops a file from the bin onto a lane at the pointer, and refuses a lane of the wrong kind', async () => {
+    const { controller, saved, engine } = setup();
+    controller.beginMediaDrag('m1');
+    expect(controller.hoverMediaDrop('a1', 300)).toBe(false);
+    expect(controller.hoverMediaDrop('v1', 300)).toBe(true);
+    expect(controller.dropGhost).toEqual({ laneId: 'v1', start: 3, end: 103 });
+    await controller.dropMedia('a1', 300, false);
+    expect(engine.proposeChangeSummary).not.toHaveBeenCalled();
+    controller.beginMediaDrag('m1');
+    await controller.dropMedia('v1', 300, false);
+    await vi.waitFor(() => expect(saved()).toBeDefined());
+    expect(saved().description).toBe('Overwrite with m1.mp4');
+    expect(placed(saved().ops)).toMatchObject({ timelineIn: 3 });
+    expect(controller.dropGhost).toBeNull();
   });
 });

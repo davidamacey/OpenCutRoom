@@ -10,6 +10,7 @@
   import { editorSession } from '#lib/editor/session.svelte.js';
   import { typingTarget } from '#lib/keys.js';
   import { PlayerController } from '#lib/player/controller.svelte.js';
+  import { playerCommand } from '#lib/player/keys.js';
   import { spaceIsTaken } from '#lib/player/space.js';
   import { timecode } from '#lib/player/timecode.js';
   import { reviewState } from '#lib/review/review.svelte.js';
@@ -40,21 +41,20 @@
   });
 
   function onkeydown(e: KeyboardEvent) {
-    if (covered || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
-    if (typingTarget(e.target)) return;
-    const key = e.key.toLowerCase();
-    if (key === ' ') {
+    if (covered || e.defaultPrevented || typingTarget(e.target)) return;
+    const command = playerCommand(e);
+    if (!command) return;
+    if (command === 'toggle') {
       if (spaceIsTaken(e.target)) return;
       if (!e.repeat) player.toggle();
-    } else if (key === 'j' || key === 'k' || key === 'l') {
-      if (!e.repeat) player.press(key);
-    } else if (key === 'arrowleft' || key === 'arrowright') {
-      const direction = key === 'arrowleft' ? -1 : 1;
-      if (e.shiftKey) player.seek(session.playhead + direction);
-      else player.step(direction);
-    } else if (key === 'home') player.seek(0);
-    else if (key === 'end') player.seek(player.duration);
-    else return;
+    } else if (command === 'j' || command === 'k' || command === 'l') {
+      if (!e.repeat) player.press(command);
+    } else if (command === 'frameBack' || command === 'frameForward') {
+      player.step(command === 'frameBack' ? -1 : 1);
+    } else if (command === 'secondBack' || command === 'secondForward') {
+      player.seek(session.playhead + (command === 'secondBack' ? -1 : 1));
+    } else if (command === 'start') player.seek(0);
+    else player.seek(player.duration);
     e.preventDefault();
   }
 </script>

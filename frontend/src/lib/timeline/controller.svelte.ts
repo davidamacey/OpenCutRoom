@@ -1,6 +1,7 @@
 // The timeline's state and commands: view settings, selection, drags and saves. Components only draw it.
 import {
   applyOps,
+  findClipLocation,
   replayOnCopy,
   timelineDuration,
   type TimeRange,
@@ -8,6 +9,7 @@ import {
   type TimelineOp,
   type Track,
 } from '@scarlet/timeline';
+import type { MediaAsset } from '@scarlet/timeline';
 import type { EditorSession } from '#lib/editor/session.svelte.js';
 import { toast } from '#lib/stores/toast.svelte.js';
 import { dragOps, type DragResult, type Gesture, type Tool, type Zone } from './drag';
@@ -20,6 +22,16 @@ import {
   type TrackTarget,
 } from './edits';
 import type { Command } from './keyboard';
+import {
+  destination,
+  dropStart,
+  placeOps,
+  sourceSpan,
+  trackEnd,
+  trackKindFor,
+  type Placement,
+  type PlaceMode,
+} from './placement';
 import { expandWithLinkedClips } from './linked';
 import { historyStep, saveOps, type SaveResult, type TimelineEngine } from './save';
 import { snapPoints } from './snap';
@@ -57,6 +69,10 @@ export class TimelineController {
   viewWidth = $state(800);
   /** The timeline as it will be once the drag or save in hand is done. */
   preview = $state.raw<Timeline | null>(null);
+  /** The file being dragged from the media bin, and where it would land. */
+  mediaDrag = $state<string | null>(null);
+  dropGhost = $state.raw<{ laneId: string; start: number; end: number } | null>(null);
+  shortcutsOpen = $state(false);
   #drag: Drag | null = null;
 
   readonly session: EditorSession;
@@ -131,19 +147,30 @@ export class TimelineController {
         }
         return;
       case 'markIn': {
+        if (session.sourceMediaId) return session.source.markIn(session.sourceMediaId);
         const start = session.playhead;
         const end = session.range && session.range.end > start ? session.range.end : this.duration;
         session.range = end > start ? { start, end } : null;
         return;
       }
       case 'markOut': {
+        if (session.sourceMediaId) return session.source.markOut(session.sourceMediaId);
         const end = session.playhead;
         const start = session.range && session.range.start < end ? session.range.start : 0;
         session.range = end > start ? { start, end } : null;
         return;
       }
       case 'clearRange':
-        session.range = null;
+        if (session.sourceMediaId) session.source.clearMarks(session.sourceMediaId);
+        else session.range = null;
+        return;
+      case 'insert':
+      case 'overwrite':
+      case 'append':
+        await this.place(command);
+        return;
+      case 'shortcuts':
+        this.shortcutsOpen = !this.shortcutsOpen;
         return;
       case 'toggleSnap':
         this.snapping = !this.snapping;
@@ -274,11 +301,7 @@ export class TimelineController {
     const snapping = this.snapping
       ? {
           pps: this.pps,
-          points: snapPoints(base, drag.gesture.ids, [
-            this.session.playhead,
-            ...base.markers.map((m) => m.time),
-            ...(this.session.range ? [this.session.range.start, this.session.range.end] : []),
-          ]),
+          points: snapPoints(base, drag.gesture.ids, this.#snapTimes(base)),
         }
       : null;
     drag.result = dragOps(
@@ -302,6 +325,118 @@ export class TimelineController {
     this.dragging = false;
     this.snapLine = null;
     this.preview = null;
+  }
+
+  /** Times besides clip edges a clip snaps to: the playhead, the markers and the marked range. */
+  #snapTimes(base: Timeline): number[] {
+    const { playhead, range } = this.session;
+    return [
+      playhead,
+      ...base.markers.map((m) => m.time),
+      ...(range ? [range.start, range.end] : []),
+    ];
+  }
+
+  #asset(mediaId: string): MediaAsset | undefined {
+    return this.session.project?.media.find((m) => m.id === mediaId);
+  }
+
+  /**
+   * Put the file open in the source monitor (its marked stretch, else all of it) on the timeline: Insert or Overwrite
+   * at the timeline's in mark, else the playhead; Append after the last clip of its track. It goes on the track of a
+   * selected clip of the right kind, else the first such track.
+   */
+  async place(mode: PlaceMode | 'append'): Promise<boolean> {
+    const { base, session } = this;
+    const asset = session.sourceMediaId ? this.#asset(session.sourceMediaId) : undefined;
+    if (!base || !asset) {
+      toast.error('Open a file in the source monitor first.');
+      return false;
+    }
+    const selectedTrack = session.selectedClipIds
+      .map((id) => findClipLocation(base, id)?.track)
+      .find((t) => t?.kind === trackKindFor(asset));
+    const target = destination(base, asset, selectedTrack?.id);
+    const span = sourceSpan(asset, session.source.marksOf(asset.id));
+    if (!target || !span) {
+      toast.error(`${asset.name} has nothing to place yet.`);
+      return false;
+    }
+    const at =
+      mode === 'append' ? trackEnd(base, target) : (session.range?.start ?? session.playhead);
+    const placement: Placement = {
+      asset,
+      span,
+      at,
+      target,
+      mode: mode === 'append' ? 'overwrite' : mode,
+    };
+    return this.#place(placement, mode === 'append' ? 'Append' : undefined);
+  }
+
+  /** Save a placement, select the new clip and move the playhead to its end, as editors expect after an edit. */
+  async #place(placement: Placement, verb?: string): Promise<boolean> {
+    const base = this.base;
+    if (!base) return false;
+    const { ops, clipId } = placeOps(base, placement);
+    const said = verb ?? (placement.mode === 'insert' ? 'Insert' : 'Overwrite with');
+    if (!(await this.commit(ops, `${said} ${placement.asset.name}`))) return false;
+    this.session.selectedClipIds = [clipId];
+    this.selectedGap = null;
+    const { span, at } = placement;
+    this.session.seek(at + span.sourceOut - span.sourceIn);
+    return true;
+  }
+
+  beginMediaDrag(mediaId: string): void {
+    this.mediaDrag = mediaId;
+  }
+
+  endMediaDrag(): void {
+    this.mediaDrag = null;
+    this.dropGhost = null;
+    this.snapLine = null;
+  }
+
+  /** Where the dragged file would land `x` pixels into `laneId`, or null where it cannot go. */
+  #dropPlan(
+    laneId: string,
+    x: number
+  ): { placement: Omit<Placement, 'mode'>; snapLine: number | null } | null {
+    const base = this.base;
+    const asset = this.mediaDrag ? this.#asset(this.mediaDrag) : undefined;
+    const lane = this.lanes.find((l) => l.id === laneId);
+    if (!base || !asset || !lane || lane.kind !== trackKindFor(asset)) return null;
+    const span = sourceSpan(asset, this.session.source.marksOf(asset.id));
+    if (!span) return null;
+    const points = this.snapping ? snapPoints(base, [], this.#snapTimes(base)) : null;
+    const { at, snapLine } = dropStart(x, this.pps, span.sourceOut - span.sourceIn, points);
+    const target: TrackTarget = lane.track
+      ? { trackId: lane.track.id }
+      : { create: newTrack(lane.kind, lane.name) };
+    return { placement: { asset, span, at, target }, snapLine };
+  }
+
+  /** Show where the dragged file would land; false where it cannot be dropped. */
+  hoverMediaDrop(laneId: string, x: number): boolean {
+    const plan = this.#dropPlan(laneId, x);
+    const p = plan?.placement;
+    this.dropGhost = p
+      ? { laneId, start: p.at, end: p.at + p.span.sourceOut - p.span.sourceIn }
+      : null;
+    this.snapLine = plan?.snapLine ?? null;
+    return !!plan;
+  }
+
+  /** Drop the dragged file: Overwrite, or Insert with Ctrl or Cmd held. */
+  async dropMedia(laneId: string, x: number, insert: boolean): Promise<boolean> {
+    const plan = this.#dropPlan(laneId, x);
+    this.endMediaDrag();
+    if (!plan) {
+      toast.error('Drop pictures on a video track and sound on an audio track.');
+      return false;
+    }
+    return this.#place({ ...plan.placement, mode: insert ? 'insert' : 'overwrite' });
   }
 
   async importSrt(file: File): Promise<void> {

@@ -8,6 +8,8 @@ describe('formatKey', () => {
     expect(formatKey('space')).toBe('Space');
     expect(formatKey('ctrl+z')).toBe('Ctrl+Z');
     expect(formatKey('[')).toBe('[');
+    expect(formatKey('shift+backspace')).toBe('Shift+Backspace');
+    expect(formatKey('home')).toBe('Home');
   });
 });
 
