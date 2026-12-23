@@ -1,6 +1,5 @@
 <!--
   The message box, with the `/` skill menu: the ARIA combobox-with-listbox pattern on a textarea.
-  https://www.w3.org/WAI/ARIA/apg/patterns/combobox/
 -->
 <script lang="ts">
   import { tick } from 'svelte';
