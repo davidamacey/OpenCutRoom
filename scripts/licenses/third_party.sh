@@ -73,7 +73,7 @@ npm_tree() {
     if [[ -n $list ]]; then
         [[ -s $list ]] || die "empty package list: $list"
         wanted="$(sort -u "$list")"
-        scope+=(--includePackages "$(paste -sd ';' <<< "$wanted")")
+        scope+=(--includePackages "$(paste -sd ';' - <<< "$wanted")")
     else
         scope+=(--production)
     fi
@@ -81,7 +81,7 @@ npm_tree() {
     # The tool's own SPDX matching (spdx-satisfies): what is left after excluding the allowed licences is refused,
     # and so is a package with no licence it can read.
     local refused
-    refused="$("${run[@]}" "${scope[@]}" --excludeLicenses "$(allowed | paste -sd ,)" --json)"
+    refused="$("${run[@]}" "${scope[@]}" --excludeLicenses "$(allowed | paste -sd , -)" --json)"
     if [[ "$(tr -d '[:space:]' <<< "$refused")" != "{}" ]]; then
         echo "$refused" >&2
         die "npm packages in $dir under a licence deny.toml does not allow (above)"
@@ -124,7 +124,7 @@ index() {
     local dir="$1"
     [[ -d $dir ]] || die "no folder $dir"
     [[ $source_url == https://* ]] || die "OPENCUTROOM_SOURCE_URL must be an https address: $source_url"
-    (cd "$dir" && find . -type f ! -name index.json -printf '%P\n' | LC_ALL=C sort) \
+    (cd "$dir" && find . -type f ! -name index.json | sed 's|^\./||' | LC_ALL=C sort) \
         | SOURCE_URL="$source_url" node -e 'const files = require("fs").readFileSync(0, "utf8").split("\n").filter(Boolean);
             const source = process.env.SOURCE_URL;
             process.stdout.write(JSON.stringify({ source, files }, null, 1) + "\n");' > "$dir/index.json"
