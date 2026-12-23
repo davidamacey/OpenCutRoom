@@ -1,0 +1,2 @@
+# PowerShell keeps Windows line endings (standard 18)
+*.ps1 text eol=crlf
