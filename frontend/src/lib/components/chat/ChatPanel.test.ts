@@ -115,6 +115,19 @@ describe('ChatPanel', () => {
     });
   });
 
+  it('shows a choice the model repeated twice without breaking the list', async () => {
+    const choices = mocks.task.questionChoices;
+    mocks.task.questionChoices = ['Again', 'Again'];
+    try {
+      const target = await open();
+      expect(
+        [...target.querySelectorAll('button')].filter((b) => b.textContent?.trim() === 'Again')
+      ).toHaveLength(2);
+    } finally {
+      mocks.task.questionChoices = choices;
+    }
+  });
+
   it('completes a skill and sends it with its id, the playhead and the version', async () => {
     const target = await open();
     button(target, 'New').click();
