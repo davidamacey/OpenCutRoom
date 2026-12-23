@@ -1,0 +1,16 @@
+# A second instance
+
+Two instances on one machine need their own clone, name, data folder and address:
+
+```bash
+git clone https://github.com/davidamacey/OpenCutRoom.git opencutroom2
+cd opencutroom2
+COMPOSE_PROJECT_NAME=opencutroom2 CUTROOM_DATA_DIR="$HOME/opencutroom2-data" CUTROOM_BIND_ADDR=127.0.0.2 \
+    ./setup-opencutroom.sh
+./opencutroom.sh start
+```
+
+- `COMPOSE_PROJECT_NAME` names the containers (the app is `<name>-app`), so the two do not replace each other.
+- Port 5673 is fixed, so each instance listens on its own address: `127.0.0.2` is a second loopback address on Linux, reached at `http://127.0.0.2:5673`. On a home network, give each a different address of the machine.
+- They can share the footage folder (it is mounted read-only), but never the data folder.
+- The second one gets its own password.

@@ -4,7 +4,7 @@ OpenCutRoom can use other self-hosted apps. Each is optional. Set its address an
 
 **Test** on the OpenProcessor, Hearth and OpenTranscribe cards tries what is typed before you save it, and saves nothing. It says whether the service answers and takes the key. A saved key is sent only to the address it was saved with, so type the key again to test a new address.
 
-In Docker, use `docker-compose.suite.yml` to share a network with them. See [installation](../installation/docker.md#gpu-encoding-and-suite-services).
+In Docker, use `docker-compose.suite.yml` to share a network with them (setup offers it when the network exists). See [installation](../installation/install.md#gpu-encoding-and-suite-services).
 
 ## OpenProcessor
 

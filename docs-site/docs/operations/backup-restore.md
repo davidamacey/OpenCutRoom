@@ -1,0 +1,29 @@
+# Backup and restore
+
+Everything OpenCutRoom writes is in `CUTROOM_DATA_DIR`: its store (settings, keys, sessions, jobs and takes), the projects and their imported media, renders, generated files, films and exports, and the assistant's sign-in. Footage in the media folder is only read, so back it up with the rest of your library.
+
+## Backup
+
+```bash
+./opencutroom.sh backup
+```
+
+It stops the app, writes the data folder to `backups/opencutroom_<time>.tar.gz`, copies `.env` beside it as `backups/opencutroom_<time>.env`, and starts the app again if it was running. Scratch files (`tmp/`) and caches (`home/.cache/`) are left out.
+
+The archive is made inside a container of the app's image, as user 1000, so it works whatever your own user id is. It needs the image (built or pulled) but not a running app.
+
+Keep `backups/` private: it holds your keys and the password. Copy it to another disk.
+
+## Restore
+
+```bash
+./opencutroom.sh restore backups/opencutroom_YYYYMMDD_HHMMSS.tar.gz
+```
+
+After asking, it stops the app, **empties the data folder**, unpacks the backup into it and starts the app.
+
+On a new machine: clone, copy the `backups` folder over, run `cp backups/opencutroom_<time>.env .env`, check that `CUTROOM_DATA_DIR` and `CUTROOM_MEDIA_DIR` in it are right for this machine, run `./setup-opencutroom.sh` (it keeps that `.env` and makes the folders), then restore.
+
+## By hand
+
+With the app stopped (`./opencutroom.sh stop`), a copy of the data folder made by a user that can read it, plus `.env`, is a full backup too.

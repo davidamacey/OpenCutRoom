@@ -1,0 +1,74 @@
+# Install with Docker
+
+## With the setup script
+
+```bash
+git clone https://github.com/davidamacey/OpenCutRoom.git
+cd OpenCutRoom
+./setup-opencutroom.sh
+./opencutroom.sh start
+```
+
+`./setup-opencutroom.sh`:
+
+1. creates `.env` from `.env.example` (readable only by you), or keeps the one that is there;
+2. writes any setting of `.env.example` that you give in the environment, for example `CUTROOM_DATA_DIR=/srv/opencutroom ./setup-opencutroom.sh`;
+3. generates `CUTROOM_PASSWORD` when it is empty and no `CUTROOM_PASSWORD_FILE` is set. It is never printed: read it in `.env`;
+4. asks for the data folder (default `./data`) and the footage folder (default `./media`), and creates them. The data folder is made private (mode 700). The app runs as user 1000, so if your user has another id it prints the command that gives the folder to user 1000;
+5. checks free disk space where the data folder is, and warns under 20 GB;
+6. checks Docker and the compose plugin;
+7. offers `docker-compose.gpu.yml` when Docker can use an NVIDIA GPU, and `docker-compose.suite.yml` when the suite network (`CUTROOM_SUITE_NETWORK`, default `open-suite`) exists;
+8. builds the image, which fetches and builds the editing engine at its pinned tag, so it takes a while.
+
+| Option | Does |
+| --- | --- |
+| `--build` | build the image from this checkout (the default for a new `.env`) |
+| `--prod` | use the published image of this checkout's `VERSION` (from the first release) |
+| `--dev` | development: debug logs, the page and skills from this checkout |
+| `--yes` | answer yes to every question |
+| `--env-only` | write `.env` and the folders, then stop; Docker is not needed |
+| `--new-password` | replace `CUTROOM_PASSWORD` |
+| `--help` | list the options |
+
+Running it again keeps `.env` and only fills what is missing. It also names any setting in `.env` that `.env.example` does not, which nothing reads any more. The [compose files](../configuration/compose-files.md) page says what each mode and overlay does.
+
+`./opencutroom.sh start` returns when the app is healthy. Open `http://127.0.0.1:5673` and sign in with `CUTROOM_PASSWORD`.
+
+## By hand
+
+```bash
+cp .env.example .env
+chmod 600 .env
+install -d -o 1000 -g 1000 -m 700 /path/to/appdata/opencutroom
+```
+
+Set at least these three in `.env`, then `./opencutroom.sh start --build`:
+
+| Variable | What it is |
+| --- | --- |
+| `CUTROOM_PASSWORD` | the sign-in password, at least 12 characters |
+| `CUTROOM_DATA_DIR` | a folder for projects, renders, generated files, films and exports, writable by user 1000 |
+| `CUTROOM_MEDIA_DIR` | your footage, mounted read-only |
+
+## GPU encoding and suite services
+
+Optional compose files add to the base one. Name the files you want in `COMPOSE_FILE` in `.env`, and `./opencutroom.sh` and `docker compose` use them:
+
+```bash
+COMPOSE_FILE=docker-compose.yml:docker-compose.gpu.yml:docker-compose.suite.yml
+```
+
+- `docker-compose.gpu.yml` gives renders NVENC and CUDA decoding on the GPU named by `CUTROOM_GPU`.
+- `docker-compose.suite.yml` joins the Docker network named by `CUTROOM_SUITE_NETWORK`, which must already exist, so the [suite services](../integrations/suite.md) can be reached by service name.
+- `docker-compose.audio.yml`, after the suite file, mounts the folder shared with the audio engine for [sound clean-up](../configuration/environment-variables.md#sound-clean-up-and-separation).
+- `docker-compose.openwebui.yml` joins Open WebUI's network for the [tool server](../integrations/open-webui.md).
+
+## Access from other computers
+
+By default the port listens on this computer only. To reach it from your home network, set `CUTROOM_BIND_ADDR=0.0.0.0` in `.env` and run `./opencutroom.sh restart`.
+
+There is one password and the connection is plain HTTP, so anyone on that network can read it in transit. Use it on a network you trust, and never forward the port to the internet. For anything wider, put a reverse proxy with TLS in front. It has to pass on the original `Host` header and WebSocket connections, because requests from another origin are refused. See [security](security.md).
+
+## Next
+
+[Make your first project](../getting-started/first-project.md). To update later, see [update](../operations/update.md).

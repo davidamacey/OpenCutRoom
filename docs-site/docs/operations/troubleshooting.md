@@ -1,14 +1,16 @@
 # Troubleshooting
 
-Start with `./opencutroom.sh status` and `./opencutroom.sh logs`.
+Start with `./opencutroom.sh health` and `./opencutroom.sh logs`. Running `./setup-opencutroom.sh` again is safe: it keeps `.env`, fills what is missing and names settings that nothing reads.
 
 ## It does not start
 
+- **"no .env here":** run `./setup-opencutroom.sh` first.
 - **"set it in .env":** `CUTROOM_DATA_DIR` or `CUTROOM_MEDIA_DIR` is missing, or `docker-compose.audio.yml` is in use without its two folders.
 - **"set CUTROOM_PASSWORD" in the logs:** no password is set, in `CUTROOM_PASSWORD` or `CUTROOM_PASSWORD_FILE`.
 - **A `_FILE` "could not be read":** the path is inside the container and must name a small file there. Comment the variable out if you do not use it.
 - **The password is refused at start:** it must be at least 12 characters.
-- **Permission errors under `/data`:** user 1000 can't write to the data folder.
+- **Permission errors under `/data`:** user 1000 can't write to the data folder. Run the `install -d -o 1000 -g 1000 -m 700` line that setup printed.
+- **`frontend/build` is missing:** `docker-compose.override.yml` (development) serves the page from your checkout; run `npm run build` in `frontend/` first, or use `./setup-opencutroom.sh --build`.
 - **The build fails while fetching the engine:** the image build downloads the pinned source, so the host needs network access.
 - **The suite network is missing:** create it, start the other app first, or leave `docker-compose.suite.yml` out of `COMPOSE_FILE`.
 
@@ -18,7 +20,7 @@ The app reports healthy only when the editing engine is ready. Allow a minute an
 
 ## The browser cannot reach it
 
-The port listens on `127.0.0.1` unless `CUTROOM_BIND_ADDR` says otherwise. See [access from other computers](../installation/docker.md#access-from-other-computers).
+The port listens on `127.0.0.1` unless `CUTROOM_BIND_ADDR` says otherwise. See [access from other computers](../installation/install.md#access-from-other-computers).
 
 **"Requests from another site are refused"** means the address in the browser does not match the `Host` the app received. Check what your reverse proxy passes on.
 

@@ -1,0 +1,94 @@
+# Routes
+
+The routes of `/auth`, `/healthz` and `/api`, from `crates/cutroom-server/openapi.json`. The running app serves the same document, with every request and answer schema, at `/openapi.json`. Every `/api` route needs the session cookie ([overview](overview.md)).
+
+## Sign-in
+
+| Route | What |
+| --- | --- |
+| `POST /auth/login` | Signs in with the password. |
+| `POST /auth/logout` | Signs out: ends this session. |
+| `GET /auth/session` | Whether this browser is signed in, and how to sign in. |
+
+## Status
+
+| Route | What |
+| --- | --- |
+| `GET /api/status` | Engine, assistant host and suite reachability. |
+| `GET /healthz` | 200 when the engine is ready, else 503. |
+
+## Settings
+
+| Route | What |
+| --- | --- |
+| `GET /api/settings` | The settings, without keys. |
+| `PATCH /api/settings` | Changes settings: a missing field is kept, `null` or `""` clears it. |
+| `POST /api/settings/check` | Tests a suite connection with the typed values, or what is saved. Nothing is saved. |
+
+## Assistant
+
+| Route | What |
+| --- | --- |
+| `GET /api/assistant` | The assistant's models, keys (whether set, never the value), programs and default model. |
+| `PATCH /api/assistant` | Changes the assistant's settings: `""` removes a key, `null` clears the owner's pick. The host restarts. |
+| `POST /api/assistant/check` | Tests one provider with the typed values, or what is saved. Nothing is saved. |
+| `POST /api/assistant/claude-login` | Claude sign-in: start, send the code, cancel, or sign out. Answers the sign-in as it is now (`null` after a sign-out). |
+
+## Jobs
+
+| Route | What |
+| --- | --- |
+| `GET /api/jobs` | Lists jobs, newest first. |
+| `GET /api/jobs/{id}` | One job. |
+| `POST /api/jobs/{id}/cancel` | Asks a job to stop; it ends `cancelled` shortly after. |
+
+## Files
+
+| Route | What |
+| --- | --- |
+| `GET /api/files` | One page of a folder under the media roots: folders first, then by name; no dotfiles. |
+
+## Generation
+
+| Route | What |
+| --- | --- |
+| `GET /api/gen/models` | The image and video models Hearth offers. |
+| `POST /api/projects/{pid}/gen/image` | Generates a picture into the project; starts a job. |
+| `POST /api/projects/{pid}/gen/video` | Generates a video into the project, for example to fill a gap; starts a job. |
+| `GET /api/projects/{pid}/takes` | The project's generated takes, newest first; `clip` narrows to one clip. |
+| `POST /api/projects/{pid}/takes/{take}/use` | Uses a take in the project. |
+
+## Library (OpenProcessor)
+
+| Route | What |
+| --- | --- |
+| `GET /api/op/links` | Where an OpenProcessor item (`asset`) was pulled into projects. |
+| `GET /api/op/moments` | Library search; a video that matched carries the span. |
+| `GET /api/op/people` | People somebody has named in the library. |
+| `GET /api/op/projects` | The libraries the key may read. |
+| `GET /api/op/projects/{id}/albums` | A library's albums. |
+| `GET /api/op/projects/{id}/items` | An album's photos and videos, or every video when no album is named. |
+| `GET /api/op/projects/{id}/items/{image_id}` | One photo or video of a library. |
+| `GET /api/op/projects/{id}/memories` | A library's memories. |
+| `GET /api/op/projects/{id}/thumbnails/{image_id}` | The thumbnail needs the key, so the browser gets it through cutroom. |
+| `POST /api/projects/{pid}/pull` | Copies the picked library items into the project; starts a job. |
+
+## Exports
+
+| Route | What |
+| --- | --- |
+| `POST /api/projects/{pid}/exports/film` | Renders the film into the films folder, and adds it to the library when asked; starts a job. |
+| `POST /api/projects/{pid}/exports/handoff` | Writes a Final Cut handoff folder; starts a job. |
+
+## Open WebUI tool keys
+
+| Route | What |
+| --- | --- |
+| `GET /api/tools/keys` | The tool keys: name, scope, last four characters, last use. |
+| `POST /api/tools/keys` | Makes a tool key; the answer shows it this once. |
+| `DELETE /api/tools/keys/{id}` | Revokes a tool key at once. |
+
+## Not in this document
+
+- `/engine/*` and `/engine/ws`: the editing engine's own API, passed through after the session check.
+- `/tools/*`: the Open WebUI tool server, with its own document at `/tools/openapi.json`; see [Open WebUI](../integrations/open-webui.md).

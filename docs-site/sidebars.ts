@@ -5,12 +5,21 @@ const sidebars: SidebarsConfig = {
     {
       type: 'category',
       label: 'Getting Started',
-      items: ['getting-started/introduction', 'getting-started/first-project'],
+      items: [
+        'getting-started/introduction',
+        'getting-started/quick-start',
+        'getting-started/first-project',
+      ],
     },
     {
       type: 'category',
       label: 'Installation',
-      items: ['installation/requirements', 'installation/docker', 'installation/desktop'],
+      items: [
+        'installation/requirements',
+        'installation/install',
+        'installation/desktop',
+        'installation/security',
+      ],
     },
     {
       type: 'category',
@@ -22,16 +31,51 @@ const sidebars: SidebarsConfig = {
         'user-guide/exports',
       ],
     },
-    {type: 'category', label: 'AI Providers', items: ['ai-providers/overview']},
-    {type: 'category', label: 'Integrations', items: ['integrations/suite']},
-    {type: 'category', label: 'Configuration', items: ['configuration/environment-variables']},
+    {
+      type: 'category',
+      label: 'Integrations',
+      items: ['integrations/suite', 'integrations/open-webui'],
+    },
+    {
+      type: 'category',
+      label: 'API Reference',
+      items: ['api-reference/overview', 'api-reference/routes'],
+    },
+    {
+      type: 'category',
+      label: 'Configuration',
+      items: [
+        'configuration/environment-variables',
+        'configuration/compose-files',
+        'configuration/app-settings',
+      ],
+    },
     {
       type: 'category',
       label: 'Operations',
-      items: ['operations/commands', 'operations/backup-and-update', 'operations/troubleshooting'],
+      items: [
+        'operations/commands',
+        'operations/update',
+        'operations/backup-restore',
+        'operations/uninstall',
+        'operations/second-instance',
+        'operations/troubleshooting',
+      ],
     },
+    {type: 'category', label: 'AI Providers', items: ['ai-providers/overview']},
     {type: 'category', label: 'Architecture', items: ['architecture/overview']},
-    {type: 'category', label: 'Developer Guide', items: ['developer-guide/development']},
+    {
+      type: 'category',
+      label: 'Developer Guide',
+      items: [
+        'developer-guide/development',
+        'developer-guide/testing',
+        'developer-guide/api-types',
+        'developer-guide/releasing',
+        'developer-guide/contributing',
+      ],
+    },
+    'faq',
     'about',
   ],
 };
