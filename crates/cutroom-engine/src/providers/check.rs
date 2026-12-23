@@ -263,10 +263,12 @@ pub(crate) async fn check(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::providers::view::{AssistantPatch, KeyPatch, KeyedPatch, LocalPatch};
+    use crate::providers::config::{ClaudeAuth, Seed};
+    use crate::providers::view::{AssistantPatch, ClaudePatch, KeyPatch, KeyedPatch, LocalPatch};
     use axum::Router;
     use axum::http::HeaderMap;
     use axum::routing::get as route;
+    use cutroom_core::Secret;
     use serde_json::json;
 
     async fn serve(app: Router) -> String {
@@ -316,6 +318,22 @@ mod tests {
 
         let none = check(&client, &endpoints, &AiConfig::default(), ProviderId::Anthropic).await;
         assert!(!none.configured);
+    }
+
+    #[tokio::test]
+    async fn saved_settings_without_a_key_use_the_environments() {
+        let base = serve(fake_anthropic()).await;
+        let endpoints = Endpoints { anthropic: base, openrouter: String::new() };
+        let saved = config(AssistantPatch {
+            claude: Some(ClaudePatch { uses: Some(ClaudeAuth::ApiKey), token: None }),
+            ..AssistantPatch::default()
+        });
+        let seed = Seed { anthropic_key: Some(Secret::new("good")), ..Seed::default() };
+        let config = saved.with_environment(&seed);
+
+        let found = check(&client().unwrap(), &endpoints, &config, ProviderId::Anthropic).await;
+        assert_eq!(found.signed_in, Some(true), "{found:?}");
+        assert!(crate::providers::privacy::claude_ready(&config, true, false));
     }
 
     #[tokio::test]
