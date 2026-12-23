@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ApiError, apiGet, login, sessionFetch } from './http.js';
+import { ApiError, apiGet, authSession, login, logout, sessionFetch } from './http.js';
 
 const reply = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
@@ -47,5 +47,28 @@ describe('login', () => {
     stub(reply(401, { error: { code: 'unauthorized', message: 'Wrong password.' } }));
     await expect(login('nope')).rejects.toMatchObject({ status: 401 });
     expect(assign).not.toHaveBeenCalled();
+  });
+});
+
+describe('logout', () => {
+  it('ends the session on the server and goes to the login page', async () => {
+    const fetchMock = stub(new Response(null, { status: 204 }));
+    await logout();
+    expect(String(fetchMock.mock.calls[0]![0])).toMatch(/\/auth\/logout$/);
+    expect(fetchMock.mock.calls[0]![1]).toMatchObject({ method: 'POST' });
+    expect(assign).toHaveBeenCalledWith('/login');
+  });
+
+  it('stays put and says why when the server refuses', async () => {
+    stub(reply(500, { error: { code: 'internal', message: 'Try again.' } }));
+    await expect(logout()).rejects.toMatchObject({ message: 'Try again.' });
+    expect(assign).not.toHaveBeenCalled();
+  });
+});
+
+describe('authSession', () => {
+  it('reads how this server is signed in to', async () => {
+    stub(reply(200, { signed_in: true, mode: 'password' }));
+    expect(await authSession()).toEqual({ signed_in: true, mode: 'password' });
   });
 });

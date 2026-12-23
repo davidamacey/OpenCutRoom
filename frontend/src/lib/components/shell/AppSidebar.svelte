@@ -1,9 +1,31 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import { page } from '$app/state';
+  import { authSession, logout } from '#lib/api/http.js';
   import { currentEntry, NAV } from '#lib/navEntries.js';
+  import { toast } from '#lib/stores/toast.svelte.js';
   import Icon from '../ui/Icon.svelte';
 
   const current = $derived(currentEntry(page.url.pathname));
+  /** Only a password sign-in can be ended here; the desktop app opens signed in. */
+  let canSignOut = $state(false);
+  let signingOut = $state(false);
+
+  onMount(() => {
+    authSession()
+      .then((s) => (canSignOut = s.mode === 'password' && s.signed_in))
+      .catch(() => (canSignOut = false));
+  });
+
+  async function signOut() {
+    signingOut = true;
+    try {
+      await logout();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Could not sign out.');
+      signingOut = false;
+    }
+  }
 </script>
 
 <!-- A wrapping row below 768px, a sidebar above it. -->
@@ -36,4 +58,15 @@
       {/each}
     </div>
   {/each}
+  {#if canSignOut}
+    <button
+      type="button"
+      class="flex min-h-11 items-center gap-2.5 rounded-control px-2 py-1.5 text-body text-fg-2 hover:bg-surface-2 hover:text-fg-1 md:mt-auto md:min-h-8"
+      disabled={signingOut}
+      onclick={() => void signOut()}
+    >
+      <Icon name="log-out" />
+      Sign out
+    </button>
+  {/if}
 </nav>

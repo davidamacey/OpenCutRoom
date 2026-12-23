@@ -59,3 +59,27 @@ export async function login(password: string): Promise<void> {
   });
   if (!response.ok) throw await failure(response);
 }
+
+/** `GET /auth/session`: whether this browser is signed in, and how this server is signed in to. */
+export interface AuthSession {
+  signed_in: boolean;
+  mode: 'password' | 'desktop';
+}
+
+export async function authSession(): Promise<AuthSession> {
+  const response = await fetch(`${ORIGIN}/auth/session`, {
+    signal: AbortSignal.timeout(LOGIN_TIMEOUT_MS),
+  });
+  if (!response.ok) throw await failure(response);
+  return (await response.json()) as AuthSession;
+}
+
+/** End this browser's session on the server, then show the login page. */
+export async function logout(): Promise<void> {
+  const response = await fetch(`${ORIGIN}/auth/logout`, {
+    method: 'POST',
+    signal: AbortSignal.timeout(LOGIN_TIMEOUT_MS),
+  });
+  if (!response.ok) throw await failure(response);
+  window.location.assign('/login');
+}
