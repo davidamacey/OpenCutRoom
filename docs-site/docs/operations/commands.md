@@ -12,8 +12,9 @@
 | `./opencutroom.sh health` | the app's health; exits 1 when it is not healthy |
 | `./opencutroom.sh build` | build the image from the checkout; takes `docker compose build` options such as `--no-cache` |
 | `./opencutroom.sh update` | rebuild with newer base images (or pull the release's image with `docker-compose.prod.yml`), then start |
+| `./opencutroom.sh push` | for publishing a release: build the image from the checkout, check what it holds, scan it with Trivy (which must be installed) and push `:<version>` and `:latest` to Docker Hub. `--no-push` stops after the scan, `--version=X.Y.Z` overrides `VERSION`, `CUTROOM_REPOSITORY` the Docker Hub user |
 | `./opencutroom.sh backup` | stop, write the data folder to `backups/opencutroom_<time>.tar.gz` and `.env` beside it, start again |
-| `./opencutroom.sh restore FILE` | after asking, replace the data folder's contents with a backup, then start |
+| `./opencutroom.sh restore FILE` | check that FILE is a whole backup, ask, replace the data folder's contents with it, then start. A restore that fails leaves the data and the app as they were; it needs free space for the backup's contents beside the present data |
 | `./opencutroom.sh shell` | a shell in the app container |
 | `./opencutroom.sh clean` | remove this instance's stopped containers and dangling images |
 | `./opencutroom.sh purge` | after asking, remove this instance's containers; the data folder is kept |
