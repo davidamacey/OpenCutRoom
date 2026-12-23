@@ -6,6 +6,10 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
+[[bin]]
+name = "cutroom"
+path = "src/main.rs"
+
 [dependencies]
 cutroom-core = { workspace = true }
 cutroom-engine = { workspace = true }

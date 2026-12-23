@@ -5,16 +5,20 @@
 //! - [`agent`]: the assistant host (`apps/agent`): connect, start, restart on change.
 //! - [`skills`]: the merged skills folder for `SCARLET_SKILLS_SEED`.
 //! - [`launch`]: both launch descriptions from `cutroom_core::Config`.
+//! - [`client`]: typed calls to the engine routes `cutroom` uses.
 //! - [`forward`]: streaming HTTP forwarding for proxies.
 
 #![forbid(unsafe_code)]
 
 pub mod agent;
+pub mod client;
 pub mod forward;
 pub mod launch;
 mod process;
 pub mod skills;
 pub mod supervisor;
+pub mod transcribe;
 
 pub use agent::{AgentHandle, AgentLaunch, AgentStatus};
+pub use client::{ClientError, EngineClient};
 pub use supervisor::{EngineHandle, EngineLaunch, EngineReady, EngineStatus};

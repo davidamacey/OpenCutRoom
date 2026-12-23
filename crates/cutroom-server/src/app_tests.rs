@@ -1,0 +1,358 @@
+//! Router tests against a fake engine on loopback: admission, login, the proxy's token injection (HTTP and
+//! WebSocket), the desktop access token, and the committed `openapi.json`.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use axum::Json;
+use axum::body::Body;
+use axum::extract::ws::{Message, WebSocketUpgrade};
+use axum::extract::{Query, RawQuery};
+use axum::http::{HeaderMap, Request, StatusCode, header};
+use axum::response::IntoResponse;
+use axum::routing::{any, get};
+use cutroom_core::{Config, Jobs, Secret, Store};
+use cutroom_engine::{AgentHandle, EngineClient, EngineHandle, EngineReady, EngineStatus};
+use futures_util::{SinkExt, StreamExt};
+use tokio::sync::watch;
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tower::ServiceExt;
+
+use crate::state::AppState;
+
+const PASSWORD: &str = "correct horse battery";
+const EDITOR: &str = "editor-token-xyz";
+const API_TOKEN: &str = "api-token-abc";
+
+/// A fake engine: `/api/echo` answers the headers and query it got; `/ws` echoes text after checking `?token=`.
+async fn fake_engine() -> u16 {
+    let app = axum::Router::new()
+        .route(
+            "/api/echo",
+            any(|headers: HeaderMap, RawQuery(query): RawQuery| async move {
+                let get = |name: header::HeaderName| headers.get(name).and_then(|v| v.to_str().ok()).map(str::to_owned);
+                Json(serde_json::json!({
+                    "authorization": get(header::AUTHORIZATION),
+                    "cookie": get(header::COOKIE),
+                    "origin": get(header::ORIGIN),
+                    "query": query,
+                }))
+            }),
+        )
+        .route(
+            "/ws",
+            get(|Query(q): Query<std::collections::HashMap<String, String>>, ws: WebSocketUpgrade| async move {
+                if q.get("token").map(String::as_str) != Some(EDITOR) {
+                    return StatusCode::UNAUTHORIZED.into_response();
+                }
+                ws.on_upgrade(|mut socket| async move {
+                    while let Some(Ok(Message::Text(text))) = socket.recv().await {
+                        if socket.send(Message::Text(format!("echo {}", text.as_str()).into())).await.is_err() {
+                            break;
+                        }
+                    }
+                })
+            }),
+        );
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move { axum::serve(listener, app).await });
+    port
+}
+
+struct Harness {
+    state: AppState,
+    engine: watch::Sender<EngineStatus>,
+    _dir: tempfile::TempDir,
+}
+
+async fn harness(desktop: bool) -> Harness {
+    let dir = tempfile::tempdir().unwrap();
+    let static_dir = dir.path().join("static");
+    std::fs::create_dir_all(&static_dir).unwrap();
+    std::fs::write(static_dir.join("index.html"), "<!doctype html><title>cutroom</title>").unwrap();
+    let data = dir.path().join("data").display().to_string();
+    let static_path = static_dir.display().to_string();
+    let config = Config::from_lookup(|k| match k {
+        "CUTROOM_PASSWORD" if !desktop => Some(PASSWORD.into()),
+        "CUTROOM_ACCESS_TOKEN" if desktop => Some("desk-token".into()),
+        "CUTROOM_DATA" => Some(data.clone()),
+        "CUTROOM_STATIC" => Some(static_path.clone()),
+        _ => None,
+    })
+    .unwrap();
+    let store = Store::open(&config.database_path()).await.unwrap();
+    let jobs = Jobs::start(store.clone(), 8).await.unwrap();
+    let (engine_tx, engine_rx) = watch::channel(EngineStatus::Starting);
+    let engine = EngineHandle::from_receiver(engine_rx);
+    let http = reqwest::Client::builder().no_proxy().build().unwrap();
+    let state = AppState {
+        config: Arc::new(config),
+        store,
+        jobs,
+        engine: engine.clone(),
+        agent: AgentHandle::off(),
+        engine_client: EngineClient::new(engine, http.clone()),
+        http: http.clone(),
+        engine_http: http,
+        api_token: Secret::new(API_TOKEN),
+        api_url: "http://127.0.0.1:5673".into(),
+        login_gate: Arc::new(tokio::sync::Semaphore::new(1)),
+        ws_slots: Arc::new(tokio::sync::Semaphore::new(crate::proxy::WS_MAX)),
+        settings_changed: Arc::new(tokio::sync::Notify::new()),
+    };
+    Harness { state, engine: engine_tx, _dir: dir }
+}
+
+impl Harness {
+    async fn call(&self, request: Request<Body>) -> axum::response::Response {
+        crate::app::build(self.state.clone()).oneshot(request).await.unwrap()
+    }
+
+    async fn ready(&self) {
+        let port = fake_engine().await;
+        self.engine.send_replace(EngineStatus::Ready(EngineReady {
+            port,
+            editor_token: Secret::new(EDITOR),
+            version: Some("0.1.1538".into()),
+        }));
+    }
+
+    async fn login(&self) -> String {
+        let response = self
+            .call(
+                Request::post("/auth/login")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(serde_json::json!({ "password": PASSWORD }).to_string()))
+                    .unwrap(),
+            )
+            .await;
+        assert_eq!(response.status(), StatusCode::NO_CONTENT);
+        let cookie = response.headers().get(header::SET_COOKIE).unwrap().to_str().unwrap();
+        assert!(cookie.contains("HttpOnly") && cookie.contains("SameSite=Strict"), "{cookie}");
+        cookie.split(';').next().unwrap().to_owned()
+    }
+}
+
+async fn json(response: axum::response::Response) -> serde_json::Value {
+    let bytes = axum::body::to_bytes(response.into_body(), 1 << 20).await.unwrap();
+    serde_json::from_slice(&bytes).unwrap()
+}
+
+#[tokio::test]
+async fn health_follows_the_engine() {
+    let h = harness(false).await;
+    assert_eq!(
+        h.call(Request::get("/healthz").body(Body::empty()).unwrap()).await.status(),
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+    h.ready().await;
+    let ok = h.call(Request::get("/healthz").body(Body::empty()).unwrap()).await;
+    assert_eq!(ok.status(), StatusCode::OK);
+    assert_eq!(json(ok).await["engine_version"], "0.1.1538");
+}
+
+#[tokio::test]
+async fn api_and_engine_need_a_session_or_the_api_token() {
+    let h = harness(false).await;
+    for path in ["/api/settings", "/engine/api/echo", "/api/jobs"] {
+        let response = h.call(Request::get(path).body(Body::empty()).unwrap()).await;
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED, "{path}");
+    }
+    let with_token = Request::get("/api/settings").header(header::AUTHORIZATION, format!("Bearer {API_TOKEN}"));
+    assert_eq!(h.call(with_token.body(Body::empty()).unwrap()).await.status(), StatusCode::OK);
+    // The API token is for /api only, never the engine.
+    let engine = Request::get("/engine/api/echo").header(header::AUTHORIZATION, format!("Bearer {API_TOKEN}"));
+    assert_eq!(h.call(engine.body(Body::empty()).unwrap()).await.status(), StatusCode::UNAUTHORIZED);
+    // The page itself and the contract are public.
+    assert_eq!(h.call(Request::get("/p/123").body(Body::empty()).unwrap()).await.status(), StatusCode::OK);
+    assert_eq!(h.call(Request::get("/openapi.json").body(Body::empty()).unwrap()).await.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn login_logout_and_a_wrong_password() {
+    let h = harness(false).await;
+    let started = std::time::Instant::now();
+    let wrong = h
+        .call(
+            Request::post("/auth/login")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(r#"{"password":"nope nope nope"}"#))
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(wrong.status(), StatusCode::UNAUTHORIZED);
+    assert!(started.elapsed() >= Duration::from_millis(900));
+    let cookie = h.login().await;
+    let session =
+        h.call(Request::get("/auth/session").header(header::COOKIE, &cookie).body(Body::empty()).unwrap()).await;
+    assert_eq!(json(session).await["signed_in"], true);
+    let settings =
+        h.call(Request::get("/api/settings").header(header::COOKIE, &cookie).body(Body::empty()).unwrap()).await;
+    assert_eq!(settings.status(), StatusCode::OK);
+    let out = h.call(Request::post("/auth/logout").header(header::COOKIE, &cookie).body(Body::empty()).unwrap()).await;
+    assert_eq!(out.status(), StatusCode::NO_CONTENT);
+    let after =
+        h.call(Request::get("/api/settings").header(header::COOKIE, &cookie).body(Body::empty()).unwrap()).await;
+    assert_eq!(after.status(), StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn a_foreign_origin_is_refused() {
+    let h = harness(false).await;
+    let request = Request::post("/auth/login")
+        .header(header::HOST, "box:5673")
+        .header(header::ORIGIN, "http://evil.example")
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(serde_json::json!({ "password": PASSWORD }).to_string()))
+        .unwrap();
+    assert_eq!(h.call(request).await.status(), StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn the_proxy_adds_the_token_and_strips_cookie_and_origin() {
+    let h = harness(false).await;
+    h.ready().await;
+    let cookie = h.login().await;
+    let response = h
+        .call(
+            Request::get("/engine/api/echo?a=1")
+                .header(header::HOST, "box:5673")
+                .header(header::ORIGIN, "http://box:5673")
+                .header(header::COOKIE, &cookie)
+                .header(header::AUTHORIZATION, "Bearer forged")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let seen = json(response).await;
+    assert_eq!(seen["authorization"], format!("Bearer {EDITOR}"));
+    assert_eq!(seen["cookie"], serde_json::Value::Null);
+    assert_eq!(seen["origin"], serde_json::Value::Null);
+    assert_eq!(seen["query"], "a=1");
+}
+
+#[tokio::test]
+async fn the_websocket_proxy_reaches_the_engine_with_its_token() {
+    let h = harness(false).await;
+    h.ready().await;
+    let cookie = h.login().await;
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let app = crate::app::build(h.state.clone());
+    tokio::spawn(async move { axum::serve(listener, app).await });
+
+    let mut request = format!("ws://{addr}/engine/ws?token=forged").into_client_request().unwrap();
+    request.headers_mut().insert(header::COOKIE, cookie.parse().unwrap());
+    let (mut socket, _) = tokio_tungstenite::connect_async(request).await.unwrap();
+    socket.send(tokio_tungstenite::tungstenite::Message::text("hi")).await.unwrap();
+    let reply = tokio::time::timeout(Duration::from_secs(5), socket.next()).await.unwrap().unwrap().unwrap();
+    assert_eq!(reply.into_text().unwrap().as_str(), "echo hi");
+
+    let unsigned = format!("ws://{addr}/engine/ws").into_client_request().unwrap();
+    assert!(tokio_tungstenite::connect_async(unsigned).await.is_err());
+}
+
+#[tokio::test]
+async fn the_desktop_access_token_becomes_a_session() {
+    let h = harness(true).await;
+    let response = h.call(Request::get("/p/1?access=desk-token&x=2").body(Body::empty()).unwrap()).await;
+    assert_eq!(response.status(), StatusCode::SEE_OTHER);
+    assert_eq!(response.headers().get(header::LOCATION).unwrap(), "/p/1?x=2");
+    let cookie =
+        response.headers().get(header::SET_COOKIE).unwrap().to_str().unwrap().split(';').next().unwrap().to_owned();
+    let api = h.call(Request::get("/api/settings").header(header::COOKIE, &cookie).body(Body::empty()).unwrap()).await;
+    assert_eq!(api.status(), StatusCode::OK);
+    let wrong = h.call(Request::get("/?access=nope").body(Body::empty()).unwrap()).await;
+    assert_eq!(wrong.status(), StatusCode::UNAUTHORIZED);
+    let no_password = h
+        .call(
+            Request::post("/auth/login")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(r#"{"password":"anything"}"#))
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(no_password.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn jobs_routes_list_and_cancel() {
+    let h = harness(false).await;
+    h.state.jobs.register(cutroom_core::JobKind { name: "t", concurrency: 1, timeout: Duration::from_secs(30) });
+    let job = h
+        .state
+        .jobs
+        .submit("t", Some("p1".into()), serde_json::Value::Null, |ctx| async move {
+            ctx.cancel.cancelled().await;
+            Ok(serde_json::Value::Null)
+        })
+        .await
+        .unwrap();
+    let auth = format!("Bearer {API_TOKEN}");
+    let list = h
+        .call(
+            Request::get("/api/jobs?project=p1&limit=10")
+                .header(header::AUTHORIZATION, &auth)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+    let list = json(list).await;
+    assert_eq!(list["items"][0]["id"], job.id.to_string());
+    assert_eq!(list["next_cursor"], serde_json::Value::Null);
+    let bad = h
+        .call(Request::get("/api/jobs?limit=0").header(header::AUTHORIZATION, &auth).body(Body::empty()).unwrap())
+        .await;
+    assert_eq!(bad.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(json(bad).await["error"]["code"], "invalid");
+    let cancel = h
+        .call(
+            Request::post(format!("/api/jobs/{}/cancel", job.id))
+                .header(header::AUTHORIZATION, &auth)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(cancel.status(), StatusCode::OK);
+    let missing = h
+        .call(
+            Request::get(format!("/api/jobs/{}", uuid::Uuid::new_v4()))
+                .header(header::AUTHORIZATION, &auth)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(missing.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn settings_never_return_keys() {
+    let h = harness(false).await;
+    let auth = format!("Bearer {API_TOKEN}");
+    let patch = h
+        .call(
+            Request::patch("/api/settings")
+                .header(header::AUTHORIZATION, &auth)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(r#"{"hearth_url":"http://hearth:8080","hearth_key":"hk-secret"}"#))
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(patch.status(), StatusCode::OK);
+    let text = json(patch).await;
+    assert_eq!(text["hearth_key_set"], true);
+    assert!(!text.to_string().contains("hk-secret"));
+}
+
+#[test]
+fn the_committed_openapi_contract_is_current() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("openapi.json");
+    let generated = crate::app::openapi().to_pretty_json().unwrap() + "\n";
+    let committed = std::fs::read_to_string(&path).unwrap_or_default();
+    if committed != generated {
+        std::fs::write(&path, &generated).unwrap();
+    }
+    assert!(committed == generated, "openapi.json was stale and has been rewritten; commit it");
+}
