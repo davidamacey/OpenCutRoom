@@ -124,4 +124,72 @@ describe('Timeline', () => {
     await Promise.resolve();
     expect(fake.engine.proposeChangeSummary).not.toHaveBeenCalled();
   });
+
+  it('picks the ripple tool on B and shows it in the toolbar', () => {
+    const el = mountUi(Timeline as never);
+    key('b');
+    flushSync();
+    expect(el.querySelector('[role="radio"][aria-checked="true"]')?.textContent?.trim()).toBe(
+      'Ripple'
+    );
+  });
+
+  it('locks a track from its header', async () => {
+    const el = mountUi(Timeline as never);
+    el.querySelector<HTMLButtonElement>('[aria-label="Lock v1"]')!.click();
+    await vi.waitFor(() => expect(fake.engine.proposeChangeSummary).toHaveBeenCalled());
+    expect(fake.engine.proposeChangeSummary.mock.calls[0][1].ops).toEqual([
+      { op: 'updateTrack', trackId: 'v1', patch: { locked: true } },
+    ]);
+  });
+
+  it('draws the clips of a locked track as locked, with no edges to drag', () => {
+    fake.session.timeline = TimelineSchema.parse(
+      timeline([{ ...track('v1', 'video', [media('a', 0, 10, 14)]), locked: true }])
+    );
+    fake.controller = new TimelineController(fake.session as never, fake.engine as never);
+    const el = mountUi(Timeline as never);
+    const clip = el.querySelector('[data-clip="a"]')!;
+    expect(clip.getAttribute('aria-label')).toContain('locked');
+    expect(clip.querySelector('[data-edge]')).toBeNull();
+  });
+
+  it('sets a track level typed in dB', async () => {
+    const el = mountUi(Timeline as never);
+    const field = el.querySelector<HTMLInputElement>(
+      '[aria-label="Level and pan of v1"] input[inputmode="decimal"]'
+    )!;
+    expect(field.value).toBe('0.0');
+    field.value = '-6';
+    field.dispatchEvent(new Event('change', { bubbles: true }));
+    await vi.waitFor(() => expect(fake.engine.proposeChangeSummary).toHaveBeenCalled());
+    const op = fake.engine.proposeChangeSummary.mock.calls[0][1].ops[0];
+    expect(op).toMatchObject({ op: 'updateTrack', trackId: 'v1' });
+    expect(op.patch.volume).toBeCloseTo(0.501, 3);
+  });
+
+  it('opens the clip menu on a right click, and links from it', async () => {
+    fake.session.timeline = TimelineSchema.parse(
+      timeline([
+        track('v1', 'video', [media('a', 0, 10, 14)]),
+        track('a1', 'audio', [media('s', 0, 0, 4, { mediaId: 'other' })]),
+      ])
+    );
+    fake.controller = new TimelineController(fake.session as never, fake.engine as never);
+    const el = mountUi(Timeline as never);
+    fake.session.selectedClipIds = ['a', 's'];
+    el.querySelector('[data-clip="a"]')!.dispatchEvent(
+      new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 50, clientY: 60 })
+    );
+    flushSync();
+    const items = [
+      ...document.querySelectorAll('[role="menu"][aria-label="Clip"] [role="menuitem"]'),
+    ];
+    expect(
+      items.map((i) => i.textContent?.replace(/\s+/g, ' ').trim().split(' Ctrl')[0])
+    ).toContain('Link');
+    (items[0] as HTMLButtonElement).click();
+    await vi.waitFor(() => expect(fake.engine.proposeChangeSummary).toHaveBeenCalled());
+    expect(fake.engine.proposeChangeSummary.mock.calls[0][1].description).toBe('Link clips');
+  });
 });

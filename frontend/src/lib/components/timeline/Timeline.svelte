@@ -12,6 +12,7 @@
   import { reviewState } from '#lib/review/review.svelte.js';
   import { commandFor } from '#lib/timeline/keyboard.js';
   import { engineWaveforms } from '#lib/timeline/waveforms.js';
+  import ClipMenu from './ClipMenu.svelte';
   import Ruler from './Ruler.svelte';
   import ShortcutsSheet from './ShortcutsSheet.svelte';
   import Toolbar from './Toolbar.svelte';
@@ -105,7 +106,7 @@
     />
   {:else}
     <div class="flex min-h-0 flex-1 overflow-y-auto">
-      <div class="h-max w-32 shrink-0 border-r">
+      <div class="h-max w-60 shrink-0 border-r">
         <div class="h-6 border-b bg-surface-2"></div>
         {#each controller.lanes as lane (lane.id)}
           <TrackHeader {lane} {controller} />
@@ -146,6 +147,8 @@
     </div>
   {/if}
 </section>
+
+<ClipMenu {controller} />
 
 {#if controller.shortcutsOpen}
   <ShortcutsSheet onclose={() => (controller.shortcutsOpen = false)} />

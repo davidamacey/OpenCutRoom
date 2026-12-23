@@ -1,16 +1,19 @@
-<!-- One clip: its picture or sound, its name and the two trim handles. -->
+<!-- One clip: its picture or sound, its name, its link and lock, and the two trim handles. -->
 <script lang="ts">
   import { clipDuration, type Clip, type TrackKind } from '@scarlet/timeline';
+  import Icon from '#lib/components/ui/Icon.svelte';
   import type { TimelineController } from '#lib/timeline/controller.svelte.js';
   import type { Zone } from '#lib/timeline/drag.js';
   import type { WaveformLoader } from '#lib/timeline/waveforms.js';
   import Filmstrip from './Filmstrip.svelte';
+  import { Lock } from './trackIcons';
   import Waveform from './Waveform.svelte';
 
   let {
     clip,
     kind,
     laneId,
+    locked = false,
     controller,
     waveforms,
     frameUrl,
@@ -18,6 +21,8 @@
     clip: Clip;
     kind: TrackKind;
     laneId: string;
+    /** On a locked track: drawn as locked, and its edges take no drag. */
+    locked?: boolean;
     controller: TimelineController;
     waveforms: WaveformLoader;
     frameUrl: (mediaId: string, time: number, width: number) => string;
@@ -47,24 +52,40 @@
       alone: e.altKey,
     });
   }
+
+  function oncontextmenu(e: MouseEvent) {
+    e.preventDefault();
+    // The menu key gives no pointer position: open at the clip.
+    const box = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    const keyboard = e.clientX === 0 && e.clientY === 0;
+    controller.openMenu(
+      clip.id,
+      keyboard ? box.left : e.clientX,
+      keyboard ? box.bottom : e.clientY
+    );
+  }
 </script>
 
 <button
   type="button"
   data-clip={clip.id}
   aria-pressed={selected}
-  aria-label="{name}, {clipDuration(clip).toFixed(2)} seconds"
+  aria-label="{name}, {clipDuration(clip).toFixed(2)} seconds{clip.link ? ', linked' : ''}{locked
+    ? ', locked'
+    : ''}"
   title={name}
   class={[
     'absolute inset-y-0.5 touch-none overflow-hidden rounded-chip border text-left',
     tone,
     selected && 'ring-2 ring-accent',
     !clip.enabled && 'opacity-40',
+    locked && 'cursor-not-allowed saturate-50',
   ]}
   style:left="{clip.timelineIn * controller.pps}px"
   style:width="{Math.max(2, clipDuration(clip) * controller.pps)}px"
   style:background-color={clip.kind === 'color' ? clip.color : undefined}
   {onpointerdown}
+  {oncontextmenu}
   onclick={(e) => {
     // A pointer press selected already; this is the keyboard.
     if (e.detail === 0) controller.select(clip.id, { additive: e.shiftKey, alone: e.altKey });
@@ -91,12 +112,18 @@
       />
     {/if}
   {/if}
-  <span class="relative mx-2 block truncate text-caption text-fg-1">
-    {name}
+  <span class="relative mx-2 flex items-center gap-1 truncate text-caption text-fg-1">
+    {#if clip.link}<span title="Linked: edits take the other side along">
+        <Icon name="link-2" size={12} />
+      </span>{/if}
+    {#if locked}<Lock size={12} class="shrink-0" />{/if}
+    <span class="truncate">{name}</span>
     {#if speed}<span class="text-fg-2">{speed}</span>{/if}
   </span>
-  <span data-edge="head" class="absolute inset-y-0 left-0 w-1.5 cursor-ew-resize hover:bg-accent"
-  ></span>
-  <span data-edge="tail" class="absolute inset-y-0 right-0 w-1.5 cursor-ew-resize hover:bg-accent"
-  ></span>
+  {#if !locked}
+    <span data-edge="head" class="absolute inset-y-0 left-0 w-1.5 cursor-ew-resize hover:bg-accent"
+    ></span>
+    <span data-edge="tail" class="absolute inset-y-0 right-0 w-1.5 cursor-ew-resize hover:bg-accent"
+    ></span>
+  {/if}
 </button>
