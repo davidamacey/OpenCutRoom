@@ -101,7 +101,11 @@
       id: shape,
       label: `${shape} mix`,
       hint: 'Made from the main cut',
-      onselect: () => void change(() => createMix(engine, project(), branches, shape)),
+      onselect: () =>
+        void change(async () => {
+          const name = await createMix(engine, project(), branches, shape);
+          toast.success(`Made the ${name} mix from the main cut and opened it.`);
+        }),
     }))}
   />
   {#if error}<span class="text-meta text-danger-text" role="alert">{error}</span>{/if}

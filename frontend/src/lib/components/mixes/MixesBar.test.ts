@@ -2,6 +2,7 @@
 import { flushSync } from 'svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { mountUi } from '#lib/test/mountUi.js';
+import { toast } from '#lib/stores/toast.svelte.js';
 import MixesBar from './MixesBar.svelte';
 
 const fake = vi.hoisted(() => ({
@@ -13,6 +14,9 @@ vi.mock('#lib/editor/session.svelte.js', () => ({ editorSession: () => fake.sess
 vi.mock('#lib/engine/client.js', () => ({
   engine: fake.engine,
   engineError: (e: Error) => e.message,
+}));
+vi.mock('#lib/stores/toast.svelte.js', () => ({
+  toast: { error: vi.fn(), success: vi.fn(), info: vi.fn() },
 }));
 vi.mock('#lib/engine/events.svelte.js', () => ({
   engineEvents: {
@@ -76,6 +80,11 @@ describe('MixesBar', () => {
     expect(fake.engine.switchBranch).toHaveBeenCalledWith('p1', '1:1', 'v1', 'main', 'v1', {
       aspect: '1:1',
     });
+    await vi.waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith(
+        'Made the 1:1 mix from the main cut and opened it.'
+      )
+    );
   });
 
   it('shows why the mixes could not be read', async () => {

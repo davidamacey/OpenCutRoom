@@ -15,6 +15,7 @@
   import PageShell from '#lib/components/ui/PageShell.svelte';
   import Skeleton from '#lib/components/ui/Skeleton.svelte';
   import { engine, engineError } from '#lib/engine/client.js';
+  import { MAIN_MIX, mixLabel } from '#lib/mixes/mixes.js';
 
   const projectId = $derived(page.params.id ?? '');
   // The editor's playhead and marks, carried in the address.
@@ -36,7 +37,7 @@
 </script>
 
 <PageShell title="Export">
-  <PageHeader title="Export" description="The current version of the cut.">
+  <PageHeader title="Export" description="The current version of the mix open in the editor.">
     {#snippet actions()}
       <a class="btn" href="/p/{projectId}"><Icon name="arrow-left" /> Back to the editor</a>
     {/snippet}
@@ -46,7 +47,11 @@
     <Skeleton />
   {:then { project, timeline }}
     {#if timeline && timeline.tracks.some((track) => track.clips.length > 0)}
-      <p class="mb-3 text-body break-words text-fg-2">{project.name}</p>
+      <p class="mb-3 text-body break-words text-fg-2">
+        {project.name}: the {mixLabel({ name: project.branch ?? MAIN_MIX })} mix,
+        {project.settings.aspect ?? `${project.settings.width}x${project.settings.height}`}. Switch
+        mixes in the editor to export another.
+      </p>
       {#key projectId}
         <div class="card-grid items-start">
           <FilmExport {projectId} version={timeline.version} />
