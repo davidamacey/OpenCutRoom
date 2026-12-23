@@ -21,10 +21,9 @@ use tokio::sync::{oneshot, watch};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
-use crate::process;
+use crate::process::{self, Backoff, HEALTHY_RUN};
 
 const READY_PREFIX: &str = "SCARLET_READY ";
-const HEALTHY_RUN: Duration = Duration::from_secs(60);
 const MAX_BACKOFF: Duration = Duration::from_secs(30);
 /// Exit codes after which a restart cannot help (`cli.ts:73-85`).
 const PERMANENT_EXITS: [i32; 7] = [78, 80, 81, 82, 83, 84, 85];
@@ -168,7 +167,7 @@ async fn supervise(mut launch: EngineLaunch, status: watch::Sender<EngineStatus>
     if launch.port == 0 {
         launch.port = free_loopback_port().unwrap_or(0);
     }
-    let mut backoff = Duration::from_secs(1);
+    let mut backoff = Backoff::new(Duration::from_secs(1), MAX_BACKOFF, HEALTHY_RUN);
     loop {
         status.send_replace(EngineStatus::Starting);
         let started = Instant::now();
@@ -181,16 +180,13 @@ async fn supervise(mut launch: EngineLaunch, status: watch::Sender<EngineStatus>
             }
             RunEnd::Failed(reason) => reason,
         };
-        tracing::error!(%reason, secs = backoff.as_secs(), "engine stopped; starting it again");
+        let wait = backoff.wait_after(started.elapsed());
+        tracing::error!(%reason, secs = wait.as_secs(), "engine stopped; starting it again");
         status.send_replace(EngineStatus::Restarting { reason });
-        if started.elapsed() > HEALTHY_RUN {
-            backoff = Duration::from_secs(1);
-        }
         tokio::select! {
-            () = tokio::time::sleep(backoff) => {}
+            () = tokio::time::sleep(wait) => {}
             () = shutdown.cancelled() => break,
         }
-        backoff = (backoff * 2).min(MAX_BACKOFF);
     }
     status.send_replace(EngineStatus::Stopped { reason: "cutroom is stopping".into() });
 }

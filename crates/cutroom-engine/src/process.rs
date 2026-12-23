@@ -12,6 +12,41 @@ use tokio::io::{AsyncBufReadExt, AsyncRead, BufReader};
 use tokio::process::{Child, ChildStdin, Command};
 use tokio::task::JoinHandle;
 
+/// A run longer than this is healthy: the wait before the next restart starts over.
+pub const HEALTHY_RUN: Duration = Duration::from_secs(60);
+
+/// The wait before a child is started again: it doubles from `first` to `max`, and starts over after a healthy run.
+#[derive(Clone, Copy, Debug)]
+pub struct Backoff {
+    first: Duration,
+    max: Duration,
+    healthy: Duration,
+    next: Duration,
+}
+
+impl Backoff {
+    /// Waits from `first` to `max`; a run longer than `healthy` starts over.
+    #[must_use]
+    pub fn new(first: Duration, max: Duration, healthy: Duration) -> Self {
+        Self { first, max, healthy, next: first }
+    }
+
+    /// The next wait is the first one again.
+    pub fn reset(&mut self) {
+        self.next = self.first;
+    }
+
+    /// How long to wait after a run of length `ran` ended.
+    pub fn wait_after(&mut self, ran: Duration) -> Duration {
+        if ran > self.healthy {
+            self.reset();
+        }
+        let wait = self.next;
+        self.next = (wait * 2).min(self.max);
+        wait
+    }
+}
+
 /// Longest child output line forwarded to the log; longer lines are dropped with a warning.
 pub const MAX_LINE: usize = 16 * 1024;
 
@@ -189,6 +224,16 @@ pub(crate) mod tests {
         let sink = lines.clone();
         read_lines(std::io::Cursor::new(input), "test", move |line| sink.lock().unwrap().push(line)).await.unwrap();
         lines.lock().unwrap().clone()
+    }
+
+    #[test]
+    fn the_wait_doubles_to_its_limit_and_starts_over_after_a_healthy_run() {
+        let secs = Duration::from_secs;
+        let mut backoff = Backoff::new(secs(1), secs(5), secs(60));
+        let waits: Vec<_> = [0, 60, 1, 1, 61, 0].map(|ran| backoff.wait_after(secs(ran)).as_secs()).into();
+        assert_eq!(waits, [1, 2, 4, 5, 1, 2]);
+        backoff.reset();
+        assert_eq!(backoff.wait_after(Duration::ZERO), secs(1));
     }
 
     #[tokio::test]

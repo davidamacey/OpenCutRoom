@@ -10,18 +10,19 @@
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::process::Stdio;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use tokio::process::Command;
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
-use crate::process;
+use crate::process::{self, Backoff, HEALTHY_RUN};
 use crate::supervisor::{EngineHandle, EngineStatus};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(60);
 const STOP_GRACE: Duration = Duration::from_secs(8);
+const FIRST_BACKOFF: Duration = Duration::from_secs(2);
 const MAX_BACKOFF: Duration = Duration::from_secs(60);
 
 /// How to start the assistant host.
@@ -141,14 +142,19 @@ pub fn spawn(
 ) -> (AgentHandle, JoinHandle<()>) {
     let (wanted_tx, wanted_rx) = watch::channel(Wanted { env, generation: 0 });
     let (status_tx, status_rx) = watch::channel(AgentStatus::Starting);
-    let task = tokio::spawn(supervise(launch, engine, wanted_rx, status_tx, shutdown));
+    let backoff = Backoff::new(FIRST_BACKOFF, MAX_BACKOFF, HEALTHY_RUN);
+    let task = tokio::spawn(supervise(launch, engine, wanted_rx, status_tx, shutdown, backoff));
     (AgentHandle { wanted: std::sync::Arc::new(wanted_tx), status: status_rx }, task)
 }
 
 enum RunEnd {
     Stopped,
     Changed,
-    Failed(String),
+    /// It exited or did not start; `ran` is how long the host itself was up.
+    Failed {
+        reason: String,
+        ran: Duration,
+    },
 }
 
 async fn supervise(
@@ -157,8 +163,8 @@ async fn supervise(
     mut wanted: watch::Receiver<Wanted>,
     status: watch::Sender<AgentStatus>,
     shutdown: CancellationToken,
+    mut backoff: Backoff,
 ) {
-    let mut backoff = Duration::from_secs(2);
     loop {
         status.send_replace(AgentStatus::Starting);
         let mut engine_rx = engine.subscribe();
@@ -173,15 +179,15 @@ async fn supervise(
         let end = run_once(&launch, &ready.base_url(), &env, &mut engine_rx, &mut wanted, &status, &shutdown).await;
         match end {
             RunEnd::Stopped => break,
-            RunEnd::Changed => backoff = Duration::from_secs(2),
-            RunEnd::Failed(reason) => {
-                tracing::warn!(%reason, secs = backoff.as_secs(), "assistant host stopped; starting it again");
+            RunEnd::Changed => backoff.reset(),
+            RunEnd::Failed { reason, ran } => {
+                let wait = backoff.wait_after(ran);
+                tracing::warn!(%reason, secs = wait.as_secs(), "assistant host stopped; starting it again");
                 status.send_replace(AgentStatus::Restarting { reason });
                 tokio::select! {
-                    () = tokio::time::sleep(backoff) => {}
+                    () = tokio::time::sleep(wait) => {}
                     () = shutdown.cancelled() => break,
                 }
-                backoff = (backoff * 2).min(MAX_BACKOFF);
             }
         }
     }
@@ -252,15 +258,17 @@ async fn run_once(
     status: &watch::Sender<AgentStatus>,
     shutdown: &CancellationToken,
 ) -> RunEnd {
+    let never_up = |reason| RunEnd::Failed { reason, ran: Duration::ZERO };
     if let Err(reason) = connect(launch, server, env).await {
-        return RunEnd::Failed(reason);
+        return never_up(reason);
     }
     let mut cmd = command(launch, server, env, Watch::Stdin);
     cmd.arg("start").stdin(Stdio::piped());
     let mut child = match cmd.spawn() {
         Ok(child) => child,
-        Err(e) => return RunEnd::Failed(format!("could not start the assistant host: {e}")),
+        Err(e) => return never_up(format!("could not start the assistant host: {e}")),
     };
+    let started = Instant::now();
     if let Some(out) = child.stdout.take() {
         process::log_lines(out, "agent");
     }
@@ -273,7 +281,10 @@ async fn run_once(
     let server = server.to_owned();
     let engine_moved = engine_rx.wait_for(|s| !matches!(s, EngineStatus::Ready(r) if r.base_url() == server));
     let end = tokio::select! {
-        exit = process::wait_and_sweep(&mut child, "agent") => return RunEnd::Failed(format!("the assistant host exited ({})", exit.map_or_else(|e| e.to_string(), |s| s.to_string()))),
+        exit = process::wait_and_sweep(&mut child, "agent") => {
+            let exit = exit.map_or_else(|e| e.to_string(), |s| s.to_string());
+            return RunEnd::Failed { reason: format!("the assistant host exited ({exit})"), ran: started.elapsed() };
+        }
         _ = wanted.changed() => RunEnd::Changed,
         _ = engine_moved => RunEnd::Changed,
         () = shutdown.cancelled() => RunEnd::Stopped,
@@ -403,6 +414,43 @@ exit 0
         shutdown.cancel();
         task.await.unwrap();
         assert!(gone, "a process of the crashed host is still running");
+    }
+
+    /// `start` dies at once, except the fourth time, when it stays up for a while first.
+    const FLAKY_NODE: &str = r#"#!/bin/sh
+for arg; do
+  if [ "$arg" = start ]; then
+    echo x >> "$SCARLET_HOME/starts"
+    [ "$(wc -l < "$SCARLET_HOME/starts")" -ne 4 ] || sleep 3.5
+    exit 1
+  fi
+done
+exit 0
+"#;
+
+    #[tokio::test]
+    async fn a_healthy_run_starts_the_backoff_over() {
+        let dir = tempfile::tempdir().unwrap();
+        let (_engine_tx, engine_rx) = watch::channel(ready(4000));
+        let (_wanted_tx, wanted_rx) = watch::channel(Wanted::default());
+        let (status_tx, mut status) = watch::channel(AgentStatus::Starting);
+        let shutdown = CancellationToken::new();
+        let backoff = Backoff::new(Duration::from_millis(250), Duration::from_secs(30), Duration::from_secs(3));
+        let engine = EngineHandle::from_receiver(engine_rx);
+        let launch = launch(dir.path(), FLAKY_NODE);
+        let task = tokio::spawn(supervise(launch, engine, wanted_rx, status_tx, shutdown.clone(), backoff));
+        let mut waits = Vec::new();
+        for _ in 0..4 {
+            let restarting = status.wait_for(|s| matches!(s, AgentStatus::Restarting { .. }));
+            tokio::time::timeout(Duration::from_secs(20), restarting).await.unwrap().unwrap();
+            let from = Instant::now();
+            status.wait_for(|s| !matches!(s, AgentStatus::Restarting { .. })).await.unwrap();
+            waits.push(from.elapsed());
+        }
+        shutdown.cancel();
+        task.await.unwrap();
+        assert!(waits[2] >= Duration::from_millis(900), "quick failures must back off: {waits:?}");
+        assert!(waits[3] < Duration::from_millis(1500), "the wait after a healthy run must start over: {waits:?}");
     }
 
     #[tokio::test]
