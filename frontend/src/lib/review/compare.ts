@@ -5,6 +5,7 @@ import {
   makeTimeMap,
   timelineDuration,
   type Change,
+  type TimeMap,
   type TimeRange,
   type Timeline,
 } from '@scarlet/timeline';
@@ -35,10 +36,18 @@ export function compareVersions(
 
 const point = (time: number): TimeRange => ({ start: time, end: time });
 
+/**
+ * `time` on the other version. The engine's map answers null for footage that version doesn't have (an added clip, a
+ * cut passage); the same clock time is then the nearest thing to show.
+ */
+function onOther(map: TimeMap, time: number, side: 'left' | 'right'): number {
+  return map(time, side) ?? map(time, side === 'left' ? 'right' : 'left') ?? time;
+}
+
 function mapped(from: Timeline, to: Timeline, range: TimeRange): TimeRange {
   const map = makeTimeMap(from, to);
-  const start = map(range.start);
-  return { start, end: Math.max(start, map(range.end)) };
+  const start = onOther(map, range.start, 'right');
+  return { start, end: Math.max(start, onOther(map, range.end, 'left')) };
 }
 
 /** The stretch of one side to play, with the lead-in and tail a cut is heard with. */
@@ -52,7 +61,10 @@ export function compareRange(
   let base: TimeRange;
   if (item.itemType === 'staged_call' && item.removed) {
     // The call's footage is on the clock before the cut.
-    base = side === 'before' ? item.removed : point(makeTimeMap(before, after)(item.removed.start));
+    base =
+      side === 'before'
+        ? item.removed
+        : point(onOther(makeTimeMap(before, after), item.removed.start, 'left'));
   } else if (item.removed) {
     base = side === 'before' ? item.removed : point(at);
   } else {

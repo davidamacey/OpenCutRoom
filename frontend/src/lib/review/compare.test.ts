@@ -69,6 +69,16 @@ describe('compareRange', () => {
     expect(compareRange(call, 'after', before, after)).toEqual({ start: 8, end: 13 });
   });
 
+  it("shows the old video's end for footage that was added since", () => {
+    const short = emptyTimeline('project');
+    short.tracks[0]!.clips = [makeMediaClip('media', 0, 10, 0)];
+    const longer = applyOps(short, [
+      { op: 'addClip', trackId: short.tracks[0]!.id, clip: makeMediaClip('outro', 0, 10, 10) },
+    ]);
+    const edit = item({ range: { start: 12, end: 14 } });
+    expect(compareRange(edit, 'before', short, longer)).toEqual({ start: 8, end: 10 });
+  });
+
   it('stays inside the video', () => {
     const edit = item({ range: { start: 49, end: 80 } });
     expect(compareRange(edit, 'after', before, after)).toEqual({ start: 47, end: 50 });
