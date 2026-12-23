@@ -3,7 +3,7 @@
   import { untrack } from 'svelte';
   import { toast } from '#lib/stores/toast.svelte.js';
   import { errorText, settingsApi, type Settings } from './api.js';
-  import { folderDraft, folderError, folderPatch } from './forms.js';
+  import { filmsError, folderDraft, folderError, folderPatch } from './forms.js';
 
   let { settings, onsaved }: { settings: Settings; onsaved: (settings: Settings) => void } =
     $props();
@@ -15,6 +15,7 @@
   let error = $state('');
 
   const invalid = $derived(folderError(draft));
+  const filmsInvalid = $derived(filmsError(draft.films_dir));
   const patch = $derived(folderPatch(settings, draft));
   const dirty = $derived(Object.keys(patch).length > 0);
 
@@ -39,8 +40,20 @@
 <form class="surface flex flex-col gap-3 p-4" onsubmit={save}>
   <div>
     <label class="label" for="{fieldId}-films">Films folder</label>
-    <input id="{fieldId}-films" class="input" autocomplete="off" bind:value={draft.films_dir} />
-    <p class="mt-1 text-meta text-fg-3">
+    <input
+      id="{fieldId}-films"
+      class="input"
+      autocomplete="off"
+      aria-invalid={!!filmsInvalid}
+      aria-describedby="{filmsInvalid ? `${fieldId}-films-error ` : ''}{fieldId}-films-hint"
+      bind:value={draft.films_dir}
+    />
+    {#if filmsInvalid}
+      <p id="{fieldId}-films-error" class="mt-1 text-meta text-danger-text" role="alert">
+        {filmsInvalid}
+      </p>
+    {/if}
+    <p id="{fieldId}-films-hint" class="mt-1 text-meta text-fg-3">
       Finished films go here. Use a folder of its own, never a photo folder.
     </p>
   </div>
@@ -65,7 +78,7 @@
     </div>
   </fieldset>
 
-  {#if invalid || error}
+  {#if !filmsInvalid && (invalid || error)}
     <p class="text-meta break-words text-danger-text" role="alert">{invalid || error}</p>
   {/if}
   <div class="flex justify-end">

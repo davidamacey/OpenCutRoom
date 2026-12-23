@@ -56,6 +56,9 @@ describe('folders', () => {
     expect(folderError({ ...draft, fcp_path_from: '/data' })).toMatch(/both/);
     expect(folderError({ ...draft, fcp_path_from: 'data', fcp_path_to: '/v' })).toMatch(/full/);
     expect(folderError({ ...draft, films_dir: 'films' })).toMatch(/films/);
+    // As the server judges it: a Windows drive path is full, and `..` is refused.
+    expect(folderError({ ...draft, films_dir: 'C:\\films' })).toBe('');
+    expect(folderError({ ...draft, films_dir: '/data/../etc' })).toMatch(/\.\./);
   });
 });
 

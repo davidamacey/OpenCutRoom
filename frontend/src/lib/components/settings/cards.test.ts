@@ -81,6 +81,16 @@ describe('settings cards', () => {
     });
   });
 
+  it('says under the films folder why Save is off', () => {
+    const el = mountUi(FoldersCard, { settings, onsaved: vi.fn() });
+    const films = el.querySelector<HTMLInputElement>('input')!;
+    type(films, 'films');
+    expect(submit(el).disabled).toBe(true);
+    expect(films.getAttribute('aria-invalid')).toBe('true');
+    const reason = films.getAttribute('aria-describedby')!.split(' ')[0];
+    expect(el.querySelector(`[id="${reason}"]`)?.textContent).toContain('full path');
+  });
+
   it('enables saving the folders once one is changed', () => {
     const el = mountUi(FoldersCard, { settings, onsaved: vi.fn() });
     expect(submit(el).disabled).toBe(true);

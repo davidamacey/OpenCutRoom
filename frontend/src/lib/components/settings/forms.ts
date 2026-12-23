@@ -67,16 +67,24 @@ export function folderPatch(settings: Settings, draft: FolderDraft): SettingsPat
   return patch;
 }
 
+/** The server's rule for a folder: a full path (`/...` or `C:\...`) with no `..` in it. */
+const fullPath = (value: string) =>
+  (value.startsWith('/') || /^[A-Za-z]:[\\/]/.test(value)) && !value.split(/[\\/]/).includes('..');
+
+/** What is wrong with the films folder, or an empty string. */
+export function filmsError(value: string): string {
+  const films = value.trim();
+  if (!films || fullPath(films)) return '';
+  return 'The films folder must be a full path without “..”, for example /data/films.';
+}
+
 /** An empty string when the folders can be saved, otherwise what is wrong. */
 export function folderError(draft: FolderDraft): string {
-  const [films, from, to] = [draft.films_dir, draft.fcp_path_from, draft.fcp_path_to].map((v) =>
-    v.trim()
-  );
-  if (films && !films.startsWith('/')) return 'The films folder must be a full path.';
+  const [from, to] = [draft.fcp_path_from, draft.fcp_path_to].map((v) => v.trim());
+  const films = filmsError(draft.films_dir);
+  if (films) return films;
   if (!from !== !to) return 'Give both Final Cut paths, or neither.';
-  if (from && (!from.startsWith('/') || !to.startsWith('/'))) {
-    return 'Both Final Cut paths must be full paths.';
-  }
+  if (from && (!fullPath(from) || !fullPath(to))) return 'Both Final Cut paths must be full paths.';
   return '';
 }
 
