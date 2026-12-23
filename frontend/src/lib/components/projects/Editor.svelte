@@ -1,12 +1,13 @@
 <!--
-  The editor of one project: media on the left, the player and the review in the middle, the assistant and the
-  transcript on the right, the timeline below. The page makes a fresh one per project.
+  The editor of one project: media on the left, the player and the review in the middle, the assistant, the
+  transcript and quick edits on the right, the timeline below. The page makes a fresh one per project.
 -->
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
   import ChatPanel from '#lib/components/chat/ChatPanel.svelte';
   import MediaBin from '#lib/components/media/MediaBin.svelte';
   import Player from '#lib/components/player/Player.svelte';
+  import QuickActions from '#lib/components/quick/QuickActions.svelte';
   import ReviewList from '#lib/components/review/ReviewList.svelte';
   import Timeline from '#lib/components/timeline/Timeline.svelte';
   import TranscriptPanel from '#lib/components/transcript/TranscriptPanel.svelte';
@@ -24,6 +25,7 @@
   const SIDE_TABS = [
     { id: 'chat', label: 'Assistant' },
     { id: 'transcript', label: 'Transcript' },
+    { id: 'quick', label: 'Quick edits' },
   ];
   let side = $state('chat');
 
@@ -47,6 +49,8 @@
       <Icon name="arrow-left" />
     </a>
     <h1 class="min-w-0 flex-1 truncate text-title font-semibold">{session.project?.name ?? ''}</h1>
+    <a href="/p/{projectId}/generate" class="btn-sm btn-ghost">Generate</a>
+    <a href="/p/{projectId}/export" class="btn-sm btn-ghost">Export</a>
     {#if session.project && !engineEvents.connected}
       <span class="chip chip-warn" role="status">Reconnecting</span>
     {/if}
@@ -84,6 +88,7 @@
           <!-- Both stay mounted so a half-written message and a search survive a tab change. -->
           <div class="h-full" hidden={side !== 'chat'}><ChatPanel /></div>
           <div class="h-full" hidden={side !== 'transcript'}><TranscriptPanel /></div>
+          <div class="h-full" hidden={side !== 'quick'}><QuickActions /></div>
         </div>
       </div>
       <div
