@@ -21,6 +21,7 @@ vi.mock('#lib/engine/client.js', () => ({
     timeline: vi.fn(),
     keepEdits: vi.fn(),
     frameUrl: () => '/frame',
+    fileUrl: (path: string) => path,
     mediaFileUrl: () => '/source',
   },
   engineError: (e: unknown) => (e as Error).message,
@@ -132,5 +133,18 @@ describe('Editor', () => {
     await vi.waitFor(() => expect(api.timeline).toHaveBeenCalledWith('p'));
     await vi.waitFor(() => expect(api.workspace.mock.calls.length).toBeGreaterThanOrEqual(2));
     expect(api.timeline).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the review in a side tab with a count, so the programme monitor has the column', async () => {
+    const root = mountUi(Editor as never, { projectId: 'p' });
+    await vi.waitFor(() => expect(root.textContent).toContain(edit.label));
+    const tab = root.querySelector<HTMLButtonElement>('#side-tab-review')!;
+    await vi.waitFor(() => expect(tab.textContent?.replace(/\s+/g, ' ').trim()).toBe('Review 1'));
+    const review = root.querySelector('section[aria-label="Review"]')!;
+    expect(review.closest('#side-panel')).not.toBeNull();
+    expect(review.closest('[hidden]')).not.toBeNull();
+    tab.click();
+    flushSync();
+    expect(review.closest('[hidden]')).toBeNull();
   });
 });

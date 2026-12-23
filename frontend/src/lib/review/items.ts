@@ -1,6 +1,7 @@
 // The review list: Scarlet's edit rows (`workspaceState`) sorted into its three tabs, and what each row offers.
 import { requestText, type Task, type WorkspaceEditItem } from '@scarlet/shared';
 import type { Change } from '@scarlet/timeline';
+import { isHandEdit } from '#lib/timeline/handEdit.js';
 
 export const REVIEW_TABS = [
   { id: 'needs_review', label: 'Needs review' },
@@ -10,6 +11,15 @@ export const REVIEW_TABS = [
 export type ReviewTab = (typeof REVIEW_TABS)[number]['id'];
 
 const byTime = (a: WorkspaceEditItem, b: WorkspaceEditItem) => (a.at ?? -1) - (b.at ?? -1);
+
+/** The rows the review shows: all but edits made by hand, which nobody reviews. */
+export function listedItems(
+  items: readonly WorkspaceEditItem[],
+  changes: readonly Change[]
+): WorkspaceEditItem[] {
+  const hand = new Set(changes.filter(isHandEdit).map((change) => change.id));
+  return items.filter((i) => !i.changeId || !hand.has(i.changeId));
+}
 
 export function groupItems(
   items: readonly WorkspaceEditItem[]

@@ -8,6 +8,8 @@
     id: string;
     label: string;
     count?: number;
+    /** The count waits for the reader: drawn in the accent colour. */
+    attention?: boolean;
   }
 
   let {
@@ -65,7 +67,11 @@
     >
       {item.label}
       {#if item.count !== undefined}
-        <span class="text-caption text-fg-3 tabular-nums">{item.count}</span>
+        <span
+          class={['text-caption tabular-nums', item.attention ? 'chip chip-accent' : 'text-fg-3']}
+        >
+          {item.count}
+        </span>
       {/if}
     </button>
   {/each}
