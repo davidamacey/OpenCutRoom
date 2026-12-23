@@ -76,6 +76,11 @@ pub(super) async fn download(
     max: u64,
 ) -> Result<(), VoiceError> {
     let mut response = send(service, request).await?;
+    if let (Some(size), Some(folder)) = (response.content_length(), dest.parent())
+        && !crate::net::has_room(folder, size).await?
+    {
+        return Err(VoiceError::Unavailable(crate::SuiteError::DiskFull.to_string()));
+    }
     let mut file = tokio::fs::File::create(dest).await?;
     let mut written = 0u64;
     while let Some(chunk) = response.chunk().await.map_err(|e| VoiceError::transport(service, e))? {
@@ -87,4 +92,33 @@ pub(super) async fn download(
     }
     file.flush().await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    use super::*;
+
+    #[tokio::test]
+    async fn a_file_larger_than_the_free_space_is_not_started() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/file", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut request = [0; 1024];
+            let _ = socket.read(&mut request).await;
+            // An exabyte: more than any disk has.
+            let head = "HTTP/1.1 200 OK\r\ncontent-length: 1152921504606846976\r\nconnection: close\r\n\r\nabc";
+            socket.write_all(head.as_bytes()).await.unwrap();
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let dest = dir.path().join("source");
+
+        let request = client("the editor").unwrap().get(url);
+        let error = download("the editor", request, &dest, u64::MAX).await.unwrap_err();
+
+        assert!(error.to_string().contains("free disk space"), "{error}");
+        assert!(!dest.exists(), "nothing is written");
+    }
 }

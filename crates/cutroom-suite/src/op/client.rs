@@ -203,9 +203,6 @@ async fn decode<T: DeserializeOwned>(response: Response) -> Result<T, SuiteError
     serde_json::from_slice(&body).map_err(SuiteError::Decode)
 }
 
-/// Free space kept beyond the file being written.
-const SPARE_BYTES: u64 = 1024 * 1024 * 1024;
-
 async fn write_body(
     mut response: Response,
     part: &Path,
@@ -213,14 +210,10 @@ async fn write_body(
 ) -> Result<u64, SuiteError> {
     let announced: Option<u64> =
         response.headers().get(CONTENT_LENGTH).and_then(|v| v.to_str().ok()).and_then(|v| v.parse().ok());
-    if let (Some(size), Some(folder)) = (announced, part.parent()) {
-        let folder = folder.to_path_buf();
-        let free = tokio::task::spawn_blocking(move || fs4::available_space(folder))
-            .await
-            .map_err(std::io::Error::other)??;
-        if free < size.saturating_add(SPARE_BYTES) {
-            return Err(SuiteError::DiskFull);
-        }
+    if let (Some(size), Some(folder)) = (announced, part.parent())
+        && !net::has_room(folder, size).await?
+    {
+        return Err(SuiteError::DiskFull);
     }
     let mut file = tokio::fs::File::create(part).await?;
     let mut written = 0u64;
