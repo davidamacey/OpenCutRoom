@@ -438,10 +438,8 @@ mod tests {
     fn a_gate_secret_open_to_others_is_warned_about() {
         for (mode, warnings) in [(0o600, 0), (0o400, 0), (0o640, 1), (0o604, 1)] {
             let (_dir, file) = gate_file(b"0123456789abcdef0123456789abcdef\n", mode);
-            let captured = crate::trace::tests::Captured::default();
-            let writer = captured.clone();
-            let subscriber = tracing_subscriber::fmt().with_writer(move || writer.clone()).with_ansi(false).finish();
-            tracing::subscriber::with_default(subscriber, || Gate::from_file(file).map(|_| ())).unwrap();
+            let (captured, _log) = crate::trace::tests::capture(tracing::Level::WARN);
+            Gate::from_file(file).unwrap();
             assert_eq!(captured.text().matches("set its mode to 600").count(), warnings, "{mode:o}");
         }
     }

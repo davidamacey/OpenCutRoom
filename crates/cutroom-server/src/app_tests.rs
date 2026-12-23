@@ -21,7 +21,7 @@ use tower::ServiceExt;
 
 use crate::auth::Gate;
 use crate::state::AppState;
-use crate::trace::tests::Captured;
+use crate::trace::tests::capture;
 
 const PASSWORD: &str = "correct horse battery";
 const EDITOR: &str = "editor-token-xyz";
@@ -657,14 +657,7 @@ async fn without_a_gate_the_headers_are_ignored() {
 #[tokio::test]
 async fn a_remote_user_without_the_secret_is_logged_once_per_peer() {
     let h = gated().await;
-    let captured = Captured::default();
-    let writer = captured.clone();
-    let subscriber = tracing_subscriber::fmt()
-        .with_writer(move || writer.clone())
-        .with_ansi(false)
-        .with_max_level(tracing::Level::WARN)
-        .finish();
-    let _log = tracing::subscriber::set_default(subscriber);
+    let (captured, _log) = capture(tracing::Level::WARN);
     for last in [1, 1, 2, 1, 2] {
         let mut request = from_gate("/api/settings", None);
         request.extensions_mut().insert(ConnectInfo(SocketAddr::from(([192, 0, 2, last], 40_000))));

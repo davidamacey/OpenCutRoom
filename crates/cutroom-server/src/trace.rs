@@ -12,7 +12,9 @@ pub fn request_span<B>(request: &Request<B>) -> Span {
 #[cfg(test)]
 pub(crate) mod tests {
     use std::io::Write;
-    use std::sync::{Arc, Mutex};
+    use std::sync::{Arc, Mutex, Once};
+
+    use tracing::subscriber::DefaultGuard;
 
     use super::*;
 
@@ -27,6 +29,28 @@ pub(crate) mod tests {
         }
     }
 
+    /// Captures what this thread logs, at `level` and above, while the guard lives.
+    ///
+    /// While only one subscriber exists, `tracing-core` 0.1 decides whether a log line is wanted from the default of
+    /// whichever thread runs it first, and keeps the answer for the whole process (`callsite.rs`, `Rebuilder::JustOne`):
+    /// another test's thread, which has none, would switch the line off. A process-wide subscriber that wants every line
+    /// and records none prevents that.
+    pub(crate) fn capture(level: tracing::Level) -> (Captured, DefaultGuard) {
+        static EVERY_LINE_WANTED: Once = Once::new();
+        EVERY_LINE_WANTED.call_once(|| {
+            // An error means one is set already, which serves as well.
+            let _ = tracing::subscriber::set_global_default(tracing_subscriber::registry());
+        });
+        let captured = Captured::default();
+        let writer = captured.clone();
+        let subscriber = tracing_subscriber::fmt()
+            .with_writer(move || writer.clone())
+            .with_ansi(false)
+            .with_max_level(level)
+            .finish();
+        (captured, tracing::subscriber::set_default(subscriber))
+    }
+
     impl Write for Captured {
         fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
             self.0.lock().unwrap().extend_from_slice(buf);
@@ -37,21 +61,24 @@ pub(crate) mod tests {
         }
     }
 
+    /// Another test's thread, with no log of its own, may be the first to run a log line that this thread captures.
+    #[test]
+    fn a_line_another_thread_wrote_first_is_still_captured() {
+        fn say() {
+            tracing::warn!("said by both threads");
+        }
+        let (log, _guard) = capture(tracing::Level::WARN);
+        std::thread::spawn(say).join().unwrap();
+        say();
+        assert!(log.text().contains("said by both threads"), "{}", log.text());
+    }
+
     #[test]
     fn the_query_never_reaches_the_log() {
-        let captured = Captured::default();
-        let writer = captured.clone();
-        let subscriber = tracing_subscriber::fmt()
-            .with_writer(move || writer.clone())
-            .with_ansi(false)
-            .with_max_level(tracing::Level::TRACE)
-            .finish();
-        tracing::subscriber::with_default(subscriber, || {
-            let request = Request::get("/p/1?access=abc123secret&x=1").body(()).unwrap();
-            let span = request_span(&request);
-            let _entered = span.enter();
-            tracing::info!("handled");
-        });
+        let (captured, _log) = capture(tracing::Level::TRACE);
+        let request = Request::get("/p/1?access=abc123secret&x=1").body(()).unwrap();
+        let span = request_span(&request);
+        span.in_scope(|| tracing::info!("handled"));
         let log = captured.text();
         assert!(log.contains("/p/1"), "{log}");
         assert!(!log.contains("abc123secret"), "{log}");
