@@ -1,0 +1,79 @@
+import { describe, expect, it } from 'vitest';
+import type { Settings } from './api.js';
+import {
+  folderDraft,
+  folderError,
+  folderPatch,
+  reach,
+  suiteDraft,
+  suitePatch,
+  urlError,
+} from './forms.js';
+
+const settings: Settings = {
+  openprocessor_url: null,
+  openprocessor_key_set: false,
+  hearth_url: 'http://hearth:8000',
+  hearth_key_set: true,
+  transcribe_url: null,
+  transcribe_key_set: false,
+  fcp_path_from: null,
+  fcp_path_to: null,
+  films_dir: '/data/films',
+};
+
+describe('suite patch', () => {
+  it('is empty when nothing changed, so a saved key is not overwritten', () => {
+    expect(suitePatch(settings, 'hearth', suiteDraft(settings, 'hearth'))).toEqual({});
+  });
+
+  it('sends a changed address and a new key', () => {
+    const draft = { url: ' http://op:5174 ', key: ' op_x ', removeKey: false };
+    expect(suitePatch(settings, 'openprocessor', draft)).toEqual({
+      openprocessor_url: 'http://op:5174',
+      openprocessor_key: 'op_x',
+    });
+  });
+
+  it('removes a key with an empty string', () => {
+    const draft = { ...suiteDraft(settings, 'hearth'), key: 'ignored', removeKey: true };
+    expect(suitePatch(settings, 'hearth', draft)).toEqual({ hearth_key: '' });
+  });
+});
+
+describe('folders', () => {
+  it('sends only the changed folders', () => {
+    const draft = { ...folderDraft(settings), fcp_path_from: '/data', fcp_path_to: '/Volumes/a' };
+    expect(folderPatch(settings, draft)).toEqual({
+      fcp_path_from: '/data',
+      fcp_path_to: '/Volumes/a',
+    });
+  });
+
+  it('wants both Final Cut paths or neither, all of them full', () => {
+    const draft = folderDraft(settings);
+    expect(folderError(draft)).toBe('');
+    expect(folderError({ ...draft, fcp_path_from: '/data' })).toMatch(/both/);
+    expect(folderError({ ...draft, fcp_path_from: 'data', fcp_path_to: '/v' })).toMatch(/full/);
+    expect(folderError({ ...draft, films_dir: 'films' })).toMatch(/films/);
+  });
+});
+
+describe('addresses and reachability', () => {
+  it('accepts http addresses without credentials', () => {
+    expect(urlError('')).toBe('');
+    expect(urlError('http://hearth:8000')).toBe('');
+    expect(urlError('hearth')).not.toBe('');
+    expect(urlError('file:///etc')).not.toBe('');
+    expect(urlError('http://u:p@host')).not.toBe('');
+  });
+
+  it('gives the reason a service is unreachable', () => {
+    expect(reach(undefined).state).toBe('unknown');
+    expect(reach({ configured: false, reachable: false }).state).toBe('off');
+    expect(reach({ configured: true, reachable: true }).state).toBe('ok');
+    expect(reach({ configured: true, reachable: false, reason: '401' }).label).toBe(
+      'Unreachable: 401'
+    );
+  });
+});
