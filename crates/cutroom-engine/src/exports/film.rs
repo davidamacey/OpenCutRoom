@@ -4,6 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use cutroom_core::FailedPolls;
 use serde::{Deserialize, Serialize};
 use tokio::fs;
 
@@ -11,12 +12,16 @@ use super::engine::{CutInfo, ExportEngine, ExportOptions, Render, RenderSpec, Re
 use super::names::{dated_stem, reserve_film, today};
 use super::{ExportError, JobControl, Keep, cancellable, check_output_dir};
 
-/// Longest a render may take.
-const RENDER_TIMEOUT: Duration = Duration::from_secs(6 * 60 * 60);
+/// Longest a render may take: inside the film lane's six hours, so that there is time left to fetch the file.
+const RENDER_TIMEOUT: Duration = Duration::from_secs(5 * 60 * 60 + 30 * 60);
+/// A part untouched this long belongs to no running export: a download writes all the time.
+const STALE_PART: Duration = Duration::from_secs(60 * 60);
 /// How long one wait call holds on.
 const RENDER_WAIT: Duration = Duration::from_secs(20);
 /// Least time between two wait calls, for an engine that answers at once.
 const RENDER_POLL: Duration = Duration::from_millis(500);
+/// The pause after a wait call that got no answer.
+const RENDER_RETRY: Duration = Duration::from_secs(5);
 /// The share of the progress bar the render takes.
 const RENDER_SHARE: f64 = 0.9;
 
@@ -156,6 +161,7 @@ async fn wait_for<E: ExportEngine>(
     control: &dyn JobControl,
 ) -> Result<Render, ExportError> {
     let started = Instant::now();
+    let mut polls = FailedPolls::default();
     loop {
         match render.state {
             RenderState::Done => return Ok(render),
@@ -173,10 +179,25 @@ async fn wait_for<E: ExportEngine>(
         }
         control.progress(render.progress.clamp(0.0, 1.0) * RENDER_SHARE);
         let asked = Instant::now();
-        render = cancellable(control, engine.wait_render(&render.id, RENDER_WAIT)).await?;
-        if matches!(render.state, RenderState::Queued | RenderState::Running) {
-            tokio::time::sleep(RENDER_POLL.saturating_sub(asked.elapsed())).await;
-        }
+        let answer = match cancellable(control, engine.wait_render(&render.id, RENDER_WAIT)).await {
+            Err(ExportError::Cancelled) => return Err(ExportError::Cancelled),
+            answer => answer,
+        };
+        let pause = match polls.take(answer)? {
+            Some(next) => {
+                render = next;
+                if !matches!(render.state, RenderState::Queued | RenderState::Running) {
+                    continue;
+                }
+                RENDER_POLL.saturating_sub(asked.elapsed())
+            }
+            None => RENDER_RETRY,
+        };
+        cancellable(control, async {
+            tokio::time::sleep(pause).await;
+            Ok(())
+        })
+        .await?;
     }
 }
 
@@ -251,6 +272,34 @@ async fn discard(path: &Path) {
     }
 }
 
+/// Removes the parts that a killed export left in the films folder. Nothing else is touched.
+async fn sweep_parts(films: &Path) {
+    let mut entries = match fs::read_dir(films).await {
+        Ok(entries) => entries,
+        Err(error) => {
+            tracing::warn!(%error, "could not look for unfinished exports");
+            return;
+        }
+    };
+    loop {
+        let entry = match entries.next_entry().await {
+            Ok(Some(entry)) => entry,
+            Ok(None) => return,
+            Err(error) => {
+                tracing::warn!(%error, "could not look for unfinished exports");
+                return;
+            }
+        };
+        let path = entry.path();
+        let ours =
+            path.extension().is_some_and(|e| e == "part") && entry.file_name().to_string_lossy().starts_with(".film-");
+        let idle = entry.metadata().await.and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok());
+        if ours && idle.is_some_and(|idle| idle >= STALE_PART) {
+            discard(&path).await;
+        }
+    }
+}
+
 /// The film job.
 ///
 /// # Errors
@@ -266,6 +315,7 @@ pub async fn run_film<E: ExportEngine, L: FilmLibrary>(
     check(inputs).await?;
     let cut = engine.cut(&inputs.project_id, &inputs.version).await?;
     fs::create_dir_all(&inputs.films_dir).await.map_err(ExportError::io("create the films folder"))?;
+    sweep_parts(&inputs.films_dir).await;
     // Not an .mp4 name, so a library scan never takes a half-written film.
     let part = inputs.films_dir.join(format!(".film-{}.part", inputs.job_id));
     let published = async {
@@ -301,6 +351,7 @@ pub async fn run_film<E: ExportEngine, L: FilmLibrary>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::exports::HandoffBundle;
     use crate::exports::fake::{Control, FakeEngine, FakeLibrary, Scratch};
 
     fn inputs(dir: &Path, ingest: bool) -> FilmInputs {
@@ -468,6 +519,91 @@ mod tests {
         let error =
             run_film(&engine, &FakeLibrary::new(Ok(None)), &root, &Control::default()).await.expect_err("refused");
         assert!(matches!(error, ExportError::NotConfigured(_)), "a media folder itself is never the films folder");
+    }
+
+    /// The fake engine, whose next wait call gets no answer.
+    struct Flaky {
+        engine: FakeEngine,
+        unanswered: std::sync::atomic::AtomicBool,
+    }
+
+    impl ExportEngine for Flaky {
+        async fn cut(&self, project: &str, version: &str) -> Result<CutInfo, ExportError> {
+            self.engine.cut(project, version).await
+        }
+
+        async fn request_render(&self, project: &str, spec: &RenderSpec) -> Result<Render, ExportError> {
+            self.engine.request_render(project, spec).await
+        }
+
+        async fn wait_render(&self, id: &str, wait: Duration) -> Result<Render, ExportError> {
+            if self.unanswered.swap(false, std::sync::atomic::Ordering::SeqCst) {
+                return Err(ExportError::Engine("the engine did not answer".into()));
+            }
+            self.engine.wait_render(id, wait).await
+        }
+
+        async fn release_render(&self, id: &str, owner: &str) -> Result<(), ExportError> {
+            self.engine.release_render(id, owner).await
+        }
+
+        async fn download_render(&self, id: &str, dest: &Path) -> Result<(), ExportError> {
+            self.engine.download_render(id, dest).await
+        }
+
+        async fn handoff(
+            &self,
+            project: &str,
+            version: &str,
+            branch: Option<&str>,
+            folder: &str,
+            processed_audio: bool,
+        ) -> Result<HandoffBundle, ExportError> {
+            self.engine.handoff(project, version, branch, folder, processed_audio).await
+        }
+
+        async fn release_handoff(&self, staging: &str) -> Result<(), ExportError> {
+            self.engine.release_handoff(staging).await
+        }
+    }
+
+    #[tokio::test]
+    async fn one_unanswered_poll_does_not_end_the_render() {
+        let dir = Scratch::new("film-flaky");
+        let engine = Flaky { engine: FakeEngine::new(), unanswered: true.into() };
+
+        let done = run_film(&engine, &FakeLibrary::new(Ok(None)), &inputs(dir.path(), false), &Control::default())
+            .await
+            .expect("exported");
+
+        assert_eq!(done.bytes, 5);
+    }
+
+    #[tokio::test]
+    async fn parts_left_by_a_killed_export_are_swept() {
+        let dir = Scratch::new("film-sweep");
+        let films = dir.path().join("films");
+        std::fs::create_dir_all(&films).expect("films");
+        let old = std::time::SystemTime::now() - Duration::from_secs(2 * 60 * 60);
+        let age = |name: &str| {
+            let file = std::fs::File::create(films.join(name)).expect("create");
+            file.set_modified(old).expect("age");
+        };
+        age(".film-dead.part");
+        age("Holiday.mp4");
+        age("notes.part");
+        // Another export writing now.
+        std::fs::write(films.join(".film-live.part"), b"x").expect("write");
+
+        run_film(&FakeEngine::new(), &FakeLibrary::new(Ok(None)), &inputs(dir.path(), false), &Control::default())
+            .await
+            .expect("exported");
+
+        let left = names(&films);
+        assert!(!left.contains(&".film-dead.part".to_owned()), "{left:?}");
+        for kept in [".film-live.part", "Holiday.mp4", "notes.part"] {
+            assert!(left.contains(&kept.to_owned()), "{kept} is gone: {left:?}");
+        }
     }
 
     #[cfg(unix)]

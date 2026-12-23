@@ -828,6 +828,7 @@ version = "0.0.1"
 dependencies = [
  "axum",
  "base64 0.23.1",
+ "cutroom-core",
  "reqwest",
  "serde",
  "serde_json",
@@ -875,6 +876,7 @@ name = "cutroom-suite"
 version = "0.0.1"
 dependencies = [
  "axum",
+ "cutroom-core",
  "fs4",
  "prost",
  "reqwest",

@@ -151,3 +151,8 @@ fn hearths_own_addresses_bring_the_picture_and_chat_servers() {
     let elsewhere = HearthConfig::new("https://hearth.example/gateway", "k");
     assert_eq!((elsewhere.swap_url, elsewhere.chat_url), (None, None));
 }
+
+#[test]
+fn quoted_server_text_loses_its_control_characters() {
+    assert_eq!(http::one_line("no\u{1b}[31m\r\nweights\u{0}."), "no [31m weights");
+}

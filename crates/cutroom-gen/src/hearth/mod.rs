@@ -142,7 +142,7 @@ fn root(url: &str) -> &str {
 }
 
 impl HearthProvider {
-    /// A provider that follows no redirects, so the key never leaves the configured servers.
+    /// A provider that follows no redirects and uses no proxy, so the key never leaves the configured servers.
     ///
     /// # Errors
     /// When the HTTP client cannot be built.
@@ -150,6 +150,7 @@ impl HearthProvider {
         let client = Client::builder()
             .connect_timeout(CONNECT)
             .redirect(reqwest::redirect::Policy::none())
+            .no_proxy()
             .build()
             .map_err(|e| http::transport(&e))?;
         Ok(Self { config, client })

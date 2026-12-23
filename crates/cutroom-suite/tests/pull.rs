@@ -18,6 +18,8 @@ use wiremock::{MockServer, ResponseTemplate};
 struct FakeEngine {
     imported: Arc<Mutex<Vec<(String, String)>>>,
     proposals: Arc<Mutex<Vec<Value>>>,
+    /// What the project's timeline is; an empty video track when unset.
+    timeline: Option<Value>,
 }
 
 #[cfg(test)]
@@ -36,7 +38,8 @@ impl PullEngine for FakeEngine {
     }
 
     fn timeline(&self, _: &str) -> impl Future<Output = Result<Value, SuiteError>> + Send {
-        ready(Ok(json!({"tracks": [{"id": "v1", "kind": "video", "clips": []}]})))
+        let empty = || json!({"tracks": [{"id": "v1", "kind": "video", "clips": []}]});
+        ready(Ok(self.timeline.clone().unwrap_or_else(empty)))
     }
 
     fn propose_change(&self, _: &str, body: &Value) -> impl Future<Output = Result<(), SuiteError>> + Send {
@@ -123,6 +126,30 @@ async fn copies_oldest_first_and_reuses_complete_files() {
     assert_eq!(downloads(server.received_requests().await.unwrap()), 2, "a complete file is not fetched again");
     let imported = engine.imported.lock().unwrap();
     assert_eq!(imported[0].1, imported[2].1, "the same item keeps its import id");
+}
+
+#[tokio::test]
+async fn a_track_that_cannot_be_read_stops_the_proposal_instead_of_vanishing() {
+    let server = MockServer::start().await;
+    let video = json!({"image_id": "v", "media_kind": "video", "file_name": "MVI.MOV", "file_size_bytes": 3});
+    item(&server, "v", video, b"mov").await;
+    // The second track has no id: dropped silently, its thirty seconds would be laid over.
+    let timeline = json!({"tracks": [
+        {"id": "v1", "kind": "video", "clips": []},
+        {"kind": "video", "clips": [{"timelineIn": 0.0, "sourceIn": 0.0, "sourceOut": 30.0}]}
+    ]});
+    let engine = FakeEngine { timeline: Some(timeline), ..FakeEngine::default() };
+    let request = PullRequest {
+        op_project: Some("family".into()),
+        moments: vec![MomentRange { image_id: "v".into(), start_s: 1.0, end_s: 2.0 }],
+        ..PullRequest::default()
+    };
+
+    let result = pull(&server, &engine, &scratch("bad-track"), request, NEVER).await.unwrap();
+
+    assert_eq!(result.items.len(), 1, "the file is still imported");
+    assert!(engine.proposals.lock().unwrap().is_empty(), "{:?}", engine.proposals.lock().unwrap());
+    assert!(result.warnings.iter().any(|w| w.contains("no timeline was proposed")), "{:?}", result.warnings);
 }
 
 #[tokio::test]

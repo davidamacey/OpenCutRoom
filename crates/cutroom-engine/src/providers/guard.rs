@@ -15,16 +15,14 @@
 
 use std::path::{Path, PathBuf};
 
+use cutroom_core::config::SECRET_VARS;
 use serde_json::{Map, Value, json};
 
-/// Variables the sandbox must not show (`cutroom`'s own; the children never inherit them, this is the second wall).
-const DENIED_VARS: [&str; 5] = [
-    "CUTROOM_PASSWORD",
-    "CUTROOM_ACCESS_TOKEN",
-    "CUTROOM_API_TOKEN",
-    "CUTROOM_OPENPROCESSOR_KEY",
-    "CUTROOM_HEARTH_KEY",
-];
+/// Variables the sandbox must not show: every secret `cutroom` reads, and the token it makes for its tools. The
+/// children never inherit them; this is the second wall.
+fn denied_vars() -> impl Iterator<Item = &'static str> {
+    SECRET_VARS.into_iter().chain(["CUTROOM_API_TOKEN"])
+}
 
 /// The `Read(...)` rule for an absolute path; a folder covers everything in it.
 fn read_rule(path: &Path, folder: bool) -> String {
@@ -94,7 +92,7 @@ pub fn deny_settings(existing: Value, guarded: &Guarded) -> Value {
                 }
             });
             edit_array(credentials, "envVars", |vars| {
-                for name in DENIED_VARS {
+                for name in denied_vars() {
                     push_unique(vars, json!({ "name": name, "mode": "deny" }));
                 }
             });
@@ -134,6 +132,15 @@ mod tests {
         assert!(files.contains(&json!({"path": "/data/ai", "mode": "deny"})));
         let vars = once["sandbox"]["credentials"]["envVars"].as_array().unwrap();
         assert!(vars.contains(&json!({"name": "CUTROOM_PASSWORD", "mode": "deny"})));
+    }
+
+    #[test]
+    fn every_secret_variable_cutroom_reads_is_denied_in_the_sandbox() {
+        let settings = deny_settings(Value::Null, &Guarded::default());
+        let vars = settings["sandbox"]["credentials"]["envVars"].as_array().unwrap();
+        for name in cutroom_core::config::SECRET_VARS.iter().chain(&["CUTROOM_API_TOKEN"]) {
+            assert!(vars.contains(&json!({"name": name, "mode": "deny"})), "{name} can be read in the sandbox");
+        }
     }
 
     #[test]

@@ -103,6 +103,33 @@ async fn speech_is_a_job_that_is_polled_and_then_downloaded() {
 }
 
 #[tokio::test]
+async fn one_unanswered_poll_does_not_end_the_speech_job() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/tts/generate"))
+        .respond_with(ResponseTemplate::new(202).set_body_json(json!({ "job_id": "j1", "status": "pending" })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api/tts/jobs/j1"))
+        .respond_with(ResponseTemplate::new(503))
+        .up_to_n_times(2)
+        .expect(2)
+        .mount(&server)
+        .await;
+    get(&server, "/api/tts/jobs/j1", json!({ "id": "j1", "status": "complete" })).await;
+    Mock::given(method("GET"))
+        .and(path("/api/tts/jobs/j1/audio"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(b"RIFF".to_vec()))
+        .mount(&server)
+        .await;
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("a.wav");
+    speakers(&server).synthesize(&speech(), &out, silent(), &CancellationToken::new()).await.unwrap();
+    assert_eq!(std::fs::read(out).unwrap(), b"RIFF");
+}
+
+#[tokio::test]
 async fn a_failed_speech_job_says_why_and_a_cancelled_one_is_cancelled_there() {
     let server = MockServer::start().await;
     Mock::given(method("POST"))

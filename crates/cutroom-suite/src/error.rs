@@ -21,9 +21,9 @@ pub enum SuiteError {
     Upstream {
         /// HTTP status of the answer.
         status: u16,
-        /// `detail.error` of the answer, or a code made from the status.
+        /// `detail.error` of the answer when it is shaped like a code, or a code made from the status.
         code: String,
-        /// The sentence `OpenProcessor` sent.
+        /// The sentence `OpenProcessor` sent, cut to one short line.
         message: String,
     },
     /// The connection to `OpenProcessor` failed or timed out.
