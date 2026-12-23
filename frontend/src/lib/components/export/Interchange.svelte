@@ -1,0 +1,24 @@
+<!-- The cut for another editor, and a timeline back from one. -->
+<script lang="ts">
+  import OtioImport from '#lib/components/media/OtioImport.svelte';
+  import Icon from '#lib/components/ui/Icon.svelte';
+  import { engine } from '#lib/engine/client.js';
+  import { edlUrl } from './api.js';
+
+  let { projectId, version }: { projectId: string; version: string } = $props();
+</script>
+
+<section class="surface flex flex-col gap-3 p-4" aria-labelledby="interchange-title">
+  <h2 id="interchange-title" class="text-title font-semibold">Other editors</h2>
+  <p class="text-body text-fg-2">
+    An edit decision list (CMX 3600) or an OpenTimelineIO file of the cut. Neither holds the
+    footage.
+  </p>
+  <div class="flex flex-wrap gap-2">
+    <a class="btn" href={edlUrl(projectId, version)} download><Icon name="download" /> EDL</a>
+    <a class="btn" href={engine.otioUrl(projectId, version)} download>
+      <Icon name="download" /> OTIO
+    </a>
+  </div>
+  <OtioImport {projectId} />
+</section>

@@ -5,6 +5,7 @@ import { mountUi } from '#lib/test/mountUi.js';
 import { startHandoff, type Job } from './api.js';
 import CustomExport from './CustomExport.svelte';
 import FilmExport from './FilmExport.svelte';
+import Interchange from './Interchange.svelte';
 import StillExport from './StillExport.svelte';
 import { resultLines } from './results.js';
 
@@ -158,5 +159,18 @@ describe('StillExport', () => {
       `${location.origin}/engine/api/projects/p1/versions/v7/frame?frame=60&w=full`
     );
     expect(link.getAttribute('download')).toBe('Trip-v7-frame-60.png');
+  });
+});
+
+describe('Interchange', () => {
+  it('links the edit decision list and the OTIO file of the shown version', () => {
+    const el = mountUi(Interchange, { projectId: 'p1', version: 'v7' });
+    const hrefs = [...el.querySelectorAll<HTMLAnchorElement>('a[download]')].map((a) =>
+      a.getAttribute('href')
+    );
+    expect(hrefs).toEqual([
+      `${location.origin}/engine/api/projects/p1/versions/v7/export.edl`,
+      `${location.origin}/engine/api/projects/p1/versions/v7/export.otio`,
+    ]);
   });
 });

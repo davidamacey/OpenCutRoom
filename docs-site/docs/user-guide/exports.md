@@ -37,6 +37,14 @@ Chapter markers on the timeline become chapters in the file. **Earlier exports**
 
 Each caption track downloads as SRT or VTT.
 
+## Other editors
+
+**EDL** downloads an edit decision list (CMX 3600) and **OTIO** an OpenTimelineIO file of the cut. Neither holds the footage.
+
+**Import OTIO** (here, or in the editor under **Media**, **Add**) reads a timeline edited elsewhere. It arrives as a change under **Needs review**, so you see it before and after and then keep or reject it. The footage it names must already be in the project; if some is missing, the page lists it.
+
+OTIO carries reversed clips, and a speed ramp at its average speed. It does not carry opacity keys. Importing Final Cut or Premiere XML is not supported.
+
 ## Final Cut handoff
 
 **Create folder** writes a folder into the exports folder with the timeline and copies of its footage, plus timeline files for DaVinci Resolve and Premiere Pro. **Include processed audio** adds the processed sound.

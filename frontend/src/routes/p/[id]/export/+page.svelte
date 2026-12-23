@@ -5,6 +5,7 @@
   import CustomExport from '#lib/components/export/CustomExport.svelte';
   import FilmExport from '#lib/components/export/FilmExport.svelte';
   import HandoffExport from '#lib/components/export/HandoffExport.svelte';
+  import Interchange from '#lib/components/export/Interchange.svelte';
   import { timesFrom } from '#lib/components/export/options.js';
   import StillExport from '#lib/components/export/StillExport.svelte';
   import EmptyState from '#lib/components/ui/EmptyState.svelte';
@@ -66,6 +67,7 @@
             at={times.at}
           />
           <HandoffExport {projectId} version={timeline.version} />
+          <Interchange {projectId} version={timeline.version} />
           <CaptionLinks
             {projectId}
             version={timeline.version}
