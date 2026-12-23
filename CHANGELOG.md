@@ -59,3 +59,5 @@ All notable changes to this project are documented here. The format follows
 - A 60 s stop grace period lets cutroom stop the assistant host and the engine in order.
 - The runtime image carries only production dependencies; base images are pinned by digest; `npm ci` and
   `cargo build --locked`.
+
+[Unreleased]: https://github.com/davidamacey/OpenCutRoom/commits/main
