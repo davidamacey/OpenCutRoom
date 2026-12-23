@@ -70,6 +70,16 @@ describe('sound effect parameters', () => {
   });
 });
 
+describe('a keyed effect', () => {
+  it('keeps its keys when another of its settings changes', () => {
+    const keyframes = { saturation: [{ time: 0, value: 0, ease: 'linear' as const }] };
+    const [next] = withEffect([{ ...effect('color', { saturation: 1 }), keyframes }], 'color', {
+      exposure: 1,
+    });
+    expect(next!.keyframes).toEqual(keyframes);
+  });
+});
+
 describe('equaliser bands', () => {
   it('reads the list, and the one-band shorthand the renderer also takes', () => {
     expect(eqBands(effect('eq', { bands: [{ f: 200, gain: -3, q: 2 }] }))).toEqual([

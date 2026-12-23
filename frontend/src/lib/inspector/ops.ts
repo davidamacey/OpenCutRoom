@@ -4,10 +4,13 @@ import {
   BUILTIN_TRANSITIONS,
   clipEnd,
   eased,
+  effectValueAt,
+  KEYABLE_EFFECT_PARAMS,
   opacityAt,
   Transform,
   volumeDbAt,
   type Effect,
+  type EffectKeyframe,
   type MediaClip,
   type OpacityKeyframe,
   type ProposedOp,
@@ -18,7 +21,7 @@ import {
   type TransitionType,
 } from '@scarlet/timeline';
 import { updateOps } from '#lib/timeline/patch.js';
-import { withEffect } from './effects';
+import { findEffect, paramValue, withEffect, type EffectParam } from './effects';
 import { clamp, gainFromDb, RANGES } from './numbers';
 import { mediaClip } from './targets';
 
@@ -153,6 +156,74 @@ export function moveOpacityKeyOps(
 
 export const clearOpacityKeyOps = (timeline: Timeline, clipId: string): TimelineOp[] =>
   clipOps(timeline, clipId, () => opacityKeys([]));
+
+/** The key at `time`, if one is there. */
+export const keyAt = <K extends { time: number }>(
+  keys: readonly K[],
+  time: number
+): K | undefined => keys.find((k) => Math.abs(k.time - time) <= SAME_KEY);
+
+/** Whether the engine can move this setting over a clip. */
+export const keyable = (type: string, param: string): boolean =>
+  !!KEYABLE_EFFECT_PARAMS[type]?.includes(param);
+
+/** A setting `time` seconds into its clip: what its keys give there, else the value set. */
+export const settingAt = (effect: Effect, param: EffectParam, time: number): number =>
+  clamp(effectValueAt(effect, param.key, time) ?? paramValue(effect, param), param);
+
+/** Change one setting's keys on the clip's `type` effect. A setting left with no keys carries no list. */
+function effectKeysOps(
+  timeline: Timeline,
+  clipId: string,
+  type: string,
+  param: string,
+  change: (keys: EffectKeyframe[]) => EffectKeyframe[] | undefined
+): TimelineOp[] {
+  return clipOps(timeline, clipId, (clip) => {
+    const effect = findEffect(clip.effects, type);
+    const next = effect && change(effect.keyframes?.[param] ?? []);
+    if (!effect || !next) return {};
+    const lists = Object.entries({ ...effect.keyframes, [param]: next }).filter(
+      ([, keys]) => keys.length
+    );
+    const changed: Effect = { type, params: effect.params, enabled: effect.enabled };
+    if (lists.length) changed.keyframes = Object.fromEntries(lists);
+    return { effects: clip.effects.map((e) => (e === effect ? changed : e)) };
+  });
+}
+
+/** Set or, with `value` null, remove a setting's key at `time`; an existing key keeps its curve unless `ease` says. */
+export function effectKeyOps(
+  timeline: Timeline,
+  clipId: string,
+  type: string,
+  param: EffectParam,
+  time: number,
+  value: number | null,
+  ease?: EffectKeyframe['ease']
+): TimelineOp[] {
+  return effectKeysOps(timeline, clipId, type, param.key, (keys) => {
+    const key =
+      value === null
+        ? undefined
+        : { time, value: clamp(value, param), ease: ease ?? keyAt(keys, time)?.ease ?? 'linear' };
+    return placed(keys, time, key);
+  });
+}
+
+/** Take a setting's key at `from` to `to`, where it replaces any key already there. */
+export const moveEffectKeyOps = (
+  timeline: Timeline,
+  clipId: string,
+  type: string,
+  param: string,
+  from: number,
+  to: number
+): TimelineOp[] =>
+  effectKeysOps(timeline, clipId, type, param, (keys) => {
+    const key = keyAt(keys, from);
+    return key && placed(placed(keys, from), to, { ...key, time: to });
+  });
 
 export const transformOf = (clip: MediaClip): Transform => Transform.parse(clip.transform ?? {});
 

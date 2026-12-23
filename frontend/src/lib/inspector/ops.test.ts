@@ -1,10 +1,14 @@
 import { applyOps, opacityAt, Timeline, type MediaClip, type TimelineOp } from '@scarlet/timeline';
 import { describe, expect, it } from 'vitest';
 import { media, timeline, track } from '#lib/timeline/testFixtures.js';
+import { PICTURE_DEFS } from './effects';
 import { dbFromGain, gainFromDb, RANGES, clamp, SILENT_DB } from './numbers';
 import {
   clearLevelKeyOps,
+  effectKeyOps,
   effectOps,
+  moveEffectKeyOps,
+  settingAt,
   fadeOps,
   keyEaseOps,
   levelKeyOps,
@@ -197,5 +201,72 @@ describe('opacity keys', () => {
     expect(ops).toEqual([{ op: 'updateClip', clipId: 'b', patch: { opacityKeyframes: null } }]);
     expect(after(one, ops).opacityKeyframes).toBeUndefined();
     expect(clearOpacityKeyOps(fading(), 'b')).toEqual(ops);
+  });
+});
+
+describe('effect keys', () => {
+  const colour = PICTURE_DEFS.find((d) => d.type === 'color')!;
+  const saturation = colour.params.find((x) => x.key === 'saturation')!;
+  const contrast = colour.params.find((x) => x.key === 'contrast')!;
+  const graded = (keyframes?: Record<string, unknown>) =>
+    base({
+      effects: [
+        { type: 'vignette', params: { amount: 0.4 }, enabled: true },
+        {
+          type: 'color',
+          params: { saturation: 1.2 },
+          enabled: true,
+          ...(keyframes && { keyframes }),
+        },
+      ] as MediaClip['effects'],
+    });
+  const fade = {
+    saturation: [
+      { time: 0, value: 1, ease: 'linear' },
+      { time: 2, value: 0, ease: 'linear' },
+    ],
+  };
+  const keys = (tl: ReturnType<typeof base>, ops: TimelineOp[]) =>
+    after(tl, ops).effects[1]!.keyframes;
+
+  it('adds a key in time order, held in the setting’s bounds, and keeps the curve it replaces', () => {
+    const tl = graded();
+    expect(keys(tl, effectKeyOps(tl, 'b', 'color', saturation, 1, 9))).toEqual({
+      saturation: [{ time: 1, value: 3, ease: 'linear' }],
+    });
+    const faded = graded(fade);
+    const eased = applyOps(faded, effectKeyOps(faded, 'b', 'color', saturation, 2, 0.5, 'easeIn'));
+    expect(keys(eased, effectKeyOps(eased, 'b', 'color', saturation, 2.005, 0.25))).toEqual({
+      saturation: [fade.saturation[0], { time: 2.005, value: 0.25, ease: 'easeIn' }],
+    });
+    // Another setting's keys and the effect's values stay.
+    const both = after(faded, effectKeyOps(faded, 'b', 'color', contrast, 1, 2));
+    expect(Object.keys(both.effects[1]!.keyframes!)).toEqual(['saturation', 'contrast']);
+    expect(both.effects[1]!.params).toEqual({ saturation: 1.2 });
+    expect(both.effects[0]).toEqual(after(faded, []).effects[0]);
+  });
+
+  it('takes the last key off with its list, leaving the value set', () => {
+    const one = graded({ saturation: [{ time: 1, value: 0, ease: 'linear' }] });
+    const left = after(one, effectKeyOps(one, 'b', 'color', saturation, 1, null));
+    expect(left.effects[1]).toEqual({ type: 'color', params: { saturation: 1.2 }, enabled: true });
+  });
+
+  it('moves a key to another time, taking the place of one already there', () => {
+    const tl = graded(fade);
+    expect(keys(tl, moveEffectKeyOps(tl, 'b', 'color', 'saturation', 0, 2))).toEqual({
+      saturation: [{ time: 2, value: 1, ease: 'linear' }],
+    });
+    expect(moveEffectKeyOps(tl, 'b', 'color', 'saturation', 3, 1)).toEqual([]);
+    expect(effectKeyOps(tl, 'b', 'blur', saturation, 1, 1)).toEqual([]);
+  });
+
+  it('gives a setting’s value at the playhead, keyed or set', () => {
+    const [vignette, color] = after(graded(fade), []).effects;
+    expect(settingAt(color!, saturation, 0.5)).toBe(0.75);
+    expect(settingAt(color!, contrast, 0.5)).toBe(1);
+    expect(
+      settingAt(vignette!, PICTURE_DEFS.find((d) => d.type === 'vignette')!.params[0]!, 1)
+    ).toBe(0.4);
   });
 });

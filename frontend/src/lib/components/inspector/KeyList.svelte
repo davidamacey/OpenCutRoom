@@ -26,9 +26,9 @@
 {#if keys.length}
   <ul class="flex flex-col gap-1" aria-label={label}>
     {#each keys as key (key.time)}
-      <li class="flex items-center gap-2 text-meta tabular-nums">
+      <li class="flex flex-wrap items-center gap-x-2 gap-y-1 text-meta tabular-nums">
         <span class="w-16 shrink-0 text-fg-2">{formatTimestamp(key.time)}</span>
-        <span class="min-w-0 flex-1 truncate">{key.text}</span>
+        <span class="min-w-12 flex-1 truncate">{key.text}</span>
         {#if eases && onease && typeof key.ease === 'string'}
           <select
             class="select w-36 shrink-0"

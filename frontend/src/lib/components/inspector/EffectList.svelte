@@ -3,10 +3,13 @@
   assistant made, are listed so they can be taken off.
 -->
 <script lang="ts">
-  import { SOUND_EFFECTS, type Effect } from '@scarlet/timeline';
+  import { SOUND_EFFECTS, type Effect, type MediaClip } from '@scarlet/timeline';
   import { defaults, findEffect, paramValue, type EffectDef } from '#lib/inspector/effects.js';
+  import type { Inspector } from '#lib/inspector/inspector.svelte.js';
+  import { keyable } from '#lib/inspector/ops.js';
   import ColorField from './ColorField.svelte';
   import EqBands from './EqBands.svelte';
+  import KeyedParam from './KeyedParam.svelte';
   import NumberField from './NumberField.svelte';
   import Toggle from './Toggle.svelte';
 
@@ -16,6 +19,7 @@
     sound,
     setElsewhere,
     onset,
+    keying,
   }: {
     effects: readonly Effect[];
     defs: readonly EffectDef[];
@@ -23,8 +27,13 @@
     /** Types that have a control of their own. */
     setElsewhere: readonly string[];
     onset: (type: string, change: Record<string, unknown> | null) => void;
+    /** Given for a clip's own effects, whose settings the engine can move over the clip. */
+    keying?: { inspector: Inspector; clip: MediaClip };
   } = $props();
 
+  const offered = $derived(
+    defs.filter((def) => !def.whenSet || effects.some((e) => e.type === def.type))
+  );
   const others = $derived([
     ...new Set(
       effects
@@ -43,7 +52,7 @@
     onset(def.type, on ? (effects.some((e) => e.type === def.type) ? {} : defaults(def)) : null);
 </script>
 
-{#each defs as def (def.type)}
+{#each offered as def (def.type)}
   {const effect = $derived(findEffect(effects, def.type))}
   <div class="flex flex-col gap-1" data-effect={def.type}>
     <Toggle label={def.label} checked={!!effect} onchange={(on) => switched(def, on)} />
@@ -67,7 +76,9 @@
               onchange={(on) => onset(def.type, { [param.key]: on ? param.fallback : undefined })}
             />
           {/if}
-          {#if !param.optional || effect.params[param.key] !== undefined}
+          {#if keying && keyable(def.type, param.key)}
+            <KeyedParam {...keying} {def} {effect} {param} {onset} />
+          {:else if !param.optional || effect.params[param.key] !== undefined}
             <NumberField
               label={param.label}
               range={param}

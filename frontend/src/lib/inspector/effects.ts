@@ -29,6 +29,8 @@ export interface EffectDef {
   colors?: ColorParam[];
   /** What to know before using it. */
   note?: string;
+  /** Offered only on a clip that already has it: another effect's settings cover the same ground. */
+  whenSet?: true;
 }
 
 const p = (
@@ -137,18 +139,38 @@ export const LOUDNESS_PARAMS: EffectParam[] = [
   p('lra', 'Loudness range (LU)', 1, 50, 1, 11),
 ];
 
+/** A colour effect of one setting, such as the assistant adds; the renderer also reads it as `amount`. */
+const single = (
+  type: string,
+  label: string,
+  min: number,
+  max: number,
+  step: number,
+  fallback: number
+): EffectDef => ({
+  type,
+  label,
+  params: [{ ...p('value', 'Level', min, max, step, fallback), also: 'amount' }],
+  whenSet: true,
+});
+
 export const PICTURE_DEFS: EffectDef[] = [
   {
     type: 'color',
     label: 'Colour correction',
     params: [
       p('exposure', 'Exposure', -3, 3, 0.05, 0),
+      p('brightness', 'Brightness', -1, 1, 0.01, 0),
       p('contrast', 'Contrast', 0, 3, 0.05, 1),
       p('saturation', 'Saturation', 0, 3, 0.05, 1),
+      p('gamma', 'Gamma', 0.1, 10, 0.05, 1),
       p('warmth', 'Warmth', -1, 1, 0.05, 0),
       p('tint', 'Tint', -1, 1, 0.05, 0),
     ],
   },
+  single('brightness', 'Brightness effect', -1, 1, 0.01, 0),
+  single('contrast', 'Contrast effect', 0, 3, 0.05, 1),
+  single('saturation', 'Saturation effect', 0, 3, 0.05, 1),
   { type: 'blur', label: 'Blur', params: [p('sigma', 'Radius', 0.1, 60, 0.5, 5)] },
   { type: 'sharpen', label: 'Sharpen', params: [p('amount', 'Amount', 0, 5, 0.1, 1)] },
   { type: 'vignette', label: 'Vignette', params: [p('amount', 'Amount', 0.01, 1, 0.01, 0.5)] },
@@ -251,7 +273,7 @@ export function withEffect(
   const set = (params: Record<string, unknown>) =>
     Object.fromEntries(Object.entries(params).filter(([, value]) => value !== undefined));
   return effects.map((e, i) =>
-    i === at ? { type, params: set({ ...e.params, ...change }), enabled: true } : e
+    i === at ? { ...e, params: set({ ...e.params, ...change }), enabled: true } : e
   );
 }
 
