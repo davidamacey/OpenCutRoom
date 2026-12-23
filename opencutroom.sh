@@ -12,8 +12,10 @@ VERSION="$(cat VERSION)"
 export VERSION
 
 SERVICE=app
-# Left out of a backup: scratch that Scarlet and Chrome remake, and caches under HOME.
-BACKUP_EXCLUDES=(--exclude=./tmp --exclude=./home/.cache)
+# Left out of a backup: scratch that Scarlet and Chrome remake, caches under HOME, and what an interrupted restore left.
+BACKUP_EXCLUDES=(--exclude=./tmp --exclude=./home/.cache '--exclude=./.restore-*')
+# The app was running before stop_app and has not been started again.
+RESUME_APP=false
 
 usage() {
     cat << 'END'
@@ -110,6 +112,25 @@ update() {
     start
 }
 
+# stop_app: stop the app for work on the data folder. If it was running, it is started again however this script ends
+# (a failed command, Ctrl-C), by resume_app.
+stop_app() {
+    local state
+    state="$(app_state)"
+    [[ "$state" != running* ]] || RESUME_APP=true
+    trap resume_app EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    trap 'exit 129' HUP
+    docker compose stop "$SERVICE"
+}
+
+resume_app() {
+    [[ "$RESUME_APP" == true ]] || return 0
+    RESUME_APP=false
+    start
+}
+
 # data_dir: CUTROOM_DATA_DIR from .env, which must name an existing folder.
 data_dir() {
     local dir
@@ -147,15 +168,80 @@ backup() {
     [[ "$was_running" != true ]] || start
 }
 
+# replace_data DIR: never runs on the host; restore sends its text into the container. The archive on stdin is unpacked
+# into a new folder inside DIR (DIR is a mount point, so nothing beside it is on the same disk), then the old and the new
+# entries change places by renames, and only then are the old ones deleted. Exit 1: DIR is as it was. Exit 3: the old
+# entries could not be put back. .restore-* entries of an earlier interrupted run are left alone.
+replace_data() {
+    set -euo pipefail
+    shopt -s dotglob nullglob
+    data="$1" new="" old="" swapping=false
+    staged=()
+
+    put_back() {
+        local path
+        # A new entry that is no longer in $new has been moved into place: take it out again first.
+        for path in "${staged[@]}"; do
+            [[ -e "$path" || -L "$path" ]] || mv -- "$data/${path##*/}" "$path" || return 1
+        done
+        for path in "$old"/*; do
+            mv -- "$path" "$data/" || return 1
+        done
+    }
+    leave() {
+        trap '' INT TERM HUP
+        if [[ "$swapping" == true ]] && ! put_back; then
+            echo "could not put the previous data back; it is in $old" >&2
+            exit 3
+        fi
+        [[ -z "$new" ]] || rm -rf -- "$new"
+        [[ -z "$old" ]] || rmdir -- "$old"
+        exit 1
+    }
+    trap leave EXIT
+    trap 'exit 1' INT TERM HUP
+
+    new="$(mktemp -d "$data/.restore-new.XXXXXX")"
+    tar -C "$new" -xzf -
+    staged=("$new"/*)
+    old="$(mktemp -d "$data/.restore-old.XXXXXX")"
+    swapping=true
+    for path in "$data"/*; do
+        [[ "${path##*/}" == .restore-* ]] || mv -- "$path" "$old/"
+    done
+    for path in "${staged[@]}"; do
+        mv -- "$path" "$data/"
+    done
+    trap '' INT TERM HUP
+    trap - EXIT
+    rm -rf -- "$new" "$old" || echo "the restore is complete, but $old could not be deleted" >&2
+}
+
 restore() {
     require_env
-    local file="${1:-}" dir
+    local file="${1:-}" dir listing status=0
     [[ -f "$file" ]] || die "usage: ./opencutroom.sh restore FILE (a .tar.gz made by backup)"
+    # The whole archive is read before anything is touched: a cut-off file fails here, like any other wrong file.
+    listing="$(tar -tzf "$file")" || die "$file is not a whole .tar.gz; nothing was changed"
+    grep -qxF ./cutroom.sqlite <<< "$listing" \
+        || die "$file is not a backup of OpenCutRoom (no ./cutroom.sqlite in it); nothing was changed"
     dir="$(data_dir)"
     confirm "Replace everything in $dir with $file?" || die "cancelled"
-    docker compose stop "$SERVICE"
-    in_container sh -c 'find /data -mindepth 1 -delete && tar -C /data -xzf -' < "$file"
+    stop_app
+    in_container bash -c "$(declare -f replace_data); replace_data /data" < "$file" || status=$?
+    case "$status" in
+        0) ;;
+        # 1 is replace_data's, or docker's before it ran anything; 125 to 127 are docker's too.
+        1 | 125 | 126 | 127)
+            die "the restore failed and the data folder is as it was (it needs free space for the backup's contents)"
+            ;;
+        *)
+            RESUME_APP=false
+            die "the restore broke off (exit $status): $dir may be half replaced, so the app stays stopped. Your previous data is in $dir/.restore-old.*"
+            ;;
+    esac
     log_success "Data folder restored from $file"
+    RESUME_APP=false
     start
 }
 

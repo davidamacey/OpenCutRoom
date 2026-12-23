@@ -8,6 +8,50 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 export DOCKER_LOG="$tmp/docker.log"
 fake_docker "$tmp/bin"
+# With FAKE_DATA set, `compose run` runs the container's command here, with that folder wherever it says /data, so a
+# restore is checked by what is in the folder afterwards. INTERRUPT then signals the script that called docker.
+mv "$tmp/bin/docker" "$tmp/bin/docker.shared"
+cat > "$tmp/bin/docker" << 'FAKE'
+#!/bin/bash
+if [[ "$1 $2" == "compose run" && -n "${FAKE_DATA:-}" ]]; then
+    while [[ "$1" != --entrypoint ]]; do shift; done
+    program="$2"
+    shift 3
+    echo "compose run $program" >> "$DOCKER_LOG"
+    args=()
+    for arg in "$@"; do args+=("${arg//\/data/$FAKE_DATA}"); done
+    status=0
+    PATH="$FAKE_CONTAINER_BIN:$PATH" "$program" "${args[@]}" || status=$?
+    [[ -z "${INTERRUPT:-}" ]] || kill -TERM "$PPID"
+    exit "$status"
+fi
+exec "${0%/*}/docker.shared" "$@"
+FAKE
+chmod +x "$tmp/bin/docker"
+# The container's programs that can be told to fail. mv: a source matching $MV_FAIL or $MV_FAIL2 is not moved; after
+# moving one matching $MV_SIGNAL the script that called mv is sent TERM. tar: with TAR_FAIL an unpack stops half way.
+export FAKE_CONTAINER_BIN="$tmp/container-bin"
+mkdir -p "$FAKE_CONTAINER_BIN"
+cat > "$FAKE_CONTAINER_BIN/mv" << FAKE
+#!/bin/bash
+source="\$1"
+[[ "\$source" != -- ]] || source="\$2"
+[[ -z "\${MV_FAIL:-}" || "\$source" != \$MV_FAIL ]] || exit 1
+[[ -z "\${MV_FAIL2:-}" || "\$source" != \$MV_FAIL2 ]] || exit 1
+$(command -v mv) "\$@" || exit 1
+[[ -z "\${MV_SIGNAL:-}" || "\$source" != \$MV_SIGNAL ]] || kill -TERM "\$PPID"
+FAKE
+cat > "$FAKE_CONTAINER_BIN/tar" << FAKE
+#!/bin/bash
+if [[ -n "\${TAR_FAIL:-}" && " \$* " == *" -xzf "* ]]; then
+    cat > /dev/null
+    echo half > "\$2/cutroom.sqlite"
+    echo "tar: write error: No space left on device" >&2
+    exit 2
+fi
+exec $(command -v tar) "\$@"
+FAKE
+chmod +x "$FAKE_CONTAINER_BIN/mv" "$FAKE_CONTAINER_BIN/tar"
 project="$tmp/project"
 project_copy "$project"
 unset COMPOSE_FILE COMPOSE_PROJECT_NAME CUTROOM_DATA_DIR CUTROOM_BIND_ADDR CUTROOM_PORT DOCKER_PS DOCKER_RUN_OUT DOCKER_RUN_IN \
@@ -98,7 +142,7 @@ check "and private" 600 "$(stat -c %a "${archive%.tar.gz}.env")"
 check "the backups folder is private" 700 "$(stat -c %a "$project/backups")"
 check_contains "the app is stopped first" "compose stop app" "$calls"
 check_contains "tar runs in the image, without scratch" \
-    "run --rm --no-deps -T --entrypoint tar app -C /data --exclude=./tmp --exclude=./home/.cache -czf - ." "$calls"
+    "run --rm --no-deps -T --entrypoint tar app -C /data --exclude=./tmp --exclude=./home/.cache --exclude=./.restore-* -czf - ." "$calls"
 check "and it is started again" "compose up -d --wait --wait-timeout 300" "$(tail -n1 <<< "$calls")"
 rm -rf "$project/backups"
 run DOCKER_PS="app exited" -- backup
@@ -111,16 +155,101 @@ check "and starts the app again" "compose up -d --wait --wait-timeout 300" "$(ta
 run CUTROOM_DATA_DIR="$tmp/none" -- backup
 check "a missing data folder is refused" 1 "$status"
 
-# restore: asks (yes here), stops, unpacks from stdin, starts.
-echo "backup-bytes" > "$tmp/b.tar.gz"
-run -- restore "$tmp/b.tar.gz"
+# restore: reads the whole archive first, asks (yes here), stops, swaps the data folder's contents, starts.
+data="$tmp/data"
+# fresh_data: the data folder of an installation in use.
+fresh_data() {
+    rm -rf "$data"
+    mkdir -p "$data/projects/a" "$data/home/.cache"
+    echo old > "$data/cutroom.sqlite"
+    echo old > "$data/projects/a/timeline"
+    echo old > "$data/.hidden"
+}
+# contents FOLDER: every name under it, and the line of each file that says which set it is from.
+contents() {
+    (cd "$1" && find . | LC_ALL=C sort && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 grep -a -H '^old$\|^new$')
+}
+mkdir -p "$tmp/source/projects/b"
+echo new > "$tmp/source/cutroom.sqlite"
+echo new > "$tmp/source/projects/b/timeline"
+echo new > "$tmp/source/.other"
+head -c 200000 /dev/urandom > "$tmp/source/projects/b/clip"
+tar -C "$tmp/source" -czf "$tmp/good.tar.gz" .
+fresh_data
+before="$(contents "$data")"
+restored="$(contents "$tmp/source")"
+
+# A file that is not a whole backup: nothing is stopped and nothing is touched.
+printf 'CUTROOM_PASSWORD=a-password-long-enough\n' > "$tmp/beside.env"
+head -c 100000 "$tmp/good.tar.gz" > "$tmp/truncated.tar.gz"
+tar -C "$tmp/source/projects" -czf "$tmp/unrelated.tar.gz" .
+for bad in beside.env truncated.tar.gz unrelated.tar.gz; do
+    fresh_data
+    run ASSUME_YES=true DOCKER_PS="app running healthy" FAKE_DATA="$data" -- restore "$tmp/$bad"
+    check "$bad is refused" 1 "$status"
+    check "$bad: the data is untouched" "$before" "$(contents "$data")"
+    check "$bad: the app is not stopped" "" "$(grep -E 'compose (stop|run|up)' <<< "$calls" || true)"
+    check_contains "$bad: and says so" "nothing was changed" "$output"
+done
+
+fresh_data
+run DOCKER_PS="app running healthy" FAKE_DATA="$data" -- restore "$tmp/good.tar.gz"
 check "restore without an answer is cancelled" 1 "$status"
-check "and touches nothing" "" "$calls"
-run ASSUME_YES=true DOCKER_RUN_IN="$tmp/received" -- restore "$tmp/b.tar.gz"
+check "and leaves the data" "$before" "$(contents "$data")"
+check "and the app" "" "$(grep -E 'compose (stop|run|up)' <<< "$calls" || true)"
+
+run ASSUME_YES=true DOCKER_PS="app running healthy" FAKE_DATA="$data" -- restore "$tmp/good.tar.gz"
 check "restore with yes succeeds" 0 "$status"
-check "the backup goes into the container" backup-bytes "$(cat "$tmp/received")"
-check_contains "which empties /data and unpacks" "find /data -mindepth 1 -delete && tar -C /data -xzf -" "$calls"
+check "the data folder holds the backup and nothing else" "$restored" "$(contents "$data")"
+check_contains "the app was stopped" "compose stop app" "$calls"
 check "then starts" "compose up -d --wait --wait-timeout 300" "$(tail -n1 <<< "$calls")"
+
+# A failure after the stop leaves the data as it was and the app as it was.
+# failed NAME VAR=VALUE...: a restore of the good backup that is made to fail.
+failed() {
+    local name="$1"
+    shift
+    fresh_data
+    run ASSUME_YES=true DOCKER_PS="app running healthy" FAKE_DATA="$data" "$@" -- restore "$tmp/good.tar.gz"
+    check "$name: restore fails" 1 "$status"
+    check "$name: the data is as it was" "$before" "$(contents "$data")"
+    check "$name: the app is started again" "compose up -d --wait --wait-timeout 300" "$(tail -n1 <<< "$calls")"
+}
+failed "the disk fills while unpacking" TAR_FAIL=1
+failed "an old entry cannot be moved aside" MV_FAIL="$data/projects"
+failed "a new entry cannot be moved in" MV_FAIL="$data/.restore-new.*/projects"
+failed "interrupted while moving the old aside" MV_SIGNAL="$data/cutroom.sqlite"
+failed "interrupted while moving the new in" MV_SIGNAL="$data/.restore-new.*/cutroom.sqlite"
+fresh_data
+run ASSUME_YES=true DOCKER_PS="app exited" FAKE_DATA="$data" TAR_FAIL=1 -- restore "$tmp/good.tar.gz"
+check "a stopped app stays stopped after a failed restore" "" "$(grep 'compose up' <<< "$calls" || true)"
+run ASSUME_YES=true DOCKER_PS="app running healthy" DOCKER_RUN_FAIL=1 -- restore "$tmp/good.tar.gz"
+check "a container that fails fails the restore" 1 "$status"
+check "and the app is started again" "compose up -d --wait --wait-timeout 300" "$(tail -n1 <<< "$calls")"
+
+# The put-back fails as well: the app must not start on half a folder, and the previous data is not deleted.
+fresh_data
+run ASSUME_YES=true DOCKER_PS="app running healthy" FAKE_DATA="$data" MV_FAIL="$data/.restore-new.*/projects" \
+    MV_FAIL2="$data/.restore-old.*/cutroom.sqlite" -- restore "$tmp/good.tar.gz"
+check "a failed put-back fails" 1 "$status"
+check "and does not start the app" "" "$(grep 'compose up' <<< "$calls" || true)"
+check_contains "and says where the previous data is" "$data/.restore-old." "$output"
+check "which is still there" old "$(cat "$data"/.restore-old.*/cutroom.sqlite 2> /dev/null)"
+
+# What such a run leaves behind is not this restore's to delete.
+fresh_data
+mkdir "$data/.restore-old.earlier"
+echo old > "$data/.restore-old.earlier/cutroom.sqlite"
+run ASSUME_YES=true FAKE_DATA="$data" -- restore "$tmp/good.tar.gz"
+check "a restore beside an earlier leftover succeeds" 0 "$status"
+check "and keeps the leftover" old "$(cat "$data/.restore-old.earlier/cutroom.sqlite" 2> /dev/null)"
+
+# Interrupted after the container is done: the app is not left stopped.
+fresh_data
+run ASSUME_YES=true DOCKER_PS="app running healthy" FAKE_DATA="$data" INTERRUPT=1 -- restore "$tmp/good.tar.gz"
+check "an interrupted restore fails" 143 "$status"
+check "and starts the app again" "compose up -d --wait --wait-timeout 300" "$(tail -n1 <<< "$calls")"
+
 run ASSUME_YES=true -- restore "$tmp/missing.tar.gz"
 check "a missing file is refused" 1 "$status"
 
