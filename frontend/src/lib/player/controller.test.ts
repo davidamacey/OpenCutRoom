@@ -1,13 +1,32 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { emptyTimeline, makeMediaClip, type Project } from '@scarlet/timeline';
+import {
+  emptyTimeline,
+  makeMediaClip,
+  planPlaybackSegments,
+  splitClip,
+  type MediaClip,
+  type Project,
+  type Timeline,
+} from '@scarlet/timeline';
 import { EditorSession } from '#lib/editor/session.svelte.js';
 import { PlayerController } from './controller.svelte.js';
 import { openVersionStream } from './stream.js';
 
-vi.mock('./stream.js', () => ({ openVersionStream: vi.fn() }));
+vi.mock('./stream.js', () => ({ openVersionStream: vi.fn(), versionLoader: vi.fn(() => vi.fn()) }));
 
-const stream = { seek: vi.fn(), sourceTime: vi.fn(() => 0), dispose: vi.fn() };
+let shift = 0;
+let ranges: ReturnType<typeof planPlaybackSegments> = [];
+const stream = {
+  seek: vi.fn(),
+  sourceTime: vi.fn(() => 0),
+  dispose: vi.fn(),
+  update: vi.fn(),
+  canLiveUpdate: vi.fn(() => true),
+  clockShift: vi.fn(() => shift),
+  currentRanges: vi.fn(() => ranges),
+  isCurrentReady: vi.fn(() => true),
+};
 const open = vi.mocked(openVersionStream);
 
 function setup(seconds: number) {
@@ -26,6 +45,10 @@ function setup(seconds: number) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  shift = 0;
+  ranges = [];
+  stream.canLiveUpdate.mockReturnValue(true);
+  stream.sourceTime.mockReturnValue(0);
   open.mockReturnValue(stream as unknown as ReturnType<typeof openVersionStream>);
 });
 
@@ -121,5 +144,165 @@ describe('PlayerController', () => {
     expect(player.waiting).toBe(true);
     player.pause();
     expect(player.waiting).toBe(false);
+  });
+});
+
+const SETTINGS = { fps: 25, width: 1920, height: 1080, sampleRate: 48000 } as Project['settings'];
+
+/** Two 20 s shots, playing at `at`. */
+function playing(at: number) {
+  const session = new EditorSession('project');
+  session.project = {
+    id: 'project',
+    branch: 'main',
+    settings: SETTINGS,
+    media: [],
+  } as unknown as Project;
+  const timeline = emptyTimeline('project');
+  timeline.version = 'v1';
+  timeline.tracks[0]!.clips = [makeMediaClip('a', 0, 20, 0), makeMediaClip('b', 0, 20, 20)];
+  session.timeline = timeline;
+  session.playhead = at;
+  const video = document.createElement('video');
+  let paused = false;
+  Object.defineProperty(video, 'paused', { get: () => paused });
+  video.play = vi.fn(() => {
+    paused = false;
+    return Promise.resolve();
+  });
+  video.pause = vi.fn(() => {
+    paused = true;
+    video.dispatchEvent(new Event('pause'));
+  });
+  const player = new PlayerController(session);
+  player.attach(video);
+  player.refresh();
+  ranges = planPlaybackSegments({ settings: SETTINGS }, timeline);
+  stream.sourceTime.mockReturnValue(at);
+  player.play();
+  video.dispatchEvent(new Event('play'));
+  return { session, video, player };
+}
+
+/** The next version of the session's cut, changed by `edit`. */
+function edit(session: EditorSession, change: (clips: MediaClip[]) => void, version = 'v2'): void {
+  const next = JSON.parse(JSON.stringify(session.timeline)) as Timeline;
+  next.version = version;
+  change(next.tracks[0]!.clips as MediaClip[]);
+  session.timeline = next;
+}
+
+describe('PlayerController: edits while it plays', () => {
+  it('patches the running stream for an edit away from the playhead, and plays on', () => {
+    const { session, video, player } = playing(3);
+    edit(session, (clips) => (clips[1]!.sourceOut = 15));
+    player.refresh();
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(stream.dispose).not.toHaveBeenCalled();
+    expect(stream.update).toHaveBeenCalledTimes(1);
+    const [nextRanges, , opts] = stream.update.mock.calls[0]!;
+    expect(nextRanges.at(-1).end).toBeCloseTo(35);
+    expect(opts).toMatchObject({ delta: 0, currentNewIndex: 0 });
+    expect(player.duration).toBeCloseTo(35);
+    expect(player.playing).toBe(true);
+    expect(video.pause).not.toHaveBeenCalled();
+  });
+
+  it('plays straight through a blade at the playhead', () => {
+    const { session, player } = playing(3.2);
+    edit(session, (clips) => {
+      const [left, right] = splitClip(clips[0]!, 3.2, 'cut');
+      clips.splice(0, 1, left as MediaClip, right as MediaClip);
+    });
+    player.refresh();
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(stream.update).toHaveBeenCalledTimes(1);
+  });
+
+  it('does nothing when the version is the one already playing', () => {
+    const { player } = playing(3);
+    player.refresh();
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(stream.update).not.toHaveBeenCalled();
+  });
+
+  it('reopens at the playhead and plays on when the edit removes the picture under it', () => {
+    const { session, video, player } = playing(3);
+    edit(session, (clips) => clips.splice(0, 1));
+    player.refresh();
+    expect(stream.update).not.toHaveBeenCalled();
+    expect(open).toHaveBeenCalledTimes(2);
+    expect(video.play).toHaveBeenCalledTimes(2);
+  });
+
+  it('reopens when the stream cannot take an update', () => {
+    const { session, player } = playing(3);
+    stream.canLiveUpdate.mockReturnValue(false);
+    edit(session, (clips) => (clips[1]!.sourceOut = 15));
+    player.refresh();
+    expect(stream.update).not.toHaveBeenCalled();
+    expect(open).toHaveBeenCalledTimes(2);
+  });
+
+  it('reopens on a switch of mix or format, even mid-play', () => {
+    const { session, player } = playing(3);
+    session.project = { ...session.project!, branch: 'square' } as Project;
+    player.refresh();
+    expect(open).toHaveBeenCalledTimes(2);
+    session.project = {
+      ...session.project,
+      settings: { ...SETTINGS, width: 1080 },
+    } as Project;
+    player.refresh();
+    expect(open).toHaveBeenCalledTimes(3);
+    expect(stream.update).not.toHaveBeenCalled();
+  });
+
+  it('reopens an edit made while paused, as before', () => {
+    const { session, player } = playing(3);
+    player.pause();
+    edit(session, (clips) => (clips[1]!.sourceOut = 15));
+    player.refresh();
+    expect(stream.update).not.toHaveBeenCalled();
+    expect(open).toHaveBeenCalledTimes(2);
+  });
+
+  it('after an edit behind the playhead, reopens a clean stream on pause and on a seek back past it', async () => {
+    const { session, player } = playing(12);
+    edit(session, (clips) => {
+      clips[0]!.sourceIn = 1;
+      clips[1]!.timelineIn = 19;
+    });
+    player.refresh();
+    expect(stream.update).toHaveBeenCalledTimes(1);
+    expect(stream.update.mock.calls[0]![2].delta).toBeCloseTo(-1);
+    shift = -1;
+    // A seek still inside the shifted stretch needs a clean clock too.
+    player.seek(14);
+    expect(open).toHaveBeenCalledTimes(2);
+    expect(stream.seek).not.toHaveBeenCalled();
+    expect(session.playhead).toBe(14);
+  });
+
+  it('reopens on pause after a live edit that shifted the clock', async () => {
+    const { session, player } = playing(12);
+    edit(session, (clips) => {
+      clips[0]!.sourceIn = 1;
+      clips[1]!.timelineIn = 19;
+    });
+    player.refresh();
+    shift = -1;
+    player.pause();
+    await Promise.resolve();
+    expect(open).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the stream on a seek after a clean live edit', () => {
+    const { session, player } = playing(3);
+    edit(session, (clips) => (clips[1]!.sourceOut = 15));
+    player.refresh();
+    player.seek(8);
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(stream.seek).toHaveBeenLastCalledWith(8);
   });
 });

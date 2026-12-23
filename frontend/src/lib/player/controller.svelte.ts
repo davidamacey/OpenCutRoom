@@ -1,15 +1,22 @@
 // The transport of the main player: one cut stream on the working version, the J/K/L shuttle, and the session's
-// playhead in both directions.
+// playhead in both directions. A new version while it plays is patched into the running stream where it can be.
 import { untrack } from 'svelte';
-import { timelineDuration } from '@scarlet/timeline';
+import { timelineDuration, type Project, type Timeline } from '@scarlet/timeline';
 import type { EditorSession } from '#lib/editor/session.svelte.js';
 import { engineError } from '#lib/engine/client.js';
+import { applyLiveEdit, needsReopen, type LiveEdit } from '#lib/player/liveUpdate.js';
 import { shuttle, STOPPED, type Shuttle } from '#lib/player/shuttle.js';
 import { openVersionStream } from '#lib/player/stream.js';
 import type { CutStreamSession } from '#lib/scarlet/cutStream.js';
 
 /** How often reverse play steps back. A media element can't play backwards. */
 const REVERSE_STEP_MS = 200;
+
+/** What a stream can't follow in place: another project or mix, a new picture format or sound rate. */
+function formatKey(project: Project, windows: boolean): string {
+  const { fps, width, height, sampleRate } = project.settings;
+  return `${project.id}/${project.branch ?? ''}/${fps}/${width}x${height}/${sampleRate}/${windows}`;
+}
 
 export class PlayerController {
   playing = $state(false);
@@ -24,6 +31,10 @@ export class PlayerController {
   readonly #session: EditorSession;
   #video: HTMLVideoElement | null = null;
   #stream: CutStreamSession | null = null;
+  /** The version and format the open stream plays. */
+  #shown: Timeline | null = null;
+  #format = '';
+  #live: LiveEdit | null = null;
   #frame = 0;
   #reverse: ReturnType<typeof setInterval> | undefined;
 
@@ -46,6 +57,10 @@ export class PlayerController {
       cancelAnimationFrame(this.#frame);
       this.#playing(this.shuttle.direction < 0);
       if (this.shuttle.direction > 0) this.shuttle = STOPPED;
+      // Scarlet reopens a clean stream once playback stops after a live edit that left the clock shifted.
+      queueMicrotask(() => {
+        if (video.paused && this.shuttle.direction === 0 && this.#stale()) this.load();
+      });
     };
     const moved = () => this.#sync();
     // HAVE_CURRENT_DATA: a frame at the current position. A seek into an unbuffered stretch drops below it.
@@ -65,7 +80,10 @@ export class PlayerController {
     video.addEventListener('playing', moving);
     video.addEventListener('waiting', stalled);
     for (const name of framing) video.addEventListener(name, framed);
-    const unseek = this.#session.onSeek((time) => this.#stream?.seek(time));
+    const unseek = this.#session.onSeek((time) => {
+      if (this.#stale(time)) this.load();
+      else this.#stream?.seek(time);
+    });
     return () => {
       video.removeEventListener('play', started);
       video.removeEventListener('pause', stopped);
@@ -77,6 +95,42 @@ export class PlayerController {
       this.dispose();
       this.#video = null;
     };
+  }
+
+  /**
+   * Follow the session's working version: nothing if the stream already plays it, an in-place update while it plays
+   * when the edit leaves the moment on screen alone, and a fresh stream otherwise.
+   */
+  refresh(): void {
+    if (!this.#video) return;
+    const { project, timeline, windows } = untrack(() => ({
+      project: this.#session.project,
+      timeline: this.#session.timeline,
+      windows: this.#session.playbackWindows,
+    }));
+    const stream = this.#stream;
+    const shown = this.#shown;
+    if (project && timeline && stream && shown && formatKey(project, windows) === this.#format) {
+      if (shown.version === timeline.version) return;
+      const next = $state.snapshot(timeline) as Timeline;
+      const applied = applyLiveEdit({
+        stream,
+        video: this.#video,
+        project: $state.snapshot(project) as Project,
+        shown,
+        next,
+        live: this.#live,
+        windows,
+        rate: untrack(() => (this.shuttle.direction > 0 ? this.shuttle.rate : 1)),
+      });
+      if (applied) {
+        this.#shown = next;
+        this.#live = applied.live;
+        this.duration = applied.duration;
+        return;
+      }
+    }
+    this.load();
   }
 
   /** (Re)open the working version where the playhead is, playing on if it was playing. */
@@ -94,6 +148,8 @@ export class PlayerController {
     }));
     this.duration = timeline ? timelineDuration(timeline) : 0;
     if (!project || !timeline || !this.duration) return;
+    this.#shown = $state.snapshot(timeline) as Timeline;
+    this.#format = formatKey(project, playbackWindows);
     const start = Math.min(playhead, Math.max(0, this.duration - 1 / project.settings.fps));
     this.#session.playhead = start;
     try {
@@ -176,6 +232,13 @@ export class PlayerController {
     this.picture = false;
     this.#stream?.dispose();
     this.#stream = null;
+    this.#shown = null;
+    this.#live = null;
+  }
+
+  /** A pause (no target) or a seek to `target` after live edits needs a clean stream. */
+  #stale(target?: number): boolean {
+    return !!this.#stream && !!this.#live && needsReopen(this.#stream, this.#live, target);
   }
 
   #playing(value: boolean): void {

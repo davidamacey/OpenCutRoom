@@ -23,12 +23,12 @@
   const player = new PlayerController(session);
   let video = $state<HTMLVideoElement>();
 
-  /** Changes when the picture does: a new version or a new format. */
+  /** Changes when the picture does: a new version, mix or format. The controller decides how to follow it. */
   const streamKey = $derived.by(() => {
     const { project, timeline, playbackWindows } = session;
     if (!project || !timeline) return '';
-    const { fps, width, height } = project.settings;
-    return `${timeline.version}/${fps}/${width}x${height}/${playbackWindows}`;
+    const { fps, width, height, sampleRate } = project.settings;
+    return `${project.id}/${project.branch}/${timeline.version}/${fps}/${width}x${height}/${sampleRate}/${playbackWindows}`;
   });
   /** The engine's still of the frame under the playhead, while the stream has none decoded there. */
   const still = $derived.by(() => {
@@ -48,7 +48,7 @@
     if (video) return player.attach(video);
   });
   $effect(() => {
-    if (video && streamKey) untrack(() => player.load());
+    if (video && streamKey) untrack(() => player.refresh());
   });
   $effect(() => {
     if (covered) untrack(() => player.pause());
