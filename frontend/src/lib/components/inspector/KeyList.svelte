@@ -2,6 +2,7 @@
 <script lang="ts">
   import Icon from '#lib/components/ui/Icon.svelte';
   import { formatTimestamp } from '#lib/format.js';
+  import { readableName } from '#lib/inspector/labels.js';
 
   let {
     keys,
@@ -30,12 +31,12 @@
         <span class="min-w-0 flex-1 truncate">{key.text}</span>
         {#if eases && onease && typeof key.ease === 'string'}
           <select
-            class="select w-28 shrink-0"
+            class="select w-36 shrink-0"
             aria-label="Curve after {formatTimestamp(key.time)}"
             value={key.ease}
             onchange={(e) => onease(key.time, e.currentTarget.value)}
           >
-            {#each eases as ease (ease)}<option value={ease}>{ease}</option>{/each}
+            {#each eases as ease (ease)}<option value={ease}>{readableName(ease)}</option>{/each}
           </select>
         {/if}
         {#if onmove}

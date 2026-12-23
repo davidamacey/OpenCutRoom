@@ -9,6 +9,7 @@
   } from '@scarlet/timeline';
   import { findEffect, PICTURE_DEFS } from '#lib/inspector/effects.js';
   import type { Inspector } from '#lib/inspector/inspector.svelte.js';
+  import { readableName } from '#lib/inspector/labels.js';
   import { RANGES } from '#lib/inspector/numbers.js';
   import {
     clearOpacityKeyOps,
@@ -66,20 +67,20 @@
 
 <Group title="Opacity, blend and fades">
   <NumberField
-    label="Opacity"
-    range={RANGES.opacity}
-    value={clip.opacity}
-    onchange={(opacity) => set(() => ({ opacity }), 'Set opacity')}
+    label="Opacity (%)"
+    range={RANGES.percent}
+    value={Math.round(clip.opacity * 100)}
+    onchange={(percent) => set(() => ({ opacity: percent / 100 }), 'Set opacity')}
   />
   {#if time === null}
     <p class="text-meta text-fg-2">Move the playhead over the clip to key its opacity there.</p>
   {:else}
     <NumberField
-      label="Opacity key at the playhead (share of the opacity)"
-      range={RANGES.opacity}
+      label="Opacity key at the playhead (% of the opacity)"
+      range={RANGES.percent}
       slider={false}
-      value={opacityKeyAt(clip, time)}
-      onchange={(v) => setKey(time, v, 'Set an opacity key')}
+      value={Math.round(opacityKeyAt(clip, time) * 100)}
+      onchange={(percent) => setKey(time, percent / 100, 'Set an opacity key')}
     />
     <p class="text-meta text-fg-2">Shown at {Math.round(opacityAt(clip, time) * 100)}% here.</p>
     <button
@@ -131,7 +132,9 @@
         set(() => ({ blendMode: mode === 'normal' ? undefined : mode }), 'Set the blend');
       }}
     >
-      {#each BlendMode.options as mode (mode)}<option value={mode}>{mode}</option>{/each}
+      {#each BlendMode.options as mode (mode)}
+        <option value={mode}>{readableName(mode)}</option>
+      {/each}
     </select>
   </label>
   <div class="grid grid-cols-2 gap-2">

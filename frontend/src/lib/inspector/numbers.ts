@@ -31,6 +31,8 @@ export const RANGES = {
   crop: spec(0, 0.95, 0.01, 0),
   corner: spec(0, 0.5, 0.01, 0),
   opacity: spec(0, 1, 0.01, 1),
+  /** Opacity as the inspector shows it. */
+  percent: spec(0, 100, 1, 100),
   /** SpeedKeyframe.speed */
   speed: spec(0.1, 32, 0.05, 1),
   /** Transition.duration */
