@@ -34,6 +34,7 @@ use crate::{api, auth, delivery, licenses, proxy, security, trace};
         (name = "jobs", description = "Long work"),
         (name = "suite", description = "The OpenProcessor library"),
         (name = "cues", description = "Editing cues from OpenTranscribe's voice context"),
+        (name = "voice", description = "Narration and sound clean-up"),
         (name = "gen", description = "Generation and takes"),
         (name = "exports", description = "Film export and the Final Cut handoff"),
         (name = "tools", description = "Keys for the Open WebUI tool server"),
@@ -46,13 +47,14 @@ fn api_routes() -> OpenApiRouter<AppState> {
     api::router()
         .merge(cutroom_suite::router())
         .merge(cutroom_suite::cues::router())
+        .merge(cutroom_suite::voice::router())
         .merge(cutroom_gen::routes::router())
         .merge(cutroom_engine::exports::router())
 }
 
 /// Routes behind the session that come as plain routers (their contract is merged in [`parts`] where one exists).
 fn plain_api_routes() -> Router<AppState> {
-    cutroom_suite::voice::router::<AppState>().merge(cutroom_tools::key_router::<AppState>())
+    cutroom_tools::key_router::<AppState>()
 }
 
 /// Routes that answer without a session.

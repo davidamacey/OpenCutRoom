@@ -523,6 +523,25 @@ fn a_parameter_declared_in_the_path_is_in_the_path() {
     assert!(misplaced.is_empty(), "declared `in: path` but not part of the path: {misplaced:?}");
 }
 
+#[test]
+fn the_voice_routes_are_in_the_contract() {
+    let doc = serde_json::to_value(crate::app::openapi()).unwrap();
+    for (method, path) in [
+        ("get", "/api/voice/capabilities"),
+        ("get", "/api/voice/voices"),
+        ("post", "/api/voice/previews"),
+        ("get", "/api/voice/previews/{id}"),
+        ("post", "/api/projects/{pid}/audio/clean"),
+        ("post", "/api/projects/{pid}/audio/separate"),
+        ("post", "/api/projects/{pid}/audio/narrate"),
+    ] {
+        assert!(doc["paths"][path][method].is_object(), "{method} {path} is not in the contract");
+    }
+    let schemas = &doc["components"]["schemas"];
+    assert_eq!(schemas["Capability"]["type"], "string", "generation's schema was replaced");
+    assert_eq!(schemas["VoiceCapability"]["type"], "object");
+}
+
 #[tokio::test]
 async fn a_connection_test_needs_a_session_and_saves_nothing() {
     let h = harness(false).await;
