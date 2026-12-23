@@ -18,17 +18,24 @@ vi.mock('#lib/engine/client.js', () => ({
     reviseChange: vi.fn(),
     createTask: vi.fn(),
     settings: vi.fn(),
+    hosts: vi.fn(),
   },
   engineError: (e: unknown) => (e as Error).message,
 }));
 
 const api = vi.mocked(engine, true);
 
-function setup() {
+function setup(chatModel?: { agent: 'lmstudio' | 'ollama' | 'claude'; model?: string }) {
   const session = new EditorSession('project');
   session.timeline = { ...emptyTimeline('project'), version: 'head' };
+  if (chatModel) session.project = { id: 'project', chatModel } as never;
   return new ReviewState(session);
 }
+
+const hostsWith = (...agents: object[]) =>
+  ({
+    hosts: [{ id: 'h', userId: 'u', name: 'server', platform: 'linux', online: true, agents }],
+  }) as never;
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -82,17 +89,36 @@ describe('rejecting', () => {
 });
 
 describe('revising', () => {
-  it('asks the default assistant about one applied edit', async () => {
-    api.settings.mockResolvedValue({ settings: { defaultAgent: 'lmstudio' } } as never);
-    await expect(setup().revise(item({ spot: 3 }), 'Keep the laugh')).resolves.toBe(true);
+  it("asks the project's pinned model about one applied edit, not the engine default", async () => {
+    api.settings.mockResolvedValue({ settings: { defaultAgent: 'claude' } } as never);
+    api.hosts.mockResolvedValue(
+      hostsWith(
+        { id: 'claude', installed: true, loggedIn: true, models: ['opus'] },
+        { id: 'lmstudio', installed: true, models: ['local-model'] }
+      )
+    );
+    const review = setup({ agent: 'lmstudio', model: 'local-model' });
+    await expect(review.revise(item({ spot: 3 }), 'Keep the laugh')).resolves.toBe(true);
     expect(api.createTask).toHaveBeenCalledWith(
       'project',
       expect.objectContaining({
         agent: 'lmstudio',
+        model: 'local-model',
         instruction: 'Keep the laugh',
         context: expect.objectContaining({ threadId: 'thread', changeId: 'change', editIndex: 3 }),
       })
     );
+  });
+
+  it('refuses to revise when the pinned model is not available', async () => {
+    api.settings.mockResolvedValue({ settings: { defaultAgent: 'claude' } } as never);
+    api.hosts.mockResolvedValue(
+      hostsWith({ id: 'claude', installed: true, loggedIn: true, models: ['opus'] })
+    );
+    const review = setup({ agent: 'ollama', model: 'gone' });
+    await expect(review.revise(item({ spot: 3 }), 'Shorter')).resolves.toBe(false);
+    expect(api.createTask).not.toHaveBeenCalled();
+    expect(toast.items.map((t) => t.kind)).toEqual(['error']);
   });
 
   it('keeps the words when sending fails', async () => {

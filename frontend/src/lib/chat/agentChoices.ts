@@ -111,3 +111,18 @@ export function runChoiceOf(choice: AgentChoice, effort?: string): ChatModel {
     ...(supported !== undefined && { effort: supported }),
   };
 }
+
+/**
+ * The run for a request started outside the chat (Revise, colour match): the same choice the chat would make for this
+ * project, or an error that says why there is none. A pinned model that is gone is never swapped for another.
+ */
+export function requestRun(hosts: readonly AgentHost[], pinned: ChatModel | undefined): ChatModel {
+  const { choice, unavailable } = selectChoice(agentChoices(hosts), pinned);
+  if (unavailable) {
+    throw new Error(
+      "This project's model is not available. Start it again or pick another in the chat."
+    );
+  }
+  if (!choice) throw new Error('No assistant is available. Set one up in Settings.');
+  return runChoiceOf(choice, pinned?.effort);
+}
