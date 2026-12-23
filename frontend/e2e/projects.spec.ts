@@ -21,7 +21,10 @@ test('a new project gets a timeline, takes files from this computer and the serv
   const media = panel(page, 'Media');
   const add = page.getByRole('dialog', { name: 'Add media' });
   await media.getByRole('button', { name: 'Add', exact: true }).click();
-  await add.locator('input[type="file"]').setInputFiles(fixture('bars.mp4'));
+  // The dialog has a second file input, for an OTIO timeline.
+  await add
+    .getByRole('button', { name: 'Upload from this computer' })
+    .setInputFiles(fixture('bars.mp4'));
   await expect(add).toBeHidden();
   await project.waitForMedia(1);
   await expect(media.getByRole('button', { name: /bars\.mp4/ })).toContainText('0:08');
@@ -42,6 +45,9 @@ test('a new project gets a timeline, takes files from this computer and the serv
 
   await page.goto('/');
   const card = page.getByRole('article').filter({ has: page.locator(`a[href="${project.path}"]`) });
+  // Wait for the card's poster: a project deleted while its frame is being made gets a 500 from the engine.
+  await card.scrollIntoViewIfNeeded();
+  await expect(card.locator('img')).not.toHaveJSProperty('naturalWidth', 0);
   await card.getByRole('button', { name: `Delete ${name}` }).click();
   await page
     .getByRole('dialog', { name: 'Delete project' })

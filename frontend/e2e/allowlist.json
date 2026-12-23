@@ -2,5 +2,13 @@
   {
     "pattern": "^requestfailed (fetch|xhr|image|media) GET \\S+ net::ERR_ABORTED$",
     "reason": "The page cancels reads it no longer needs: a redrawn timeline drops its thumbnail requests, the player drops a range on a seek, and leaving a page drops what was loading. A save (any other method) that is aborted still fails the test."
+  },
+  {
+    "pattern": "^requestfailed fetch POST /engine/api/projects/[^/?\\s]+/renders\\?wait=1(&progressive=1)?(&window=1)?&stream=[\\w-]+&priority=(playback|ahead|standby)&ticket=[\\w-]+ net::ERR_ABORTED$",
+    "reason": "A preview render is a POST the player drops by design: an edit replaces the cut's version, so the stream for the old one is closed, and leaving or redrawing the page closes it too. The specs that play the cut assert that the picture's clock advances, so a player that only cancels still fails. An export (POST renders with no query) is not covered."
+  },
+  {
+    "pattern": "^requestfailed fetch POST /engine/api/projects/[^/?\\s]+/renders/priority net::ERR_ABORTED$",
+    "reason": "The note that moves a preview render up or down the queue. The player cancels it when a newer note replaces it or when its render is finished or dropped."
   }
 ]

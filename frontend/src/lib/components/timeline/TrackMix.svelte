@@ -5,6 +5,7 @@
   https://developer.mozilla.org/en-US/docs/Web/API/Popover_API
 -->
 <script lang="ts">
+  import { untrack } from 'svelte';
   import type { Track } from '@scarlet/timeline';
   import Icon from '#lib/components/ui/Icon.svelte';
   import type { TimelineController } from '#lib/timeline/controller.svelte.js';
@@ -26,11 +27,13 @@
   /** The slider's value while it is dragged, saved when it is let go. */
   let draftDb = $state<number | null>(null);
   let draftPan = $state<number | null>(null);
+  /** Set and not yet sent: only one edit saves at a time, and a change made meanwhile waits for it. */
+  let waiting = $state<{ volume?: number; pan?: number }>({});
 
   const sound = $derived(track.kind !== 'caption');
   const title = $derived(`${sound ? 'Level and pan' : 'Settings'} of ${track.name}`);
-  const gain = $derived(track.volume ?? 1);
-  const pan = $derived(track.pan ?? 0);
+  const gain = $derived(waiting.volume ?? track.volume ?? 1);
+  const pan = $derived(waiting.pan ?? track.pan ?? 0);
   const shownGain = $derived(draftDb === null ? gain : gainOf(draftDb));
   const typed = $derived(formatDb(gain).replace(' dB', ''));
 
@@ -51,13 +54,23 @@
 
   function setLevel(next: number) {
     draftDb = null;
-    if (next !== gain) void controller.mixTrack(track, { volume: next });
+    if (next !== gain) waiting = { ...waiting, volume: next };
   }
 
   function setPan(next: number) {
     draftPan = null;
-    if (next !== pan) void controller.mixTrack(track, { pan: next });
+    if (next !== pan) waiting = { ...waiting, pan: next };
   }
+
+  $effect(() => {
+    if (controller.busy) return;
+    const { volume, pan } = waiting;
+    if (volume === undefined && pan === undefined) return;
+    untrack(() => {
+      waiting = volume === undefined ? {} : { pan };
+      void controller.mixTrack(track, volume === undefined ? { pan: pan! } : { volume });
+    });
+  });
 </script>
 
 <button

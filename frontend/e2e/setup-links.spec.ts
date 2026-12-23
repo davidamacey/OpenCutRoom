@@ -43,18 +43,21 @@ test('Generate offers a model, or Settings to set one up', async ({ page, projec
     await expect(page.getByRole('radiogroup', { name: 'What to make' })).toBeVisible();
     return;
   }
-  await expect(page.getByText('Generation is not set up')).toBeVisible();
+  await expect(page.getByText('Generation is not set up', { exact: true })).toBeVisible();
   await page.getByRole('link', { name: 'Open Settings' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
 });
 
 test('the project library sends you to Settings while OpenProcessor is not set up', async ({
   page,
+  monitor,
 }) => {
+  // cutroom's answer for the libraries while there is no address: 409 op_not_configured, which the dialog shows.
+  monitor.allow(/^http 409 GET \/api\/op\/projects$/, 'OpenProcessor is not set up on this stack');
   await page.goto('/');
   await page.getByRole('button', { name: 'From album' }).click();
   const dialog = page.getByRole('dialog', { name: 'New project from the library' });
-  await expect(dialog.getByText('OpenProcessor is not set up')).toBeVisible();
+  await expect(dialog.getByText('OpenProcessor is not set up', { exact: true })).toBeVisible();
   await dialog.getByRole('link', { name: 'Open Settings' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
 });
