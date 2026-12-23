@@ -33,7 +33,7 @@ Leave `--build` out to use the published image of the checkout's `VERSION` (from
 1. creates `.env` from `.env.example` (readable only by you), or keeps the one that is there;
 2. writes any setting of `.env.example` that you give in the environment, for example `CUTROOM_DATA_DIR=/srv/opencutroom ./setup-opencutroom.sh`;
 3. generates `CUTROOM_PASSWORD` when it is empty and no `CUTROOM_PASSWORD_FILE` is set. It is never printed: read it in `.env`;
-4. asks for the data folder (default `./data`) and the footage folder (default `./media`), and creates them. The data folder is made private (mode 700). The app runs as user 1000, so if your user has another id it prints the command that gives the folder to user 1000;
+4. asks for the data folder (default `./data`) and the footage folder (default `./media`), and creates them; a footage folder other than `./media` must already exist. The data folder is made private (mode 700). The app runs as user 1000, so if your user has another id it prints the command that gives the folder to user 1000;
 5. checks free disk space where the data folder is, and warns under 20 GB;
 6. checks Docker and the compose plugin;
 7. offers `docker-compose.gpu.yml` when Docker can use an NVIDIA GPU, and `docker-compose.suite.yml` when the suite network (`CUTROOM_SUITE_NETWORK`, default `open-suite`) exists;

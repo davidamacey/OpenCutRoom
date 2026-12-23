@@ -20,7 +20,7 @@ Keep `backups/` private: it holds your keys and the password. Copy it to another
 ./opencutroom.sh restore backups/opencutroom_YYYYMMDD_HHMMSS.tar.gz
 ```
 
-After asking, it stops the app, **empties the data folder**, unpacks the backup into it and starts the app.
+It first reads the whole archive and refuses a file that is not a complete backup. After asking, it stops the app, unpacks the backup into a temporary folder inside the data folder, swaps it with the present contents and only then deletes those, then starts the app. If anything fails, the data and the app are left as they were. It needs free space for the backup's contents beside the present data. If it reports that the data folder may be half replaced, the app stays stopped and the previous data is in `.restore-old.*` inside the data folder.
 
 On a new machine: clone, copy the `backups` folder over, run `cp backups/opencutroom_<time>.env .env`, check that `CUTROOM_DATA_DIR` and `CUTROOM_MEDIA_DIR` in it are right for this machine, run `./setup-opencutroom.sh` (it keeps that `.env` and makes the folders), then restore.
 
