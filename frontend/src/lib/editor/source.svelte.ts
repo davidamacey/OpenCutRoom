@@ -1,0 +1,51 @@
+// The source monitor's clock and marks: the time in the open file's own seconds, and the in and out marks set on each
+// file. The monitor registers how to seek its element; the transcript and the marks call `seek`, as the programme
+// player is sought through the session.
+import { SvelteMap } from 'svelte/reactivity';
+import type { SourceMarks } from '#lib/timeline/placement.js';
+
+export class SourceMonitorState {
+  /** Seconds into the file shown in the source monitor. */
+  time = $state(0);
+
+  readonly #marks = new SvelteMap<string, SourceMarks>();
+  #seekHandler: ((time: number) => void) | null = null;
+
+  onSeek(handler: (time: number) => void): () => void {
+    this.#seekHandler = handler;
+    return () => {
+      if (this.#seekHandler === handler) this.#seekHandler = null;
+    };
+  }
+
+  seek(time: number): void {
+    this.time = Math.max(0, time);
+    this.#seekHandler?.(this.time);
+  }
+
+  marksOf(mediaId: string): SourceMarks {
+    return this.#marks.get(mediaId) ?? {};
+  }
+
+  /** Mark in at the monitor's time; an out mark before it no longer holds. */
+  markIn(mediaId: string): void {
+    const { out } = this.marksOf(mediaId);
+    this.#marks.set(mediaId, {
+      in: this.time,
+      ...(out !== undefined && out > this.time && { out }),
+    });
+  }
+
+  /** Mark out at the monitor's time; an in mark after it no longer holds. */
+  markOut(mediaId: string): void {
+    const { in: start } = this.marksOf(mediaId);
+    this.#marks.set(mediaId, {
+      ...(start !== undefined && start < this.time && { in: start }),
+      out: this.time,
+    });
+  }
+
+  clearMarks(mediaId: string): void {
+    this.#marks.delete(mediaId);
+  }
+}

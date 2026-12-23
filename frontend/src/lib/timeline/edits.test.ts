@@ -39,13 +39,39 @@ describe('removeOps and rippleDeleteOps', () => {
     expect(after(tl, removeOps(tl, ['a']))[0]).toEqual([['b', 4, 8]]);
   });
 
-  it('removes the selected stretch from every track and closes it', () => {
+  it("closes the selected clip's stretch on its own track and leaves a music bed across it whole", () => {
     const [video, audio] = after(tl, rippleDeleteOps(tl, ['a'], null));
     expect(video).toEqual([['b', 0, 4]]);
-    expect(audio).toEqual([['s', 0, 4]]);
+    expect(audio).toEqual([['s', 0, 8]]);
   });
 
-  it('removes the marked range when nothing is selected', () => {
+  it('ripple deletes one B-roll clip without touching the A-roll and sound under it', () => {
+    const layered = timeline([
+      track('v1', 'video', [media('aroll', 0, 0, 10)]),
+      track('v2', 'video', [media('broll', 2, 0, 2), media('later', 6, 0, 1)]),
+      track('a1', 'audio', [media('talk', 0, 0, 10)]),
+    ]);
+    expect(after(layered, rippleDeleteOps(layered, ['broll'], null))).toEqual([
+      [['aroll', 0, 10]],
+      [['later', 4, 5]],
+      [['talk', 0, 10]],
+    ]);
+  });
+
+  it('closes up a track with nothing across the stretch, and the linked sound with its picture', () => {
+    const linked = timeline([
+      track('v1', 'video', [media('a', 0, 0, 4), media('b', 4, 0, 4)]),
+      track('a1', 'audio', [media('a-sound', 0, 0, 4), media('b-sound', 4, 0, 4)]),
+      track('v2', 'video', [caption('late title', 5, 6)]),
+    ]);
+    expect(after(linked, rippleDeleteOps(linked, ['a', 'a-sound'], null))).toEqual([
+      [['b', 0, 4]],
+      [['b-sound', 0, 4]],
+      [['late title', 1, 2]],
+    ]);
+  });
+
+  it('removes the marked range from every track when nothing is selected', () => {
     expect(rippleDeleteOps(tl, [], { start: 1, end: 2 })).toEqual([
       { op: 'rippleDelete', start: 1, end: 2 },
     ]);

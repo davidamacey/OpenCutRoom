@@ -6,18 +6,21 @@
   import { untrack } from 'svelte';
   import EmptyState from '#lib/components/ui/EmptyState.svelte';
   import { editorSession } from '#lib/editor/session.svelte.js';
+  import { timelineController } from '#lib/editor/shared.js';
   import { engine } from '#lib/engine/client.js';
-  import { typingTarget } from '#lib/keys.js';
-  import { TimelineController } from '#lib/timeline/controller.svelte.js';
+  import { timelineKeyTarget } from '#lib/keys.js';
+  import { reviewState } from '#lib/review/review.svelte.js';
   import { commandFor } from '#lib/timeline/keyboard.js';
   import { engineWaveforms } from '#lib/timeline/waveforms.js';
   import Ruler from './Ruler.svelte';
+  import ShortcutsSheet from './ShortcutsSheet.svelte';
   import Toolbar from './Toolbar.svelte';
   import TrackHeader from './TrackHeader.svelte';
   import TrackLane from './TrackLane.svelte';
 
   const session = editorSession();
-  const controller = new TimelineController(session, engine);
+  const review = reviewState();
+  const controller = timelineController();
   const waveforms = engineWaveforms(engine);
   const frameUrl = (mediaId: string, time: number, width: number) =>
     engine.frameUrl(mediaId, time, width);
@@ -64,7 +67,9 @@
   }
 
   function onkeydown(e: KeyboardEvent) {
-    if (e.defaultPrevented || typingTarget(e.target)) return;
+    if (e.defaultPrevented || !timelineKeyTarget(e.target)) return;
+    // Before/After covers the player: an edit now would land on a cut the editor cannot see.
+    if (review?.comparison) return;
     const command = commandFor(e);
     if (!command) return;
     e.preventDefault();
@@ -86,7 +91,12 @@
   onpointercancel={() => controller.cancelDrag()}
 />
 
-<section aria-label="Timeline" aria-busy={controller.busy} class="flex h-full min-h-0 flex-col">
+<section
+  aria-label="Timeline"
+  aria-busy={controller.busy}
+  data-timeline-keys
+  class="flex h-full min-h-0 flex-col"
+>
   <Toolbar {controller} {srtUrl} />
   {#if !controller.shown}
     <EmptyState
@@ -136,3 +146,7 @@
     </div>
   {/if}
 </section>
+
+{#if controller.shortcutsOpen}
+  <ShortcutsSheet onclose={() => (controller.shortcutsOpen = false)} />
+{/if}

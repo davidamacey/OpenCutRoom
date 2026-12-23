@@ -3,6 +3,7 @@
 import { getContext, setContext } from 'svelte';
 import type { EditActionRequest, WorkspaceEditItem } from '@scarlet/shared';
 import type { Change, TimeRange, Timeline } from '@scarlet/timeline';
+import { requestRun } from '#lib/chat/agentChoices.js';
 import { coalesce } from '#lib/editor/coalesce.js';
 import type { EditorSession } from '#lib/editor/session.svelte.js';
 import { engine, engineError } from '#lib/engine/client.js';
@@ -71,7 +72,11 @@ export class ReviewState {
     await this.#decide(item, async () => {
       if (item.itemType === 'pending_change') {
         const result = await engine.approveChange(changeId);
-        return outcomeMessage(result.outcome, result.reason);
+        const message = outcomeMessage(result.outcome, result.reason);
+        // Neither of these kept the edit as it is: say so as what it is, not as a success.
+        if (result.outcome === 'conflict') throw new Error(message);
+        if (result.outcome === 'sent_back') return void toast.info(message);
+        return message;
       }
       if (spot === undefined) return;
       const target = item.reviewRef ?? { changeId, spot };
@@ -137,10 +142,12 @@ export class ReviewState {
       if (item.itemType === 'pending_change') {
         await engine.reviseChange(changeId, { text });
       } else {
-        const { settings } = await engine.settings();
+        // The project's model, as the chat would choose it; never the engine's default agent.
+        const { hosts } = await engine.hosts();
+        const run = requestRun(hosts, this.#session.project?.chatModel);
         await engine.createTask(this.#session.projectId, {
           kind: 'edit',
-          agent: settings.defaultAgent,
+          ...run,
           instruction: text,
           context: {
             threadId: item.threadId,

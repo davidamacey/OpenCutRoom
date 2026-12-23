@@ -21,13 +21,10 @@
     speechAssets,
   } from '#lib/transcript/transcriptMap.js';
   import { TranscriptStore } from '#lib/transcript/transcriptStore.svelte.js';
-  import { cutDescription, selectionCuts } from '#lib/transcript/wordRanges.js';
+  import { atSourceTimes, cutDescription, selectionCuts } from '#lib/transcript/wordRanges.js';
   import EmptyState from '#lib/components/ui/EmptyState.svelte';
   import Icon from '#lib/components/ui/Icon.svelte';
   import TranscriptWords from './TranscriptWords.svelte';
-
-  /** Engine events come in bursts while files are read; the project is fetched once they pause. */
-  const REFRESH_AFTER_MS = 500;
 
   const session = editorSession();
   const store = new TranscriptStore();
@@ -63,8 +60,10 @@
     );
   });
   const reading = $derived(paragraphs(words));
-  const wordAtTime = $derived(indexWordTimes(words));
-  const current = $derived(wordAtTime(session.playhead));
+  /** The recording's words follow the source monitor while it shows that recording; the cut's follow the playhead. */
+  const monitored = $derived(!!source && session.sourceMediaId === source.id);
+  const wordAtTime = $derived(indexWordTimes(monitored ? atSourceTimes(words) : words));
+  const current = $derived(wordAtTime(monitored ? session.source.time : session.playhead));
   const matches = $derived(findMatches(words, query));
   const hit = $derived(matches.length ? step % matches.length : -1);
   const chosen = $derived(selection ? Math.abs(selection.to - selection.from) + 1 : 0);
@@ -83,20 +82,17 @@
     selection = null;
   });
 
+  // Follows the transcription requests; file progress is the session's.
   onMount(() => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
     const release = engineEvents.subscribe(session.projectId);
     const off = engineEvents.on((raw) => {
       const event = raw as unknown as WsEvent;
       if (!('projectId' in event) || event.projectId !== session.projectId) return;
       if (event.type === 'task.updated' && event.task.kind === 'transcribe') {
         transcriptionChanged(event.task);
-      } else if (event.type !== 'media.updated' && event.type !== 'media.removed') return;
-      clearTimeout(timer);
-      timer = setTimeout(() => void session.refresh(), REFRESH_AFTER_MS);
+      }
     });
     return () => {
-      clearTimeout(timer);
       off();
       release();
     };
@@ -108,6 +104,8 @@
     const running = !['done', 'failed', 'cancelled'].includes(task.state);
     transcribing = [...transcribing.filter((id) => id !== mediaId), ...(running ? [mediaId] : [])];
     if (task.state === 'failed') error = task.error ?? 'Transcription failed.';
+    // The file now names its transcript: read it once, in case the engine sent no file update.
+    if (task.state === 'done') void session.refresh();
   }
 
   async function transcribe(mediaId: string) {
@@ -122,7 +120,11 @@
   }
 
   function seekWord(index: number) {
-    const placement = words[index]?.placements[0];
+    const word = words[index];
+    if (!word) return;
+    // Source seconds in the monitor, so a word the cut leaves out can be heard too.
+    if (monitored) return session.source.seek(word.word.start);
+    const placement = word.placements[0];
     if (placement) session.seek(placement.start);
   }
 

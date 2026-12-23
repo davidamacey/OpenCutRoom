@@ -6,6 +6,7 @@
   import { onMount } from 'svelte';
   import Tabs from '#lib/components/ui/Tabs.svelte';
   import { editorSession } from '#lib/editor/session.svelte.js';
+  import { timelineController } from '#lib/editor/shared.js';
   import { engine } from '#lib/engine/client.js';
   import { formatTimestamp } from '#lib/format.js';
   import { Inspector } from '#lib/inspector/inspector.svelte.js';
@@ -14,7 +15,7 @@
   import SoundSection from './SoundSection.svelte';
   import TransitionSection from './TransitionSection.svelte';
 
-  const inspector = new Inspector(editorSession(), engine);
+  const inspector = new Inspector(editorSession(), timelineController(), engine);
   const id = $props.id();
 
   const TABS = [

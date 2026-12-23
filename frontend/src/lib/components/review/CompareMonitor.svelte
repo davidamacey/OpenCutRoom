@@ -1,6 +1,7 @@
 <!--
   Before or After of one review row, over the programme monitor: the chosen version streamed for just that stretch
-  (Scarlet's ChangeClip, with its stream path used for every length). Space plays and \ switches sides; Escape belongs to the timeline.
+  (Scarlet's ChangeClip, with its stream path used for every length). Space plays, \ switches sides and Escape closes
+  it; the timeline takes no keys while it is open.
 -->
 <script lang="ts">
   import { untrack } from 'svelte';
@@ -85,6 +86,7 @@
       if (spaceIsTaken(e.target)) return;
       if (!e.repeat) toggle();
     } else if (e.key === '\\') side(review.comparison?.side === 'before' ? 'after' : 'before');
+    else if (e.key === 'Escape') review.close();
     else return;
     e.preventDefault();
   }

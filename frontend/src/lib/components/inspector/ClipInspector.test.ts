@@ -3,6 +3,7 @@ import { Timeline as TimelineSchema } from '@scarlet/timeline';
 import { flushSync } from 'svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { mountUi } from '#lib/test/mountUi.js';
+import { TimelineController } from '#lib/timeline/controller.svelte.js';
 import { asset, caption, media, timeline, track } from '#lib/timeline/testFixtures.js';
 import ClipInspector from './ClipInspector.svelte';
 
@@ -19,6 +20,9 @@ const fake = vi.hoisted(() => ({
   },
 }));
 vi.mock('#lib/editor/session.svelte.js', () => ({ editorSession: () => fake.session }));
+// The editor makes one timeline controller; the timeline and the inspector both use it.
+const shared = vi.hoisted(() => ({ timeline: null as unknown }));
+vi.mock('#lib/editor/shared.js', () => ({ timelineController: () => shared.timeline }));
 vi.mock('#lib/engine/client.js', () => ({
   engine: fake.engine,
   engineError: (e: Error) => e.message,
@@ -51,6 +55,7 @@ function open(selected: string[]) {
     range: null,
     refresh: vi.fn().mockResolvedValue(undefined),
   };
+  shared.timeline = new TimelineController(fake.session as never, fake.engine as never);
   return mountUi(ClipInspector as never);
 }
 
@@ -90,6 +95,13 @@ function tab(el: HTMLElement, name: string) {
 const saved = (call = 0) => fake.engine.proposeChangeSummary.mock.calls[call]![1];
 
 describe('ClipInspector', () => {
+  it("saves through the timeline's own controller, so the timeline shows the edit and one save runs at a time", async () => {
+    const el = open(['b']);
+    const commit = vi.spyOn(shared.timeline as TimelineController, 'commit');
+    change(field(el, 'Opacity'), '0.5');
+    await vi.waitFor(() => expect(commit).toHaveBeenCalledTimes(1));
+  });
+
   it('saves a picture change as an approved updateClip on the version it was made on', async () => {
     const el = open(['b']);
     change(field(el, 'Opacity'), '0.5');

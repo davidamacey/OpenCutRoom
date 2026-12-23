@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { MediaAsset } from '@scarlet/timeline';
-import { mediaState, upsertMedia } from './state.js';
+import { changesTimeline, mediaState, upsertMedia } from './state.js';
 
 const asset = (extra: Partial<MediaAsset>): MediaAsset => ({
   id: 'a',
@@ -47,5 +47,22 @@ describe('upsertMedia', () => {
       'clip.mp4',
     ]);
     expect(upsertMedia(list, asset({ id: 'c' })).map((m) => m.id)).toEqual(['a', 'b', 'c']);
+  });
+});
+
+describe('changesTimeline', () => {
+  const ingesting = asset({ status: 'ingesting' });
+
+  it('is false for preparation progress alone', () => {
+    expect(
+      changesTimeline(ingesting, { ...ingesting, preparation: { stage: 'preview', fraction: 0.4 } })
+    ).toBe(false);
+  });
+
+  it('is true for a new file, a finished one, a new length or new words', () => {
+    expect(changesTimeline(undefined, ingesting)).toBe(true);
+    expect(changesTimeline(ingesting, { ...ingesting, status: 'ready' })).toBe(true);
+    expect(changesTimeline(ingesting, { ...ingesting, duration: 3 })).toBe(true);
+    expect(changesTimeline(ingesting, { ...ingesting, transcriptId: 't' })).toBe(true);
   });
 });

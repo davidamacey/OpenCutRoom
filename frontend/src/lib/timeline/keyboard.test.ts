@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { commandFor, type KeyPress } from './keyboard';
+import { commandFor, TIMELINE_SHORTCUTS, type KeyPress } from './keyboard';
 
 const press = (key: string, mods: Partial<KeyPress> = {}): KeyPress => ({
   key,
@@ -33,5 +33,20 @@ describe('commandFor', () => {
     expect(commandFor(press('b', { ctrlKey: true }))).toBeNull();
     expect(commandFor(press('i', { altKey: true }))).toBeNull();
     for (const key of [' ', 'j', 'k', 'l', 'ArrowLeft']) expect(commandFor(press(key))).toBeNull();
+  });
+
+  it('maps the manual editing keys: insert, overwrite, append and the shortcuts sheet', () => {
+    expect(commandFor(press(','))).toBe('insert');
+    expect(commandFor(press('.'))).toBe('overwrite');
+    expect(commandFor(press('e'))).toBe('append');
+    expect(commandFor(press('?', { shiftKey: true }))).toBe('shortcuts');
+  });
+});
+
+describe('TIMELINE_SHORTCUTS', () => {
+  it('lists every key the timeline takes, each once, from the same table', () => {
+    const listed = TIMELINE_SHORTCUTS.flatMap((s) => s.keys);
+    expect(new Set(listed).size).toBe(listed.length);
+    expect(listed).toEqual(expect.arrayContaining([',', '.', 'e', 'i', 'o', 'b', 'ctrl+z', '?']));
   });
 });

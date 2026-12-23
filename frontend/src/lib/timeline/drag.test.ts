@@ -34,7 +34,7 @@ describe('dragOps', () => {
       'updateClip',
     ]);
     expect(dragOps(ctx, gesture({ zone: 'tail', tool: 'ripple' }), drop, null).ops).toEqual([
-      { op: 'rippleDelete', start: 9, end: 10 },
+      { op: 'rippleDelete', start: 9, end: 10, trackIds: ['v1'] },
     ]);
   });
 

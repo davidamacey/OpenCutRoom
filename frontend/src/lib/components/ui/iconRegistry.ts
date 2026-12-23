@@ -28,6 +28,7 @@ import Library from '@lucide/svelte/icons/library';
 import Link2 from '@lucide/svelte/icons/link-2';
 import ListChecks from '@lucide/svelte/icons/list-checks';
 import LoaderCircle from '@lucide/svelte/icons/loader-circle';
+import LogOut from '@lucide/svelte/icons/log-out';
 import MessageSquareText from '@lucide/svelte/icons/message-square-text';
 import Mic from '@lucide/svelte/icons/mic';
 import Pause from '@lucide/svelte/icons/pause';
@@ -90,6 +91,7 @@ export const ICONS = {
   'link-2': Link2,
   'list-checks': ListChecks,
   'loader-circle': LoaderCircle,
+  'log-out': LogOut,
   'message-square-text': MessageSquareText,
   mic: Mic,
   pause: Pause,

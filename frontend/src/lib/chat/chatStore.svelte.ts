@@ -1,5 +1,5 @@
 // The chat of one project: its requests, conversation events, edits, assistants and skills, kept current from the
-// engine's socket (contracts/scarlet.md §2, §3.7). One per mounted chat panel.
+// engine's socket (contracts/scarlet.md §2, §3.7). One per editor, shared through editor/shared.ts.
 import {
   expectedQuestionOf,
   type AgentHost,

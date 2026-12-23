@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { applyCut } from './cut.js';
 
+// The engine client module, reached through the shared save, reads the page's address on load.
+vi.mock('#lib/api/transport.js', () => ({ ENGINE_BASE: 'http://cutroom.test/engine' }));
+
 const ranges = [{ start: 1, end: 2 }];
 
 describe('applyCut', () => {

@@ -3,7 +3,7 @@ import { askColorMatch } from './colorMatch';
 
 const host = {
   online: true,
-  agents: [{ id: 'claude-code', installed: true, loggedIn: true, models: ['m'], model: 'm' }],
+  agents: [{ id: 'claude', installed: true, loggedIn: true, models: ['m'], model: 'm' }],
 };
 const place = { version: 'v1', playhead: 2, range: null, clipIds: [] };
 const clips = { target: 'a', reference: 'b' };
@@ -16,7 +16,7 @@ describe('colour match request', () => {
     expect(projectId).toBe('p1');
     expect(request).toMatchObject({
       kind: 'edit',
-      agent: 'claude-code',
+      agent: 'claude',
       context: { clipIds: ['a', 'b'], version: 'v1' },
     });
     expect(request.instruction).toContain('clip a to clip b');

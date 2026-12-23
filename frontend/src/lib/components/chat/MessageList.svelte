@@ -63,7 +63,7 @@
           <p class="text-body">{entry.text}</p>
           {#if entry.pending}
             <div class="mt-2 flex flex-wrap gap-2">
-              {#each questionChoices(entry.task, events[entry.task.id]) as choice (choice)}
+              {#each questionChoices(entry.task, events[entry.task.id]) as choice, i (i)}
                 <button
                   type="button"
                   class="btn-sm"

@@ -1,6 +1,6 @@
 <!-- The assistant: conversations about this project, and the message box that starts or continues one. -->
 <script lang="ts">
-  import { onMount, tick } from 'svelte';
+  import { tick } from 'svelte';
   import type { Task } from '@scarlet/shared';
   import type { Change } from '@scarlet/timeline';
   import {
@@ -9,10 +9,10 @@
     selectChoice,
     type AgentChoice,
   } from '#lib/chat/agentChoices.js';
-  import { ChatStore } from '#lib/chat/chatStore.svelte.js';
   import { chatThreads } from '#lib/chat/chatState.js';
   import { threadEntries } from '#lib/chat/messages.js';
   import { editorSession } from '#lib/editor/session.svelte.js';
+  import { chatStore } from '#lib/editor/shared.js';
   import { engine, engineError } from '#lib/engine/client.js';
   import { formatTime } from '#lib/format.js';
   import EmptyState from '#lib/components/ui/EmptyState.svelte';
@@ -24,7 +24,8 @@
   import ThreadList from './ThreadList.svelte';
 
   const session = editorSession();
-  const store = new ChatStore(session.projectId);
+  // The editor's one chat store, started by the editor page; quick edits read the same one.
+  const store = chatStore();
 
   /** The open thread; null for a new chat. */
   let selected = $state<string | null>(null);
@@ -45,13 +46,11 @@
   const effort = $derived(session.project?.chatModel?.effort);
   const run = $derived(picked.choice && runChoiceOf(picked.choice, effort));
 
-  onMount(() => {
-    const stop = store.start();
-    void store.load().then(() => {
-      // Open the latest conversation, unless the editor already chose.
-      if (!chosen) selected = threads[0]?.id ?? null;
-    });
-    return stop;
+  // Open the latest conversation once the store has read them, unless the editor already chose.
+  $effect(() => {
+    if (store.loading || chosen) return;
+    chosen = true;
+    selected = threads[0]?.id ?? null;
   });
 
   // Follow new lines while the editor is at the bottom.

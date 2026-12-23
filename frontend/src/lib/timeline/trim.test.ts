@@ -115,6 +115,21 @@ describe('rippleTrimOps', () => {
     });
   });
 
+  it('shortens a tail without cutting a hole in a music bed or shortening a title above', () => {
+    const tl = timeline([
+      three.tracks[0],
+      track('v2', 'video', [caption('title', 2, 6)]),
+      track('a2', 'audio', [media('bed', 0, 0, 50, { mediaId: 'm1' })]),
+    ]);
+    expect(after(tl, rippleTrimOps(ctx(tl), ['a'], 'a', 'tail', 3))).toEqual({
+      a: [0, 3, 10],
+      b: [3, 7, 20],
+      c: [7, 11, 30],
+      title: [2, 6],
+      bed: [0, 50, 0],
+    });
+  });
+
   it('grows the head in place and pushes the rest', () => {
     expect(after(three, rippleTrimOps(ctx(three), ['b'], 'b', 'head', 3))).toEqual({
       a: [0, 4, 10],

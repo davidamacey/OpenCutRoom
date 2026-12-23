@@ -46,8 +46,27 @@ describe('agentChoices', () => {
 describe('selectChoice', () => {
   const choices = agentChoices(hosts);
 
-  it('takes a recommended model when the project names none', () => {
-    expect(selectChoice(choices, undefined).choice?.key).toBe('claude:opus');
+  // Privacy rule (plan §1/§5, build plan ai-providers): a cloud model is never chosen by default when a local one is
+  // set, unless the owner picks it. This used to expect claude:opus here.
+  it('takes the local model when the project names none and one is set up', () => {
+    expect(selectChoice(choices, undefined).choice?.key).toBe('lmstudio:local-model');
+  });
+
+  it("prefers the local host's default model among several local ones", () => {
+    const local = agentChoices([
+      host([
+        { id: 'claude', installed: true, loggedIn: true, models: ['opus'] },
+        { id: 'ollama', installed: true, models: ['small', 'big'], model: 'big' },
+      ]),
+    ]);
+    expect(selectChoice(local, undefined).choice?.key).toBe('ollama:big');
+  });
+
+  it('takes a recommended cloud model only when no local model is set up', () => {
+    const cloud = agentChoices([
+      host([{ id: 'claude', installed: true, loggedIn: true, models: ['sonnet', 'opus'] }]),
+    ]);
+    expect(selectChoice(cloud, undefined).choice?.key).toBe('claude:opus');
   });
 
   it("takes the project's model", () => {

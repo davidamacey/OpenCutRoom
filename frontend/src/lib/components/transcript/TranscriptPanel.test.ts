@@ -49,6 +49,7 @@ const mocks = vi.hoisted(() => {
       playing: false,
       range: null as unknown,
       sourceMediaId: null as string | null,
+      source: { time: 0, seek: vi.fn() },
       seek: vi.fn(),
       refresh: vi.fn(async () => {}),
     },
@@ -120,5 +121,17 @@ describe('TranscriptPanel', () => {
     flushSync();
     expect(spans(target)[2].hasAttribute('data-match')).toBe(true);
     expect(target.textContent).toContain('1 of 1');
+  });
+
+  it('in the recording view, seeks the source monitor to the word and follows its time', async () => {
+    mocks.session.sourceMediaId = 'med_1';
+    mocks.session.source.time = 3.2;
+    const target = await open(4);
+    expect(spans(target)[2].hasAttribute('data-current')).toBe(true);
+    press(spans(target)[3]);
+    // Source seconds of "later", which the cut leaves out: the timeline playhead cannot reach it.
+    expect(mocks.session.source.seek).toHaveBeenCalledWith(20);
+    expect(mocks.session.seek).not.toHaveBeenCalled();
+    mocks.session.source.time = 0;
   });
 });

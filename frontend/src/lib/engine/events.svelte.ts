@@ -1,5 +1,6 @@
 // One WebSocket to the engine through cutroom (/engine/ws; the proxy adds the token). Per-project subscription;
 // there is no timeline event, so listeners refetch on `project.updated` (contracts/scarlet.md §2).
+import { authSession, toLogin } from '#lib/api/http.js';
 import { ENGINE_BASE } from '#lib/api/transport.js';
 
 export interface EngineEvent {
@@ -10,6 +11,8 @@ export interface EngineEvent {
 type Listener = (event: EngineEvent) => void;
 
 const RETRY_MS = [1000, 2000, 5000, 10000];
+/** Failed opens in a row before asking whether the session is still good. */
+const PROBE_AFTER = 3;
 
 class EngineEvents {
   connected = $state(false);
@@ -64,7 +67,24 @@ class EngineEvents {
       clearTimeout(this.#timer);
       const wait = RETRY_MS[Math.min(this.#attempt++, RETRY_MS.length - 1)];
       this.#timer = setTimeout(() => this.#ensure(), wait);
+      if (this.#attempt >= PROBE_AFTER) void this.#probe();
     };
+  }
+
+  /**
+   * A refused WebSocket upgrade looks like any close, so an expired session would reconnect forever. HTTP calls go to
+   * the login page on a 401; after a few failed opens the socket asks the server the same way.
+   */
+  async #probe() {
+    try {
+      const session = await authSession();
+      if (session.mode === 'password' && !session.signed_in) {
+        clearTimeout(this.#timer);
+        toLogin();
+      }
+    } catch {
+      // The server is down, not the session: keep trying to reconnect.
+    }
   }
 
   #send(body: object) {

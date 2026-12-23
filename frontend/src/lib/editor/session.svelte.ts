@@ -1,13 +1,16 @@
 // Shared state of one open project in the editor (contract file: every editor lane reads it; player-review owns it).
 // The page creates one session and puts it in context; panels take it with `editorSession()`.
 import { getContext, setContext } from 'svelte';
-import type { Project, Timeline } from '@scarlet/timeline';
+import type { MediaAsset, Project, Timeline } from '@scarlet/timeline';
 import { coalesce } from '#lib/editor/coalesce.js';
 import { engine, engineError } from '#lib/engine/client.js';
 import { engineEvents } from '#lib/engine/events.svelte.js';
+import { changesTimeline, upsertMedia } from '#lib/media/state.js';
+import { SourceMonitorState } from './source.svelte.js';
 
 const KEY = Symbol('editor-session');
-const RELOAD_ON = new Set(['project.updated', 'media.updated', 'media.removed']);
+// `project.subscribed` arrives after a reconnect: whatever changed while the socket was down is read again.
+const RELOAD_ON = new Set(['project.updated', 'project.subscribed', 'media.removed']);
 
 export interface TimeRange {
   start: number;
@@ -29,6 +32,8 @@ export class EditorSession {
   range = $state<TimeRange | null>(null);
   /** The media shown in the source monitor, if any. */
   sourceMediaId = $state<string | null>(null);
+  /** The source monitor's own clock, in the shown file's seconds. */
+  readonly source = new SourceMonitorState();
 
   #seekHandler: ((time: number) => void) | null = null;
 
@@ -41,8 +46,9 @@ export class EditorSession {
     void this.refresh();
     const release = engineEvents.subscribe(this.projectId);
     const off = engineEvents.on((event) => {
-      // Media events too: a clip's length and sound come from its file, which is still being read after an import.
-      if (RELOAD_ON.has(event.type) && this.#mine(event)) void this.refresh();
+      if (!this.#mine(event)) return;
+      if (event.type === 'media.updated') this.#mediaUpdated(event.media as MediaAsset);
+      else if (RELOAD_ON.has(event.type)) void this.refresh();
     });
     return () => {
       off();
@@ -74,6 +80,25 @@ export class EditorSession {
   seek(time: number): void {
     this.playhead = Math.max(0, time);
     this.#seekHandler?.(this.playhead);
+  }
+
+  /**
+   * A file's update arrives many times while it is prepared. Progress is patched in place; the workspace is read again
+   * only when the file changes what a clip reads from it (its length and sound come from the file).
+   */
+  #mediaUpdated(asset: MediaAsset): void {
+    const project = this.project;
+    if (
+      !project ||
+      changesTimeline(
+        project.media.find((m) => m.id === asset.id),
+        asset
+      )
+    ) {
+      void this.refresh();
+      return;
+    }
+    this.project = { ...project, media: upsertMedia(project.media, asset) };
   }
 
   #mine(event: { projectId?: string; project?: unknown }): boolean {

@@ -17,14 +17,22 @@
   import ErrorState from '#lib/components/ui/ErrorState.svelte';
   import Icon from '#lib/components/ui/Icon.svelte';
   import Tabs from '#lib/components/ui/Tabs.svelte';
+  import { ChatStore } from '#lib/chat/chatStore.svelte.js';
   import { EditorSession, provideEditorSession } from '#lib/editor/session.svelte.js';
+  import { provideEditorShared } from '#lib/editor/shared.js';
+  import { engine } from '#lib/engine/client.js';
   import { engineEvents } from '#lib/engine/events.svelte.js';
+  import { TimelineController } from '#lib/timeline/controller.svelte.js';
   import { provideReview, ReviewState } from '#lib/review/review.svelte.js';
 
   let { projectId }: { projectId: string } = $props();
 
   const session = provideEditorSession(new EditorSession(untrack(() => projectId)));
   const review = provideReview(new ReviewState(session));
+  const { chat } = provideEditorShared({
+    chat: new ChatStore(session.projectId),
+    timeline: new TimelineController(session, engine),
+  });
   const SIDE_TABS = [
     { id: 'chat', label: 'Assistant' },
     { id: 'transcript', label: 'Transcript' },
@@ -36,7 +44,10 @@
   onMount(() => {
     const stopSession = session.start();
     const stopReview = review.start();
+    const stopChat = chat.start();
+    void chat.load();
     return () => {
+      stopChat();
       stopReview();
       stopSession();
     };

@@ -12,7 +12,7 @@ import {
   type TimelineOp,
   type Track,
 } from '@scarlet/timeline';
-import { EPSILON, resolveOverlaps } from './overlap';
+import { EPSILON, resolveOverlaps, rippleTrackIds } from './overlap';
 import type { Cue } from './srt';
 
 /** Where a dragged clip is dropped: a track there is, or one to make. */
@@ -48,8 +48,9 @@ export function removeOps(timeline: Timeline, ids: readonly string[]): TimelineO
 }
 
 /**
- * Remove time from every track and close it up: the stretches the selected clips play or, with none selected, the
- * marked range.
+ * Remove time and close it up. With clips selected: the stretches they play, on their own tracks and on tracks with
+ * nothing across the stretch, so a music bed, a title above or the A-roll under B-roll is not cut. With none selected:
+ * the marked range, from every track.
  */
 export function rippleDeleteOps(
   timeline: Timeline,
@@ -57,12 +58,22 @@ export function rippleDeleteOps(
   range: TimeRange | null
 ): TimelineOp[] {
   const picked = allClips(timeline).filter((c) => ids.includes(c.id));
-  const stretches = picked.length ? mergeRanges(picked.map(clipRange)) : range ? [range] : [];
+  if (!picked.length) {
+    return range && range.end - range.start > EPSILON
+      ? [{ op: 'rippleDelete', start: range.start, end: range.end }]
+      : [];
+  }
+  const own = new Set(picked.map((c) => c.id));
   // Last first, so the earlier stretches are still where they were.
-  return stretches
+  return mergeRanges(picked.map(clipRange))
     .filter((r) => r.end - r.start > EPSILON)
     .reverse()
-    .map((r) => ({ op: 'rippleDelete', start: r.start, end: r.end }));
+    .map((r) => ({
+      op: 'rippleDelete',
+      start: r.start,
+      end: r.end,
+      trackIds: rippleTrackIds(timeline.tracks, r, own),
+    }));
 }
 
 /**

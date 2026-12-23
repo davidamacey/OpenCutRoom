@@ -3,12 +3,11 @@
   editor is, and the runs they started are followed below. The requests are ordinary chats.
 -->
 <script lang="ts">
-  import { onMount } from 'svelte';
   import type { Change } from '@scarlet/timeline';
   import { agentChoices, runChoiceOf, selectChoice } from '#lib/chat/agentChoices.js';
   import { chatThreads } from '#lib/chat/chatState.js';
-  import { ChatStore } from '#lib/chat/chatStore.svelte.js';
   import { editorSession } from '#lib/editor/session.svelte.js';
+  import { chatStore } from '#lib/editor/shared.js';
   import { engineError } from '#lib/engine/client.js';
   import { formatTime } from '#lib/format.js';
   import {
@@ -29,7 +28,8 @@
   const RUNS_SHOWN = 5;
 
   const session = editorSession();
-  const store = new ChatStore(session.projectId);
+  // The editor's one chat store, started by the editor page and shared with the chat.
+  const store = chatStore();
 
   let values = $state<Record<string, Values>>({});
   /** The action whose request is going out. */
@@ -51,12 +51,6 @@
   const atWork = $derived(
     new Set(runs.filter((r) => runState(r.thread).busy).map((r) => r.action.id))
   );
-
-  onMount(() => {
-    const stop = store.start();
-    void store.load();
-    return stop;
-  });
 
   async function act(action: () => Promise<unknown>) {
     busy = true;
