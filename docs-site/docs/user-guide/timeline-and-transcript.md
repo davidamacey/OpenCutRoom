@@ -22,6 +22,11 @@ The player plays a preview the engine renders a few seconds at a time, just ahea
 ready yet, the monitor shows a still of the cut at the playhead, and while playback waits for the engine it says
 **Rendering the preview** in the corner. With a GPU in the server a stretch renders much faster than it plays.
 
+An edit made while the cut plays doesn't stop it. When the edit is away from what is on screen (a blade at the
+playhead, a trim further on), playback goes on and only the changed stretches are rendered again. An edit to the
+seconds now playing, or one made while paused, starts the preview again from the playhead. Stretches that didn't
+change come from the engine's cache.
+
 On a wide screen the editor fills the window and each panel scrolls on its own. Drag the bar above the timeline, or
 focus it and press Up or Down, to give the timeline more or less room.
 
