@@ -1,0 +1,63 @@
+name: Bug report
+description: Something does not work as intended
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: >-
+        Remove passwords, keys, addresses on your network and anything personal from logs and screenshots.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      multiple: true
+      options:
+        - assistant and review
+        - timeline and player
+        - transcript and captions
+        - generation
+        - export
+        - suite integrations
+        - install and Docker
+        - desktop app
+        - documentation
+        - not sure
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open ...
+        2. Choose ...
+        3. See ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      value: |
+        - OpenCutRoom version or commit:
+        - Web (Docker) or desktop:
+        - Operating system and browser:
+        - GPU, if used:
+        - AI provider (cloud or local):
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Output of `./opencutroom.sh logs`, or the desktop app's log file.
+      render: shell

@@ -1,0 +1,34 @@
+# Troubleshooting
+
+Start with `./opencutroom.sh status` and `./opencutroom.sh logs`.
+
+## It does not start
+
+- **"set it in .env":** `CUTROOM_PASSWORD`, `CUTROOM_DATA_DIR` or `CUTROOM_MEDIA_DIR` is missing.
+- **The password is refused at start:** it must be at least 12 characters.
+- **Permission errors under `/data`:** user 1000 can't write to the data folder.
+- **The build fails to find `engine/.scarlet`:** run `engine/prepare.sh`.
+- **The suite network is missing:** create it, start the other app first, or leave `docker-compose.suite.yml` out of `COMPOSE_FILE`.
+
+## It is unhealthy or still starting
+
+The app reports healthy only when the editing engine is ready. Allow a minute and a half after a start, then read the logs.
+
+## The browser cannot reach it
+
+The port listens on `127.0.0.1` unless `CUTROOM_BIND_ADDR` says otherwise. See [access from other computers](../installation/docker.md#access-from-other-computers).
+
+**"Requests from another site are refused"** means the address in the browser does not match the `Host` the app received. Check what your reverse proxy passes on.
+
+## The assistant
+
+- **"No assistant is connected":** set up a [provider](../ai-providers/overview.md) in **Settings** and use its test button.
+- **A local model does not answer:** its address has to be reachable from inside the container, not only from your browser.
+
+## Suite services
+
+Each card in **Settings** says **Connected**, **Not set up** or **Unreachable** with the reason. In Docker, check that the suite compose file is in use.
+
+## Captions or graphics fail to render
+
+The headless browser that draws them needs its sandbox. In Docker, keep the security options of `docker-compose.yml`. On the desktop, see [desktop](../installation/desktop.md#differences-from-the-web-app).

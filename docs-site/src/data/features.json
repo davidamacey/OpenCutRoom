@@ -1,0 +1,32 @@
+[
+  {
+    "title": "Ask",
+    "icon": "message",
+    "desc": "Describe an edit in chat or run a skill. The assistant does the work on your timeline."
+  },
+  {
+    "title": "Review",
+    "icon": "check",
+    "desc": "Every change the assistant makes plays beside the original. Keep it, send it back with a note, or reject it."
+  },
+  {
+    "title": "Cut by words",
+    "icon": "file-text",
+    "desc": "Read the transcript, search it, and strike out the words to cut."
+  },
+  {
+    "title": "Edit by hand",
+    "icon": "scissors",
+    "desc": "A multi-track timeline with trims, snapping and undo, a clip inspector for sound and picture, and versions in other shapes."
+  },
+  {
+    "title": "Generate",
+    "icon": "wand",
+    "desc": "Make a shot or a picture with a model on your own hardware, or fill a gap between two clips."
+  },
+  {
+    "title": "Export",
+    "icon": "download",
+    "desc": "An MP4, captions, or a folder that Final Cut Pro opens. Finished films can go into your library."
+  }
+]

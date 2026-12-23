@@ -1,0 +1,83 @@
+version: 2
+# Weekly, grouped: one pull request per ecosystem instead of one per package. Every group is declared twice because a
+# group applies to version updates only unless it says `applies-to: security-updates`.
+updates:
+  - package-ecosystem: "cargo"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    labels: ["dependencies"]
+    groups:
+      rust:
+        applies-to: version-updates
+        patterns: ["*"]
+      rust-security:
+        applies-to: security-updates
+        patterns: ["*"]
+
+  # frontend and cutroom-mcp link Scarlet's packages with file: paths into engine/.scarlet, which is built by
+  # engine/prepare.sh and not committed. Scarlet moves only through engine/scarlet.pin, never through Dependabot.
+  - package-ecosystem: "npm"
+    directories:
+      - "/frontend"
+      - "/cutroom-mcp"
+    schedule:
+      interval: "weekly"
+    labels: ["dependencies"]
+    ignore:
+      - dependency-name: "@scarlet/*"
+      # TypeScript 7 is outside the peer ranges of svelte-check and typescript-eslint.
+      - dependency-name: "typescript"
+        versions: [">=7.0.0"]
+    groups:
+      web:
+        applies-to: version-updates
+        patterns: ["*"]
+      web-security:
+        applies-to: security-updates
+        patterns: ["*"]
+
+  - package-ecosystem: "npm"
+    directory: "/docs-site"
+    schedule:
+      interval: "weekly"
+    labels: ["dependencies"]
+    ignore:
+      # Docusaurus and its TypeScript tooling stop at TypeScript 6.
+      - dependency-name: "typescript"
+        versions: [">=7.0.0"]
+    groups:
+      docs:
+        applies-to: version-updates
+        patterns: ["*"]
+      docs-security:
+        applies-to: security-updates
+        patterns: ["*"]
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    labels: ["dependencies"]
+    groups:
+      github-actions:
+        applies-to: version-updates
+        patterns: ["*"]
+      github-actions-security:
+        applies-to: security-updates
+        patterns: ["*"]
+
+  - package-ecosystem: "docker"
+    directories:
+      - "/"
+      - "/engine"
+    schedule:
+      interval: "monthly"
+    labels: ["dependencies"]
+    groups:
+      docker:
+        applies-to: version-updates
+        patterns: ["*"]
+      docker-security:
+        applies-to: security-updates
+        patterns: ["*"]
