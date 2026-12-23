@@ -211,6 +211,8 @@ pub enum SuiteService {
     Hearth,
     /// The `OpenTranscribe` engine.
     Transcribe,
+    /// `OpenSpeakers`.
+    Openspeakers,
 }
 
 /// Where a test of a suite service goes, and with which key.
@@ -322,6 +324,7 @@ impl Settings {
             SuiteService::Openprocessor => (&self.openprocessor_url, &self.openprocessor_key, "openprocessor_url"),
             SuiteService::Hearth => (&self.hearth_url, &self.hearth_key, "hearth_url"),
             SuiteService::Transcribe => (&self.transcribe_url, &self.transcribe_key, "transcribe_url"),
+            SuiteService::Openspeakers => (&self.openspeakers_url, &self.openspeakers_key, "openspeakers_url"),
         };
         // The same comparison a save makes.
         let saved_url = saved_url.as_deref().map(tidy);
@@ -514,6 +517,9 @@ mod tests {
         // Nothing saved: a typed address needs no key.
         let fresh = Settings::default().connection(SuiteService::Transcribe, Some("http://t:1"), None);
         assert_eq!(fresh.unwrap(), with("http://t:1", None));
+        let speakers = Settings { openspeakers_url: Some("http://s:1".into()), ..Settings::default() };
+        let speakers = speakers.connection(SuiteService::Openspeakers, None, None);
+        assert_eq!(speakers.unwrap(), with("http://s:1", None));
     }
 
     #[tokio::test]

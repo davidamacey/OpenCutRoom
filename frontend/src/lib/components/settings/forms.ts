@@ -8,6 +8,7 @@ const SERVICES: Record<SuiteId, { name: string; unlocks: string }> = {
   },
   hearth: { name: 'Hearth', unlocks: 'Image and video generation.' },
   transcribe: { name: 'OpenTranscribe', unlocks: 'Transcripts with word times.' },
+  openspeakers: { name: 'OpenSpeakers', unlocks: 'Voices and narration.' },
 };
 
 export const SUITE_SERVICES = (Object.keys(SERVICES) as SuiteId[]).map((id) => ({

@@ -4601,7 +4601,8 @@
         "enum": [
           "openprocessor",
           "hearth",
-          "transcribe"
+          "transcribe",
+          "openspeakers"
         ]
       },
       "SuiteStatus": {
@@ -4610,7 +4611,8 @@
         "required": [
           "openprocessor",
           "hearth",
-          "transcribe"
+          "transcribe",
+          "openspeakers"
         ],
         "properties": {
           "hearth": {
@@ -4620,6 +4622,10 @@
           "openprocessor": {
             "$ref": "#/components/schemas/ServiceStatus",
             "description": "`OpenProcessor`."
+          },
+          "openspeakers": {
+            "$ref": "#/components/schemas/ServiceStatus",
+            "description": "`OpenSpeakers`."
           },
           "transcribe": {
             "$ref": "#/components/schemas/ServiceStatus",

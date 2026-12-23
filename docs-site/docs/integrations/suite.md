@@ -2,7 +2,7 @@
 
 OpenCutRoom can use other self-hosted apps. Each is optional. Set its address and key in **Settings**, or give first values in `.env` (see [environment variables](../configuration/environment-variables.md)). The server holds the keys; the browser never gets them.
 
-**Test** on the OpenProcessor, Hearth and OpenTranscribe cards tries what is typed before you save it, and saves nothing. It says whether the service answers and takes the key. A saved key is sent only to the address it was saved with, so type the key again to test a new address, and again when you save one: saving a new address without it removes the saved key.
+**Test** on the OpenProcessor, Hearth, OpenTranscribe and OpenSpeakers cards tries what is typed before you save it, and saves nothing. It says whether the service answers and takes the key. A saved key is sent only to the address it was saved with, so type the key again to test a new address, and again when you save one: saving a new address without it removes the saved key.
 
 In Docker, use `docker-compose.suite.yml` to share a network with them (setup offers it when the network exists). See [installation](../installation/install.md#gpu-encoding-and-suite-services).
 
@@ -24,4 +24,4 @@ Hearth is the gateway to the image and video models. It powers [generation](../u
 
 ## Sound and narration
 
-Narration uses OpenSpeakers. Cleaning up and separating a clip's sound uses the OpenTranscribe audio engine, which has to offer those calls (the app says so if it does not) and reads the sound from a shared folder: see [sound clean-up and separation](../configuration/environment-variables.md#sound-clean-up-and-separation).
+Narration uses OpenSpeakers. Give its address on the **OpenSpeakers** card in Settings; the Narrate dialog and the assistant's voice tools work once it answers and has a voice ready. OpenSpeakers has no keys of its own, so leave the key empty unless something in front of it asks for one. Cleaning up and separating a clip's sound uses the OpenTranscribe audio engine, which has to offer those calls (the app says so if it does not) and reads the sound from a shared folder: see [sound clean-up and separation](../configuration/environment-variables.md#sound-clean-up-and-separation).

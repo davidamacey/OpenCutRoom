@@ -6,6 +6,7 @@ import CuesCard from './CuesCard.svelte';
 import FoldersCard from './FoldersCard.svelte';
 import SuiteCard from './SuiteCard.svelte';
 import type { Settings } from './api.js';
+import { SUITE_SERVICES } from './forms.js';
 
 const settings: Settings = {
   openprocessor_url: null,
@@ -85,6 +86,25 @@ describe('settings cards', () => {
     expect(JSON.parse(String(init.body))).toEqual({
       service: 'openprocessor',
       url: 'http://op:8000',
+    });
+  });
+
+  it('has an OpenSpeakers card, which saves its address and key', async () => {
+    const service = SUITE_SERVICES.find((s) => s.name === 'OpenSpeakers');
+    expect(service?.id).toBe('openspeakers');
+    const fetched = vi.fn(async () => new Response(JSON.stringify(settings)));
+    vi.stubGlobal('fetch', fetched);
+    const onsaved = vi.fn();
+    const el = mountUi(SuiteCard, { ...service!, settings, status: undefined, onsaved });
+    type(el.querySelector<HTMLInputElement>('input[type="url"]')!, 'http://speakers:8080');
+    type(el.querySelector<HTMLInputElement>('input[type="password"]')!, 'sk');
+    el.querySelector('form')!.dispatchEvent(new SubmitEvent('submit', { cancelable: true }));
+    await vi.waitFor(() => expect(onsaved).toHaveBeenCalled());
+    const [, init] = fetched.mock.calls[0] as unknown as [string, RequestInit];
+    expect(init.method).toBe('PATCH');
+    expect(JSON.parse(String(init.body))).toEqual({
+      openspeakers_url: 'http://speakers:8080',
+      openspeakers_key: 'sk',
     });
   });
 
