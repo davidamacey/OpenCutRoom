@@ -8,15 +8,17 @@
 //!   and a redirect to the same path without the token. There is no password.
 //! - Web build behind a home gate (`CUTROOM_GATE_SECRET_FILE`): a request with the gate's secret in `X-Gate-Secret`
 //!   and a `Remote-User` is signed in. No cookie is made: the gate adds both to every request, `WebSocket` upgrades too.
+//! - Under `/api` and `/engine`, a session or the gate counts only for requests this app's own page or the user made
+//!   (`Sec-Fetch-Site`, when the browser sends it). The gate's own cookie goes along with requests other pages make.
 //! - `cutroom-mcp` calls `/api` with `Authorization: Bearer <api token>` (random per run).
 //! - A request whose `Origin` is not this server's own address is refused (403): the engine trusts every request
 //!   sent on from here, so a page elsewhere must not be able to make one (`webhost/nginx.conf`).
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use axum::Json;
 use axum::extract::{ConnectInfo, Request, State};
@@ -24,7 +26,7 @@ use axum::http::{Extensions, HeaderMap, HeaderName, HeaderValue, StatusCode, Uri
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Redirect, Response};
 use cutroom_core::config::read_secret_file;
-use cutroom_core::{Error, Secret, now_ms};
+use cutroom_core::{Error, now_ms};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
@@ -38,34 +40,89 @@ const SESSION_DAYS: i64 = 30;
 const WRONG_PASSWORD_DELAY: Duration = Duration::from_secs(1);
 const GATE_SECRET_HEADER: HeaderName = HeaderName::from_static("x-gate-secret");
 const GATE_USER_HEADER: HeaderName = HeaderName::from_static("remote-user");
+/// What the gate says about the person, and its proof. None of it goes on to the engine.
+pub(crate) const GATE_HEADERS: [HeaderName; 5] = [
+    GATE_SECRET_HEADER,
+    GATE_USER_HEADER,
+    HeaderName::from_static("remote-email"),
+    HeaderName::from_static("remote-name"),
+    HeaderName::from_static("remote-groups"),
+];
 const MIN_GATE_SECRET: usize = 32;
-/// Most peers remembered as already logged; past this, no more are.
+/// Most peers remembered as logged; past this, the one logged longest ago is forgotten.
 const MAX_LOGGED_PEERS: usize = 256;
+/// How long a peer is not logged again.
+const LOG_PEER_AGAIN_AFTER: Duration = Duration::from_secs(3600);
+
+/// When each peer was last logged, at most [`MAX_LOGGED_PEERS`] of them.
+#[derive(Default)]
+struct PeerLog(HashMap<Option<IpAddr>, Instant>);
+
+impl PeerLog {
+    /// Whether `peer` is due a log line at `now`, remembering that it gets one.
+    fn due(&mut self, peer: Option<IpAddr>, now: Instant) -> bool {
+        if self.0.get(&peer).is_some_and(|at| now.duration_since(*at) < LOG_PEER_AGAIN_AFTER) {
+            return false;
+        }
+        if self.0.len() >= MAX_LOGGED_PEERS
+            && !self.0.contains_key(&peer)
+            && let Some(oldest) = self.0.iter().min_by_key(|(_, at)| **at).map(|(peer, _)| *peer)
+        {
+            self.0.remove(&oldest);
+        }
+        self.0.insert(peer, now);
+        true
+    }
+}
+
+/// The mark [`admit_gate`] leaves on a request the gate vouches for.
+#[derive(Clone, Copy)]
+struct ThroughGate;
+
+/// Marks a request the gate vouches for and removes the gate's secret, on every route: it goes no further than this.
+pub async fn admit_gate(State(state): State<AppState>, mut req: Request, next: Next) -> Response {
+    if state.gate.as_ref().is_some_and(|gate| gate.admits(req.headers(), req.extensions())) {
+        req.extensions_mut().insert(ThroughGate);
+    }
+    req.headers_mut().remove(GATE_SECRET_HEADER);
+    next.run(req).await
+}
 
 /// The variable naming the home gate's secret file. Only the web build's `cutroom serve` reads it.
 pub const GATE_SECRET_FILE_VAR: &str = "CUTROOM_GATE_SECRET_FILE";
 
 /// The home gate: a proxy that signed the person in and proves it is the gate with a shared secret.
 pub struct Gate {
-    secret: Secret,
+    /// SHA-256 of the secret.
+    digest: Vec<u8>,
     file: PathBuf,
-    logged: Mutex<HashSet<Option<IpAddr>>>,
+    logged: Mutex<PeerLog>,
 }
 
 impl Gate {
     /// Reads the secret.
     ///
     /// # Errors
-    /// [`Error::Config`] when the file cannot be read or holds fewer than 32 characters.
+    /// [`Error::Config`] when the file cannot be read, or holds fewer than 32 characters or any that is not printable
+    /// ASCII (a space is not). The error never holds the content.
     pub fn from_file(file: PathBuf) -> cutroom_core::Result<Self> {
         let secret = read_secret_file(&file)
             .map_err(|e| Error::Config(format!("{GATE_SECRET_FILE_VAR} could not be read: {e}")))?;
-        if secret.chars().count() < MIN_GATE_SECRET {
+        // Anything else cannot arrive unchanged in an HTTP header.
+        if !secret.bytes().all(|b| b.is_ascii_graphic()) {
+            return Err(Error::Config(format!(
+                "{GATE_SECRET_FILE_VAR} may hold only printable ASCII characters, without spaces"
+            )));
+        }
+        if secret.len() < MIN_GATE_SECRET {
             return Err(Error::Config(format!(
                 "{GATE_SECRET_FILE_VAR} must hold at least {MIN_GATE_SECRET} characters"
             )));
         }
-        Ok(Self { secret: Secret::new(secret), file, logged: Mutex::default() })
+        if open_to_others(&file) {
+            tracing::warn!("other users can read the file named by {GATE_SECRET_FILE_VAR}; set its mode to 600");
+        }
+        Ok(Self { digest: sha256(&secret), file, logged: Mutex::default() })
     }
 
     /// The secret's file, which the assistant's tools must not read.
@@ -80,16 +137,28 @@ impl Gate {
             return false;
         }
         let given = headers.get(GATE_SECRET_HEADER).and_then(|v| v.to_str().ok());
-        if given.is_some_and(|g| same_secret(g, self.secret.expose())) {
+        if given.is_some_and(|g| sha256(g).ct_eq(&self.digest).into()) {
             return true;
         }
         let peer = extensions.get::<ConnectInfo<SocketAddr>>().map(|c| c.0.ip());
         let mut logged = self.logged.lock().unwrap_or_else(PoisonError::into_inner);
-        if logged.len() < MAX_LOGGED_PEERS && logged.insert(peer) {
+        if logged.due(peer, Instant::now()) {
             tracing::warn!(?peer, "a request named a user without the gate's secret; the header is ignored");
         }
         false
     }
+}
+
+#[cfg(unix)]
+fn open_to_others(file: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::metadata(file).is_ok_and(|m| m.permissions().mode() & 0o077 != 0)
+}
+
+/// Windows has no such mode bits, and no web build.
+#[cfg(not(unix))]
+fn open_to_others(_file: &Path) -> bool {
+    false
 }
 
 /// `POST /auth/login` body.
@@ -180,10 +249,7 @@ async fn has_session(state: &AppState, headers: &HeaderMap) -> ApiResult<bool> {
 
 /// Signed in by the gate, or with a session cookie.
 async fn signed_in(state: &AppState, headers: &HeaderMap, extensions: &Extensions) -> ApiResult<bool> {
-    if state.gate.as_ref().is_some_and(|gate| gate.admits(headers, extensions)) {
-        return Ok(true);
-    }
-    has_session(state, headers).await
+    Ok(extensions.get::<ThroughGate>().is_some() || has_session(state, headers).await?)
 }
 
 /// Signs in with the password.
@@ -231,17 +297,27 @@ pub(crate) async fn session(
 
 /// Admits `/api` and `/engine` requests with a session or from the gate, and `/api` requests with the internal API
 /// token.
-pub async fn require_session(State(state): State<AppState>, mut req: Request, next: Next) -> Response {
+pub async fn require_session(State(state): State<AppState>, req: Request, next: Next) -> Response {
     let api_bearer = req.uri().path().starts_with("/api/")
         && bearer(req.headers()).is_some_and(|t| same_secret(t, state.api_token.expose()));
-    let admitted = if api_bearer { Ok(true) } else { signed_in(&state, req.headers(), req.extensions()).await };
-    // The gate's secret goes no further than this check: not to the engine, not to a handler.
-    req.headers_mut().remove(GATE_SECRET_HEADER);
-    match admitted {
+    if api_bearer {
+        return next.run(req).await;
+    }
+    // A browser sends its cookie, and the gate then adds its headers, to requests other pages make as well.
+    if made_by_another_page(req.headers()) {
+        return ApiError::forbidden("Requests from another site are refused.").into_response();
+    }
+    match signed_in(&state, req.headers(), req.extensions()).await {
         Ok(true) => next.run(req).await,
         Ok(false) => ApiError::unauthorized().into_response(),
         Err(e) => e.into_response(),
     }
+}
+
+/// Whether the browser says another page made this request (`Sec-Fetch-Site`, Fetch Metadata): anything but
+/// `same-origin` (this app's page) or `none` (the user). A client that sends no such header is not a browser's page.
+fn made_by_another_page(headers: &HeaderMap) -> bool {
+    headers.get_all("sec-fetch-site").iter().any(|site| *site != "same-origin" && *site != "none")
 }
 
 /// Desktop build: turns `?access=<token>` into a session cookie and a redirect without the token.
@@ -333,6 +409,59 @@ mod tests {
         let uri: Uri = "/?access=tok".parse().unwrap();
         assert_eq!(split_access(&uri), Some(("tok".into(), "/".into())));
         assert_eq!(split_access(&"/?x=1".parse().unwrap()), None);
+    }
+
+    fn gate_file(content: &[u8], mode: u32) -> (tempfile::TempDir, PathBuf) {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("gate_secret");
+        std::fs::write(&file, content).unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(mode)).unwrap();
+        (dir, file)
+    }
+
+    #[test]
+    fn a_gate_secret_is_printable_ascii_without_spaces() {
+        for bad in [
+            "0123456789abcdef 0123456789abcdef",
+            "0123456789abcdef\n0123456789abcdef",
+            "é123456789abcdef0123456789abcdef",
+        ] {
+            let (_dir, file) = gate_file(bad.as_bytes(), 0o600);
+            let error = Gate::from_file(file).err().unwrap().to_string();
+            assert!(error.contains("printable ASCII"), "{error}");
+            assert!(!error.contains("123456789"), "{error}");
+        }
+    }
+
+    #[test]
+    fn a_gate_secret_open_to_others_is_warned_about() {
+        for (mode, warnings) in [(0o600, 0), (0o400, 0), (0o640, 1), (0o604, 1)] {
+            let (_dir, file) = gate_file(b"0123456789abcdef0123456789abcdef\n", mode);
+            let captured = crate::trace::tests::Captured::default();
+            let writer = captured.clone();
+            let subscriber = tracing_subscriber::fmt().with_writer(move || writer.clone()).with_ansi(false).finish();
+            tracing::subscriber::with_default(subscriber, || Gate::from_file(file).map(|_| ())).unwrap();
+            assert_eq!(captured.text().matches("set its mode to 600").count(), warnings, "{mode:o}");
+        }
+    }
+
+    #[test]
+    fn a_peer_is_logged_again_after_an_hour_and_a_full_log_forgets_the_oldest() {
+        let peer = |n: u32| Some(IpAddr::from(std::net::Ipv4Addr::from(n)));
+        let start = Instant::now();
+        let mut log = PeerLog::default();
+        assert!(log.due(peer(0), start));
+        assert!(!log.due(peer(0), start + Duration::from_secs(3599)));
+        assert!(log.due(peer(0), start + Duration::from_secs(3600)));
+        for n in 1..u32::try_from(MAX_LOGGED_PEERS).unwrap() {
+            assert!(log.due(peer(n), start + Duration::from_secs(3600 + u64::from(n))));
+        }
+        let later = start + Duration::from_secs(4000);
+        assert!(log.due(peer(1000), later), "a full log still takes a new peer");
+        assert_eq!(log.0.len(), MAX_LOGGED_PEERS);
+        assert!(!log.due(peer(2), later), "a newer peer is remembered");
+        assert!(log.due(peer(0), later), "the oldest was forgotten");
     }
 
     #[test]

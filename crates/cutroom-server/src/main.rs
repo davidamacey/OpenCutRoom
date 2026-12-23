@@ -41,7 +41,12 @@ async fn shutdown_signal() {
 /// The web build's configuration: the environment, and the home gate when its secret file is named.
 fn web_config() -> cutroom_core::Result<(Config, Option<Gate>)> {
     let gate = std::env::var_os(GATE_SECRET_FILE_VAR).map(|file| Gate::from_file(file.into())).transpose()?;
-    Ok((Config::from_env()?, gate))
+    let config = Config::from_env()?;
+    // The password is the way back in when the gate is down.
+    if gate.is_some() && config.password.is_none() {
+        return Err(cutroom_core::Error::Config(format!("{GATE_SECRET_FILE_VAR} needs CUTROOM_PASSWORD")));
+    }
+    Ok((config, gate))
 }
 
 async fn serve() -> ExitCode {

@@ -111,6 +111,7 @@ pub fn build(state: AppState) -> Router {
         .fallback_service(page)
         .layer(middleware::from_fn(move |request, next| security::csp(policy.clone(), request, next)))
         .layer(middleware::from_fn_with_state(state.clone(), auth::desktop_access))
+        .layer(middleware::from_fn_with_state(state.clone(), auth::admit_gate))
         .layer(middleware::from_fn(auth::refuse_foreign_origin))
         .layer(TraceLayer::new_for_http().make_span_with(trace::request_span::<axum::body::Body>))
         .with_state(state)
