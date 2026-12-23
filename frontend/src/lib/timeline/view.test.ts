@@ -6,6 +6,7 @@ import {
   rulerStep,
   thumbnailSlots,
   ticks,
+  visibleWindow,
   waveformTiles,
   zoomAround,
 } from './view';
@@ -109,5 +110,22 @@ describe('thumbnailSlots', () => {
     }
     // Half a slot apart over the source the clip showed: 10 s to 14 s, both ends included.
     expect(asked.size).toBeLessThanOrEqual(9);
+  });
+});
+
+describe('visibleWindow', () => {
+  it('covers the view and some room past both sides', () => {
+    const { start, end } = visibleWindow(1000, 800);
+    expect(start).toBeLessThanOrEqual(1000 - 300);
+    expect(end).toBeGreaterThanOrEqual(1000 + 800 + 300);
+  });
+
+  it('holds still for a short scroll, so the clips are not drawn again on every pixel', () => {
+    const at = visibleWindow(1030, 800);
+    for (let px = 1031; px < 1050; px++) expect(visibleWindow(px, 800)).toEqual(at);
+  });
+
+  it('never starts before the timeline', () => {
+    expect(visibleWindow(0, 800).start).toBe(0);
   });
 });

@@ -52,6 +52,27 @@ export function ticks(from: number, to: number, step: number): number[] {
   return out;
 }
 
+/** Drawn past both sides of the view, so a short scroll shows no blank clips. */
+const OVERSCAN_PX = 300;
+/** The drawn window moves in steps this wide: a scroll inside a step draws nothing again. */
+const WINDOW_STEP_PX = 256;
+
+/**
+ * The pixels of the timeline drawn for a view at `scrollLeft`: the view, the overscan past both sides, and rounded
+ * out to whole steps, so that the clips, pictures and waveforms are worked out again only when a scroll crosses a step.
+ */
+export function visibleWindow(
+  scrollLeft: number,
+  viewWidth: number
+): { start: number; end: number } {
+  const step = (px: number, round: (n: number) => number) =>
+    round(px / WINDOW_STEP_PX) * WINDOW_STEP_PX;
+  return {
+    start: Math.max(0, step(scrollLeft - OVERSCAN_PX, Math.floor)),
+    end: step(scrollLeft + viewWidth + OVERSCAN_PX, Math.ceil),
+  };
+}
+
 /** Zoom by `factor`, keeping the time under `x` (pixels from the left of the view) in place. */
 export function zoomAround(
   pps: number,
