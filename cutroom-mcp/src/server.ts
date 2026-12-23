@@ -4,6 +4,7 @@ import { agentCapabilities, ScarletClient, taskCapabilities } from "@scarlet/sha
 import { createApi } from "./api.js";
 import { loadConfig } from "./config.js";
 import { registerCutroomTools } from "./tools.js";
+import { registerVoiceTools } from "./voiceTools.js";
 
 /**
  * Scarlet's server for this run with our tools added, not yet connected. The client and context follow `main` in
@@ -29,6 +30,7 @@ export async function createCutroomServer(opts: CliOptions, env: NodeJS.ProcessE
       author,
     });
     registerCutroomTools(server, { api, projectId });
+    registerVoiceTools(server, { api, projectId });
     return server;
   }
 
@@ -56,6 +58,9 @@ export async function createCutroomServer(opts: CliOptions, env: NodeJS.ProcessE
     author,
   });
   // A check that may only read evidence gets nothing of ours: generation spends GPU time.
-  if (!task.context.evidenceOnly) registerCutroomTools(server, { api, projectId: opts.project });
+  if (!task.context.evidenceOnly) {
+    registerCutroomTools(server, { api, projectId: opts.project });
+    registerVoiceTools(server, { api, projectId: opts.project });
+  }
   return server;
 }

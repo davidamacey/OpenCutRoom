@@ -1,0 +1,345 @@
+//! Contract tests of the voice clients and jobs against recorded answer shapes (the contract notes the module was
+//! written from). The audio engine's gRPC calls have no server to test against yet.
+
+use std::future::{Future, ready};
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::Duration;
+
+use serde_json::{Value, json};
+use tokio_util::sync::CancellationToken;
+use wiremock::matchers::{body_partial_json, header, method, path, query_param};
+use wiremock::{Mock, MockServer, ResponseTemplate};
+
+use super::provider::Progress;
+use super::{
+    AudioEngineConfig, AudioProvider, Capabilities, Capability, EngineAudio, OpenSpeakers, ProjectEngineAddress,
+    Secret, SpeakersConfig, Speech, Voice, VoiceConfig, VoiceError, VoiceJob, Words, run_with,
+};
+
+fn ok(body: Value) -> ResponseTemplate {
+    ResponseTemplate::new(200).set_body_json(body)
+}
+
+async fn get(server: &MockServer, at: &str, body: Value) {
+    Mock::given(method("GET")).and(path(at)).respond_with(ok(body)).mount(server).await;
+}
+
+fn silent() -> Progress<'static> {
+    &|_, _| {}
+}
+
+fn speakers(server: &MockServer) -> OpenSpeakers {
+    OpenSpeakers::new(SpeakersConfig { url: server.uri(), key: Secret::new("k") })
+        .unwrap()
+        .with_poll(Duration::from_millis(5))
+}
+
+fn speech() -> Speech {
+    Speech { model: "kokoro".into(), voice: "af_heart".into(), text: "Hello".into(), language: None, speed: None }
+}
+
+#[tokio::test]
+async fn voices_are_each_usable_models_built_ins_and_the_saved_ones_that_fit() {
+    let server = MockServer::start().await;
+    get(
+        &server,
+        "/api/models",
+        json!([
+            { "id": "kokoro", "name": "Kokoro", "enabled": true, "status": "available", "max_text_chars": 20000 },
+            { "id": "qwen3", "name": "Qwen3", "enabled": true, "status": "loaded", "max_text_chars": 600 },
+            { "id": "orpheus", "name": "Orpheus", "enabled": true, "status": "offline" },
+            { "id": "dia", "name": "Dia", "enabled": false, "status": "available" },
+        ]),
+    )
+    .await;
+    let builtin = json!([{ "id": "af_heart", "name": "Heart", "language": "en", "model_id": "kokoro" }]);
+    get(&server, "/api/voices/builtin/kokoro", builtin).await;
+    get(&server, "/api/voices/builtin/qwen3", json!([])).await;
+    get(
+        &server,
+        "/api/voices",
+        json!({ "total": 2, "voices": [
+            { "id": "u1", "name": "Gran", "model_id": "orpheus", "works_with": ["orpheus", "qwen3"] },
+            { "id": "u2", "name": "Old", "model_id": "orpheus", "works_with": ["orpheus"] },
+        ]}),
+    )
+    .await;
+
+    let voices = speakers(&server).voices().await.unwrap();
+    let listed: Vec<_> = voices.iter().map(|v| (v.model.as_str(), v.id.as_str(), v.saved, v.max_chars)).collect();
+    assert_eq!(listed, [("kokoro", "af_heart", false, 4096), ("qwen3", "u1", true, 600)]);
+}
+
+#[tokio::test]
+async fn speech_is_a_job_that_is_polled_and_then_downloaded() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/tts/generate"))
+        .and(header("authorization", "Bearer k"))
+        .and(body_partial_json(
+            json!({ "model_id": "kokoro", "voice_id": "af_heart", "text": "Hello", "output_format": "wav" }),
+        ))
+        .respond_with(ResponseTemplate::new(202).set_body_json(json!({ "job_id": "j1", "status": "pending" })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api/tts/jobs/j1"))
+        .respond_with(ok(json!({ "id": "j1", "status": "running" })))
+        .up_to_n_times(1)
+        .mount(&server)
+        .await;
+    get(&server, "/api/tts/jobs/j1", json!({ "id": "j1", "status": "complete" })).await;
+    Mock::given(method("GET"))
+        .and(path("/api/tts/jobs/j1/audio"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(b"RIFF".to_vec()))
+        .mount(&server)
+        .await;
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("a.wav");
+    speakers(&server).synthesize(&speech(), &out, silent(), &CancellationToken::new()).await.unwrap();
+    assert_eq!(std::fs::read(out).unwrap(), b"RIFF");
+}
+
+#[tokio::test]
+async fn a_failed_speech_job_says_why_and_a_cancelled_one_is_cancelled_there() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(202).set_body_json(json!({ "job_id": "j1", "status": "pending" })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .respond_with(ok(json!({ "status": "failed", "error_message": "Unknown voice" })))
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/api/tts/jobs/j1"))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(2)
+        .mount(&server)
+        .await;
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("a.wav");
+    let failed = speakers(&server).synthesize(&speech(), &out, silent(), &CancellationToken::new()).await;
+    assert_eq!(failed.unwrap_err().to_string(), "OpenSpeakers: Unknown voice");
+
+    let cancel = CancellationToken::new();
+    cancel.cancel();
+    let cancelled = speakers(&server).synthesize(&speech(), &out, silent(), &cancel).await;
+    assert!(matches!(cancelled, Err(VoiceError::Cancelled)));
+}
+
+fn engine_config(url: &str) -> AudioEngineConfig {
+    AudioEngineConfig {
+        http_url: url.into(),
+        grpc_url: None,
+        secret: Secret::new("s"),
+        share_dir: PathBuf::from("/nonexistent"),
+        engine_share_dir: "/scratch/x".into(),
+    }
+}
+
+#[test]
+fn the_grpc_address_is_the_transcription_hosts_port_8711() {
+    assert_eq!(engine_config("http://ot-engine:8710").grpc().unwrap(), "http://ot-engine:8711");
+    let mut set = engine_config("http://ot-engine:8710");
+    set.grpc_url = Some("http://other:9000/".into());
+    assert_eq!(set.grpc().unwrap(), "http://other:9000");
+    assert!(engine_config("file:///etc").grpc().is_err());
+}
+
+#[tokio::test]
+async fn the_engine_offers_what_its_health_lists() {
+    let server = MockServer::start().await;
+    get(&server, "/healthz", json!({ "status": "ok", "features": ["media.wav", "media.denoise"] })).await;
+    let engine = EngineAudio::new(engine_config(&server.uri())).unwrap();
+    let (clean, separate) = engine.capabilities().await;
+    assert!(clean.ready);
+    assert!(!separate.ready && separate.reason.unwrap().contains("separation"));
+    let dir = tempfile::tempdir().unwrap();
+    let asked =
+        engine.separate(dir.path(), "dog", &dir.path().join("o"), None, silent(), &CancellationToken::new()).await;
+    assert!(matches!(asked, Err(VoiceError::Unavailable(_))), "{asked:?}");
+}
+
+/// A provider that answers with fixed bytes and records what it was given.
+#[derive(Default)]
+struct Fake(Mutex<Vec<String>>);
+
+impl AudioProvider for Fake {
+    fn capabilities(&self) -> impl Future<Output = Capabilities> + Send {
+        ready(Capabilities { clean: Capability::yes(), separate: Capability::yes(), narrate: Capability::yes() })
+    }
+
+    async fn clean(
+        &self,
+        input: &Path,
+        strength: Option<f32>,
+        out: &Path,
+        _: Progress<'_>,
+        _: &CancellationToken,
+    ) -> Result<(), VoiceError> {
+        let heard = String::from_utf8_lossy(&tokio::fs::read(input).await?).into_owned();
+        self.0.lock().unwrap().push(format!("clean {heard} {strength:?}"));
+        Ok(tokio::fs::write(out, "cleaned").await?)
+    }
+
+    async fn separate(
+        &self,
+        _: &Path,
+        prompt: &str,
+        sound: &Path,
+        rest: Option<&Path>,
+        _: Progress<'_>,
+        _: &CancellationToken,
+    ) -> Result<(), VoiceError> {
+        self.0.lock().unwrap().push(format!("separate {prompt}"));
+        tokio::fs::write(sound, "sound").await?;
+        if let Some(rest) = rest {
+            tokio::fs::write(rest, "rest").await?;
+        }
+        Ok(())
+    }
+
+    fn voices(&self) -> impl Future<Output = Result<Vec<Voice>, VoiceError>> + Send {
+        ready(Ok(Vec::new()))
+    }
+
+    async fn narrate(
+        &self,
+        speech: &Speech,
+        out: &Path,
+        _: Progress<'_>,
+        _: &CancellationToken,
+    ) -> Result<(), VoiceError> {
+        self.0.lock().unwrap().push(format!("narrate {}", speech.text));
+        Ok(tokio::fs::write(out, "spoken").await?)
+    }
+}
+
+/// An `ffmpeg` that writes `window` to its last argument.
+fn fake_ffmpeg(dir: &Path) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let program = dir.join("ffmpeg");
+    std::fs::write(&program, "#!/bin/sh\nfor last; do :; done\nprintf window > \"$last\"\n").unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    program
+}
+
+fn config(data: &Path, engine: &MockServer) -> VoiceConfig {
+    VoiceConfig {
+        data_dir: data.to_owned(),
+        ffmpeg: fake_ffmpeg(data),
+        project_engine: Some(ProjectEngineAddress { base_url: engine.uri(), token: Secret::new("t").unwrap() }),
+        audio_engine: None,
+        speakers: None,
+    }
+}
+
+fn timeline() -> Value {
+    json!({ "timeline": { "tracks": [{ "id": "v1", "kind": "video", "name": "Video", "clips": [
+        { "id": "c1", "kind": "media", "mediaId": "m1", "timelineIn": 0.0, "sourceIn": 1.0, "sourceOut": 3.0 }
+    ]}]}})
+}
+
+async fn engine_with_clip() -> MockServer {
+    let server = MockServer::start().await;
+    get(&server, "/api/projects/p1/timeline", timeline()).await;
+    for (id, name) in [("m1", "beach.mov"), ("m2", "new.wav")] {
+        Mock::given(method("GET"))
+            .and(path("/api/projects/p1/media"))
+            .and(query_param("mediaId", id))
+            .respond_with(ok(json!({ "media": [
+                { "id": id, "name": name, "kind": "video", "hasAudio": true, "status": "ready", "duration": 2.0 }
+            ]})))
+            .mount(&server)
+            .await;
+    }
+    Mock::given(method("GET"))
+        .and(path("/api/media/m1/file"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(b"movie".to_vec()))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api/projects/p1/media"))
+        .and(header("authorization", "Bearer t"))
+        .respond_with(ResponseTemplate::new(201).set_body_json(json!({ "media": { "id": "m2" } })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    server
+}
+
+#[tokio::test]
+async fn cleaning_a_clip_imports_the_new_sound_and_proposes_it_for_review() {
+    let server = engine_with_clip().await;
+    Mock::given(method("POST"))
+        .and(path("/api/projects/p1/changes"))
+        .and(body_partial_json(json!({ "description": "Clean the sound of beach.mov" })))
+        .respond_with(ResponseTemplate::new(201).set_body_json(json!({ "change": { "id": "ch1" } })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let data = tempfile::tempdir().unwrap();
+    let fake = Fake::default();
+    let job = VoiceJob::Clean { project_id: "p1".into(), clip_id: "c1".into(), strength: Some(0.5) };
+    let result = run_with(&fake, &config(data.path(), &server), &job, &CancellationToken::new(), silent()).await;
+    assert_eq!(result.unwrap(), json!({ "media_id": "m2", "change_id": "ch1" }));
+    assert_eq!(*fake.0.lock().unwrap(), ["clean window Some(0.5)"]);
+    let left = std::fs::read_dir(data.path().join("voice/work")).unwrap().count();
+    assert_eq!(left, 0, "the job's files are removed");
+}
+
+#[tokio::test]
+async fn a_change_the_engine_could_not_apply_fails_the_job() {
+    let server = engine_with_clip().await;
+    Mock::given(method("POST"))
+        .and(path("/api/projects/p1/changes"))
+        .respond_with(ok(json!({ "change": { "id": "ch1" }, "notApplied": { "reason": "The clip is gone." } })))
+        .mount(&server)
+        .await;
+    let data = tempfile::tempdir().unwrap();
+    let job = VoiceJob::Separate {
+        project_id: "p1".into(),
+        clip_id: "c1".into(),
+        prompt: "wind".into(),
+        keep: super::Keep::Rest,
+    };
+    let result =
+        run_with(&Fake::default(), &config(data.path(), &server), &job, &CancellationToken::new(), silent()).await;
+    assert_eq!(result.unwrap_err().to_string(), "The editing engine: The clip is gone.");
+}
+
+#[test]
+fn jobs_are_bounded_and_keep_their_shape_as_stored_input() {
+    let words = |text: &str| Words {
+        model: "kokoro".into(),
+        voice: "af_heart".into(),
+        text: text.into(),
+        language: None,
+        speed: None,
+    };
+    let job = VoiceJob::Narrate { project_id: "p1".into(), words: words("Hi"), at: 1.5 };
+    let stored = serde_json::to_value(&job).unwrap();
+    assert_eq!(stored["operation"], "narrate");
+    assert_eq!(serde_json::from_value::<VoiceJob>(stored).unwrap(), job);
+    assert!(job.validate().is_ok());
+    let long = "x".repeat(201);
+    for bad in [
+        VoiceJob::Narrate { project_id: "p1".into(), words: words("  "), at: 0.0 },
+        VoiceJob::Narrate { project_id: "../p".into(), words: words("Hi"), at: 0.0 },
+        VoiceJob::Narrate { project_id: "p1".into(), words: words("Hi"), at: -1.0 },
+        VoiceJob::Preview { words: words(&long) },
+        VoiceJob::Clean { project_id: "p1".into(), clip_id: "c".into(), strength: Some(2.0) },
+    ] {
+        assert!(bad.validate().is_err(), "{bad:?}");
+    }
+}
+
+/// The server runs the job on its runtime's worker threads.
+#[expect(dead_code, reason = "compiled, never run")]
+fn the_job_can_run_on_any_thread(config: &VoiceConfig, job: &VoiceJob, cancel: &CancellationToken) {
+    fn send<T: Send>(_: T) {}
+    send(super::run_voice_job(config, job, cancel, silent()));
+}

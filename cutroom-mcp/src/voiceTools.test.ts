@@ -1,0 +1,138 @@
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { CutroomApi } from "./api.js";
+import { createCutroomServer } from "./server.js";
+import { registerVoiceTools, VOICE_TOOL_NAMES } from "./voiceTools.js";
+
+type Call = [method: string, path: string, body?: unknown];
+
+const open: Client[] = [];
+afterEach(async () => {
+  vi.unstubAllGlobals();
+  await Promise.all(open.splice(0).map((c) => c.close()));
+});
+
+async function connect(answers: (call: Call) => unknown, projectId?: string) {
+  const calls: Call[] = [];
+  const api: CutroomApi = {
+    get: async (path) => (calls.push(["GET", path]), answers(["GET", path])),
+    post: async (path, body) => (calls.push(["POST", path, body]), answers(["POST", path, body])),
+  };
+  const server = new McpServer({ name: "test", version: "1" });
+  let now = 0;
+  registerVoiceTools(server, {
+    api,
+    projectId,
+    waiting: { now: () => now, sleep: async (ms) => void (now += ms), pollMs: 10, waitMs: 30 },
+  });
+  const [local, remote] = InMemoryTransport.createLinkedPair();
+  const client = new Client({ name: "test", version: "1" });
+  await server.connect(remote);
+  await client.connect(local);
+  open.push(client);
+  const call = async (name: string, args: Record<string, unknown> = {}) => {
+    const result = await client.callTool({ name, arguments: args });
+    return { error: result.isError === true, text: (result.content as { text: string }[])[0]!.text };
+  };
+  return { client, calls, call };
+}
+
+const finished = (call: Call) =>
+  call[0] === "POST"
+    ? { job: { id: "j1", state: "queued" } }
+    : { id: "j1", state: "succeeded", result: { media_id: "m9", change_id: "ch1" } };
+
+describe("voice tools", () => {
+  it("registers the four tools and asks for a project only without one", async () => {
+    const withProject = await connect(finished, "p1");
+    const without = await connect(finished);
+    const names = (await withProject.client.listTools()).tools.map((t) => t.name);
+    expect(names.sort()).toEqual([...VOICE_TOOL_NAMES].sort());
+    const keys = async (c: Client) =>
+      Object.keys((await c.listTools()).tools.find((t) => t.name === "clean_audio")!.inputSchema.properties!);
+    expect(await keys(withProject.client)).not.toContain("project_id");
+    expect(await keys(without.client)).toContain("project_id");
+    expect((await without.call("clean_audio", { clip_id: "c1" })).text).toContain("project_id");
+  });
+
+  it("narrates at a time and returns the change to review", async () => {
+    const { calls, call } = await connect(finished, "p 1");
+    const result = await call("narrate", { text: "Summer.", model: "kokoro", voice: "af_heart", at: 2.5 });
+    expect(calls[0]).toEqual([
+      "POST",
+      "/api/projects/p%201/audio/narrate",
+      { text: "Summer.", model: "kokoro", voice: "af_heart", at: 2.5 },
+    ]);
+    expect(JSON.parse(result.text)).toMatchObject({ status: "done", mediaId: "m9", changeId: "ch1" });
+  });
+
+  it("does not start a job that lacks its arguments", async () => {
+    const { calls, call } = await connect(finished, "p1");
+    const result = await call("separate_audio", { clip_id: "c1" });
+    expect(result).toMatchObject({ error: true });
+    expect(result.text).toContain("prompt");
+    expect(calls).toEqual([]);
+  });
+
+  it("says a slow job is still running and waits for it again by id", async () => {
+    let state = "running";
+    const { calls, call } = await connect(
+      (c) =>
+        c[0] === "POST" ? { job: { id: "j1", state } } : { id: "j1", state, result: { media_id: "m", change_id: "c" } },
+      "p1",
+    );
+    expect(JSON.parse((await call("clean_audio", { clip_id: "c1", strength: 0.5 })).text)).toMatchObject({
+      status: "running",
+      jobId: "j1",
+    });
+    state = "succeeded";
+    calls.length = 0;
+    expect(JSON.parse((await call("clean_audio", { job_id: "j1" })).text)).toMatchObject({ status: "done" });
+    expect(calls.every(([method]) => method === "GET")).toBe(true);
+  });
+
+  it("passes a failed job's reason on", async () => {
+    const { call } = await connect(
+      (c) =>
+        c[0] === "POST"
+          ? { job: { id: "j1", state: "queued" } }
+          : { id: "j1", state: "failed", error: "This audio engine does not offer media.denoise yet." },
+      "p1",
+    );
+    expect((await call("clean_audio", { clip_id: "c1" })).text).toContain("does not offer media.denoise");
+  });
+
+  it("lists voices a page at a time", async () => {
+    const { calls, call } = await connect(() => ({ items: [{ id: "v" }], next_cursor: null }), "p1");
+    expect((await call("list_voices", { limit: 5 })).text).toContain('"id":"v"');
+    expect(calls).toEqual([["GET", "/api/voice/voices?limit=5"]]);
+  });
+});
+
+describe("the cutroom server", () => {
+  async function namesFor(context: Record<string, unknown>) {
+    const startedAt = "2026-12-22T00:00:00.000Z";
+    const task = { id: "k1", projectId: "p1", state: "running", startedAt, kind: "conversation", context };
+    vi.stubGlobal("fetch", async (input: string | URL) => {
+      const body = String(input).includes("/tasks/") ? { task, checksTaskAttempts: true } : {};
+      return new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
+    });
+    const server = await createCutroomServer(
+      { server: "http://127.0.0.1:1", token: "t", project: "p1", task: "k1" },
+      {},
+    );
+    const [local, remote] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: "test", version: "1" });
+    await server.connect(remote);
+    await client.connect(local);
+    open.push(client);
+    return (await client.listTools()).tools.map((t) => t.name);
+  }
+
+  it("offers the voice tools to a task, but not to a check that only reads evidence", async () => {
+    expect(await namesFor({})).toEqual(expect.arrayContaining([...VOICE_TOOL_NAMES]));
+    expect(await namesFor({ evidenceOnly: true })).not.toContain("narrate");
+  });
+});

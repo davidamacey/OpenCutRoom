@@ -1,0 +1,131 @@
+// @vitest-environment jsdom
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { flushSync } from 'svelte';
+import { mountUi } from '#lib/test/mountUi.js';
+import CleanAudioAction from './CleanAudioAction.svelte';
+import NarrationDialog from './NarrationDialog.svelte';
+
+type Request = [path: string, body: unknown];
+
+function server(answer: (path: string) => [number, unknown]) {
+  const requests: Request[] = [];
+  vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
+    const path = input.replace(/^.*?\/api/, '');
+    requests.push([path, init?.body ? JSON.parse(String(init.body)) : undefined]);
+    const [status, body] = answer(path);
+    return new Response(JSON.stringify(body), { status });
+  });
+  return requests;
+}
+
+const succeeded = { id: 'j1', state: 'succeeded', progress: 1, result: { change_id: 'c' } };
+const settle = async () => {
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  flushSync();
+};
+const button = (el: HTMLElement, label: string) =>
+  [...el.querySelectorAll('button')].find((b) => b.textContent?.includes(label))!;
+
+beforeAll(() => {
+  // jsdom has no modal dialogs.
+  HTMLDialogElement.prototype.showModal ??= function () {};
+  HTMLDialogElement.prototype.close ??= function () {};
+});
+afterEach(() => vi.unstubAllGlobals());
+
+describe('NarrationDialog', () => {
+  const voice = {
+    model: 'kokoro',
+    model_name: 'Kokoro',
+    id: 'af_heart',
+    name: 'Heart',
+    language: 'en',
+    saved: false,
+    max_chars: 4096,
+  };
+
+  it('narrates the typed text at the playhead with the listed voice', async () => {
+    const requests = server((path) =>
+      path.startsWith('/voice/voices')
+        ? [200, { items: [voice], next_cursor: null }]
+        : [202, { job: succeeded }]
+    );
+    const el = mountUi(NarrationDialog, {
+      onclose: () => {},
+      session: { projectId: 'p1', playhead: 75 },
+    });
+    await settle();
+    expect(el.querySelector('option')?.textContent).toBe('Heart (en)');
+    expect(button(el, 'Add at').disabled).toBe(true);
+    const text = el.querySelector('textarea')!;
+    text.value = ' Summer at the lake. ';
+    text.dispatchEvent(new Event('input', { bubbles: true }));
+    flushSync();
+    button(el, 'Add at').click();
+    await settle();
+    expect(requests.at(-1)).toEqual([
+      '/projects/p1/audio/narrate',
+      { model: 'kokoro', voice: 'af_heart', text: 'Summer at the lake.', speed: 1, at: 75 },
+    ]);
+    expect(el.textContent).toContain('Added at 1:15.0');
+  });
+
+  it("shows the server's reason when the voices cannot be listed", async () => {
+    server(() => [
+      409,
+      { error: { code: 'not_configured', message: 'OpenSpeakers is not set up.' } },
+    ]);
+    const el = mountUi(NarrationDialog, {
+      onclose: () => {},
+      session: { projectId: 'p1', playhead: 0 },
+    });
+    await settle();
+    expect(el.querySelector('[role="alert"]')?.textContent).toContain(
+      'OpenSpeakers is not set up.'
+    );
+  });
+});
+
+describe('CleanAudioAction', () => {
+  const session = {
+    projectId: 'p1',
+    timeline: { tracks: [{ clips: [{ id: 'c1', kind: 'media' }] }] },
+    selectedClipIds: ['c1'],
+  };
+  const yes = { ready: true, reason: null };
+
+  it('cleans the selected clip', async () => {
+    const requests = server((path) =>
+      path === '/voice/capabilities'
+        ? [200, { clean: yes, separate: { ready: false, reason: 'No.' }, narrate: yes }]
+        : [202, { job: succeeded }]
+    );
+    const el = mountUi(CleanAudioAction, { session });
+    await settle();
+    expect(el.querySelector('input')).toBeNull();
+    button(el, 'Clean with OpenAudio').click();
+    await settle();
+    expect(requests.at(-1)).toEqual(['/projects/p1/audio/clean', { clip_id: 'c1' }]);
+    expect(el.textContent).toContain('Review the change');
+  });
+
+  it('says why it cannot clean, and shows a failed job', async () => {
+    const off = { ready: false, reason: 'This audio engine does not offer noise removal yet.' };
+    server(() => [200, { clean: off, separate: off, narrate: off }]);
+    const el = mountUi(CleanAudioAction, { session });
+    await settle();
+    expect(button(el, 'Clean with OpenAudio').disabled).toBe(true);
+    expect(el.textContent).toContain('does not offer noise removal');
+
+    server((path) =>
+      path === '/voice/capabilities'
+        ? [200, { clean: yes, separate: yes, narrate: yes }]
+        : [202, { job: { id: 'j2', state: 'failed', progress: 0, error: 'The clip is muted.' } }]
+    );
+    const other = mountUi(CleanAudioAction, { session });
+    await settle();
+    button(other, 'Clean with OpenAudio').click();
+    await settle();
+    expect(other.querySelector('[role="alert"]')?.textContent).toContain('The clip is muted.');
+  });
+});
