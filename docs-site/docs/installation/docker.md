@@ -16,18 +16,17 @@ Edit `.env` and set at least these three:
 | `CUTROOM_DATA_DIR` | a folder for projects, renders, generated files, films and exports, writable by user 1000 |
 | `CUTROOM_MEDIA_DIR` | your footage, mounted read-only |
 
-Then fetch and build the editing engine once, and start:
+Then start:
 
 ```bash
-engine/prepare.sh
 ./opencutroom.sh up --build
 ```
 
-Open `http://127.0.0.1:5673` and sign in. The first start builds the image, which takes a while.
+Open `http://127.0.0.1:5673` and sign in. The first start builds the image, which fetches and builds the editing engine, so it takes a while.
 
 ## GPU encoding and suite services
 
-Two optional compose files add to the base one. Name the files you want in `.env`, and `./opencutroom.sh` and `docker compose` use them:
+Optional compose files add to the base one. Name the files you want in `.env`, and `./opencutroom.sh` and `docker compose` use them:
 
 ```bash
 COMPOSE_FILE=docker-compose.yml:docker-compose.gpu.yml:docker-compose.suite.yml
@@ -35,6 +34,7 @@ COMPOSE_FILE=docker-compose.yml:docker-compose.gpu.yml:docker-compose.suite.yml
 
 - `docker-compose.gpu.yml` gives renders NVENC and CUDA decoding on the GPU named by `CUTROOM_GPU`.
 - `docker-compose.suite.yml` joins the Docker network named by `CUTROOM_SUITE_NETWORK`, which must already exist, so the [suite services](../integrations/suite.md) can be reached by service name.
+- `docker-compose.audio.yml`, after the suite file, mounts the folder shared with the audio engine for [sound clean-up](../configuration/environment-variables.md#sound-clean-up-and-separation).
 
 ## Access from other computers
 

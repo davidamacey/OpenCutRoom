@@ -1,38 +1,90 @@
 # Environment variables
 
-The web app reads these from `.env`. Start from `.env.example`. Values the **Settings** page also offers (addresses, keys, the local model) are only first values: what you save there wins.
+The web app reads these from `.env`. Start from `.env.example`. Where the **Settings** page offers a value too (addresses, keys, the local model, the films folder), the variable is only the first value: what you save there wins.
+
+## Secrets from files
+
+`CUTROOM_PASSWORD` and every key also has a `_FILE` form, for example `CUTROOM_HEARTH_KEY_FILE`. It is the path, **inside the container**, of a small file that holds the value: a file in the data folder (`/data/...`), or a Docker secret you add in your own `docker-compose.override.yml`. A file that is set wins over the plain variable. Set a `_FILE` variable only when the file exists: the app does not start if it cannot read it.
 
 ## Required
 
 | Variable | What it is |
 | --- | --- |
-| `CUTROOM_PASSWORD` | sign-in password, at least 12 characters |
+| `CUTROOM_PASSWORD` or `CUTROOM_PASSWORD_FILE` | sign-in password, at least 12 characters |
 | `CUTROOM_DATA_DIR` | writable data folder on the host, owned or writable by user 1000 |
 | `CUTROOM_MEDIA_DIR` | footage folder on the host, mounted read-only |
 
-## Server
+## Common
 
 | Variable | Default | What it is |
 | --- | --- | --- |
+| `COMPOSE_FILE` | `docker-compose.yml` | the compose files to use, separated by `:` |
 | `CUTROOM_BIND_ADDR` | `127.0.0.1` | host address the port 5673 listens on |
-| `COMPOSE_PROJECT_NAME` | `opencutroom` | names the containers; use another for a second instance |
+| `CUTROOM_PUBLIC_URL` | none | the address you open the app on, for full links from the Open WebUI tools |
 | `CUTROOM_GPU` | `0` | GPU used by `docker-compose.gpu.yml` |
-| `RUST_LOG` | `info` | log level |
-
-## Local model
-
-| Variable | What it is |
-| --- | --- |
-| `CUTROOM_LOCAL_MODEL_URL` | a server with an Anthropic-style API |
-| `CUTROOM_LOCAL_MODEL_INPUTS` | what it takes: `text`, or `text,image` |
+| `CUTROOM_LOCAL_MODEL_URL` | none | a model server with an Anthropic-style API |
+| `CUTROOM_LOCAL_MODEL_INPUTS` | `text` | what that model takes: `text`, or `text,image` |
 
 ## Suite services
 
-These reach the app when `docker-compose.suite.yml` is in use.
+These reach the app only when `docker-compose.suite.yml` is in use. Each `KEY` below also has its `_FILE` form.
 
 | Variable | What it is |
 | --- | --- |
-| `CUTROOM_SUITE_NETWORK` | existing Docker network to join, default `open-suite` |
-| `CUTROOM_OPENPROCESSOR_URL`, `CUTROOM_OPENPROCESSOR_KEY` | the library |
+| `CUTROOM_OPENPROCESSOR_URL`, `CUTROOM_OPENPROCESSOR_KEY` | the library, with a person's key |
+| `CUTROOM_OPENPROCESSOR_KEY_FILE` | the key from a file |
+| `CUTROOM_OP_PROJECT` | the library (its slug) finished films are added to |
+| `CUTROOM_OP_FILMS_DIR` | the films folder as OpenProcessor sees it; unset, films are left for the library's own scan |
 | `CUTROOM_HEARTH_URL`, `CUTROOM_HEARTH_KEY` | generation |
-| `CUTROOM_TRANSCRIBE_URL`, `CUTROOM_TRANSCRIBE_KEY` | transcription |
+| `CUTROOM_HEARTH_KEY_FILE` | the key from a file |
+| `CUTROOM_TRANSCRIBE_URL`, `CUTROOM_TRANSCRIBE_KEY` | transcription, with the engine's internal secret |
+| `CUTROOM_TRANSCRIBE_KEY_FILE` | the secret from a file |
+| `CUTROOM_OPENSPEAKERS_URL`, `CUTROOM_OPENSPEAKERS_KEY` | voices and narration |
+| `CUTROOM_OPENSPEAKERS_KEY_FILE` | the key from a file |
+
+## Sound clean-up and separation
+
+The audio engine reads the sound from a folder that it and OpenCutRoom both mount. Add `docker-compose.audio.yml` to `COMPOSE_FILE`, after the suite file, and set the first two. The transcription address and secret above are used to reach the engine.
+
+| Variable | Default | What it is |
+| --- | --- | --- |
+| `CUTROOM_AUDIO_SHARE_HOST_DIR` | none, required by the file | the shared folder on the host, writable by user 1000 |
+| `CUTROOM_AUDIO_ENGINE_SHARE_DIR` | none, required by the file | the same folder as the audio engine sees it, under its scratch root |
+| `CUTROOM_AUDIO_SHARE_DIR` | `/audio-share` | where the folder is mounted inside OpenCutRoom |
+| `CUTROOM_AUDIO_GRPC_URL` | the transcription host, port 8711 | the engine's gRPC address (needs only the suite file) |
+
+## Advanced
+
+| Variable | Default | What it is |
+| --- | --- | --- |
+| `COMPOSE_PROJECT_NAME` | `opencutroom` | names the containers; use another for a second instance |
+| `CUTROOM_SUITE_NETWORK` | `open-suite` | existing Docker network `docker-compose.suite.yml` joins |
+| `CUTROOM_AGENT` | `on` | `off` runs without the assistant |
+| `CUTROOM_ENGINE_PORT` | `4000` | the engine's loopback port in the container; `0` picks a free one at each start |
+| `CUTROOM_FFMPEG` | `ffmpeg` | the program for the sound jobs, a path inside the container |
+| `CUTROOM_CLAUDE` | `claude` | the Claude Code program the assistant runs, a path inside the container |
+| `RUST_LOG` | `info` | log level |
+
+## Set for you
+
+The image, the compose files or the desktop app set these. Writing them in `.env` changes nothing.
+
+| Variable | Value in the web app | What it is |
+| --- | --- | --- |
+| `CUTROOM_BIND` | `0.0.0.0:5673` | listen address in the container |
+| `CUTROOM_DATA` | `/data` | the data folder in the container |
+| `CUTROOM_STATIC` | `/app/static` | the built page |
+| `CUTROOM_SCARLET` | `/app/engine/.scarlet` | the editing engine's source tree |
+| `CUTROOM_ENGINE_BIN` | not set | the desktop app's engine program |
+| `CUTROOM_NODE` | `node` | Node for the assistant host |
+| `CUTROOM_MCP` | `/app/cutroom-mcp/dist/index.js` | our tools for the assistant |
+| `CUTROOM_SKILLS` | `/app/skills` | our skills for the assistant |
+| `CUTROOM_MEDIA_ROOTS` | `/media` | folders the file browser shows |
+| `CUTROOM_FILMS_DIR` | `/data/films` | finished films; **Settings** can move it |
+| `CUTROOM_EXPORTS_DIR` | `/data/exports` | Final Cut handoff folders |
+| `CUTROOM_ACCESS_TOKEN`, `CUTROOM_ACCESS_TOKEN_FILE` | not set | the desktop app's one-time sign-in |
+| `CUTROOM_API_URL`, `CUTROOM_API_TOKEN` | made at start | how the assistant's tools reach the app |
+
+## Tests
+
+`docker-compose.test.yml` passes `ANTHROPIC_API_KEY`, or `ANTHROPIC_API_KEY_FILE`, to the app for the AI tests. Normal use signs in to Claude in **Settings** and leaves that file out.

@@ -6,3 +6,4 @@ services:
   app:
     environment:
       - ANTHROPIC_API_KEY
+      - ANTHROPIC_API_KEY_FILE

@@ -1,0 +1,13 @@
+# Sound clean-up and separation by the audio engine: one folder that this app and the engine both mount. Use with
+# docker-compose.suite.yml. cutroom writes the sound to be cleaned into it (so it is not read-only here) and the engine
+# only reads it.
+services:
+  app:
+    environment:
+      CUTROOM_AUDIO_SHARE_DIR: ${CUTROOM_AUDIO_SHARE_DIR:-/audio-share}
+      CUTROOM_AUDIO_ENGINE_SHARE_DIR: ${CUTROOM_AUDIO_ENGINE_SHARE_DIR:?set it in .env}
+    volumes:
+      - type: bind
+        source: ${CUTROOM_AUDIO_SHARE_HOST_DIR:?set it in .env}
+        target: ${CUTROOM_AUDIO_SHARE_DIR:-/audio-share}
+        bind: { create_host_path: false }

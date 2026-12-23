@@ -22,4 +22,4 @@ Hearth is the gateway to the image and video models. It powers [generation](../u
 
 ## Sound and narration
 
-Cleaning up a clip's sound and adding narration, through a shared audio engine and OpenSpeakers, are being built.
+Narration uses OpenSpeakers. Cleaning up and separating a clip's sound uses the OpenTranscribe audio engine, which has to offer those calls (the app says so if it does not) and reads the sound from a shared folder: see [sound clean-up and separation](../configuration/environment-variables.md#sound-clean-up-and-separation).
