@@ -10,7 +10,7 @@ cd opencutroom
 
 Setup writes `.env` with a generated password, makes the data and footage folders, and pulls the published image. Press Enter to take each default; `| bash -s -- --yes` answers every question for you.
 
-The one-liner works from the first release on. No release is published yet, so for now clone and build the image (this needs `git`):
+To build the image yourself instead, clone and build it (this needs `git`):
 
 ```bash
 git clone https://github.com/davidamacey/OpenCutRoom.git

@@ -30,7 +30,7 @@ Everything is in `CUTROOM_DATA_DIR`. `./opencutroom.sh backup` writes it to `bac
 
 ## Is there a published image or an installer?
 
-Both, from the first release: a [one-line installer](installation/install.md#with-the-one-line-installer) that uses the published image. No release is published yet, so for now clone and run `./setup-opencutroom.sh --build`. The desktop app is built with the scripts in [desktop](installation/desktop.md).
+Both: a [one-line installer](installation/install.md#with-the-one-line-installer) that uses the published image, or a clone with `./setup-opencutroom.sh --build` to build it yourself. The desktop app is built with the scripts in [desktop](installation/desktop.md).
 
 ## Can I finish an edit in Final Cut Pro?
 

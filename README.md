@@ -43,8 +43,8 @@ cd opencutroom
 
 Options go after `bash -s --`, for example `| bash -s -- --yes` to install without questions.
 
-The one-liner works from the first release on. No release is published yet, so for now install from a clone and build
-the image, which fetches and builds the editing engine at its pinned tag and takes a while:
+To build the image yourself instead, install from a clone. The build fetches and builds the editing engine at its
+pinned tag and takes a while:
 
 ```bash
 git clone https://github.com/davidamacey/OpenCutRoom.git
