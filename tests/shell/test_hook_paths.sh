@@ -27,6 +27,7 @@ triggers() {
 triggers shell-scripts-test VERSION README.md docs-site/docs/installation/install.md docs-site/docs/operations/update.md
 # test_opencutroom.sh, test_fresh_install.sh and this file.
 triggers shell-scripts-test docker-compose.yml scripts/test/fresh_install.sh .pre-commit-config.yaml
-# test_version.sh.
-triggers release-scripts-test VERSION
+# test_version.sh and test_bump_version.sh.
+triggers release-scripts-test VERSION frontend/openapi.json crates/cutroom-server/openapi.json \
+    scripts/release/bump_version.sh tests/shell/test_bump_version.sh
 finish
