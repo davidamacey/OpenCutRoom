@@ -4,12 +4,19 @@
 # Base images are pinned by multi-arch index digest; keep the tag so Dependabot can bump both (standard 08).
 # Builds for linux/amd64: Chrome for Testing has no arm64 Linux build.
 
-# Node, git and a compiler for Scarlet's native modules. prepare.sh also builds this stage as
+# Go for scarlet-artifacts, the engine's confined file helper (Scarlet's packages/mcp, built by
+# apps/desktop/scripts/build-net.mjs). That script would fetch its own pinned Go, whose standard library has HIGH CVEs
+# fixed in a later patch release; SCARLET_GO points it at this one. Only the build uses it.
+FROM golang:1.27.5-trixie@sha256:9e90ede802d84ae4c908cea5ebd9751386bd5c925d94e51c45b38844341e4e50 AS go
+
+# Node, git, Go and a compiler for Scarlet's native modules. prepare.sh also builds this stage as
 # `opencutroom-engine-builder` to build on a host, and the desktop build takes its Node from that image.
 FROM node:24.24.0-trixie-slim@sha256:fc3d17e5f2086c620cceb5410af6a7b1e44e6e3079865fbd991101784c896fe6 AS engine-builder
 RUN apt-get update \
   && apt-get install -y --no-install-recommends ca-certificates curl git python3 build-essential unzip \
   && rm -rf /var/lib/apt/lists/*
+COPY --from=go /usr/local/go /usr/local/go
+ENV SCARLET_GO=/usr/local/go/bin/go
 
 # The pinned source with the patches, nothing built. .dockerignore lets only scarlet.pin, prepare.sh and patches/
 # through from engine/, so only a pin, script or patch change fetches again.
@@ -114,14 +121,20 @@ RUN /app/scripts/licenses/third_party.sh node "$(command -v node)" node.txt \
     && /app/scripts/licenses/third_party.sh index .
 
 FROM node:24.24.0-trixie-slim@sha256:fc3d17e5f2086c620cceb5410af6a7b1e44e6e3079865fbd991101784c896fe6 AS runtime
-# ffmpeg for renders (NVENC when the GPU overlay is on); Chrome's libraries for captions and graphics;
-# bubblewrap and socat for the assistant's sandbox (docker-compose.sandbox.yml); Claude Code for the assistant host.
-RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg ca-certificates tini git bubblewrap socat \
+# ffmpeg and ffprobe for renders and probes (NVENC when the GPU overlay is on); Chrome's libraries for captions and
+# graphics (what chrome-headless-shell links, its deb.deps); bubblewrap and socat for the assistant's sandbox
+# (docker-compose.sandbox.yml); tini for the entrypoint; ca-certificates for HTTPS. Nothing at runtime runs git.
+# upgrade takes Debian's security fixes released since the base image was built.
+# Claude Code for the assistant host is one native program (bin/claude.exe); npm installs it, then npm, npx, corepack
+# and yarn go: nothing at runtime installs packages, and npm's bundled dependencies would ship with them.
+RUN apt-get update && apt-get upgrade -y --no-install-recommends \
+  && apt-get install -y --no-install-recommends ffmpeg ca-certificates tini bubblewrap socat \
     fonts-liberation libnss3 libnspr4 libgbm1 libasound2t64 libatk-bridge2.0-0t64 libatk1.0-0t64 libdbus-1-3 \
     libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 \
   && rm -rf /var/lib/apt/lists/* \
   && npm install -g @anthropic-ai/claude-code@2.1.356 \
-  && npm cache clean --force \
+  && rm -rf /root/.npm /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /opt/yarn-v* \
+    /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg \
   && mkdir -p /data && chown node:node /data
 COPY --from=chrome /app/engine/.scarlet/apps/desktop/src-tauri/binaries/chrome-headless-shell /opt/chrome-headless-shell
 COPY --from=engine-runtime /scarlet-runtime /app/engine/.scarlet

@@ -1,3 +1,57 @@
 # Accepted vulnerability findings, one per line: `CVE-ID exp:YYYY-MM-DD # reason`, with the date at most 90 days out.
 # A line with no reason or no date, or a date in the past, makes scripts/release/trivy_gate.sh fail. Review at every release and delete a
-# line when the fix ships. This file starts empty on purpose.
+# line when the fix ships.
+# Debian 13 (trixie) runtime packages with no Debian fix (Trivy status affected or fix_deferred; checked 2026-12-23 against
+# security-tracker.debian.org). The container runs as uid 1000 with cap_drop ALL, no-new-privileges and a read-only root
+# (docker-compose.yml), so set-uid and privileged code paths are out of reach. Delete a line when trixie ships the fix.
+
+# Base image (node:24.24.0-trixie-slim) essentials.
+CVE-2025-69720 exp:2027-03-23 # ncurses: no fix in trixie; no terminal UI runs in the container, only servers with piped output
+CVE-2026-146838 exp:2027-03-23 # glibc iconv overflow: no fix in trixie; part of libc6, cannot be removed
+CVE-2026-54369 exp:2027-03-23 # libacl symlink privilege escalation: no fix in trixie; no privileged process runs (uid 1000, no capabilities)
+CVE-2026-76642 exp:2027-03-23 # util-linux mount post-hooks: no fix in trixie; mount needs privilege the container drops (no-new-privileges, cap_drop ALL)
+CVE-2026-78408 exp:2027-03-23 # util-linux nsenter cgroup: no fix in trixie; nsenter needs privilege the container drops
+CVE-2026-78409 exp:2027-03-23 # util-linux X-mount.subdir: no fix in trixie; mount needs privilege the container drops
+CVE-2026-78410 exp:2027-03-23 # util-linux restricted bind mounts: no fix in trixie; mount needs privilege the container drops
+CVE-2026-91094 exp:2027-03-23 # dpkg symlink traversal in quilt source packages: no fix in trixie; nothing installs or unpacks packages at runtime
+CVE-2026-9538 exp:2027-03-23 # perl Archive::Tar in perl-base (Essential): fix deferred by Debian; no Perl program runs in the image
+CVE-2026-16742 exp:2027-03-23 # systemd-homed signature check: no fix in trixie; only libsystemd0/libudev1 ship, there is no systemd-homed
+
+# ffmpeg's libraries (libavformat61 links librist, libxml2, libssh/libzmq; libavdevice links SDL2/pulse/X11).
+CVE-2026-115490 exp:2027-03-23 # mbedtls TLS 1.3 (via librist, ffmpeg's RIST protocol): Debian no-dsa, unfixed in sid; ffmpeg only reads local files, never rist://
+CVE-2026-116375 exp:2027-03-23 # mbedtls TLS 1.3 HelloRetryRequest (via librist): Debian no-dsa, unfixed in sid; ffmpeg never opens a RIST/TLS stream
+CVE-2026-16554 exp:2027-03-23 # cJSON (via librist): no fix in trixie; librist parses JSON only for RIST streams, which ffmpeg never opens here
+CVE-2026-29036 exp:2027-03-23 # cJSON JSON Pointer (via librist): no fix in trixie; JSON Pointer/Patch utilities are not used by librist's stream path
+CVE-2026-67215 exp:2027-03-23 # cJSON JSON Patch recursion (via librist): no fix in trixie; JSON Patch is not used
+CVE-2026-67216 exp:2027-03-23 # cJSON object comparison (via librist): no fix in trixie; JSON Patch is not used
+CVE-2026-87933 exp:2027-03-23 # cJSON cJSONUtils_MergePatch (via librist): no fix in trixie; merge patch is not used
+CVE-2026-6653 exp:2027-03-23 # libxml2 UAF (via ffmpeg DASH/IMF demuxers, librsvg, libbluray): Debian no-dsa; media comes from the owner's own library
+CVE-2026-74860 exp:2027-03-23 # libxml2 Python bindings double free: no fix in trixie; the Python bindings are not installed
+CVE-2026-86138 exp:2027-03-23 # libxml2 heap overflow: no fix in trixie; XML is parsed only from the owner's own media (DASH/IMF manifests, SVG)
+CVE-2026-86140 exp:2027-03-23 # libxml2 xmlSnprintfElements: no fix in trixie; reached only from validation error messages on the owner's own media
+CVE-2026-86142 exp:2027-03-23 # libxml2 XPointer: no fix in trixie; no caller evaluates XPointer expressions
+CVE-2026-86143 exp:2027-03-23 # libxml2 write callbacks: no fix in trixie; nothing serialises XML through libxml2 here
+CVE-2026-86144 exp:2027-03-23 # libxml2 parseFlags propagation: no fix in trixie; XML is parsed only from the owner's own media
+CVE-2026-137717 exp:2027-03-23 # krb5 KDC stack exhaustion (via libssh/libzmq): no fix in trixie; no KDC runs in the image
+CVE-2026-144713 exp:2027-03-23 # krb5 auth_to_local (via libssh/libzmq): no fix in trixie; no Kerberos login is configured or used
+CVE-2026-144715 exp:2027-03-23 # krb5 kadmind set-key overflow: no fix in trixie; no kadmind runs in the image
+CVE-2026-37555 exp:2027-03-23 # libsndfile IMA ADPCM (via libpulse for libavdevice): no fix in trixie; ffmpeg decodes audio itself, PulseAudio is not used
+CVE-2026-52490 exp:2027-03-23 # libtiff process_command_opts (via gdk-pixbuf): no fix in trixie; the bug is in the tiff command-line tools, which are not installed
+
+# Chrome for Testing's headless shell libraries (its deb.deps), used for captions and motion graphics.
+CVE-2026-109089 exp:2027-03-23 # libXi DEVICE_RESOLUTION reply: no fix in trixie; the headless shell never connects to an X server
+CVE-2026-109090 exp:2027-03-23 # libXi DEVICE_ENABLE reply: no fix in trixie; the headless shell never connects to an X server
+CVE-2026-88806 exp:2027-03-23 # libX11 overflow from a malicious X server: no fix in trixie; no X server is ever contacted
+CVE-2026-88807 exp:2027-03-23 # libXrender RenderQueryPictFormats: no fix in trixie; no X server is ever contacted
+CVE-2026-113351 exp:2027-03-23 # expat XML_ParserReset (via fontconfig, mesa): no fix in trixie; parses only the image's own fontconfig and driver files
+CVE-2026-115506 exp:2027-03-23 # expat entity amplification: no fix in trixie; parses only the image's own fontconfig and driver files
+CVE-2026-117610 exp:2027-03-23 # expat external entity NULL dereference: no fix in trixie; parses only the image's own fontconfig and driver files
+CVE-2026-118370 exp:2027-03-23 # expat attribute integer overflow: no fix in trixie; parses only the image's own fontconfig and driver files
+CVE-2026-137992 exp:2027-03-23 # expat duplicate attribute declarations: no fix in trixie; parses only the image's own fontconfig and driver files
+CVE-2026-149235 exp:2027-03-23 # NSS race UAF: no fix in trixie; required by the headless shell, which loads only the engine's local caption and graphics pages
+CVE-2026-119373 exp:2027-03-23 # sqlite FTS5 (system libsqlite3, via NSS and liblastlog2): no fix in trixie; neither uses FTS5; cutroom and the engine bundle their own SQLite
+CVE-2026-119374 exp:2027-03-23 # sqlite corrupted FTS5 index: no fix in trixie; the system libsqlite3's users (NSS, lastlog2) do not use FTS5
+CVE-2026-119379 exp:2027-03-23 # sqlite session changesets: no fix in trixie; the session extension is not used by NSS or lastlog2
+CVE-2026-119586 exp:2027-03-23 # sqlite shell .recover: no fix in trixie; the sqlite3 shell is not installed
+CVE-2026-154739 exp:2027-03-23 # sqlite FTS5 NEAR queries: no fix in trixie; the system libsqlite3's users do not use FTS5
+CVE-2026-154740 exp:2027-03-23 # sqlite FTS5 overflow: no fix in trixie; the system libsqlite3's users do not use FTS5
