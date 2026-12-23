@@ -3,7 +3,7 @@
 You need Linux x86_64 with Docker Engine and the Compose plugin. See [requirements](../installation/requirements.md).
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/davidamacey/OpenCutRoom/v0.0.1/setup-opencutroom.sh | bash
+curl -fsSL https://raw.githubusercontent.com/davidamacey/OpenCutRoom/v0.1.0/setup-opencutroom.sh | bash
 cd opencutroom
 ./opencutroom.sh start
 ```

@@ -5,6 +5,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-23
+
 ### Changed
 
 - Requests to `/api` and `/engine` that a browser marks as made by another page (`Sec-Fetch-Site`) are refused.
@@ -72,4 +74,5 @@ All notable changes to this project are documented here. The format follows
 - The runtime image carries only production dependencies; base images are pinned by digest; `npm ci` and
   `cargo build --locked`.
 
-[Unreleased]: https://github.com/davidamacey/OpenCutRoom/commits/main
+[Unreleased]: https://github.com/davidamacey/OpenCutRoom/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/davidamacey/OpenCutRoom/releases/tag/v0.1.0
