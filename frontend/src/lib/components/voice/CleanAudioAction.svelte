@@ -1,0 +1,98 @@
+<!--
+  Inspector actions for the selected clip's sound: remove noise, or keep or take out one described sound.
+  Each proposes a change to review. Unavailable actions say why.
+-->
+<script lang="ts">
+  import { onDestroy, onMount } from 'svelte';
+  import { editorSession, type EditorSession } from '#lib/editor/session.svelte.js';
+  import { capabilities, startClean, startSeparate, type Capabilities } from '#lib/voice/api.js';
+  import { JobRun } from '#lib/voice/jobRun.svelte.js';
+  import { selectedMediaClip } from '#lib/voice/voices.js';
+  import ErrorState from '../ui/ErrorState.svelte';
+  import Icon from '../ui/Icon.svelte';
+  import JobProgress from './JobProgress.svelte';
+
+  let {
+    session = editorSession(),
+  }: { session?: Pick<EditorSession, 'projectId' | 'timeline' | 'selectedClipIds'> } = $props();
+
+  let can = $state<Capabilities | null>(null);
+  let loadError = $state<string | null>(null);
+  let prompt = $state('');
+  let done = $state<string | null>(null);
+  const run = new JobRun();
+
+  const clip = $derived(selectedMediaClip(session.timeline, session.selectedClipIds));
+
+  async function load() {
+    loadError = null;
+    try {
+      can = await capabilities();
+    } catch (e) {
+      loadError = e instanceof Error ? e.message : String(e);
+    }
+  }
+
+  onMount(() => void load());
+  onDestroy(() => run.stop());
+
+  async function propose(begin: Parameters<JobRun['run']>[0]) {
+    done = null;
+    if (await run.run(begin))
+      done = 'The new sound is on the timeline. Review the change to keep it.';
+  }
+
+  const clean = () => propose(() => startClean(session.projectId, clip!));
+  const separate = (keep: 'sound' | 'rest') =>
+    propose(() => startSeparate(session.projectId, clip!, prompt.trim(), keep));
+</script>
+
+<section class="flex flex-col gap-2" aria-label="Sound tools">
+  {#if loadError}
+    <ErrorState message={loadError} onretry={() => void load()} />
+  {:else if can}
+    <button
+      type="button"
+      class="btn"
+      disabled={!clip || !can.clean.ready || run.busy}
+      onclick={() => void clean()}
+    >
+      <Icon name="ear-off" /> Clean with OpenAudio
+    </button>
+    {#if !can.clean.ready}
+      <p class="text-meta">{can.clean.reason}</p>
+    {:else if !clip}
+      <p class="text-meta">Select one video or sound clip.</p>
+    {/if}
+
+    {#if can.separate.ready}
+      <label class="flex flex-col gap-1">
+        <span class="label">One sound, in English</span>
+        <input class="input" maxlength="200" placeholder="wind" bind:value={prompt} />
+      </label>
+      <div class="flex flex-wrap gap-2">
+        <button
+          type="button"
+          class="btn-sm"
+          disabled={!clip || !prompt.trim() || run.busy}
+          onclick={() => void separate('rest')}
+        >
+          Remove it
+        </button>
+        <button
+          type="button"
+          class="btn-sm"
+          disabled={!clip || !prompt.trim() || run.busy}
+          onclick={() => void separate('sound')}
+        >
+          Keep only it
+        </button>
+      </div>
+    {/if}
+
+    <JobProgress {run} />
+    {#if done}
+      <p class="text-body" role="status">{done}</p>
+    {/if}
+  {/if}
+</section>
