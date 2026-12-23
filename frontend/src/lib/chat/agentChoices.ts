@@ -62,8 +62,18 @@ export function agentChoices(hosts: readonly AgentHost[]): AgentChoice[] {
 export const agentLabel = (agent: AgentId): string => AGENT_LABEL[agent];
 
 /**
+ * Agents that run on a model this house serves (Ollama, LM Studio, or the custom endpoint cutroom points at the local
+ * model server). The privacy rule treats every other agent as a cloud provider.
+ */
+export const LOCAL_AGENTS: readonly AgentId[] = ['ollama', 'lmstudio', 'custom'];
+
+export const isLocalAgent = (agent: AgentId): boolean => LOCAL_AGENTS.includes(agent);
+
+/**
  * The choice for the next request. A project's saved model is used or nothing is: a project pinned to a local model
- * must never silently send its next request to a cloud provider.
+ * must never silently send its next request to a cloud provider. With nothing pinned, a local model wins whenever one
+ * is set up (plan §1 privacy rule: a cloud model is never the default when a local one is set); the owner picks a
+ * cloud one by pinning it.
  */
 export function selectChoice(
   choices: readonly AgentChoice[],
@@ -74,6 +84,10 @@ export function selectChoice(
       (c) => c.agent === pinned.agent && (pinned.model === undefined || c.model === pinned.model)
     );
     return { choice, unavailable: !choice && choices.length > 0 };
+  }
+  const local = choices.filter((c) => isLocalAgent(c.agent));
+  if (local.length > 0) {
+    return { choice: local.find((c) => c.hostDefault) ?? local[0], unavailable: false };
   }
   const listed = choices.filter((c) => !OPT_IN_PROVIDERS.includes(c.agent));
   const recommended = listed.filter(

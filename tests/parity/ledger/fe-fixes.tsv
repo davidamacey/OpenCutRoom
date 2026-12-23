@@ -1,0 +1,1 @@
+frontend/src/lib/chat/agentChoices.test.ts::takes a recommended model when the project names none	frontend/src/lib/chat/agentChoices.test.ts::takes a recommended cloud model only when no local model is set up (P1 privacy rule flipped the default to the local model)
