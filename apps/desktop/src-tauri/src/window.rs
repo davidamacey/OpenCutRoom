@@ -21,7 +21,10 @@ fn route_url(url: &Url, port: u16) -> Route {
 pub fn open_outside(target: &str) {
     // Where a program started the ordinary way would close with the app, the platform has its own command; when that
     // fails too (a launcher that forbids leaving its job), the ordinary way still opens it.
-    let detached = platform::opener_command(target).and_then(|mut opener| opener.spawn().ok());
+    #[cfg(not(target_os = "macos"))]
+    let detached = platform::opener_command(target).spawn().ok();
+    #[cfg(target_os = "macos")]
+    let detached: Option<std::process::Child> = None;
     if let Some(mut opener) = detached {
         // Collects its exit status, so no defunct process stays behind.
         std::thread::spawn(move || opener.wait());

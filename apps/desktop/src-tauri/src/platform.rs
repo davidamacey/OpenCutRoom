@@ -231,17 +231,7 @@ pub fn contain_from_start() -> Result<(), win32job::JobError> {
     Ok(())
 }
 
-/// Nothing to do here on Linux and macOS: see [`contain_app_children`].
-///
-/// # Errors
-/// Never.
-#[cfg(not(target_os = "windows"))]
-#[must_use]
-pub fn contain_from_start() -> Result<(), std::convert::Infallible> {
-    Ok(())
-}
-
-/// Linux and macOS: makes the app lead a process group that a small watcher ends once the app has ended, however it
+/// Linux and macOS (where nothing is needed from the start, unlike Windows' job object): makes the app lead a process group that a small watcher ends once the app has ended, however it
 /// ended. Called by the process that stays, after its last restart: the watcher's pipe closes on `exec`.
 ///
 /// # Errors
@@ -302,34 +292,28 @@ kill -s KILL -- "-$1" 2>/dev/null"#;
 }
 
 /// The command that opens `target` (a link, file or folder) so that what it starts does not end with the app: here
-/// outside the app's process group. `None` where the ordinary opener already does that.
+/// outside the app's process group. macOS has none: `open` asks the system to start the program, which is then no
+/// child of the app, so the ordinary opener serves there.
 #[cfg(target_os = "linux")]
 #[must_use]
-pub fn opener_command(target: &str) -> Option<Command> {
+pub fn opener_command(target: &str) -> Command {
     use std::os::unix::process::CommandExt as _;
     let mut command = Command::new("xdg-open");
     command.arg(target).process_group(0);
-    Some(command)
+    command
 }
 
 /// The command that opens `target` (a link, file or folder) so that what it starts does not end with the app: here
 /// outside the app's job.
 #[cfg(target_os = "windows")]
 #[must_use]
-pub fn opener_command(target: &str) -> Option<Command> {
+pub fn opener_command(target: &str) -> Command {
     use std::os::windows::process::CommandExt as _;
     const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
     let windows = std::env::var_os("SystemRoot").map_or_else(|| PathBuf::from(r"C:\Windows"), PathBuf::from);
     let mut command = Command::new(windows.join("System32").join("rundll32.exe"));
     command.args(["url.dll,FileProtocolHandler", target]).creation_flags(CREATE_BREAKAWAY_FROM_JOB);
-    Some(command)
-}
-
-/// `None`: `open` asks macOS to start the program, which is then no child of the app.
-#[cfg(target_os = "macos")]
-#[must_use]
-pub fn opener_command(_target: &str) -> Option<Command> {
-    None
+    command
 }
 
 #[cfg(test)]
@@ -383,7 +367,7 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn linux_opens_links_in_a_group_of_their_own() {
-        let command = opener_command("https://example.org/").expect("a command");
+        let command = opener_command("https://example.org/");
         assert_eq!(command.get_program(), "xdg-open");
         assert_eq!(command.get_args().collect::<Vec<_>>(), ["https://example.org/"]);
     }

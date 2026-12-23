@@ -31,6 +31,7 @@ use crate::settings::Folders;
 
 fn main() -> ExitCode {
     // First, so every program started from here on ends with this one (Windows).
+    #[cfg(target_os = "windows")]
     let contained = platform::contain_from_start();
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
     let context: tauri::Context<tauri::Wry> = tauri::generate_context!();
@@ -38,6 +39,7 @@ fn main() -> ExitCode {
         .zip(dirs::data_local_dir())
         .map(|(home, local)| Os::CURRENT.log_dir(&home, &local, &context.config().identifier));
     logging::init(logs.as_deref());
+    #[cfg(target_os = "windows")]
     if let Err(error) = contained {
         tracing::warn!(%error, "programs the app starts may outlive it");
     }
