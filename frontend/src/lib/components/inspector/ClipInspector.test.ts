@@ -46,7 +46,7 @@ const withEffects = (effects: unknown[]) =>
     ])
   );
 
-function open(selected: string[], cut = tl) {
+function open(selected: string[], cut = tl, { playhead = 5, media: extra = [] as unknown[] } = {}) {
   fake.session = {
     projectId: 'p1',
     project: {
@@ -56,11 +56,12 @@ function open(selected: string[], cut = tl) {
       media: [
         { ...asset('m1', 100), name: 'talk.mp4', transcriptId: 't1' },
         asset('m2', 60, 'audio'),
+        ...extra,
       ],
     },
     timeline: cut,
     error: null,
-    playhead: 5,
+    playhead,
     selectedClipIds: selected,
     range: null,
     seek: vi.fn(),
@@ -569,4 +570,58 @@ describe('ClipInspector speed, reverse and freeze on a picture and its sound', (
       expect(await retimed(false, ['v'], label, value)).toEqual([['v', patch]]);
     }
   );
+});
+
+describe('ClipInspector speed, reverse and freeze on several clips selected', () => {
+  // A picture with its sound, an unrelated picture, a still and unrelated music.
+  const cut = TimelineSchema.parse(
+    timeline([
+      track('v1', 'video', [
+        media('v', 0, 0, 4, { link: 'one' }),
+        media('other', 4, 10, 14),
+        media('still', 8, 0, 4, { mediaId: 'photo' }),
+      ]),
+      track('a1', 'audio', [media('s', 0, 0, 4, { link: 'one' })]),
+      track('a2', 'audio', [media('song', 0, 0, 8, { mediaId: 'm2' })]),
+    ])
+  );
+  const selected = ['v', 's', 'other', 'still', 'song'];
+  const several = (playhead?: number) =>
+    open(selected, cut, { playhead, media: [asset('photo', 4, 'image')] });
+  const changed = () =>
+    (saved().ops as { op: string; clipId: string; patch: Record<string, unknown> }[])
+      .filter((o) => o.op === 'updateClip' && !('link' in o.patch))
+      .map((o) => [o.clipId, o.patch]);
+
+  it.each([
+    ['Speed (times)', '2', { speed: 2 }],
+    ['Play backwards', true, { reverse: true }],
+    ['Hold the first frame', true, { freezeFrame: true }],
+  ] as const)('%s changes every one in one save, but not a still', async (label, value, patch) => {
+    change(field(several(), label), value);
+    await vi.waitFor(() => expect(fake.engine.proposeChangeSummary).toHaveBeenCalled());
+    expect(changed()).toEqual([
+      ['v', patch],
+      ['other', patch],
+      ['s', patch],
+      ['song', patch],
+    ]);
+    expect(fake.engine.proposeChangeSummary).toHaveBeenCalledTimes(1);
+  });
+
+  it('adds a speed key to the clip edited and its linked sound only', async () => {
+    const el = several(1);
+    const add = [...el.querySelectorAll('button')].find(
+      (b) => b.textContent?.trim() === 'Add a speed key here'
+    )!;
+    add.click();
+    await vi.waitFor(() => expect(fake.engine.proposeChangeSummary).toHaveBeenCalled());
+    expect(changed().map(([id]) => id)).toEqual(['v', 's']);
+  });
+
+  it('says which settings change all of them', () => {
+    expect(several().textContent).toContain(
+      'Speed, reverse and freeze change all the clips selected; ramps change the clip edited.'
+    );
+  });
 });

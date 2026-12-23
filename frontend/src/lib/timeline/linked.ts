@@ -40,6 +40,30 @@ const relink = (clipId: string, link: string | null): TimelineOp => ({
   patch: { link },
 });
 
+/** `ops` made with the clips of `apart` (id to link) unlinked, and linked again after. */
+export function unlinkedFor(apart: ReadonlyMap<string, string>, ops: TimelineOp[]): TimelineOp[] {
+  if (!apart.size) return ops;
+  const clips = [...apart];
+  return [
+    ...clips.map(([id]) => relink(id, null)),
+    ...ops,
+    ...clips.map(([id, link]) => relink(id, link)),
+  ];
+}
+
+/** The linked partners an edit of the `selected` clips leaves behind, by id, with their links. */
+export function leftBehind(timeline: Timeline, selected: readonly string[]): Map<string, string> {
+  const left = new Map<string, string>();
+  for (const id of selected) {
+    const at = findClipLocation(timeline, id);
+    for (const partner of at ? linkedPartners(timeline, at.clip) : []) {
+      const { id: other, link } = partner.clip;
+      if (link && !selected.includes(other)) left.set(other, link);
+    }
+  }
+  return left;
+}
+
 /**
  * Ctrl+L: unlink the selected clips when any has a link, else link them as one shot, which needs clips on two tracks
  * or more. Unlinking takes only the selected clips out, so one side picked alone leaves the rest linked.
@@ -64,22 +88,7 @@ export function apartFrom(
   selected: readonly string[],
   ops: TimelineOp[]
 ): TimelineOp[] {
-  if (!ops.length) return ops;
-  const left = new Map<string, string>();
-  for (const id of selected) {
-    const at = findClipLocation(timeline, id);
-    for (const partner of at ? linkedPartners(timeline, at.clip) : []) {
-      const { id: other, link } = partner.clip;
-      if (link && !selected.includes(other)) left.set(other, link);
-    }
-  }
-  if (!left.size) return ops;
-  const ids = [...left.keys()];
-  return [
-    ...ids.map((id) => relink(id, null)),
-    ...ops,
-    ...ids.map((id) => relink(id, left.get(id)!)),
-  ];
+  return ops.length ? unlinkedFor(leftBehind(timeline, selected), ops) : ops;
 }
 
 /**

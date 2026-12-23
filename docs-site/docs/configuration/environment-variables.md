@@ -19,7 +19,8 @@ The web app reads these from `.env`. Start from `.env.example`. Where the **Sett
 | Variable | Default | What it is |
 | --- | --- | --- |
 | `COMPOSE_FILE` | `docker-compose.yml` | the compose files to use, separated by `:`; see [compose files](compose-files.md) |
-| `CUTROOM_BIND_ADDR` | `127.0.0.1` | host address the port 5673 listens on |
+| `CUTROOM_BIND_ADDR` | `127.0.0.1` | host address the app listens on |
+| `CUTROOM_PORT` | `5673` | host port the app is reached on; inside the container it is always 5673 ([a second instance](../operations/second-instance.md)) |
 | `CUTROOM_PUBLIC_URL` | none | the address you open the app on, for full links from the Open WebUI tools |
 | `CUTROOM_GPUS` | `all` | NVIDIA GPUs `docker-compose.gpu.yml` gives the app: `all`, or host numbers such as `0` or `0,2` |
 | `CUTROOM_LOCAL_MODEL_URL` | none | a model server with an Anthropic-style API |
@@ -77,7 +78,7 @@ The image, the compose files or the desktop app set these. Writing them in `.env
 | `CUTROOM_BIND` | `0.0.0.0:5673` | listen address in the container |
 | `CUTROOM_DATA` | `/data` | the data folder in the container |
 | `CUTROOM_STATIC` | `/app/static` | the built page |
-| `CUTROOM_SCARLET` | `/app/engine/.scarlet` | the editing engine's source tree |
+| `CUTROOM_SCARLET` | `/app/engine/.scarlet` | the built editing engine: each package's `package.json`, `dist` and production `node_modules`, with `skills/` and `samples/` (no source) |
 | `CUTROOM_ENGINE_BIN` | not set | the desktop app's engine program |
 | `CUTROOM_NODE` | `node` | Node for the assistant host |
 | `CUTROOM_MCP` | `/app/cutroom-mcp/dist/index.js` | our tools for the assistant |

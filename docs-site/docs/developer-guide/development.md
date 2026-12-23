@@ -37,6 +37,10 @@ Point each build at its own ignored target folder, so builds in different checko
 CARGO_TARGET_DIR=.claude/tmp/cargo-target/main cargo check --workspace
 ```
 
+## The release number
+
+`VERSION` is the one release number; the manifests, the lock files, the API contract, `setup-opencutroom.sh` and the documented installer address repeat it, and `tests/shell/test_version.sh` and `tests/shell/test_setup.sh` keep them equal. `scripts/release/bump_version.sh X.Y.Z` writes all of them and moves the `[Unreleased]` entries of `CHANGELOG.md` under the new version. It edits only the version lines (no lock file is resolved again) and commits nothing ([releasing](releasing.md)).
+
 ## This site
 
 `docs-site/` is a Docusaurus site with its own `package.json`. See its `README.md` for the preview and build commands. A change to behaviour, a route, a setting or a command updates its page in the same change; the docs-vs-code hook checks that the links and `CUTROOM_` variables the pages name exist.
