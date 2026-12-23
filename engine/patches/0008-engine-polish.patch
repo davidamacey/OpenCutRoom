@@ -1,0 +1,1116 @@
+Scarlet fixes from lane engine-polish (branch ocr/engine-polish), merged into opencutroom/fixes at 02d7dbdfe.
+Commits:
+  5aff351d1 fix(export): name the mix when Scarlet's app and the assistant export timeline files
+  af344ab20 feat(handoff): carry opacity keyframes into the timeline files
+  2d92c3788 feat(effects): add keyframes on effect settings (F8)
+---
+diff --git a/apps/web/src/lib/exportJobs.test.ts b/apps/web/src/lib/exportJobs.test.ts
+index aefbeeefa..320e6295f 100644
+--- a/apps/web/src/lib/exportJobs.test.ts
++++ b/apps/web/src/lib/exportJobs.test.ts
+@@ -115,11 +115,12 @@ it("says before rendering that the chosen drive has no room for the video, and e
+   }
+ });
+ 
+-it("saves a timeline file straight from the engine, with no render", async () => {
++it("saves a timeline file straight from the engine, with no render, titled for its mix", async () => {
+   vi.mocked(desktop.chooseVideoExport).mockResolvedValue({ ticket: 12, path: "/Users/me/cut.otio" });
++  project.project.branch = "9:16";
+   await exportFile(project, { name: "cut.otio", format: "otio", video: { kind: "export", quality: "delivery" } });
+   expect(asked.request).not.toHaveBeenCalled();
+-  expect(asked.save).toHaveBeenCalledExactlyOnceWith(12, api.otioUrl(PRJ, project.project.head!));
++  expect(asked.save).toHaveBeenCalledExactlyOnceWith(12, api.otioUrl(PRJ, project.project.head!, "9:16"));
+   expect(asked.checkpoint.mock.calls).toEqual([
+     [{ event: "export.started", route: "otio" }], [{ event: "export.saved", route: "otio" }],
+   ]);
+@@ -188,12 +189,13 @@ it("doesn't count the folder for another app as the video's export", async () =>
+ 
+ it("saves a folder for another app: asks the engine what goes in it, linked where it will be, and has the app write it", async () => {
+   vi.mocked(desktop.chooseVideoExport).mockResolvedValue({ ticket: 14, path: "/Users/me/Exports/Interview" });
++  project.project.branch = "9:16";
+   const files = [{ path: "Interview.fcpxml", text: "<fcpxml/>" }, { path: "Media/cam.mov", source: "/lib/cam.mov", size: 3 }];
+   const handoff = vi.spyOn(api, "handoff").mockResolvedValue({ files, mediaBytes: 3 });
+   const write = vi.spyOn(desktop, "finishFolderExport").mockResolvedValue("/Users/me/Exports/Interview");
+   await exportFile(project, { name: "Interview", format: "folder", video: { kind: "export", quality: "delivery" } });
+   expect(asked.request).not.toHaveBeenCalled();
+-  expect(handoff).toHaveBeenCalledExactlyOnceWith(PRJ, project.project.head!, "/Users/me/Exports/Interview");
++  expect(handoff).toHaveBeenCalledExactlyOnceWith(PRJ, project.project.head!, "/Users/me/Exports/Interview", undefined, undefined, "9:16");
+   expect(write).toHaveBeenCalledExactlyOnceWith(14, files);
+   expect(job()).toMatchObject({ phase: "done", path: "/Users/me/Exports/Interview" });
+   expect(useUiStore.getState().exportNotice).toEqual({ projectId: PRJ, context: fullRenderContext(project.project), path: "/Users/me/Exports/Interview", format: "folder" });
+diff --git a/apps/web/src/lib/exportJobs.ts b/apps/web/src/lib/exportJobs.ts
+index 03eb4fa93..1cdc95907 100644
+--- a/apps/web/src/lib/exportJobs.ts
++++ b/apps/web/src/lib/exportJobs.ts
+@@ -99,6 +99,9 @@ export function videoExports(state: ExportState | undefined): SavedFile[] {
+   return last ? [last, ...last.others ?? []] : [];
+ }
+ 
++/** The mix a timeline file is exported for, which titles it: several mixes can share the version it is of. */
++const mixOf = (data?: ProjectData) => data?.project.branch;
++
+ /** What a saved video is of. */
+ type Subject = Pick<SavedFile, "context" | "mix" | "part">;
+ 
+@@ -424,8 +427,8 @@ async function run(projectId: string, file: ExportFile, context: string, version
+       update({ phase: file.includeProcessedAudio ? "rendering" : "saving", remainingSeconds: undefined });
+       // The timeline files link the copies where the folder will be, so the engine is told where that is.
+       const { files, staging } = file.includeProcessedAudio
+-        ? await engine().handoff(projectId, version, path!, true, wait.signal)
+-        : await engine().handoff(projectId, version, path!);
++        ? await engine().handoff(projectId, version, path!, true, wait.signal, mixOf(project))
++        : await engine().handoff(projectId, version, path!, undefined, undefined, mixOf(project));
+       handoffStaging = staging;
+       if (cancelled) return;
+       if (file.includeProcessedAudio) update({ phase: "saving" });
+@@ -442,7 +445,7 @@ async function run(projectId: string, file: ExportFile, context: string, version
+       }
+     };
+     if (file.format === "otio") {
+-      url = () => engine().otioUrl(projectId, version);
++      url = () => engine().otioUrl(projectId, version, mixOf(project));
+     } else if (file.format === "srt" || file.format === "vtt") {
+       const captions = {
+         ...(file.trackId ? { trackId: file.trackId } : {}),
+diff --git a/changelog/2026-12-23-effect-keyframes.md b/changelog/2026-12-23-effect-keyframes.md
+new file mode 100644
+index 000000000..a16f59917
+--- /dev/null
++++ b/changelog/2026-12-23-effect-keyframes.md
+@@ -0,0 +1,3 @@
++## December 23, 2026
++
++- A clip's brightness, contrast, saturation, colour adjustment and vignette can now change over the clip with keyframes, eased like other keyframes; splitting or trimming the clip keeps each keyframe on its moment, and an export that starts partway through the change picks it up there.
+diff --git a/changelog/2026-12-23-mix-name-from-export-sheet.md b/changelog/2026-12-23-mix-name-from-export-sheet.md
+new file mode 100644
+index 000000000..c325e1836
+--- /dev/null
++++ b/changelog/2026-12-23-mix-name-from-export-sheet.md
+@@ -0,0 +1,3 @@
++## December 23, 2026
++
++- Timeline files exported from the Export sheet, or by Scarlet when asked in the chat, are now titled with the mix they are for.
+diff --git a/changelog/2026-12-23-opacity-keyframes-in-handoff.md b/changelog/2026-12-23-opacity-keyframes-in-handoff.md
+new file mode 100644
+index 000000000..20d21f59f
+--- /dev/null
++++ b/changelog/2026-12-23-opacity-keyframes-in-handoff.md
+@@ -0,0 +1,3 @@
++## December 23, 2026
++
++- A picture's opacity keyframes now go to Final Cut Pro, DaVinci Resolve and Premiere Pro with the timeline files, and the export notes say where a file can't carry them.
+diff --git a/packages/mcp/src/admin-tools.ts b/packages/mcp/src/admin-tools.ts
+index fed58edd6..0554eda02 100644
+--- a/packages/mcp/src/admin-tools.ts
++++ b/packages/mcp/src/admin-tools.ts
+@@ -353,7 +353,8 @@ export interface ExportAndTaskToolsDeps {
+   startedAt?: string;
+   task?: Task;
+   agent?: AgentId | string;
+-  getHeader(): Promise<{ project: { head?: string | null } }>;
++  /** The project as the session sees it: its head, and the mix it works on, which titles an exported file. */
++  getProject(): Promise<{ project: { head?: string | null; branch?: string } }>;
+   artifactDir(): Promise<string> | string;
+   postEvent(ev: Omit<TaskEvent, "taskId">): Promise<{ posted: boolean; error?: string }>;
+   /** Told each file `export_otio` wrote, which the editor is given by its path. */
+@@ -374,7 +375,7 @@ const ACTIVITY = /^\p{L}[\p{L}’-]*(?: \p{L}[\p{L}’-]*)?$/u;
+ 
+ /** Registers export_otio, task events, and skills/learnings (immediately after registerGraphics). */
+ export function registerExportAndTaskTools(deps: ExportAndTaskToolsDeps) {
+-  const { tool, client, projectId, taskId, startedAt, task, agent, getHeader, artifactDir, exported, postEvent, taskModels, waitLeft } = deps;
++  const { tool, client, projectId, taskId, startedAt, task, agent, getProject, artifactDir, exported, postEvent, taskModels, waitLeft } = deps;
+ 
+   tool(
+     "export_otio",
+@@ -382,12 +383,14 @@ export function registerExportAndTaskTools(deps: ExportAndTaskToolsDeps) {
+     { version: z.string().optional(), path: z.string().optional().describe("Destination file path; default <workDir>/exports/<version>.otio") },
+     async ({ version, path }) => {
+       let v = version;
++      // Mixes can share a version: the file is titled after the one this session works on.
++      const { project } = await getProject();
+       if (!v || v === "head") {
+-        const detail = await getHeader();
+-        if (!detail.project.head) throw new Error("project has no head version to export");
+-        v = detail.project.head;
++        if (!project.head) throw new Error("project has no head version to export");
++        v = project.head;
+       }
+-      const otio = await client.get<unknown>(`/projects/${projectId}/versions/${apiPathId(v)}/export.otio`);
++      const mix = project.branch ? `?branch=${encodeURIComponent(project.branch)}` : "";
++      const otio = await client.get<unknown>(`/projects/${projectId}/versions/${apiPathId(v)}/export.otio${mix}`);
+       const dest = await writeArtifact(await artifactDir(), path ?? join("exports", `${sanitize(v)}.otio`), JSON.stringify(otio, null, 2));
+       exported?.(dest);
+       return json({ path: dest, version: v });
+diff --git a/packages/mcp/src/server.test.ts b/packages/mcp/src/server.test.ts
+index 670db94aa..17f8d67da 100644
+--- a/packages/mcp/src/server.test.ts
++++ b/packages/mcp/src/server.test.ts
+@@ -409,6 +409,22 @@ describe("MCP file tools", () => {
+     }
+   });
+ 
++  it("titles an exported OTIO file after the mix the session works on", async () => {
++    const c = await connect(undefined, undefined, undefined, undefined, "codex");
++    mock.state.project.branch = "9:16";
++    let made: string | undefined;
++    try {
++      const exported = await c.callTool({ name: "export_otio", arguments: { version: "v1" } }) as CallToolResult;
++      expect(exported.isError, textOf(exported)).toBeFalsy();
++      made = dirname(dirname(JSON.parse(textOf(exported).split("\n\n").at(-1)!).path as string));
++      expect(mock.requests.findLast(r => r.path.endsWith("/export.otio"))?.query.get("branch")).toBe("9:16");
++    } finally {
++      delete mock.state.project.branch;
++      await c.close();
++      if (made) await rm(made, { recursive: true, force: true });
++    }
++  });
++
+   it("removes the temporary folder it made for files when the session closes, keeping only what it exported for the editor, and never a folder it was given", async () => {
+     // An export is handed to the editor by its path, to import in Resolve: it outlasts the session that wrote it.
+     const c = await connect(undefined, undefined, undefined, undefined, "codex");
+diff --git a/packages/mcp/src/server.ts b/packages/mcp/src/server.ts
+index e80d1b7fe..a3091bfba 100644
+--- a/packages/mcp/src/server.ts
++++ b/packages/mcp/src/server.ts
+@@ -665,7 +665,7 @@ export function createScarletMcpServer(workspace: ScarletClient, ctx: ScarletMcp
+     registerExportAndTaskTools({
+       standalone: allowProjectSwitch,
+       tool, client, projectId, taskId: ctx.taskId, startedAt, task: ctx.task,
+-      agent: ctx.agent, getHeader: session.getHeader, artifactDir, postEvent, taskModels: ctx.taskModels, waitLeft, skillVersions,
++      agent: ctx.agent, getProject: session.getProject, artifactDir, postEvent, taskModels: ctx.taskModels, waitLeft, skillVersions,
+       exported: path => { if (!ctx.workDir) keptExports.add(path); },
+     });
+ 
+diff --git a/packages/mcp/src/timeline-validation.ts b/packages/mcp/src/timeline-validation.ts
+index 641427057..2e19a3dc4 100644
+--- a/packages/mcp/src/timeline-validation.ts
++++ b/packages/mcp/src/timeline-validation.ts
+@@ -4,6 +4,7 @@ import {
+   clipDuration,
+   clipEnd,
+   EFFECT_NAMES,
++  KEYABLE_EFFECT_PARAMS,
+   MaskKeyframePatch,
+   ProposedOp,
+   stableStringify,
+@@ -204,6 +205,7 @@ Clip fields:
+ - transform: replaces whole transform. x/y canvas fractions from center, scale 1 fits cropped source, rotation deg CW, cropLeft/Right/Top/Bottom source fractions, cornerRadius 0–0.5, flipX/flipY mirror, borderWidth (0–40) + borderColor, shadow (true or {blur, offsetX, offsetY, opacity, color}). keyframes: [{time, transform?, mask?, ease}] animate x/y/scale/rotation/crops & mask (ease: linear | easeIn/Out/InOut | hold | cubicIn/Out/InOut | expoIn/Out/InOut | [x1,y1,x2,y2]). Animated crop trims edges in place; for full-frame zooms/pans use timeline_framing.
+ - mask: alpha mask across stacked video tracks (mask:null removes). Shapes: linear {progress 0..1, angle deg}, circle {centerX, centerY, radius 0..2}, rect {x, y, width, height, cornerRadius 0..0.5}; plus feather 0..0.5, invert bool.
+ - effects: [{type, params, enabled}] (replaces array). Video: spotBlur {left, top, right, bottom (0–1, or x/y/width/height), sigma, mode?, blockSize?, cornerRadius?}, pixelate {blockSize, box?, cornerRadius?}, flip {horizontal?, vertical?}, vignette {amount}, grain {amount}, videoDenoise {amount}, stabilize {radius 16, 32, 48 or 64 source pixels (default 16)} (steadies a shaky take), color {exposure (-3..3), brightness (-1..1), contrast/saturation (0..3), gamma (0.1..10), warmth/tint/shadows/highlights/blacks/whites (-1..1), kelvin (1000..40000)}, whiteBalance {warmth, tint, kelvin}, shadowsHighlights {shadows, highlights, blacks, whites}, exposure {exposure, black}, colorBalance {rs/gs/bs/rm/gm/bm/rh/gh/bh or shadows/midtones/highlights [r,g,b], preserveLightness}, grade {see color_analyze}, lut {file (.cube/.3dl), interp, look:true for creative LUTs after Log conversion; see lut_create}, fromLog {curve (S-Log3, S-Log2, S-Log, Apple Log, V-Log, C-Log3, C-Log2, C-Log, N-Log, F-Log2, F-Log, LogC, LogC4, D-Log), gamut (S-Gamut3.Cine, S-Gamut3, V-Gamut, Cinema Gamut, Rec.2020, Rec.709, ARRI Wide Gamut 3/4, D-Gamut; default the curve's usual one)} (converts Log before other effects, automatic for named curves; add for untagged Log, or {enabled:false} to keep flat), blur {sigma}, sharpen {amount}, chromaKey {color (#RRGGBB of the screen, default #00B140), similarity (0.01–1, default 0.12), blend (edge softness 0–1, default 0.06), spill (0–1, default 1)} (makes a green or blue screen see-through, so put the background on an earlier video track). Audio: denoise {amount dB (default 12), noiseFloor dBFS (~6–10 dB above roomToneDbfs)}, deesser {intensity, max, frequency: each 0–1, never Hz}, declick {window, overlap, threshold}, pan {value -1..1}, reverb {mix, decay, delay ms}, expander {thresholdDb, rangeDb (default -12), ratio, attack ms, release ms}, eq {highpass, lowpass, bands [{frequency, gain, width}]}, compressor {thresholdDb, ratio, attack ms (default 20), release ms (default 250), makeupDb}, limiter {limitDb, attack ms, release ms}, loudnorm {i LUFS (default -14), tp dBTP (default -1), lra}, voiceCleanup {mix 0–1 (default 0.67)} (speech-model noise/room separation; put voiceCleanup on only when the editor asked for it, in their words or in a skill of theirs; never on your own initiative). Left out, a value takes its default; your skill says which.
++- effect keyframes: a clip's effect takes keyframes {"<setting>": [{time, value, ease}]}, moving that setting over the clip, timed and held as opacityKeyframes; each replaces the setting's value. Only these move: ${Object.entries(KEYABLE_EFFECT_PARAMS).map(([type, params]) => `${type} ${params.join("/")}`).join(", ")}. A track's or the mix's effects hold one value.
+ - A later video track composites on top of an earlier one. A caption clip can carry a title or label.`;
+ 
+ /** Validate a list of ops and return readable errors instead of throwing. */
+diff --git a/packages/render/src/effects.ts b/packages/render/src/effects.ts
+index a275fc3bf..c21aa96cb 100644
+--- a/packages/render/src/effects.ts
++++ b/packages/render/src/effects.ts
+@@ -9,6 +9,7 @@ export { escapeFilterPath } from "./filterPath.js";
+ import { fileInDirectory, missingInDirectory } from "./assetPath.js";
+ import { parseColor, type Effect } from "@scarlet/timeline";
+ import { fnum } from "./exec.js";
++import { keyframeExpr } from "./graphTransform.js";
+ import { colorBalanceFilter } from "./colorBalance.js";
+ import { gradeFilter, type GradeClock } from "./grade.js";
+ import { voiceModelFile } from "./voiceModel.js";
+@@ -38,6 +39,8 @@ export interface EffectContext {
+   still?: boolean;
+   /** An HDR picture that stays HDR, in ten bits, with no transparency of its own: on that, FFmpeg can lay a region right only in eight. */
+   tenBit?: boolean;
++  /** The keyframes of the effect being built, by setting, timed in the clip's seconds (`setting`). */
++  keyframes?: Effect["keyframes"];
+   warn: (message: string) => void;
+ }
+ 
+@@ -66,7 +69,7 @@ function registerStaticVideo(type: string, build: EffectBuilder): void {
+ export function staticOnStill(effects: readonly Effect[]): boolean {
+   return effects.every(effect => {
+     const registered = registry.get(effect.type);
+-    return effect.enabled === false || registered?.kind !== "video" || registered.staticOnStill;
++    return effect.enabled === false || registered?.kind !== "video" || registered.staticOnStill && !Object.keys(effect.keyframes ?? {}).length;
+   });
+ }
+ 
+@@ -172,6 +175,24 @@ function pick(params: Record<string, unknown>, keys: string[], fallback: number)
+ }
+ 
+ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
++
++/**
++ * A setting as its filter takes it: the number, kept between `lo` and `hi` and then `shaped`, or, where keyframes move
++ * it (`KEYABLE_EFFECT_PARAMS`), an expression of `t` that each key's value goes into the same way. While a clip has
++ * effects the graph keeps its pictures on the clip's own clock (`videoClockStart`), so `t` is the clip's second. Its
++ * filter has to work the expression out for every frame (`eval=frame`; `perFrame`).
++ */
++function setting(p: Record<string, unknown>, ctx: EffectContext, param: string, names: string[], fallback: number, lo: number, hi: number,
++  shaped = (v: number) => v): string {
++  const keys = ctx.keyframes?.[param];
++  if (!keys?.length) return fnum(shaped(clamp(pick(p, names, fallback), lo, hi)));
++  const points = [...keys].sort((a, b) => a.time - b.time).map(key => ({ time: key.time, value: shaped(clamp(key.value, lo, hi)), ease: key.ease }));
++  return `'${keyframeExpr(points, "t")}'`;
++}
++
++/** The option that has a filter work its settings out again for every frame, where keyframes move one. */
++const perFrame = (ctx: EffectContext) => Object.keys(ctx.keyframes ?? {}).length ? ":eval=frame" : "";
++
+ const dbToLinear = (db: number) => Math.pow(10, db / 20);
+ 
+ /** The limit a measured loudness ends on: its lookahead and release, in ms. */
+@@ -243,7 +264,8 @@ export function effectFilters(effects: Effect[] | undefined, kind: EffectKind, c
+     if (reg.kind !== kind) continue;
+     // Only the first video filter can assume the original source format. A previous effect
+     // may already have switched to RGB, even when the recording itself is YUV.
+-    const f = reg.build(e.params ?? {}, (out.length || reordered) && scopedCtx.sourceYuv ? { ...scopedCtx, sourceYuv: false } : scopedCtx);
++    const own = { ...scopedCtx, keyframes: e.keyframes };
++    const f = reg.build(e.params ?? {}, (out.length || reordered) && own.sourceYuv ? { ...own, sourceYuv: false } : own);
+     if (!f) continue;
+     const filters = Array.isArray(f) ? f : [f];
+     if (e.type === "chromaKey") {
+@@ -498,10 +520,8 @@ registerStaticVideo("flip", (p) => {
+ });
+ 
+ /** vignette { amount | strength (0..1, default 0.5) } */
+-registerEffect("vignette", "video", (p) => {
+-  const amount = clamp(pick(p, ["amount", "strength", "value"], 0.5), 0.01, 1);
+-  return `vignette=angle=${fnum(0.15 + amount * 1.15)}`;
+-});
++registerEffect("vignette", "video", (p, ctx) =>
++  `vignette=angle=${setting(p, ctx, "amount", ["amount", "strength", "value"], 0.5, 0.01, 1, amount => 0.15 + amount * 1.15)}${perFrame(ctx)}`);
+ 
+ /** grain { amount | strength (0..1, default 0.15) } — subtle temporal film grain */
+ registerEffect("grain", "video", (p) => {
+@@ -520,13 +540,13 @@ registerEffect("videoDenoise", "video", (p) => {
+ });
+ 
+ /** brightness { value | amount } -1..1 (0 = unchanged) */
+-registerStaticVideo("brightness", (p) => `eq=brightness=${fnum(clamp(pick(p, ["value", "amount"], 0), -1, 1))}`);
++registerStaticVideo("brightness", (p, ctx) => `eq=brightness=${setting(p, ctx, "value", ["value", "amount"], 0, -1, 1)}${perFrame(ctx)}`);
+ 
+ /** contrast { value | amount } -1000..1000 (1 = unchanged) */
+-registerStaticVideo("contrast", (p) => `eq=contrast=${fnum(clamp(pick(p, ["value", "amount"], 1), -1000, 1000))}`);
++registerStaticVideo("contrast", (p, ctx) => `eq=contrast=${setting(p, ctx, "value", ["value", "amount"], 1, -1000, 1000)}${perFrame(ctx)}`);
+ 
+ /** saturation { value | amount } 0..3 (1 = unchanged) */
+-registerStaticVideo("saturation", (p) => `eq=saturation=${fnum(clamp(pick(p, ["value", "amount"], 1), 0, 3))}`);
++registerStaticVideo("saturation", (p, ctx) => `eq=saturation=${setting(p, ctx, "value", ["value", "amount"], 1, 0, 3)}${perFrame(ctx)}`);
+ 
+ const LUT_EXTENSION = /\.(?:cube|3dl)$/i;
+ 
+@@ -687,7 +707,8 @@ registerStaticVideo("color", (p, ctx) => {
+   const contrast = clamp(pick(p, ["contrast"], 1), -1000, 1000);
+   const saturation = clamp(pick(p, ["saturation"], 1), 0, 3);
+   const gamma = clamp(pick(p, ["gamma"], 1), 0.1, 10);
+-  const eq = `eq=brightness=${fnum(brightness)}:contrast=${fnum(contrast)}:saturation=${fnum(saturation)}:gamma=${fnum(gamma)}`;
++  const eq = `eq=brightness=${setting(p, ctx, "brightness", ["brightness"], 0, -1, 1)}:contrast=${setting(p, ctx, "contrast", ["contrast"], 1, -1000, 1000)}` +
++    `:saturation=${setting(p, ctx, "saturation", ["saturation"], 1, 0, 3)}:gamma=${setting(p, ctx, "gamma", ["gamma"], 1, 0.1, 10)}${perFrame(ctx)}`;
+   if (!hasExtended) return eq;
+ 
+   const filters: string[] = [];
+@@ -700,7 +721,7 @@ registerStaticVideo("color", (p, ctx) => {
+     pick(p, ["whites"], 0),
+   );
+   if (curve) filters.push(curve);
+-  const eqActive = Math.abs(brightness) >= 1e-4 || Math.abs(contrast - 1) >= 1e-4 || Math.abs(saturation - 1) >= 1e-4 || Math.abs(gamma - 1) >= 1e-4;
++  const eqActive = !!perFrame(ctx) || Math.abs(brightness) >= 1e-4 || Math.abs(contrast - 1) >= 1e-4 || Math.abs(saturation - 1) >= 1e-4 || Math.abs(gamma - 1) >= 1e-4;
+   if (eqActive) filters.push(eq);
+   filters.push(...whiteBalanceFilters(
+     pick(p, ["warmth", "temperature"], 0),
+diff --git a/packages/render/src/graph.ts b/packages/render/src/graph.ts
+index 23059fe6a..d624c748d 100644
+--- a/packages/render/src/graph.ts
++++ b/packages/render/src/graph.ts
+@@ -20,6 +20,7 @@ import os from "node:os";
+ import path from "node:path";
+ import {
+   asHeard,
++  hasEffectKeys,
+   mediaSourceWindow,
+   pictureOrder,
+   parseColor,
+@@ -650,11 +651,14 @@ async function writeFilterGraph(
+     // both round down, so supply one extra tick and let the overlay window own the cut.
+     // Explicit freezes and stills keep their normal duration unless they would stop short.
+     const loopTrim = heldStatic || short ? `trim=end_frame=${Math.ceil(p.vis * fps) + 1}` : `trim=duration=${fnum(p.vis)}`;
++    // Effects whose settings move run on every picture, after it is on the clip's clock.
++    const keyed = hasEffectKeys(clipEffects);
++    const repeatFirst = ["loop=loop=-1:size=1:start=0", "settb=AVTB", `setpts=N/${fnum(fps)}/TB`, `fps=${fnum(fps)}`];
+     if (smooth && (still || freeze)) {
+       // Static image or freeze frame: prepare frame 0 once (toneMap, effects, crop, pre-scale, pad).
+       // When neither transform nor mask animates, finish the static transform and mask on frame 0
+       // before looping so perspective and mask run once instead of on every output frame.
+-      const staticStill = !isAnimatedTransform(tf);
++      const staticStill = !isAnimatedTransform(tf) && !keyed;
+       const stages = smoothTransformStages(tf, W, H, {
+         tenBit,
+         fps,
+@@ -665,16 +669,16 @@ async function writeFilterGraph(
+         singleFrame: opts.singleFrame || staticStill,
+         nextName: () => `tf${labelN++}`,
+       });
++      const clipClock = [...repeatFirst, loopTrim, `setpts=(PTS-STARTPTS)${localStart > 0 ? offset(localStart) : ""}`];
+       chain.push("trim=end_frame=1");
+       chain.push(...colors, ...toneMap);
++      if (keyed) chain.push(...clipClock);
+       chain.push(...pictureFilters);
+       // A still's pixel-aspect tag is ignored as image viewers do, so the fit and the cover check agree.
+       if (still) chain.push("setsar=1");
+       chain.push(...stages.prepare);
+       if (staticStill) chain.push(...stages.animate);
+-      chain.push("loop=loop=-1:size=1:start=0", "settb=AVTB", `setpts=N/${fnum(fps)}/TB`, `fps=${fnum(fps)}`);
+-      chain.push(loopTrim);
+-      chain.push(`setpts=(PTS-STARTPTS)${localStart > 0 ? offset(localStart) : ""}`);
++      if (!keyed) chain.push(...clipClock);
+       if (!staticStill) chain.push(...stages.animate);
+     } else if (smooth) {
+       // Video clip with animated zoom/pan: normalize to project frame rate before `perspective` so `on` advances
+@@ -714,22 +718,21 @@ async function writeFilterGraph(
+       // Freeze frame without animated zoom: process frame 0 once, then repeat for the clip's visible duration.
+       chain.push("trim=end_frame=1");
+       chain.push(...colors, ...toneMap);
+-      chain.push(...pictureFilters);
++      if (!keyed) chain.push(...pictureFilters);
+       // As for a photo, fit the held frame once. Fades and transitions still run on the clip's clock below.
+-      const fittedOnce = (opaque || Boolean(heldStatic)) && !tf.base.shadow && !tf.base.borderWidth && !tf.mask && !isAnimatedTransform(tf);
++      const fittedOnce = !keyed && (opaque || Boolean(heldStatic)) && !tf.base.shadow && !tf.base.borderWidth && !tf.mask && !isAnimatedTransform(tf);
+       const fit = transformChain(tf, W, H, { tenBit, opaque, singleFrame: opts.singleFrame || fittedOnce, name: () => `round${labelN++}`, old }, frameAspect);
+       if (fittedOnce) chain.push(...fit);
+-      if (!opts.singleFrame) {
+-        chain.push("loop=loop=-1:size=1:start=0", "settb=AVTB", `setpts=N/${fnum(fps)}/TB`, `fps=${fnum(fps)}`, loopTrim);
+-      }
++      if (!opts.singleFrame) chain.push(...repeatFirst, loopTrim);
+       chain.push(`setpts=(PTS-STARTPTS)${localStart > 0 ? offset(localStart) : ""}`);
++      if (keyed) chain.push(...pictureFilters);
+       if (!fittedOnce) chain.push(...fit);
+     } else {
+       // Filter and fit a stationary photo once. Fades still run on the clock below. Keep shadows on
+       // every frame because FFmpeg can draw them differently on a layer with see-through edges.
+       const fittedOnce = held && !cudaScale && !reversed && !ramped && sharedStart === undefined && !tf.mask && !tf.base.shadow &&
+         !isAnimatedTransform(tf) && staticOnStill(clipEffects);
+-      const repeat = ["loop=loop=-1:size=1:start=0", "settb=AVTB", `setpts=N/${fnum(fps)}/TB`, `fps=${fnum(fps)}`];
++      const repeat = repeatFirst;
+       // Repeat the first picture on the clock the image demuxer's loop gives a still: one tick a frame.
+       if (held && !fittedOnce) chain.push(...colors, ...repeat);
+       // Download only the preview-sized picture for the CPU compositor.
+diff --git a/packages/render/src/keyframedMotion.test.ts b/packages/render/src/keyframedMotion.test.ts
+index ea59152d9..b4d50cf67 100644
+--- a/packages/render/src/keyframedMotion.test.ts
++++ b/packages/render/src/keyframedMotion.test.ts
+@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
+ import os from "node:os";
+ import path from "node:path";
+ import { afterAll, beforeAll, describe, expect, it } from "vitest";
+-import { createProject, makeMediaClip, type Timeline } from "@scarlet/timeline";
++import { createProject, makeMediaClip, type Effect, type Timeline } from "@scarlet/timeline";
+ import { buildFilterGraph } from "./graph.js";
+ import { FFMPEG_BASE_ARGS, resolveFfmpeg, runCapture } from "./exec.js";
+ import { segmentKey } from "./segmentKey.js";
+@@ -298,3 +298,77 @@ describe("opacity keyframes", () => {
+     expect(key(0.5)).not.toBe(key(1));
+   });
+ });
++
++describe("effect keyframes", () => {
++  /** Red from 1 s to 3 s, losing its colour over its first second, as a photo, a video, a zooming photo or a held frame. */
++  const greying = async (top: "photo" | "video" | "zooming" | "held", effect?: Effect[]) => {
++    const project = createProject("EffectKeys", { width: 160, height: 160, fps: 10, aspect: "custom" });
++    if (top === "photo" || top === "zooming") {
++      project.media = [{ id: "r", kind: "image", name: "red.png", path: "red.png", width: 160, height: 160, hasAudio: false, hasAlpha: false }];
++    } else {
++      await runCapture(resolveFfmpeg(), [...FFMPEG_BASE_ARGS, "-y", "-f", "lavfi", "-i", "color=c=#ff0000:s=160x160:r=10:d=4",
++        "-c:v", "libx264", "-pix_fmt", "yuv420p", path.join(dir, "red.mp4")]);
++      project.media = [{ id: "r", kind: "video", name: "red.mp4", path: "red.mp4", ...probeToAssetFields(await probeMedia(path.join(dir, "red.mp4"))) }];
++    }
++    const effects = effect ?? [{ type: "saturation", params: { value: 1 }, enabled: true,
++      keyframes: { value: [{ time: 0, value: 1, ease: "linear" as const }, { time: 1, value: 0, ease: "linear" as const }] } }];
++    const clip = makeMediaClip("r", 0, 2, 1, {
++      effects,
++      ...(top === "zooming" && { keyframes: [{ time: 0, transform: { scale: 1 }, ease: "linear" as const }, { time: 2, transform: { scale: 1.2 }, ease: "linear" as const }] }),
++      ...(top === "held" && { freezeFrame: true }),
++    });
++    const timeline: Timeline = {
++      version: "v1", parent: null, projectId: project.id, name: "Main", background: "#000000", markers: [],
++      tracks: [{ id: "v1", kind: "video", name: "V", muted: false, hidden: false, clips: [clip] }],
++    };
++    return { project, timeline };
++  };
++  /** How much redder than green the middle of a frame is: 255 for full red, 0 for grey. */
++  const colour = (rgb: Buffer, frame: number) => {
++    const [r, g] = sampleRgb(rgb, 160, 160, frame, 80, 80);
++    return r - g;
++  };
++
++  for (const top of ["photo", "video", "zooming", "held"] as const) {
++    it(`move a ${top}'s saturation from its own start, wherever the section begins`, async () => {
++      const { project, timeline } = await greying(top);
++      const whole = await renderRgb(project, timeline, 1, 2.1);
++      expect(colour(whole.rgb, 0)).toBeGreaterThan(180);
++      expect(colour(whole.rgb, 5)).toBeGreaterThan(50);
++      expect(colour(whole.rgb, 5)).toBeLessThan(160);
++      expect(colour(whole.rgb, 10)).toBeLessThan(12);
++      // A section that starts halfway through the change picks it up there.
++      const later = await renderRgb(project, timeline, 1.5, 2.1);
++      expect(Math.abs(colour(later.rgb, 0) - colour(whole.rgb, 5))).toBeLessThan(10);
++      expect(colour(later.rgb, 5)).toBeLessThan(12);
++    });
++  }
++
++  it("move a vignette and the settings of a colour adjustment", async () => {
++    const { project, timeline } = await greying("video", [
++      { type: "vignette", params: {}, enabled: true, keyframes: { amount: [{ time: 0, value: 0.01, ease: "linear" }, { time: 1, value: 1, ease: "linear" }] } },
++      { type: "color", params: { saturation: 1 }, enabled: true, keyframes: { brightness: [{ time: 0, value: 0, ease: "hold" }, { time: 1, value: -1, ease: "linear" }] } },
++    ]);
++    const { rgb } = await renderRgb(project, timeline, 1, 2.1);
++    const corner = (frame: number) => sampleRgb(rgb, 160, 160, frame, 4, 4)[0];
++    const middle = (frame: number) => sampleRgb(rgb, 160, 160, frame, 80, 80)[0];
++    // The corner darkens as the vignette grows, while the brightness holds until its key at 1 s darkens the picture.
++    expect(corner(0)).toBeGreaterThan(200);
++    expect(corner(9)).toBeLessThan(corner(0) - 40);
++    expect(middle(9)).toBeGreaterThan(240);
++    expect(middle(10)).toBeLessThan(middle(9) - 50);
++  });
++
++  it("give a different section key when they change", () => {
++    const project = createProject("EffectKeysKey", { width: 160, height: 160, fps: 10, aspect: "custom" });
++    project.media = [{ id: "r", kind: "image", name: "red.png", path: "red.png", width: 160, height: 160, hasAudio: false, hasAlpha: false }];
++    const timeline = (value: number): Timeline => ({
++      version: "v1", parent: null, projectId: project.id, name: "Main", background: "#000000", markers: [],
++      tracks: [{ id: "v0", kind: "video", name: "V", muted: false, hidden: false, clips: [makeMediaClip("r", 0, 2, 0, {
++        effects: [{ type: "brightness", params: {}, enabled: true, keyframes: { value: [{ time: 1, value, ease: "linear" }] } }],
++      })] }],
++    });
++    const key = (value: number) => segmentKey(project, timeline(value), { start: 0, end: 2 }, { quality: "preview", height: 180 });
++    expect(key(0.5)).not.toBe(key(0.2));
++  });
++});
+diff --git a/packages/render/src/nativePlan.test.ts b/packages/render/src/nativePlan.test.ts
+index 3f66da4bf..b6ace8b2e 100644
+--- a/packages/render/src/nativePlan.test.ts
++++ b/packages/render/src/nativePlan.test.ts
+@@ -993,6 +993,17 @@ describe("native picture composition", () => {
+     expect(reasons).toEqual(Array(4).fill("HDR or log"));
+   });
+ 
++  it("leaves a clip whose effect settings move to the graph, which works them out for every frame as the export does", async () => {
++    on("darwin");
++    const saturation = (keyframes?: Record<string, Array<{ time: number; value: number; ease: "linear" }>>) =>
++      makeMediaClip("camera", 0, 1, 0, { effects: [{ type: "saturation", params: { value: 0.5 }, enabled: true, ...(keyframes && { keyframes }) }] });
++    const reasons: string[] = [];
++    expect(await fixture(saturation()).plan({ onFallback: reason => reasons.push(reason) })).toBeDefined();
++    const moving = saturation({ value: [{ time: 0, value: 1, ease: "linear" }, { time: 1, value: 0, ease: "linear" }] });
++    expect(await fixture(moving).plan({ onFallback: reason => reasons.push(reason) })).toBeUndefined();
++    expect(reasons).toEqual(["effect keyframes"]);
++  });
++
+   describe("a recording whose pictures come at no even rate", () => {
+     /** A phone's clock: ticks early or late, and pictures that never came. The screen's: nothing new for most of a second. A camera's, in whole milliseconds. */
+     const clocks = { phone: "settb=1/600,setpts='floor((N+floor((N+11)/16))*20.4)+mod(N*7,3)'", screen: "settb=1/600,setpts='N*20+400*floor(N/9)'",
+diff --git a/packages/render/src/nativePlan.ts b/packages/render/src/nativePlan.ts
+index 07a9c07a3..32b9424f6 100644
+--- a/packages/render/src/nativePlan.ts
++++ b/packages/render/src/nativePlan.ts
+@@ -1,5 +1,5 @@
+ /** One picture plan shared by the Metal and Direct3D renderers. No audio, file encoding or cache policy here. */
+-import { mediaSourceWindow, opacityAt, parseColor, seeThrough, pictureOrder, planTransitions, snapToFrame, type BlendMode, type ClipMask, type ColorClip, type Effect, type MediaAsset, type MediaClip, type Project,
++import { hasEffectKeys, mediaSourceWindow, opacityAt, parseColor, seeThrough, pictureOrder, planTransitions, snapToFrame, type BlendMode, type ClipMask, type ColorClip, type Effect, type MediaAsset, type MediaClip, type Project,
+   type TimeRange, type Timeline, type TransformKeyframe, type TransitionMotion } from "@scarlet/timeline";
+ import { resolveMediaFileAsync } from "./assetPath.js";
+ import { hasVisibleCaptions } from "./captionCues.js";
+@@ -403,7 +403,7 @@ export function gradedCameraCut(project: Project, timeline: Timeline, range: { s
+     for (const clip of track.clips) {
+       if (clip.enabled === false || !clipPlacement(clip, range, .5 / project.settings.sampleRate)) continue;
+       if (clip.kind !== "media" || plan.motions.get(clip.id)?.length || clip.transform || clip.keyframes?.length ||
+-          clip.mask || seeThrough(clip) || clip.videoFadeIn || clip.videoFadeOut || clip.reverse || clip.speedKeyframes?.length ||
++          clip.mask || seeThrough(clip) || hasEffectKeys(clip.effects) || clip.videoFadeIn || clip.videoFadeOut || clip.reverse || clip.speedKeyframes?.length ||
+           (clip.blendMode && clip.blendMode !== "normal")) return false;
+       const asset = assets.get(clip.mediaId);
+       const effects = [...clip.effects, ...track.effects ?? []].filter(changesPicture);
+@@ -542,6 +542,8 @@ export async function nativePlan(project: Project, timeline: Timeline, opts: Nat
+       const blend = nativeBlend(clip);
+       if (clip.blendMode && clip.blendMode !== "normal" && (!blend || opts.outputHdr)) return fallback("blend mode");
+       const all = [...clip.effects, ...track.effects ?? []], blurs = all.filter(effect => isBlur(effect.type) && changesPicture(effect));
++      // A colour table holds one look; moving settings are worked out for each frame by the graph.
++      if (hasEffectKeys(clip.effects)) return fallback("effect keyframes");
+       if (blurs.length && (opts.outputHdr || !nativeLooks())) return fallback("blur effect");
+       const effects = all.filter(effect => !isBlur(effect.type) && effect.type !== "flip"), effect = effects.find(changesPicture);
+       // An area that is blurred once the picture is mirrored is measured from its other side.
+diff --git a/packages/timeline/src/adjustEdit.ts b/packages/timeline/src/adjustEdit.ts
+index 46fddcaaa..8587ffaa5 100644
+--- a/packages/timeline/src/adjustEdit.ts
++++ b/packages/timeline/src/adjustEdit.ts
+@@ -4,6 +4,7 @@ import { applyOps, type TimelineOp } from "./ops.js";
+ import type { TimeRange } from "./schemaBase.js";
+ import { splitJoinOps } from "./splitJoin.js";
+ import { clipDuration, clipEnd, sourceAt, sourceToTimeline, timelineDuration } from "./time.js";
++import { effectsFromStart } from "./keyedValues.js";
+ import type { Clip, MediaClip, Timeline, Track, TransformKeyframe } from "./timelineSchema.js";
+ 
+ /** Everything about a media clip except its placement, source slice, and edge fades (matches `putBack.ts`). */
+@@ -632,6 +633,7 @@ export function adjustEdit(head: Timeline, range: TimeRange, nextRange: TimeRang
+         ...(clip.opacityKeyframes?.length && Math.abs(clipDeltaStart) > EPS && {
+           opacityKeyframes: clip.opacityKeyframes.map(k => ({ ...k, time: k.time - clipDeltaStart })),
+         }),
++        ...(clip.effects.some(e => e.keyframes) && Math.abs(clipDeltaStart) > EPS && { effects: effectsFromStart(clip.effects, clipDeltaStart) }),
+         ...(clip.speedKeyframes?.length && Math.abs(clipDeltaStart) > EPS && {
+           speedKeyframes: clip.speedKeyframes.map(k => ({ ...k, time: k.time - clipDeltaStart })),
+         }),
+@@ -699,6 +701,7 @@ export function adjustEdit(head: Timeline, range: TimeRange, nextRange: TimeRang
+             ...(next.keyframes?.length && { keyframes: next.keyframes.map(k => ({ ...k, time: k.time + shiftNext })) }),
+             ...(next.volumeKeyframes?.length && { volumeKeyframes: next.volumeKeyframes.map(k => ({ ...k, time: k.time + shiftNext })) }),
+             ...(next.opacityKeyframes?.length && { opacityKeyframes: next.opacityKeyframes.map(k => ({ ...k, time: k.time + shiftNext })) }),
++            ...(next.effects.some(e => e.keyframes) && { effects: effectsFromStart(next.effects, -shiftNext) }),
+           },
+         },
+       );
+@@ -768,6 +771,7 @@ export function adjustEdit(head: Timeline, range: TimeRange, nextRange: TimeRang
+           ...(next.keyframes?.length && Math.abs(nextDelta) > EPS && { keyframes: next.keyframes.map(k => ({ ...k, time: k.time - nextDelta })) }),
+           ...(next.volumeKeyframes?.length && Math.abs(nextDelta) > EPS && { volumeKeyframes: next.volumeKeyframes.map(k => ({ ...k, time: k.time - nextDelta })) }),
+           ...(next.opacityKeyframes?.length && Math.abs(nextDelta) > EPS && { opacityKeyframes: next.opacityKeyframes.map(k => ({ ...k, time: k.time - nextDelta })) }),
++          ...(next.effects.some(e => e.keyframes) && Math.abs(nextDelta) > EPS && { effects: effectsFromStart(next.effects, nextDelta) }),
+         },
+       },
+     );
+diff --git a/packages/timeline/src/changedSpots.ts b/packages/timeline/src/changedSpots.ts
+index eaae17eee..c4d2ba738 100644
+--- a/packages/timeline/src/changedSpots.ts
++++ b/packages/timeline/src/changedSpots.ts
+@@ -90,6 +90,9 @@ function indexedLayers(timeline: Timeline) {
+           ...(rest.volumeKeyframes?.length && { volumeKeyframes: onSource(rest.volumeKeyframes) }),
+           ...(rest.speedKeyframes?.length && { speedKeyframes: onSource(rest.speedKeyframes) }),
+           ...(rest.opacityKeyframes?.length && { opacityKeyframes: onSource(rest.opacityKeyframes) }),
++          ...(rest.effects.some(e => e.keyframes) && { effects: rest.effects.map(e => !e.keyframes ? e : {
++            ...e, keyframes: Object.fromEntries(Object.entries(e.keyframes).map(([param, keys]) => [param, onSource(keys)])),
++          }) }),
+           ...(trackEffects && { trackEffects }),
+         });
+       } else if (c.kind === "caption") {
+diff --git a/packages/timeline/src/effectKeyframes.test.ts b/packages/timeline/src/effectKeyframes.test.ts
+new file mode 100644
+index 000000000..d0a0fba86
+--- /dev/null
++++ b/packages/timeline/src/effectKeyframes.test.ts
+@@ -0,0 +1,68 @@
++import { describe, expect, it } from "vitest";
++import {
++  Clip, KEYABLE_EFFECT_PARAMS, Timeline as TimelineSchema, Track, applyOp, changedSpots, effectValueAt, emptyTimeline, findClip,
++  makeMediaClip, type MediaClip, type Timeline,
++} from "./index.js";
++
++/** A picture (cam 0–10 at 0) that brightens over its first 2 s and loses its colour from 4 s to 6 s. */
++function keyed(): Timeline {
++  const tl = emptyTimeline("project");
++  tl.tracks[0]!.clips = [makeMediaClip("cam", 0, 10, 0, {
++    id: "a",
++    effects: [
++      { type: "brightness", params: { value: 0 }, enabled: true, keyframes: { value: [{ time: 0, value: 0, ease: "linear" }, { time: 2, value: 0.4, ease: "linear" }] } },
++      { type: "color", params: {}, enabled: true, keyframes: { saturation: [{ time: 4, value: 1, ease: "linear" }, { time: 6, value: 0, ease: "linear" }] } },
++    ],
++  })];
++  return tl;
++}
++const keys = (tl: Timeline, id: string, effect = 0) => {
++  const fx = (findClip(tl, id) as MediaClip).effects[effect]!;
++  return Object.fromEntries(Object.entries(fx.keyframes ?? {}).map(([param, list]) => [param, list.map(k => [k.time, k.value])]));
++};
++
++describe("effect keyframes", () => {
++  it("are kept on a clip's effect, and give the setting at each moment", () => {
++    const tl = keyed();
++    expect(keys(tl, "a")).toEqual({ value: [[0, 0], [2, 0.4]] });
++    const [brightness, color] = (findClip(tl, "a") as MediaClip).effects;
++    expect([effectValueAt(brightness!, "value", -1), effectValueAt(brightness!, "value", 1), effectValueAt(brightness!, "value", 9)])
++      .toEqual([0, 0.2, 0.4]);
++    expect(effectValueAt(color!, "saturation", 5)).toBe(0.5);
++    expect(effectValueAt(color!, "contrast", 5)).toBeUndefined();
++  });
++
++  it("are refused on a setting FFmpeg can't change while it plays, and on a track's or the mix's effects", () => {
++    const blur = Clip.safeParse(makeMediaClip("cam", 0, 10, 0, {
++      effects: [{ type: "blur", params: { sigma: 4 }, enabled: true, keyframes: { sigma: [{ time: 0, value: 1, ease: "linear" }] } }],
++    }));
++    expect(blur.success).toBe(false);
++    expect(JSON.stringify(blur.error?.issues)).toContain("blur");
++    const wrongName = Clip.safeParse(makeMediaClip("cam", 0, 10, 0, {
++      effects: [{ type: "brightness", params: {}, enabled: true, keyframes: { amount: [{ time: 0, value: 1, ease: "linear" }] } }],
++    }));
++    expect(wrongName.success).toBe(false);
++    expect(JSON.stringify(wrongName.error?.issues)).toContain("value");
++    const effect = { type: "brightness", params: {}, enabled: true, keyframes: { value: [{ time: 0, value: 0.1, ease: "linear" as const }] } };
++    expect(Track.safeParse({ id: "v1", kind: "video", name: "V", effects: [effect] }).success).toBe(false);
++    expect(TimelineSchema.safeParse({ ...emptyTimeline("p"), audioEffects: [effect] }).success).toBe(false);
++    expect(Object.keys(KEYABLE_EFFECT_PARAMS)).toContain("vignette");
++  });
++
++  it("stay on the moment they were on when a clip is split or its start is trimmed", () => {
++    const split = applyOp(keyed(), { op: "splitClip", clipId: "a", at: 1, newClipId: "a2" });
++    expect(keys(split, "a2")).toEqual({ value: [[-1, 0], [1, 0.4]] });
++    expect(keys(split, "a2", 1)).toEqual({ saturation: [[3, 1], [5, 0]] });
++    const trimmed = applyOp(keyed(), { op: "rippleTrim", clipId: "a", edge: "head", delta: 1 });
++    expect(keys(trimmed, "a")).toEqual({ value: [[-1, 0], [1, 0.4]] });
++  });
++
++  it("a split leaves no changed stretch, and a changed key is one", () => {
++    const split = applyOp(keyed(), { op: "splitClip", clipId: "a", at: 3, newClipId: "a2" });
++    expect(changedSpots(keyed(), split)).toEqual([]);
++    const moved = applyOp(keyed(), { op: "updateClip", clipId: "a", patch: { effects: [
++      { type: "brightness", params: { value: 0 }, enabled: true, keyframes: { value: [{ time: 0, value: 0, ease: "linear" }, { time: 3, value: 0.4, ease: "linear" }] } },
++    ] } });
++    expect(changedSpots(keyed(), moved).map(s => [s.after.start, s.after.end])).toEqual([[0, 10]]);
++  });
++});
+diff --git a/packages/timeline/src/fcpxml.ts b/packages/timeline/src/fcpxml.ts
+index 2ac323add..21e971b4a 100644
+--- a/packages/timeline/src/fcpxml.ts
++++ b/packages/timeline/src/fcpxml.ts
+@@ -15,6 +15,7 @@ import type { Project } from "./projectSchema.js";
+ import { clipEnd } from "./time.js";
+ import { transitionKindLabel } from "./transitions.js";
+ import { levelLines } from "./volume.js";
++import { opacityLines } from "./keyedValues.js";
+ 
+ // ---------------------------------------------------------------------------
+ // Rational seconds
+@@ -352,9 +353,15 @@ export function toFcpxml(project: Project, timeline: Timeline, sources: Map<stri
+     }
+     const opacity = clip.opacity ?? 1;
+     const fadeIn = clip.kind === "media" ? clip.videoFadeIn : 0, fadeOut = clip.kind === "media" ? clip.videoFadeOut : 0;
+-    if (opacity < 1 || fadeIn > 0 || fadeOut > 0) {
+-      const blend = el("adjust-blend", { amount: num(opacity) });
+-      if (fadeIn > 0 || fadeOut > 0) {
++    // Keyframes move the amount in straight lines, with the fades on them, as Final Cut draws it between keys.
++    const lines = opacityLines(clip, seconds(duration), rate.den / rate.num);
++    if (opacity < 1 || fadeIn > 0 || fadeOut > 0 || lines.length) {
++      const blend = el("adjust-blend", { amount: num(lines[0]?.opacity ?? opacity) });
++      if (lines.length) {
++        // Two points that land on one frame are one key: the later, as Scarlet plays it from that frame.
++        const keys = new Map(lines.map(point => [fmt(add(localStart, secondsQ(point.time, rate))), point.opacity]));
++        blend.add(el("param", { name: "amount" }, [el("keyframeAnimation", {}, [...keys].map(([time, value]) => el("keyframe", { time, value: num(value) })))]));
++      } else if (fadeIn > 0 || fadeOut > 0) {
+         const end = add(localStart, duration);
+         const keys: Node[] = [];
+         if (fadeIn > 0) {
+diff --git a/packages/timeline/src/handoff.test.ts b/packages/timeline/src/handoff.test.ts
+index 83f61e8cc..466e10469 100644
+--- a/packages/timeline/src/handoff.test.ts
++++ b/packages/timeline/src/handoff.test.ts
+@@ -872,3 +872,38 @@ describe("reverse and speed ramps", () => {
+       .toEqual(["Speed ramp on “cam.mov” in the OTIO file (it plays at one average speed there)"]);
+   });
+ });
++
++describe("opacity keyframes in the timeline files", () => {
++  /** A camera clip on top, half see-through, fading in over its first 2 s with keyframes and dipping to 0 at 3 s with a hold. */
++  function keyed() {
++    const project = createProject("Interview", { fps: 30 });
++    project.media.push({ id: "cam", kind: "video", name: "cam.mov", path: "cam.mov", duration: 600, fps: 30, hasAudio: true });
++    const tl: Timeline = emptyTimeline(project.id);
++    tl.tracks[0]!.clips = [makeMediaClip("cam", 10, 14, 0, { volume: 0, opacity: 0.5, opacityKeyframes: [
++      { time: 0, opacity: 0, ease: "linear" }, { time: 2, opacity: 1, ease: "hold" }, { time: 3, opacity: 0, ease: "linear" },
++    ] })];
++    return { project, tl, sources: new Map([["cam", source({ rate: { num: 30, den: 1 } })]]) };
++  }
++
++  it("move the Final Cut clip's blend amount as Scarlet plays it", () => {
++    const { project, tl, sources } = keyed();
++    const xml = toFcpxml(project, tl, sources);
++    const blend = /<adjust-blend amount="([\d.]+)">([\s\S]*?)<\/adjust-blend>/.exec(xml)!;
++    expect(blend[1]).toBe("0");
++    const start = time(/<asset-clip [^>]*start="([^"]+)"/.exec(xml)![1]!);
++    const keys = [...blend[2]!.matchAll(/<keyframe time="([^"]+)" value="([\d.]+)"/g)].map(m => [Math.round((time(m[1]!) - start) * 30), Number(m[2])]);
++    expect(keys).toEqual([[0, 0], [60, 0.5], [89, 0.5], [90, 0], [120, 0]]);
++  });
++
++  it("move the Premiere clip's opacity, and the OTIO file keeps them in Scarlet's own notes", () => {
++    const { project, tl, sources } = keyed();
++    const xml = toPremiereXml(project, tl, sources);
++    const opacity = xml.split("<parameterid>opacity</parameterid>")[1]!.split("</parameter>")[0]!;
++    expect([...opacity.matchAll(/<when>(\d+)<\/when><value>([\d.]+)<\/value>/g)].map(m => [Number(m[1]), Number(m[2])]))
++      .toEqual([[300, 0], [360, 50], [389, 50], [390, 0], [420, 0]]);
++    const otio = toOtio(project, tl, { sources }) as { tracks: { children: Array<{ children: Array<{ metadata: { scarlet: Record<string, unknown> } }> }> } };
++    expect(otio.tracks.children[0]!.children[0]!.metadata.scarlet.opacityKeyframes).toEqual(tl.tracks[0]!.clips[0]!.kind === "media" && tl.tracks[0]!.clips[0]!.opacityKeyframes);
++    expect(handoffLosses(project, tl, sources).map(l => l.what))
++      .toContain("Opacity keyframes on “cam.mov” in the OTIO file (other apps play it at one opacity; Scarlet reads them back)");
++  });
++});
+diff --git a/packages/timeline/src/handoff.ts b/packages/timeline/src/handoff.ts
+index c13dbbfdc..2400a2c2c 100644
+--- a/packages/timeline/src/handoff.ts
++++ b/packages/timeline/src/handoff.ts
+@@ -361,7 +361,11 @@ export function handoffLosses(project: Project, timeline: Timeline, sources?: Ma
+       if (t.type !== "dissolve") premiere = true;
+     }
+     for (const effect of clip.effects.filter(e => e.enabled !== false)) {
+-      losses.push({ at: clip.timelineIn, what: `${EFFECT_NAMES[effect.type] ?? effect.type} on “${name}”` });
++      const moving = Object.keys(effect.keyframes ?? {}).length ? " and its keyframes" : "";
++      losses.push({ at: clip.timelineIn, what: `${EFFECT_NAMES[effect.type] ?? effect.type}${moving} on “${name}”` });
++    }
++    if (clip.opacityKeyframes?.length) {
++      losses.push({ at: clip.timelineIn, what: `Opacity keyframes on “${name}” in the OTIO file (other apps play it at one opacity; Scarlet reads them back)` });
+     }
+     if (clip.transform && (clip.transform.cropLeft || clip.transform.cropRight || clip.transform.cropTop || clip.transform.cropBottom)) {
+       losses.push({ at: clip.timelineIn, what: `Crop on “${name}” in Premiere` });
+@@ -395,6 +399,7 @@ export function handoffLosses(project: Project, timeline: Timeline, sources?: Ma
+       if (clip.blendMode && clip.blendMode !== "normal") losses.push({ at: clip.timelineIn, what: `${clip.blendMode} blend mode on a color card` });
+       if (clip.transform?.borderWidth) losses.push({ at: clip.timelineIn, what: "Layer border on a color card" });
+       if (clip.transform?.shadow) losses.push({ at: clip.timelineIn, what: "Drop shadow on a color card" });
++      if (clip.opacityKeyframes?.length) losses.push({ at: clip.timelineIn, what: "Opacity keyframes on a color card in the OTIO file (other apps play it at one opacity; Scarlet reads them back)" });
+     }
+   }
+   if (directions) losses.push({ what: "Which way a push, slide or wipe moves: set it on the join" });
+diff --git a/packages/timeline/src/index.ts b/packages/timeline/src/index.ts
+index a3ed517c8..a63216bcd 100644
+--- a/packages/timeline/src/index.ts
++++ b/packages/timeline/src/index.ts
+@@ -17,7 +17,7 @@ export * from "./ops.js";
+ export { playsInto, slideNeighbours, withHeadAt, withTailAt } from "./trimOps.js";
+ export { asHeard, trackHeard } from "./trackMix.js";
+ export { linkedPartners } from "./links.js";
+-export { opacityAt, seeThrough } from "./keyedValues.js";
++export { effectValueAt, effectsFromStart, hasEffectKeys, opacityAt, opacityLines, seeThrough } from "./keyedValues.js";
+ export * from "./transitions.js";
+ export * from "./diff.js";
+ export * from "./rebase.js";
+diff --git a/packages/timeline/src/keyedValues.ts b/packages/timeline/src/keyedValues.ts
+index b63bef967..dcbc39a66 100644
+--- a/packages/timeline/src/keyedValues.ts
++++ b/packages/timeline/src/keyedValues.ts
+@@ -1,6 +1,7 @@
+-import type { ColorClip, MediaClip } from "./timelineSchema.js";
+-import { eased } from "./easing.js";
++import type { ColorClip, Effect, MediaClip } from "./timelineSchema.js";
++import { eased, type KeyframeEase } from "./easing.js";
+ import { firstIndexBy } from "./intervals.js";
++import { lineTimes } from "./volume.js";
+ 
+ /**
+  * A clip's opacity `time` seconds from its start: its `opacity`, times its keyframes' there. Before the first keyframe
+@@ -9,14 +10,52 @@ import { firstIndexBy } from "./intervals.js";
+ export function opacityAt(clip: Pick<MediaClip | ColorClip, "opacity" | "opacityKeyframes">, time: number): number {
+   const keys = clip.opacityKeyframes;
+   if (!keys?.length) return clip.opacity;
++  return clip.opacity * keyedAt(keys.map(key => ({ ...key, value: key.opacity })), time);
++}
++
++/** The value keys give at `time`: the first's before them, the last's after, and between two as the earlier's ease says. */
++function keyedAt(keys: readonly { time: number; value: number; ease: KeyframeEase }[], time: number): number {
+   const sorted = [...keys].sort((a, b) => a.time - b.time);
+-  if (time <= sorted[0]!.time) return clip.opacity * sorted[0]!.opacity;
++  if (time <= sorted[0]!.time) return sorted[0]!.value;
+   const i = firstIndexBy(sorted, key => key.time > time);
+-  if (i === sorted.length) return clip.opacity * sorted.at(-1)!.opacity;
++  if (i === sorted.length) return sorted.at(-1)!.value;
+   const a = sorted[i - 1]!, b = sorted[i]!;
+-  return clip.opacity * (a.opacity + (b.opacity - a.opacity) * eased(a.ease, (time - a.time) / (b.time - a.time)));
++  return a.value + (b.value - a.value) * eased(a.ease, (time - a.time) / (b.time - a.time));
++}
++
++/** An effect setting's value `time` seconds from its clip's start, when keyframes move it; undefined when none do. */
++export function effectValueAt(effect: Pick<Effect, "keyframes">, param: string, time: number): number | undefined {
++  const keys = effect.keyframes?.[param];
++  return keys?.length ? keyedAt(keys, time) : undefined;
++}
++
++/** Whether keyframes move any setting of an enabled effect. */
++export const hasEffectKeys = (effects: readonly Effect[] | undefined) =>
++  !!effects?.some(effect => effect.enabled !== false && Object.values(effect.keyframes ?? {}).some(keys => keys.length));
++
++/** Effects whose keyframes are timed from a start that moved `moved` seconds later (earlier when negative). */
++export function effectsFromStart(effects: readonly Effect[], moved: number): Effect[] {
++  return effects.map(effect => !effect.keyframes ? effect : {
++    ...effect,
++    keyframes: Object.fromEntries(Object.entries(effect.keyframes).map(([param, keys]) => [param, keys.map(key => ({ ...key, time: key.time - moved }))])),
++  });
+ }
+ 
+ /** A clip that is less than fully opaque somewhere, by its opacity or its keyframes. */
+ export const seeThrough = (clip: Pick<MediaClip | ColorClip, "opacity" | "opacityKeyframes">) =>
+   clip.opacity < 1 || !!clip.opacityKeyframes?.some(key => key.opacity < 1);
++
++/**
++ * A picture's opacity from its start to `length` seconds as straight lines between points, for an app that draws a
++ * moving opacity only that way (`lineTimes`): its opacity, its keyframes and its fades, each point what Scarlet shows
++ * there. Empty when no keyframes move it, where the app's own fades say it all.
++ */
++export function opacityLines(clip: Pick<MediaClip | ColorClip, "opacity" | "opacityKeyframes"> & Partial<Pick<MediaClip, "videoFadeIn" | "videoFadeOut">>,
++  length: number, gap: number): { time: number; opacity: number }[] {
++  const keys = [...clip.opacityKeyframes ?? []].sort((a, b) => a.time - b.time);
++  if (!keys.length || length <= 0) return [];
++  const fadeIn = Math.min(length, clip.videoFadeIn ?? 0), fadeOut = Math.min(length, clip.videoFadeOut ?? 0);
++  const times = new Set([...lineTimes(keys, 0, length, gap), ...fadeIn ? [fadeIn] : [], ...fadeOut ? [length - fadeOut] : []]);
++  const faded = (t: number) => (fadeIn ? Math.min(1, t / fadeIn) : 1) * (fadeOut ? Math.min(1, (length - t) / fadeOut) : 1);
++  return [...times].sort((a, b) => a - b).map(time => ({ time, opacity: opacityAt(clip, time) * faded(time) }));
++}
+diff --git a/packages/timeline/src/ops.ts b/packages/timeline/src/ops.ts
+index cc3f8f5e9..d32fa732c 100644
+--- a/packages/timeline/src/ops.ts
++++ b/packages/timeline/src/ops.ts
+@@ -4,11 +4,12 @@
+  */
+ import { z } from "zod/v3";
+ import { Seconds, Id, RenderColor } from "./schemaBase.js";
+-import { duplicateClipId, WritableTimeline, Clip, Effect, Marker, Track, Timeline, CaptionStyle } from "./timelineSchema.js";
++import { duplicateClipId, WritableTimeline, Clip, SharedEffect, Marker, Track, Timeline, CaptionStyle } from "./timelineSchema.js";
+ import type { CaptionClip, CaptionWord, ColorClip, MediaClip } from "./timelineSchema.js";
+ import { captionTextFor, isBlankCaption } from "./captions.js";
+ import { newId, sameJson } from "./ids.js";
+ import { firstIndexBy } from "./intervals.js";
++import { effectsFromStart } from "./keyedValues.js";
+ import { clipEnd, descendingCuts, findClipLocation, pictureOrder, sourceAt } from "./time.js";
+ import { applyEditOp } from "./trimOps.js";
+ import { brokenLock, lockedTracks } from "./trackMix.js";
+@@ -119,7 +120,7 @@ export const SetTimelineOp = z.object({
+     name: z.string().optional(),
+     background: RenderColor.optional(),
+     captionStyle: CaptionStyle.partial().optional(),
+-    audioEffects: z.array(Effect).optional(),
++    audioEffects: z.array(SharedEffect).optional(),
+   }),
+ });
+ 
+@@ -754,7 +755,7 @@ export function trimHead<T extends Clip>(clip: T, at: number): T {
+ 
+ /**
+  * A clip's keyframes, timed from its start, as they are once its start moves `moved` seconds later (earlier when
+- * negative), so each stays on the moment of the clip it was on: transform, level, speed and opacity keyframes.
++ * negative), so each stays on the moment of the clip it was on: transform, level, speed, opacity and effect keyframes.
+  */
+ export function keysFromStart(clip: MediaClip | ColorClip, moved: number): Partial<MediaClip> & Partial<ColorClip> {
+   const shift = <K extends { time: number }>(keys: K[]) => keys.map(key => ({ ...key, time: key.time - moved }));
+@@ -764,6 +765,7 @@ export function keysFromStart(clip: MediaClip | ColorClip, moved: number): Parti
+       ...(clip.keyframes?.length && { keyframes: shift(clip.keyframes) }),
+       ...(clip.volumeKeyframes?.length && { volumeKeyframes: shift(clip.volumeKeyframes) }),
+       ...(clip.speedKeyframes?.length && { speedKeyframes: shift(clip.speedKeyframes) }),
++      ...(clip.effects.some(effect => effect.keyframes) && { effects: effectsFromStart(clip.effects, moved) }),
+     }),
+   };
+ }
+diff --git a/packages/timeline/src/otio.ts b/packages/timeline/src/otio.ts
+index 632a59b5f..beb062d77 100644
+--- a/packages/timeline/src/otio.ts
++++ b/packages/timeline/src/otio.ts
+@@ -305,6 +305,8 @@ function otioClip(clip: Clip, frames: number, rate: number, media: Map<string, M
+         transform: transform ?? null,
+         ...(clip.kind !== "caption" && clip.mask ? { mask: clip.mask } : {}),
+         opacity: clip.kind !== "caption" ? clip.opacity : 1,
++        // OTIO has no animated opacity: the keys are Scarlet's own, for its import.
++        ...(clip.kind !== "caption" && clip.opacityKeyframes?.length ? { opacityKeyframes: clip.opacityKeyframes } : {}),
+         volume: clip.kind === "media" ? clip.volume : null,
+         ...(clip.kind === "media" && clip.volumeKeyframes?.length ? { volumeKeyframes: clip.volumeKeyframes } : {}),
+         audioFadeIn: clip.kind === "media" ? clip.audioFadeIn : 0,
+diff --git a/packages/timeline/src/otioImport.test.ts b/packages/timeline/src/otioImport.test.ts
+index 017760bfd..05428b55d 100644
+--- a/packages/timeline/src/otioImport.test.ts
++++ b/packages/timeline/src/otioImport.test.ts
+@@ -313,6 +313,26 @@ describe("fromOtio", () => {
+     expect(back.markers[0]!.time).toBeCloseTo(7, 5);
+   });
+ 
++  it("keeps opacity and effect keyframes on their moments when another app trims a clip's head", () => {
++    const { project, tl } = setup();
++    const keyed = applyOps(tl, [{ op: "updateClip", clipId: "point", patch: {
++      opacityKeyframes: [{ time: 2, opacity: 0, ease: "linear" }, { time: 4, opacity: 1, ease: "linear" }],
++      effects: [{ type: "brightness", params: {}, enabled: true, keyframes: { value: [{ time: 3, value: 0.2, ease: "linear" }] } }],
++    } }]);
++    const otio = stripScarlet(toOtio(project, keyed, { mediaRoot: "C:/scarlet/media" }) as Json);
++    // In Resolve: take 1 s (30 frames) off the start of "Point one", leaving it where it was on the timeline.
++    const point = otio.tracks.children[0].children[1];
++    point.source_range.start_time.value += 30;
++    point.source_range.duration.value -= 30;
++    otio.tracks.children[0].children.splice(1, 0, { OTIO_SCHEMA: "Gap.1", source_range: { OTIO_SCHEMA: "TimeRange.1",
++      start_time: { OTIO_SCHEMA: "RationalTime.1", value: 0, rate: 30 }, duration: { OTIO_SCHEMA: "RationalTime.1", value: 30, rate: 30 } } });
++    const back = fromOtio(otio, project, keyed);
++    const clip = back.tracks.find((t) => t.id === "v1")!.clips.find(c => c.id === "point") as MediaClip;
++    expect(clip.sourceIn).toBeCloseTo(11, 5);
++    expect(clip.opacityKeyframes?.map(k => k.time)).toEqual([1, 3]);
++    expect(clip.effects[0]!.keyframes?.value?.map(k => k.time)).toEqual([2]);
++  });
++
+   it("drops Resolve's linked audio twins of video clips", () => {
+     const { project, tl } = setup();
+     const otio = toOtio(project, tl, { mediaRoot: "C:/media" }) as Json;
+diff --git a/packages/timeline/src/otioImport.ts b/packages/timeline/src/otioImport.ts
+index 409fda5c0..5c03c3725 100644
+--- a/packages/timeline/src/otioImport.ts
++++ b/packages/timeline/src/otioImport.ts
+@@ -403,6 +403,7 @@ function importOtioTracks(otioTracks: Json[], project: Project, base: Timeline)
+             ...(match.mask ? { mask: match.mask } : {}),
+             keyframes: retimedKeys(match.keyframes, match, sourceIn, speed),
+             volumeKeyframes: retimedKeys(match.volumeKeyframes, match, sourceIn, speed),
++            opacityKeyframes: retimedKeys(match.opacityKeyframes, match, sourceIn, speed),
+             opacity: match.opacity,
+             volume: match.volume,
+             audioTrack: match.audioTrack,
+@@ -412,7 +413,8 @@ function importOtioTracks(otioTracks: Json[], project: Project, base: Timeline)
+             videoFadeOut: match.videoFadeOut,
+             blendMode: match.blendMode,
+             pictureLayer: match.pictureLayer,
+-            effects: match.effects,
++            effects: match.effects.map(effect => !effect.keyframes ? effect : { ...effect, keyframes: Object.fromEntries(
++              Object.entries(effect.keyframes).map(([param, keys]) => [param, retimedKeys(keys, match, sourceIn, speed)!])) }),
+             ...(transitionIn ? { transitionIn } : {}),
+           }
+         : { label: name || undefined, ...(transitionIn ? { transitionIn } : {}) };
+diff --git a/packages/timeline/src/premiereMotion.test.ts b/packages/timeline/src/premiereMotion.test.ts
+index 504e10b41..a8ef76ffd 100644
+--- a/packages/timeline/src/premiereMotion.test.ts
++++ b/packages/timeline/src/premiereMotion.test.ts
+@@ -118,3 +118,18 @@ describe("Premiere opacity", () => {
+     expect([frames[0], frames.at(-1)]).toEqual([300, 420]);
+   });
+ });
++
++describe("Premiere opacity keyframes", () => {
++  it("follow eased keys in straight pieces, times the clip's opacity and its fades", () => {
++    const xml = exportMotion({ opacity: 0.8, videoFadeOut: 1, opacityKeyframes: [{ time: 1, opacity: 0, ease: "easeIn" }, { time: 2, opacity: 1, ease: "linear" }] });
++    const keys = [...parameter(xml, "opacity").matchAll(/<when>(\d+)<\/when><value>([\d.]+)<\/value>/g)].map(m => [Number(m[1]), Number(m[2])]);
++    expect(keys[0]).toEqual([300, 0]);
++    expect(keys.find(([when]) => when === 360)).toEqual([360, 80]);
++    expect(keys.find(([when]) => when === 390)).toEqual([390, 80]);
++    expect(keys.at(-1)).toEqual([420, 0]);
++    // Easing in, the opacity is still low halfway between the keys.
++    const half = keys.find(([when]) => when === 345)!;
++    expect(half[1]).toBeLessThan(30);
++    expect(keys.length).toBeGreaterThan(6);
++  });
++});
+diff --git a/packages/timeline/src/premiereMotion.ts b/packages/timeline/src/premiereMotion.ts
+index 38f16770d..48c943696 100644
+--- a/packages/timeline/src/premiereMotion.ts
++++ b/packages/timeline/src/premiereMotion.ts
+@@ -2,6 +2,7 @@
+ import { eased } from "./easing.js";
+ import type { ExactRate, HandoffSource } from "./handoff.js";
+ import { firstIndexBy } from "./intervals.js";
++import { opacityAt, opacityLines } from "./keyedValues.js";
+ import type { Project } from "./projectSchema.js";
+ import { clipDuration } from "./time.js";
+ import type { ColorClip, MediaClip, Transform, TransformKeyframe } from "./timelineSchema.js";
+@@ -87,10 +88,13 @@ function opacitySamples(clip: MediaClip | ColorClip, fps: number, span: number)
+   const fadeFrames = (seconds: number) => seconds > 0 ? Math.max(1, Math.round(seconds * fps)) : 0;
+   const fadeIn = clip.kind === "media" ? fadeFrames(clip.videoFadeIn) : 0;
+   const fadeOut = clip.kind === "media" ? fadeFrames(clip.videoFadeOut) : 0;
+-  if (alpha === 1 && !fadeIn && !fadeOut) return [];
++  // Keyframes move it in straight lines between frames, as Premiere draws it between keys.
++  const keyed = { opacity: 1, opacityKeyframes: clip.opacityKeyframes };
++  const moves = opacityLines(keyed, span / fps, 1 / fps).map(point => Math.min(span, Math.max(0, Math.round(point.time * fps))));
++  if (alpha === 1 && !fadeIn && !fadeOut && !moves.length) return [];
+   const fade = premiereFade(span, fadeIn, fadeOut);
+-  return [...fade.frames].sort((a, b) => a - b).map(frame => ({
+-    frame, value: numberText(100 * alpha * fade.at(frame), 0, 100),
++  return [...new Set([...fade.frames, ...moves])].sort((a, b) => a - b).map(frame => ({
++    frame, value: numberText(100 * alpha * opacityAt(keyed, frame / fps) * fade.at(frame), 0, 100),
+   }));
+ }
+ 
+diff --git a/packages/timeline/src/timelineSchema.ts b/packages/timeline/src/timelineSchema.ts
+index 734f96842..3955f6703 100644
+--- a/packages/timeline/src/timelineSchema.ts
++++ b/packages/timeline/src/timelineSchema.ts
+@@ -140,11 +140,43 @@ export const OpacityKeyframe = z.object({
+ });
+ export type OpacityKeyframe = z.infer<typeof OpacityKeyframe>;
+ 
++/**
++ * The effect settings that can move over a clip, by effect type: those FFmpeg works out again for every frame (`eq`'s
++ * and `vignette`'s expressions). A blur's, a sharpening's or an exposure's filter takes one number for the whole clip,
++ * so keys on them would be ignored: the schema refuses them.
++ */
++export const KEYABLE_EFFECT_PARAMS: Readonly<Record<string, readonly string[]>> = {
++  brightness: ["value"],
++  contrast: ["value"],
++  saturation: ["value"],
++  color: ["brightness", "contrast", "saturation", "gamma"],
++  vignette: ["amount"],
++};
++
++/** An effect setting's value at `time` (seconds from the clip's start), as an opacity keyframe's: it holds the first's and the last's. */
++export const EffectKeyframe = z.object({
++  time: z.number().finite(),
++  value: z.number().finite(),
++  ease: TransformKeyframe.shape.ease,
++});
++export type EffectKeyframe = z.infer<typeof EffectKeyframe>;
++
+ export const Effect = z.object({
+   type: z.string(), // e.g. "blur", "lut", "eq", "compressor", "denoise"
+   params: z.record(z.unknown()).default({}),
+   enabled: z.boolean().default(true),
++  /** Settings moving over a clip, by setting name (`KEYABLE_EFFECT_PARAMS`); each replaces that setting's value. */
++  keyframes: z.record(z.array(EffectKeyframe).min(1)).optional(),
+ }).superRefine((effect, ctx) => {
++  for (const param of Object.keys(effect.keyframes ?? {})) {
++    const keyable = KEYABLE_EFFECT_PARAMS[effect.type];
++    if (keyable?.includes(param)) continue;
++    ctx.addIssue({
++      code: z.ZodIssueCode.custom, path: ["keyframes", param],
++      message: keyable ? `${effect.type} keyframes can move ${keyable.join(", ")}, not ${param}`
++        : `${effect.type} settings can't move over a clip; keyframes work on ${Object.keys(KEYABLE_EFFECT_PARAMS).join(", ")}`,
++    });
++  }
+   if (effect.type !== "grade") return;
+   const checked = Grade.safeParse(effect.params);
+   if (!checked.success) for (const issue of checked.error.issues) {
+@@ -153,6 +185,11 @@ export const Effect = z.object({
+ });
+ export type Effect = z.infer<typeof Effect>;
+ 
++/** A track's or the mix's effect: it runs on many clips, each on its own clock, so it holds one value. */
++export const SharedEffect = Effect.refine(effect => !effect.keyframes, {
++  message: "keyframes are for a clip's own effects: a track's or the mix's effects hold one value", path: ["keyframes"],
++});
++
+ /**
+  * How the picture moves from the clip before to this one, centred on the join between them. A dip passes through a
+  * colour; light/burn and overlay packs can play across the join even without spare handles; the others play the
+@@ -346,7 +383,7 @@ export const Track = z.object({
+   /** Clip-level style defaults for caption tracks. */
+   captionStyle: CaptionStyle.partial().optional(),
+   /** Track-level effects applied to every clip on this track (e.g. shared color look, EQ, compressor, de-esser). */
+-  effects: z.array(Effect).optional(),
++  effects: z.array(SharedEffect).optional(),
+   clips: z.array(Clip).default([]),
+ });
+ export type Track = z.infer<typeof Track>;
+@@ -379,7 +416,7 @@ export const Timeline = z.object({
+   /** Background colour under all video tracks. */
+   background: RenderColor.default("#000000"),
+   /** Master audio bus effects applied once to the final mixed soundtrack (e.g. limiter, loudnorm, compressor, eq). */
+-  audioEffects: z.array(Effect).optional(),
++  audioEffects: z.array(SharedEffect).optional(),
+   createdAt: z.string().datetime().optional(),
+ });
+ export type Timeline = z.infer<typeof Timeline>;
+diff --git a/packages/timeline/src/volume.ts b/packages/timeline/src/volume.ts
+index 90c40bcf9..ac2c2f2b9 100644
+--- a/packages/timeline/src/volume.ts
++++ b/packages/timeline/src/volume.ts
+@@ -1,7 +1,7 @@
+ import type { TimeRange } from "./schemaBase.js";
+ import type { MediaClip, VolumeKeyframe } from "./timelineSchema.js";
+ import { clipEnd } from "./time.js";
+-import { eased } from "./easing.js";
++import { eased, type KeyframeEase } from "./easing.js";
+ import { firstIndexBy } from "./intervals.js";
+ 
+ export { eased };
+@@ -91,6 +91,14 @@ export function dipKeyframes(clip: Pick<MediaClip, "timelineIn" | "volumeKeyfram
+ export function levelLines(keys: readonly VolumeKeyframe[] | undefined, from: number, to: number, gap: number, steps = 8): { time: number; db: number }[] {
+   if (!keys?.length || to < from) return [];
+   const sorted = [...keys].sort((a, b) => a.time - b.time);
++  return lineTimes(sorted, from, to, gap, steps).map(time => ({ time, db: sortedVolumeDbAt(sorted, time) }));
++}
++
++/**
++ * The moments from `from` to `to` where straight lines between a value's points follow keys `sorted` by time, as
++ * `levelLines` draws them: each key, `steps` pieces of an eased move, and `gap` seconds before the key a hold steps to.
++ */
++export function lineTimes(sorted: readonly { time: number; ease: KeyframeEase }[], from: number, to: number, gap: number, steps = 8): number[] {
+   const times = new Set<number>([from, to]);
+   sorted.forEach((a, i) => {
+     times.add(a.time);
+@@ -99,5 +107,5 @@ export function levelLines(keys: readonly VolumeKeyframe[] | undefined, from: nu
+     if (a.ease === "hold") times.add(Math.max(a.time, b.time - gap));
+     else if (a.ease !== "linear") for (let s = 1; s < steps; s++) times.add(a.time + (b.time - a.time) * s / steps);
+   });
+-  return [...times].filter(t => t >= from - 1e-9 && t <= to + 1e-9).sort((a, b) => a - b).map(time => ({ time, db: sortedVolumeDbAt(sorted, time) }));
++  return [...times].filter(t => t >= from - 1e-9 && t <= to + 1e-9).sort((a, b) => a - b);
+ }

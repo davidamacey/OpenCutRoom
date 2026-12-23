@@ -1,0 +1,421 @@
+Scarlet fixes from lane multi-gpu (branch ocr/multi-gpu), merged into opencutroom/fixes at a81254ce2.
+Commits:
+  6189657b4 feat(render): spread NVIDIA decodes and encodes across every GPU
+---
+diff --git a/changelog/2026-12-23-previews-on-every-nvidia-gpu.md b/changelog/2026-12-23-previews-on-every-nvidia-gpu.md
+new file mode 100644
+index 000000000..1f46e9383
+--- /dev/null
++++ b/changelog/2026-12-23-previews-on-every-nvidia-gpu.md
+@@ -0,0 +1,3 @@
++## December 23, 2026
++
++- On a computer with more than one NVIDIA graphics card, previews, proxies and exports now share the work across all of them instead of waiting on the first.
+diff --git a/packages/render/src/chipWatch.test.ts b/packages/render/src/chipWatch.test.ts
+index f709a57b2..994421b81 100644
+--- a/packages/render/src/chipWatch.test.ts
++++ b/packages/render/src/chipWatch.test.ts
+@@ -4,6 +4,7 @@ import { join } from "node:path";
+ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+ import { createProject, timelineFromKeepRanges, type Project, type Timeline } from "@scarlet/timeline";
+ import { chipWatch, processorSeconds, watchGraphicsChip } from "./chipWatch.js";
++import { cudaDeviceCount, forgetCudaDevices } from "./cudaDevices.js";
+ import { resolveVideoEncoder } from "./encoder.js";
+ import * as exec from "./exec.js";
+ import { probeMedia, probeToAssetFields } from "./probe.js";
+@@ -18,15 +19,21 @@ vi.mock("node:fs/promises", async original => {
+ let dir: string;
+ let tools = 0;
+ const everyMs = chipWatch.everyMs;
++const countCards = cudaDeviceCount.read;
+ beforeAll(async () => {
+   dir = await mkdtemp(join(tmpdir(), "scarlet-chip-"));
+   chipWatch.everyMs = 150;
++  // One card, as on most computers, whichever this one has; a test with more says so.
++  forgetCudaDevices();
++  cudaDeviceCount.read = async () => 1;
+ });
+ /** The time a chip that got stuck is left alone is over. */
+ const rested = () => { chipWatch.restUntil = 0; chipWatch.encodersRestUntil.clear(); };
+ beforeEach(rested);
+ afterAll(async () => {
+   chipWatch.everyMs = everyMs;
++  cudaDeviceCount.read = countCards;
++  forgetCudaDevices();
+   await rm(dir, { recursive: true, force: true });
+ });
+ 
+@@ -93,6 +100,22 @@ describe.skipIf(process.platform === "win32")("a graphics chip that stops answer
+     await encode("h264_nvenc", works);
+   });
+ 
++  it("rests only the NVIDIA card whose encoder got stuck, while the others encode", async () => {
++    forgetCudaDevices();
++    const read = cudaDeviceCount.read;
++    cudaDeviceCount.read = async () => 3;
++    try {
++      const works = await tool("process.exit(0);"), sticks = await tool(STUCK);
++      const encode = (ffmpegPath: string) => exec.runFfmpeg(["-i", "a.mp4", "-c:v", "h264_nvenc", "b.mp4"], { ffmpegPath });
++      await expect(encode(sticks)).rejects.toMatchObject({ stuck: true });
++      expect([...chipWatch.encodersRestUntil.keys()]).toEqual(["nvenc:0"]);
++      await encode(works);
++      await encode(works);
++      chipWatch.encodersRestUntil.set("nvenc:1", Infinity).set("nvenc:2", Infinity);
++      await expect(encode(works)).rejects.toMatchObject({ stuck: true, killedBy: "SIGKILL" });
++    } finally { cudaDeviceCount.read = read; forgetCudaDevices(); }
++  });
++
+   it("goes on encoding when only one of its runs hangs", async () => {
+     const encode = async (script: string) => exec.runFfmpeg(["-i", "a.mp4", "-c:v", "h264_nvenc", "b.mp4"], { ffmpegPath: await tool(script), onProgress: () => {} });
+     const works = encode("for (let i = 1; i < 10; i++) setTimeout(() => say(i), i * 200); setTimeout(() => process.exit(0), 2000);");
+diff --git a/packages/render/src/chipWatch.ts b/packages/render/src/chipWatch.ts
+index 2fe664b52..2d11a6e0f 100644
+--- a/packages/render/src/chipWatch.ts
++++ b/packages/render/src/chipWatch.ts
+@@ -29,9 +29,15 @@ const REST_MS = 10 * 60_000;
+ /** A drive that takes longer than this to answer can hold a run up by itself. */
+ const ANSWER_MS = 1_000;
+ 
+-/** Whose chip a run encodes on, if it does: "nvenc" is NVIDIA's. */
+-const encodingChip = (args: readonly string[]) =>
+-  args.map((arg, i) => arg === "-c:v" ? /_(videotoolbox|nvenc|qsv|amf|mf|vaapi)$/.exec(args[i + 1] ?? "")?.[1] : undefined).find(Boolean);
++/**
++ * Whose chip a run encodes on, if it does: "nvenc" is NVIDIA's. With more than one NVIDIA GPU, each card's encoder is its
++ * own ("nvenc:2"), so one that got stuck rests while the others go on.
++ */
++const encodingChip = (args: readonly string[]) => {
++  const maker = args.map((arg, i) => arg === "-c:v" ? /_(videotoolbox|nvenc|qsv|amf|mf|vaapi)$/.exec(args[i + 1] ?? "")?.[1] : undefined).find(Boolean);
++  const card = maker === "nvenc" && args.includes("-gpu") ? args[args.indexOf("-gpu") + 1] : undefined;
++  return card ? `${maker}:${card}` : maker;
++};
+ 
+ /** Whether FFmpeg gives this run's decoding or encoding to the graphics chip. */
+ export const usesGraphicsChip = (args: readonly string[]) => args.includes("-hwaccel") || !!encodingChip(args);
+diff --git a/packages/render/src/cudaDevices.test.ts b/packages/render/src/cudaDevices.test.ts
+new file mode 100644
+index 000000000..59a975385
+--- /dev/null
++++ b/packages/render/src/cudaDevices.test.ts
+@@ -0,0 +1,114 @@
++import { mkdtemp, rm, writeFile } from "node:fs/promises";
++import { tmpdir } from "node:os";
++import { join } from "node:path";
++import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
++import { CudaDevicePool, cudaDeviceCount, forgetCudaDevices, onCudaDevice, picksCudaDevice, placeOnCudaDevice, visibleCudaDevices } from "./cudaDevices.js";
++import { runCapture } from "./exec.js";
++
++const read = cudaDeviceCount.read;
++const cards = (count: number) => { forgetCudaDevices(); cudaDeviceCount.read = async () => count; };
++afterEach(() => { cudaDeviceCount.read = read; forgetCudaDevices(); });
++
++const SMI = "GPU 0: NVIDIA RTX A6000 (UUID: GPU-aaaa)\nGPU 1: NVIDIA GeForce RTX 3080 Ti (UUID: GPU-bbbb)\nGPU 2: NVIDIA RTX A6000 (UUID: GPU-cccc)\n";
++
++describe("counting NVIDIA cards", () => {
++  it("counts the cards nvidia-smi lists", () => {
++    expect(visibleCudaDevices(SMI, undefined)).toBe(3);
++    expect(visibleCudaDevices("", undefined)).toBe(0);
++  });
++
++  it("counts only the cards CUDA_VISIBLE_DEVICES lets FFmpeg see", () => {
++    expect(visibleCudaDevices(SMI, "0,2")).toBe(2);
++    expect(visibleCudaDevices(SMI, "GPU-bbbb")).toBe(1);
++    expect(visibleCudaDevices(SMI, "")).toBe(0);
++    expect(visibleCudaDevices(SMI, "-1")).toBe(0);
++    // CUDA stops at the first entry it can't use.
++    expect(visibleCudaDevices(SMI, "1,-1,2")).toBe(1);
++    expect(visibleCudaDevices(SMI, "0,1,2,3,4")).toBe(3);
++  });
++});
++
++describe("a run's card", () => {
++  it("is chosen only for a CUDA decode or an NVENC encode that names none", () => {
++    expect(picksCudaDevice(["-hwaccel", "cuda", "-i", "a.mp4", "-c:v", "libx264", "b.mp4"])).toBe(true);
++    expect(picksCudaDevice(["-i", "a.mp4", "-c:v", "hevc_nvenc", "b.mp4"])).toBe(true);
++    expect(picksCudaDevice(["-hwaccel", "videotoolbox", "-i", "a.mp4", "-c:v", "h264_videotoolbox", "b.mp4"])).toBe(false);
++    expect(picksCudaDevice(["-i", "a.mp4", "-c:v", "libx264", "b.mp4"])).toBe(false);
++    expect(picksCudaDevice(["-i", "a.mp4", "-c:v", "h264_nvenc", "-gpu", "1", "b.mp4"])).toBe(false);
++    expect(picksCudaDevice(["-hwaccel", "cuda", "-hwaccel_device", "1", "-i", "a.mp4", "b.mp4"])).toBe(false);
++  });
++
++  it("is named by each CUDA decode and each NVENC encode, the same card for both", () => {
++    expect(onCudaDevice(["-hwaccel", "cuda", "-hwaccel_output_format", "cuda", "-i", "a.mp4", "-hwaccel", "cuda", "-i", "b.mp4", "-c:v", "h264_nvenc", "-preset", "p2", "c.mp4"], 2))
++      .toEqual(["-hwaccel", "cuda", "-hwaccel_device", "2", "-hwaccel_output_format", "cuda", "-i", "a.mp4", "-hwaccel", "cuda", "-hwaccel_device", "2", "-i", "b.mp4",
++        "-c:v", "h264_nvenc", "-gpu", "2", "-preset", "p2", "c.mp4"]);
++  });
++});
++
++describe("the cards", () => {
++  it("take each run on the least busy, in turn between equals", () => {
++    const pool = new CudaDevicePool(3);
++    expect([pool.take(true), pool.take(true), pool.take(true), pool.take(false)]).toEqual([0, 1, 2, 0]);
++    pool.give(1, true);
++    expect(pool.take(true)).toBe(1);
++    expect(pool.load()).toEqual([{ running: 2, encoding: 1 }, { running: 1, encoding: 1 }, { running: 1, encoding: 1 }]);
++  });
++
++  it("pass over a card whose encoder rests, unless every one does", () => {
++    const pool = new CudaDevicePool(3);
++    expect([pool.take(true, card => card === 0), pool.take(true, card => card === 0), pool.take(true, card => card === 0)]).toEqual([1, 2, 1]);
++    expect(pool.take(true, () => true)).toBe(0);
++  });
++
++  it("give a card that refused an encoding session no more than it held without it", () => {
++    const pool = new CudaDevicePool(2);
++    for (let i = 0; i < 6; i++) pool.take(true);
++    // Card 1 held two sessions and refused its third.
++    pool.give(1, true, true);
++    expect(pool.load()[1]).toEqual({ running: 2, encoding: 2 });
++    // Decodes still go there; encodes only once a session ends.
++    expect([pool.take(true), pool.take(true), pool.take(false)]).toEqual([0, 0, 1]);
++    pool.give(1, true);
++    expect(pool.take(true)).toBe(1);
++  });
++});
++
++describe("placing a run", () => {
++  const args = ["-hwaccel", "cuda", "-i", "a.mp4", "-c:v", "h264_nvenc", "b.mp4"];
++
++  it("leaves it as it is with one card or none", async () => {
++    for (const count of [0, 1]) {
++      cards(count);
++      const placed = await placeOnCudaDevice(args, () => false);
++      expect(placed.args).toEqual(args);
++    }
++  });
++
++  it("spreads runs across three cards and frees a card when its run ends", async () => {
++    cards(3);
++    const placed = await Promise.all([1, 2, 3].map(() => placeOnCudaDevice(args, () => false)));
++    expect(placed.map(({ args }) => args[args.indexOf("-gpu") + 1])).toEqual(["0", "1", "2"]);
++    placed[1]!.release();
++    placed[1]!.release();
++    const next = await placeOnCudaDevice(args, () => false);
++    expect(next.args[next.args.indexOf("-gpu") + 1]).toBe("1");
++  });
++});
++
++describe.skipIf(process.platform === "win32")("FFmpeg runs on a computer with three NVIDIA cards", () => {
++  let dir: string;
++  beforeAll(async () => { dir = await mkdtemp(join(tmpdir(), "scarlet-cuda-")); });
++  afterAll(async () => { await rm(dir, { recursive: true, force: true }); });
++
++  it("go to different cards, each decoding and encoding on its own", async () => {
++    cards(3);
++    const ffmpegPath = join(dir, "ffmpeg");
++    await writeFile(ffmpegPath, `#!${process.execPath}\nconsole.log(JSON.stringify(process.argv.slice(2)));\nsetTimeout(() => process.exit(0), 300);\n`, { mode: 0o755 });
++    const runs = await Promise.all([1, 2, 3].map(() =>
++      runCapture(ffmpegPath, ["-hwaccel", "cuda", "-hwaccel_output_format", "cuda", "-i", "a.mp4", "-c:v", "h264_nvenc", "-f", "null", "-"])));
++    const seen = runs.map(run => JSON.parse(run.stdout.toString("utf8")) as string[]);
++    const card = (argv: string[], flag: string) => argv[argv.indexOf(flag) + 1];
++    expect(seen.map(argv => card(argv, "-gpu")).sort()).toEqual(["0", "1", "2"]);
++    for (const argv of seen) expect(card(argv, "-hwaccel_device")).toBe(card(argv, "-gpu"));
++  });
++});
+diff --git a/packages/render/src/cudaDevices.ts b/packages/render/src/cudaDevices.ts
+new file mode 100644
+index 000000000..ff50d4464
+--- /dev/null
++++ b/packages/render/src/cudaDevices.ts
+@@ -0,0 +1,160 @@
++/**
++ * Which NVIDIA GPU an FFmpeg run decodes (CUDA) and encodes (NVENC) on, when the computer has more than one.
++ *
++ * Left to itself FFmpeg opens the first GPU for every run: on a server with three, eight preview sections at once all
++ * queued on one card's encoder while the other two sat idle. So each run that decodes with CUDA or encodes with NVENC
++ * gets the card with the fewest runs on it as it starts (`-hwaccel_device` and `-gpu`, both the same card, so frames
++ * never cross between cards), and gives it back when it ends. A card whose encoder got stuck a moment ago is passed over
++ * (`chipWatch` rests each card's encoder on its own), and a card that refused another encoding session (GeForce cards
++ * have a limit the driver sets) gets no more than it held then. A computer with one GPU, or none, runs as before.
++ *
++ * The cards are counted once with `nvidia-smi`, as many as `CUDA_VISIBLE_DEVICES` lets FFmpeg see, which is also how to
++ * keep the engine to some of them.
++ */
++import { execFile } from "node:child_process";
++import { promisify } from "node:util";
++import { logRender } from "./exec.js";
++
++/** How many CUDA devices FFmpeg can open here. Tests replace it. */
++export const cudaDeviceCount = { read: countCudaDevices };
++
++let counted: Promise<number> | undefined;
++
++/** The count, asked once for as long as the engine runs. */
++export function cudaDevices(): Promise<number> {
++  counted ??= cudaDeviceCount.read().catch(() => 0).then(count => {
++    if (count > 1) logRender(`[render] cuda_devices=${count}: hardware renders are spread across them`);
++    return count;
++  });
++  return counted;
++}
++
++/** `nvidia-smi -L` lists one `GPU n: …` line a card. CUDA sees only those `CUDA_VISIBLE_DEVICES` names, when it is set. */
++export function visibleCudaDevices(listing: string, visible: string | undefined): number {
++  const cards = listing.split(/\r?\n/).filter(line => /^GPU \d+:/.test(line.trim())).length;
++  if (visible === undefined) return cards;
++  // CUDA stops reading the list at the first entry it can't use; "-1" or an empty list hides every card.
++  const named = visible.split(",").map(entry => entry.trim());
++  const usable = named.findIndex(entry => !/^(\d+|GPU-[0-9a-f-]+|MIG-[\w/-]+)$/i.test(entry));
++  return Math.min(cards, usable === -1 ? named.length : usable);
++}
++
++async function countCudaDevices(): Promise<number> {
++  if (process.platform === "darwin") return 0;
++  const { stdout } = await promisify(execFile)("nvidia-smi", ["-L"], { windowsHide: true, timeout: 10_000 });
++  return visibleCudaDevices(stdout, process.env.CUDA_VISIBLE_DEVICES);
++}
++
++/** NVENC's answer when a card won't open another encoding session (the driver's limit on GeForce cards). */
++const SESSION_LIMIT = /OpenEncodeSessionEx failed: (?:out of memory|incompatible client key)|too many (?:concurrent )?sessions/i;
++
++const encodesOnNvidia = (args: readonly string[]) =>
++  args.some((arg, i) => (arg === "-c:v" || arg === "-vcodec" || arg === "-codec:v") && /_nvenc$/.test(args[i + 1] ?? ""));
++const decodesWithCuda = (args: readonly string[]) => args.some((arg, i) => arg === "-hwaccel" && args[i + 1] === "cuda");
++
++/** Whether this FFmpeg run uses an NVIDIA GPU and leaves the choice of card to FFmpeg. */
++export function picksCudaDevice(args: readonly string[]): boolean {
++  if (args.some(arg => arg === "-gpu" || arg === "-hwaccel_device" || arg === "-init_hw_device" || arg === "-filter_hw_device")) return false;
++  return encodesOnNvidia(args) || decodesWithCuda(args);
++}
++
++/** The run's arguments on one card: each CUDA decode and each NVENC encode names it. */
++export function onCudaDevice(args: readonly string[], device: number): string[] {
++  const placed: string[] = [];
++  for (let i = 0; i < args.length; i++) {
++    placed.push(args[i]!);
++    const next = args[i + 1];
++    if (args[i] === "-hwaccel" && next === "cuda") placed.push(next, "-hwaccel_device", String(device));
++    else if ((args[i] === "-c:v" || args[i] === "-vcodec" || args[i] === "-codec:v") && /_nvenc$/.test(next ?? "")) placed.push(next!, "-gpu", String(device));
++    else continue;
++    i++;
++  }
++  return placed;
++}
++
++interface Card { running: number; encoding: number; sessionLimit: number }
++
++/** The cards and what runs on each. */
++export class CudaDevicePool {
++  private cards: Card[];
++  private last = -1;
++
++  constructor(count: number) {
++    this.cards = Array.from({ length: count }, () => ({ running: 0, encoding: 0, sessionLimit: Infinity }));
++  }
++
++  get size() { return this.cards.length; }
++
++  /**
++   * The card for a run: the one with the fewest runs whose encoder isn't resting and, for an encode, has a session left;
++   * between equals, the one after the card chosen last. When every card is resting or full, the least busy anyway, so the
++   * run fails or waits as it would on one card.
++   */
++  take(encode: boolean, rests: (device: number) => boolean = () => false): number {
++    const order = this.cards.map((_, i) => (this.last + 1 + i) % this.cards.length);
++    const fewest = (devices: number[]) => devices.reduce((best, device) => this.cards[device]!.running < this.cards[best]!.running ? device : best);
++    const open = order.filter(device => !rests(device) && (!encode || this.cards[device]!.encoding < this.cards[device]!.sessionLimit));
++    const device = fewest(open.length ? open : order);
++    const card = this.cards[device]!;
++    card.running++;
++    if (encode) card.encoding++;
++    this.last = device;
++    return device;
++  }
++
++  /** The run on this card ended. A card that refused an encoding session keeps to the sessions it held without it. */
++  give(device: number, encode: boolean, refusedSession = false): void {
++    const card = this.cards[device];
++    if (!card) return;
++    if (encode && refusedSession && card.encoding - 1 < card.sessionLimit) {
++      card.sessionLimit = Math.max(1, card.encoding - 1);
++      logRender(`[render] cuda_device=${device} refused an encoding session; it gets at most ${card.sessionLimit} at once`);
++    }
++    card.running = Math.max(0, card.running - 1);
++    if (encode) card.encoding = Math.max(0, card.encoding - 1);
++  }
++
++  /** Runs and encodes now on each card, for the log and tests. */
++  load(): Array<{ running: number; encoding: number }> {
++    return this.cards.map(({ running, encoding }) => ({ running, encoding }));
++  }
++}
++
++let pool: CudaDevicePool | undefined;
++
++/** A run placed on a card: its arguments, and what to call when it has ended. */
++export interface CudaPlacement {
++  args: string[];
++  release: (error?: unknown) => void;
++}
++
++/**
++ * Place an FFmpeg run that uses an NVIDIA GPU on the least busy card. The arguments come back unchanged on a computer with
++ * one card or none. `rests` says whether the arguments given would wait for an encoder that got stuck.
++ */
++export async function placeOnCudaDevice(args: string[], rests: (args: readonly string[]) => boolean): Promise<CudaPlacement> {
++  const unchanged = { args, release: () => {} };
++  if (!picksCudaDevice(args)) return unchanged;
++  const count = await cudaDevices();
++  if (count < 2) return unchanged;
++  if (pool?.size !== count) pool = new CudaDevicePool(count);
++  const cards = pool;
++  const encode = encodesOnNvidia(args);
++  const device = cards.take(encode, card => rests(onCudaDevice(args, card)));
++  let released = false;
++  return {
++    args: onCudaDevice(args, device),
++    release(error) {
++      if (released) return;
++      released = true;
++      const stderr = error && typeof error === "object" && "stderr" in error && typeof error.stderr === "string" ? error.stderr : "";
++      cards.give(device, encode, SESSION_LIMIT.test(stderr));
++    },
++  };
++}
++
++/** Forget the count and the cards, as a fresh engine would. For tests. */
++export function forgetCudaDevices(): void {
++  counted = undefined;
++  pool = undefined;
++}
+diff --git a/packages/render/src/exec.ts b/packages/render/src/exec.ts
+index 7115915b0..79bfe75d1 100644
+--- a/packages/render/src/exec.ts
++++ b/packages/render/src/exec.ts
+@@ -11,6 +11,7 @@ import { basename, delimiter, dirname, isAbsolute, join } from "node:path";
+ import { isSea } from "node:sea";
+ import { exactRate } from "@scarlet/timeline";
+ import { encoderRests, usesGraphicsChip, watchGraphicsChip } from "./chipWatch.js";
++import { picksCudaDevice, placeOnCudaDevice } from "./cudaDevices.js";
+ 
+ /** Quiet banner/stdin/error flags shared across ffmpeg invocations. */
+ export const FFMPEG_BASE_ARGS = ["-hide_banner", "-nostdin", "-loglevel", "error"] as const;
+@@ -412,13 +413,28 @@ interface ManagedHooks<T> {
+   written?: () => unknown;
+ }
+ 
+-/** Shared subprocess lifecycle: abort check, spawn counting/observer, error wrapping, and cleanup. */
++/**
++ * Shared subprocess lifecycle: abort check, spawn counting/observer, error wrapping, and cleanup. An FFmpeg run on an NVIDIA
++ * GPU goes to the least busy card first, when there is more than one (`placeOnCudaDevice`).
++ */
+ function spawnManaged<T>(
+   bin: string,
+   args: string[],
+   stdio: StdioOptions,
+   signal: AbortSignal | undefined,
+   hooks: ManagedHooks<T>,
++): Promise<T> {
++  if (!picksCudaDevice(args)) return spawnNow(bin, args, stdio, signal, hooks);
++  return placeOnCudaDevice(args, placed => !!hooks.written && encoderRests(placed)).then(({ args: placed, release }) =>
++    spawnNow(bin, placed, stdio, signal, hooks).then(result => { release(); return result; }, (error: unknown) => { release(error); throw error; }));
++}
++
++function spawnNow<T>(
++  bin: string,
++  args: string[],
++  stdio: StdioOptions,
++  signal: AbortSignal | undefined,
++  hooks: ManagedHooks<T>,
+ ): Promise<T> {
+   return new Promise((resolve, reject) => {
+     if (signal?.aborted) return reject(new AbortError());
