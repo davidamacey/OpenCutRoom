@@ -452,7 +452,7 @@ async fn the_page_carries_a_content_security_policy() {
     let policy = page.headers().get(header::CONTENT_SECURITY_POLICY).expect("a policy").to_str().unwrap().to_owned();
     assert!(policy.contains("script-src 'self'"), "{policy}");
     let api = h.call(Request::get("/healthz").body(Body::empty()).unwrap()).await;
-    assert!(api.headers().get(header::CONTENT_SECURITY_POLICY).is_none());
+    assert_eq!(api.headers()[header::CONTENT_SECURITY_POLICY], "default-src 'none'; sandbox");
 }
 
 #[tokio::test]
