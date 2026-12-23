@@ -102,7 +102,7 @@ pub fn parse_args<I: IntoIterator<Item = String>>(args: I) -> Result<AdapterArgs
 struct Verbose {
     #[serde(default)]
     language: Option<String>,
-    #[serde(default)]
+    /// Required: an answer without it is not a transcript (`[]` is one, for silence).
     segments: Vec<Segment>,
     #[serde(default)]
     words: Vec<TimedWord>,
@@ -278,6 +278,14 @@ mod tests {
         assert!(args(&["-f", "/a.wav", "-of", "/o", "-x"]).is_err());
         assert!(args(&["-f", "/a.wav"]).is_err());
         assert!(args(&["-f"]).is_err());
+    }
+
+    #[test]
+    fn an_answer_without_segments_is_an_error_not_an_empty_transcript() {
+        for answer in [r#"{"language":"en","words":[]}"#, r#"{"text":"hi there"}"#, r#"{"segments":null}"#] {
+            let out = to_whisper_json(answer.as_bytes(), "m");
+            assert!(matches!(out, Err(TranscribeError::Answer(_))), "{answer}: {out:?}");
+        }
     }
 
     #[test]

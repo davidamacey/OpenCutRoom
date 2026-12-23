@@ -13,13 +13,14 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::io::AsyncWriteExt;
 use tokio::process::{ChildStdin, Command};
 use tokio::sync::{oneshot, watch};
 use utoipa::ToSchema;
 
 use super::ProviderError;
 use super::detect::{CliEnv, SignInKind, capture, claude_status};
+use crate::process::each_line;
 
 /// How long a sign-in may wait for the browser round trip (the desktop app's 10 minutes).
 pub(crate) const LOGIN_TIMEOUT: Duration = Duration::from_secs(10 * 60);
@@ -120,19 +121,6 @@ fn clip(line: &str) -> String {
     line.trim().chars().take(MAX_LINE).collect()
 }
 
-/// Lines of at most [`MAX_LINE`] bytes from `stream`; a longer line comes in pieces.
-async fn each_line<R: AsyncRead + Unpin>(stream: R, mut on_line: impl FnMut(&str)) {
-    let mut reader = BufReader::new(stream);
-    let mut buf = Vec::new();
-    loop {
-        buf.clear();
-        match (&mut reader).take(MAX_LINE as u64).read_until(b'\n', &mut buf).await {
-            Ok(0) | Err(_) => break,
-            Ok(_) => on_line(&String::from_utf8_lossy(&buf)),
-        }
-    }
-}
-
 impl ClaudeLogin {
     pub(crate) fn new(revision: Arc<watch::Sender<u64>>) -> Self {
         Self { session: Arc::default(), revision, next_id: Arc::default() }
@@ -182,7 +170,7 @@ impl ClaudeLogin {
 
         let stdout = child.stdout.take().map(|out| {
             let me = self.clone();
-            tokio::spawn(each_line(out, move |line| {
+            tokio::spawn(each_line(out, MAX_LINE, move |line, _| {
                 if let Some(url) = extract_url(line) {
                     me.update(id, |s| {
                         if s.view.url.is_none() {
@@ -194,7 +182,7 @@ impl ClaudeLogin {
         });
         let stderr = child.stderr.take().map(|err| {
             let me = self.clone();
-            tokio::spawn(each_line(err, move |line| {
+            tokio::spawn(each_line(err, MAX_LINE, move |line, _| {
                 let line = clip(line);
                 if line.is_empty() {
                     return;

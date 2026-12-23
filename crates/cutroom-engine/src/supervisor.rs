@@ -21,10 +21,9 @@ use tokio::sync::{oneshot, watch};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
-use crate::process;
+use crate::process::{self, Backoff, HEALTHY_RUN};
 
 const READY_PREFIX: &str = "SCARLET_READY ";
-const HEALTHY_RUN: Duration = Duration::from_secs(60);
 const MAX_BACKOFF: Duration = Duration::from_secs(30);
 /// Exit codes after which a restart cannot help (`cli.ts:73-85`).
 const PERMANENT_EXITS: [i32; 7] = [78, 80, 81, 82, 83, 84, 85];
@@ -168,7 +167,7 @@ async fn supervise(mut launch: EngineLaunch, status: watch::Sender<EngineStatus>
     if launch.port == 0 {
         launch.port = free_loopback_port().unwrap_or(0);
     }
-    let mut backoff = Duration::from_secs(1);
+    let mut backoff = Backoff::new(Duration::from_secs(1), MAX_BACKOFF, HEALTHY_RUN);
     loop {
         status.send_replace(EngineStatus::Starting);
         let started = Instant::now();
@@ -181,16 +180,13 @@ async fn supervise(mut launch: EngineLaunch, status: watch::Sender<EngineStatus>
             }
             RunEnd::Failed(reason) => reason,
         };
-        tracing::error!(%reason, secs = backoff.as_secs(), "engine stopped; starting it again");
+        let wait = backoff.wait_after(started.elapsed());
+        tracing::error!(%reason, secs = wait.as_secs(), "engine stopped; starting it again");
         status.send_replace(EngineStatus::Restarting { reason });
-        if started.elapsed() > HEALTHY_RUN {
-            backoff = Duration::from_secs(1);
-        }
         tokio::select! {
-            () = tokio::time::sleep(backoff) => {}
+            () = tokio::time::sleep(wait) => {}
             () = shutdown.cancelled() => break,
         }
-        backoff = (backoff * 2).min(MAX_BACKOFF);
     }
     status.send_replace(EngineStatus::Stopped { reason: "cutroom is stopping".into() });
 }
@@ -250,8 +246,9 @@ async fn run_once(launch: &EngineLaunch, status: &watch::Sender<EngineStatus>, s
             process::stop(&mut child, stdin, launch.stop_grace, "engine").await;
             return RunEnd::Failed(format!("the ready line did not parse: {e}"));
         }
+        // Its output closed with no ready line. It has usually exited; one still running will never be ready.
         Ok(Err(_)) => {
-            let exit = child.wait().await.ok();
+            let exit = process::stop(&mut child, stdin, launch.stop_grace, "engine").await;
             return exited(exit, " before it was ready");
         }
         Err(_) => {
@@ -263,7 +260,7 @@ async fn run_once(launch: &EngineLaunch, status: &watch::Sender<EngineStatus>, s
     status.send_replace(EngineStatus::Ready(ready));
 
     tokio::select! {
-        exit = child.wait() => {
+        exit = process::wait_and_sweep(&mut child, "engine") => {
             drop(stdin);
             exited(exit.ok(), "")
         }
@@ -384,5 +381,64 @@ echo stdin > "$MARK"
         let (engine, task) = spawn(launch(dir.path(), "exit 78\n"), CancellationToken::new());
         tokio::time::timeout(Duration::from_secs(10), task).await.unwrap().unwrap();
         assert!(matches!(engine.status(), EngineStatus::Stopped { reason } if reason.contains("78")));
+    }
+
+    /// Leaves a process of its own behind (as the engine can a render or a browser), then dies.
+    const MESSY_ENGINE: &str = r#"
+echo 'SCARLET_READY {"port":4567,"editorToken":"t"}'
+sleep 30 > /dev/null 2>&1 &
+echo $! >> "$MARK"
+exit 1
+"#;
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn what_a_crashed_engine_left_running_is_killed() {
+        let dir = tempfile::tempdir().unwrap();
+        let shutdown = CancellationToken::new();
+        let (engine, task) = spawn(launch(dir.path(), MESSY_ENGINE), shutdown.clone());
+        let mut rx = engine.subscribe();
+        tokio::time::timeout(Duration::from_secs(10), rx.wait_for(|s| matches!(s, EngineStatus::Restarting { .. })))
+            .await
+            .unwrap()
+            .unwrap();
+        let gone = process::tests::first_pid_ends(&dir.path().join("mark")).await;
+        shutdown.cancel();
+        task.await.unwrap();
+        assert!(gone, "a process of the crashed engine is still running");
+    }
+
+    /// Prints one 64 KiB line before the ready line. Like Node, it ignores SIGPIPE.
+    const LOUD_ENGINE: &str = r#"
+trap '' PIPE
+head -c 65536 /dev/zero | tr '\0' x
+echo
+echo 'SCARLET_READY {"port":4567,"editorToken":"t"}'
+cat > /dev/null
+"#;
+
+    #[tokio::test]
+    async fn an_overlong_line_does_not_hide_the_ready_line() {
+        let dir = tempfile::tempdir().unwrap();
+        let shutdown = CancellationToken::new();
+        let (engine, task) = spawn(launch(dir.path(), LOUD_ENGINE), shutdown.clone());
+        let ready = engine.wait_ready(Duration::from_secs(5)).await;
+        assert_eq!(ready.map(|r| r.port), Some(4567), "{:?}", engine.status());
+        shutdown.cancel();
+        task.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn an_engine_that_closes_its_output_before_ready_is_not_waited_on() {
+        let dir = tempfile::tempdir().unwrap();
+        let shutdown = CancellationToken::new();
+        let mut launch = launch(dir.path(), "exec >&-\nexec sleep 30\n");
+        launch.stop_grace = Duration::from_millis(300);
+        let (engine, task) = spawn(launch, shutdown.clone());
+        let mut rx = engine.subscribe();
+        let restarting = rx.wait_for(|s| matches!(s, EngineStatus::Restarting { .. }));
+        assert!(tokio::time::timeout(Duration::from_secs(5), restarting).await.is_ok(), "{:?}", engine.status());
+        shutdown.cancel();
+        task.await.unwrap();
     }
 }
