@@ -1,7 +1,8 @@
 <!--
   The editor of one project: media on the left, the player and the review in the middle, the assistant, the
-  transcript, quick edits and the clip inspector on the right, the mixes bar and the timeline below. The page makes
-  a fresh one per project.
+  transcript, quick edits and the clip inspector on the right, the mixes bar and the timeline below. On a wide screen it
+  fills the window and each panel scrolls on its own; a bar between the upper panels and the timeline resizes them.
+  The page makes a fresh one per project.
 -->
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
@@ -17,6 +18,7 @@
   import ClipInspector from '#lib/components/inspector/ClipInspector.svelte';
   import MixesBar from '#lib/components/mixes/MixesBar.svelte';
   import ErrorState from '#lib/components/ui/ErrorState.svelte';
+  import PanelSplit from './PanelSplit.svelte';
   import Icon from '#lib/components/ui/Icon.svelte';
   import Tabs from '#lib/components/ui/Tabs.svelte';
   import { ChatStore } from '#lib/chat/chatStore.svelte.js';
@@ -32,7 +34,7 @@
 
   const session = provideEditorSession(new EditorSession(untrack(() => projectId)));
   const review = provideReview(new ReviewState(session));
-  const { chat } = provideEditorShared({
+  const { chat, timeline } = provideEditorShared({
     chat: new ChatStore(session.projectId),
     timeline: new TimelineController(session, engine),
   });
@@ -43,6 +45,22 @@
     { id: 'clip', label: 'Clip' },
   ];
   let side = $state('chat');
+  /** The timeline's share of the height below the header, in percent. */
+  let timelineShare = $state(45);
+  let panels = $state<HTMLElement>();
+  /** Mixes whose first timeline was asked for, so a failure is not retried on every read. */
+  const started: string[] = [];
+
+  // A project nobody has edited yet has no saved timeline: the engine starts its empty one (V1, A1), so there are
+  // tracks to drop the first clip on.
+  $effect(() => {
+    const project = session.project;
+    if (!project || session.timeline) return;
+    const mix = project.branch ?? 'main';
+    if (started.includes(mix)) return;
+    started.push(mix);
+    untrack(() => void timeline.ensureTimeline());
+  });
 
   onMount(() => {
     // `/p/{id}?media=&t=&end=` (a library link to footage already here): show it in the source monitor, marked.
@@ -67,7 +85,7 @@
   <title>{session.project?.name ?? 'Project'} | OpenCutRoom</title>
 </svelte:head>
 
-<div class="flex flex-col lg:h-dvh">
+<div class="flex flex-col lg:h-dvh lg:overflow-clip">
   <header class="flex items-center gap-2 border-b border-line px-2 py-1">
     <a href="/" class="btn-sm btn-ghost btn-icon" aria-label="Back to projects">
       <Icon name="arrow-left" />
@@ -89,7 +107,10 @@
     <div class="p-4"><ErrorState message={session.error} onretry={() => session.refresh()} /></div>
   {:else}
     <div
-      class="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[15rem_minmax(0,1fr)_20rem] lg:grid-rows-[minmax(0,1fr)_16rem]"
+      bind:this={panels}
+      class="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[15rem_minmax(0,1fr)_20rem] lg:grid-rows-[minmax(0,var(--upper))_auto_minmax(0,var(--lower))]"
+      style:--upper="{100 - timelineShare}fr"
+      style:--lower="{timelineShare}fr"
     >
       <div class="order-3 min-h-0 overflow-y-auto border-line lg:order-none lg:border-r">
         <MediaBin />
@@ -121,11 +142,22 @@
           <div class="h-full" hidden={side !== 'clip'}><ClipInspector /></div>
         </div>
       </div>
+      <div class="hidden border-t border-line lg:col-span-3 lg:block">
+        <PanelSplit
+          bind:value={timelineShare}
+          min={20}
+          max={75}
+          area={panels}
+          label="Resize the timeline"
+          controls="editor-timeline"
+        />
+      </div>
       <div
-        class="order-2 min-h-56 min-w-0 overflow-auto border-t border-line lg:order-none lg:col-span-3 lg:min-h-0"
+        id="editor-timeline"
+        class="order-2 flex min-h-56 min-w-0 flex-col overflow-auto border-t border-line lg:order-none lg:col-span-3 lg:min-h-0 lg:overflow-hidden lg:border-t-0"
       >
         <MixesBar />
-        <Timeline />
+        <div class="min-h-0 flex-1"><Timeline /></div>
       </div>
     </div>
   {/if}

@@ -22,25 +22,27 @@ export function mixName(shape: string, branches: readonly Pick<Branch, 'name'>[]
 
 type Current = Pick<Project, 'id' | 'head' | 'branch'>;
 
-/** Make a mix of `shape` from the main cut and open it. */
+/** Make a mix of `shape` from the main cut and open it. Returns its name. */
 export async function createMix(
   engine: Pick<ScarletClient, 'switchBranch'>,
   project: Current,
   branches: readonly Branch[],
   shape: (typeof SHAPES)[number]
-): Promise<void> {
+): Promise<string> {
   const current = project.branch ?? MAIN_MIX;
   const main =
     branches.find((b) => b.name === MAIN_MIX)?.head ?? (current === MAIN_MIX ? project.head : null);
+  const name = mixName(shape, branches);
   await engine.switchBranch(
     project.id,
-    mixName(shape, branches),
+    name,
     project.head ?? null,
     current,
     // With no saved edit yet there is no version to name: the engine starts from the footage on screen.
     main ?? null,
     { aspect: shape }
   );
+  return name;
 }
 
 export async function openMix(

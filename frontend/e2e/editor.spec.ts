@@ -5,7 +5,7 @@
  */
 import { expect, test, type Page } from '@playwright/test';
 
-async function openSample(page: Page): Promise<string> {
+async function signIn(page: Page): Promise<void> {
   const password = process.env.E2E_PASSWORD;
   if (password) {
     await page.goto('/login');
@@ -15,6 +15,10 @@ async function openSample(page: Page): Promise<string> {
   } else {
     await page.goto('/');
   }
+}
+
+async function openSample(page: Page): Promise<string> {
+  await signIn(page);
   await page.getByRole('button', { name: 'Sample project' }).first().click();
   await page.waitForURL(/\/p\//);
   return new URL(page.url()).pathname;
@@ -66,5 +70,54 @@ test.describe('on a phone', () => {
     );
     expect(overflow).toBeLessThanOrEqual(0);
     await deleteProject(page, path);
+  });
+});
+
+test.describe('on a desktop', () => {
+  const height = async (page: Page, locator: ReturnType<Page['getByRole']>) =>
+    (await locator.boundingBox())?.height ?? 0;
+
+  test('fills the window: the picture and the timeline get real room, and the page does not scroll', async ({
+    page,
+  }) => {
+    const path = await openSample(page);
+    const video = page.getByLabel('The cut');
+    const timeline = page.getByRole('region', { name: 'Timeline' });
+    await expect(timeline).toBeVisible();
+    expect(await height(page, video)).toBeGreaterThan(200);
+    expect(await height(page, timeline)).toBeGreaterThan(300);
+    const scroll = await page.evaluate(
+      () => document.documentElement.scrollHeight - document.documentElement.clientHeight
+    );
+    expect(scroll).toBeLessThanOrEqual(0);
+
+    for (const size of [
+      { width: 1280, height: 800 },
+      { width: 1920, height: 1080 },
+    ]) {
+      await page.setViewportSize(size);
+      await expect.poll(() => height(page, video)).toBeGreaterThan(150);
+    }
+
+    // The bar between the panels gives the timeline more room from the keyboard.
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const split = page.getByRole('separator', { name: 'Resize the timeline' });
+    const was = await height(page, timeline);
+    await split.focus();
+    await page.keyboard.press('ArrowUp');
+    await expect.poll(() => height(page, timeline)).toBeGreaterThan(was);
+    await deleteProject(page, path);
+  });
+
+  test('a new project gets a timeline with tracks to place the first clip on', async ({ page }) => {
+    await signIn(page);
+    await page.getByRole('button', { name: 'New project' }).first().click();
+    await page.getByRole('dialog').getByRole('textbox').fill('First timeline e2e');
+    await page.getByRole('dialog').getByRole('button', { name: 'Create' }).click();
+    await page.waitForURL(/\/p\//);
+    const timeline = page.getByRole('region', { name: 'Timeline' });
+    await expect(timeline.getByText('V1', { exact: true })).toBeVisible();
+    await expect(timeline.getByText('A1', { exact: true })).toBeVisible();
+    await deleteProject(page, new URL(page.url()).pathname);
   });
 });

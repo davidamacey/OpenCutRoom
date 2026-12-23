@@ -35,9 +35,9 @@
     {/each}
   </div>
   <p class="mt-4 text-caption text-fg-3">
-    The timeline's keys work with focus in the timeline or the player, or on the page. Drag a file
-    from the media bin onto a track to overwrite there; hold Ctrl or Cmd to insert. Hold Alt as you
-    press a linked clip to select, move or trim that side alone; right-click a clip to link, unlink
-    or detach its sound.
+    The timeline's keys work anywhere but in a text field; Delete and Enter in the media bin or the
+    review act there, not on the timeline. Drag a file from the media bin onto a track to overwrite
+    there; hold Ctrl or Cmd to insert. Hold Alt as you press a linked clip to select, move or trim
+    that side alone; right-click a clip to link, unlink or detach its sound.
   </p>
 </Modal>

@@ -17,6 +17,9 @@ In the **Media** panel, add files in one of two ways:
 
 Wait until each file is ready.
 
+A new project opens with an empty timeline: one video track (V1) and one audio track (A1). To place a file by hand,
+drag it from **Media** onto a track, or open it in the source monitor and press **Append** (**E**).
+
 ## 3. Ask for an edit
 
 Open the **Assistant** tab and describe what you want, for example "cut the dead air and start with the birthday cake". Type `/` to pick a skill, such as `/family-film`. Or open **Quick edits** and press a button.

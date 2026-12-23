@@ -16,6 +16,7 @@
     gainOf,
     parseDb,
   } from '#lib/timeline/mix.js';
+  import { popoverSpot } from '#lib/popover.js';
 
   let { track, controller }: { track: Track; controller: TimelineController } = $props();
   const id = $props.id();
@@ -31,10 +32,17 @@
 
   function place(e: Event) {
     if (!('newState' in e) || e.newState !== 'open' || !trigger) return;
-    const box = trigger.getBoundingClientRect();
     const panel = e.currentTarget as HTMLElement;
-    panel.style.top = `${box.bottom + 4}px`;
-    panel.style.left = `${Math.max(8, box.left)}px`;
+    const { top, left } = popoverSpot(
+      trigger.getBoundingClientRect(),
+      panel.getBoundingClientRect(),
+      {
+        width: window.innerWidth,
+        height: window.innerHeight,
+      }
+    );
+    panel.style.top = `${top}px`;
+    panel.style.left = `${left}px`;
   }
 
   function setLevel(next: number) {

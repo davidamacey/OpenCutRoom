@@ -32,16 +32,19 @@ export function typingTarget(target: EventTarget | null): boolean {
   );
 }
 
+/** Keys a focused control outside the timeline and player uses itself: Delete on a file must never delete clips. */
+const CONTROL_KEYS = new Set(['Delete', 'Backspace', 'Enter']);
+
 /**
- * True when a key press may drive the timeline: focus is on the page itself, or inside an area marked
- * `data-timeline-keys` (the timeline and the player), and not in a field there. Focus in the media bin, the review or a
- * side panel keeps its own keys, so Delete on a file never deletes timeline clips.
+ * True when a key press may drive the timeline: anywhere but a field, a dialog or a menu, so a click in the media bin
+ * or the review does not silence the timeline's keys. Outside the areas marked `data-timeline-keys` (the timeline and
+ * the player), Delete, Backspace and Enter stay with the control that has focus.
  */
-export function timelineKeyTarget(target: EventTarget | null): boolean {
+export function timelineKeyTarget(target: EventTarget | null, key: string): boolean {
   if (!(target instanceof Element)) return true;
   if (typingTarget(target)) return false;
   if (target === target.ownerDocument.body || target === target.ownerDocument.documentElement) {
     return true;
   }
-  return !!target.closest('[data-timeline-keys]');
+  return !CONTROL_KEYS.has(key) || !!target.closest('[data-timeline-keys]');
 }
