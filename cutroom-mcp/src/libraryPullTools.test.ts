@@ -11,23 +11,23 @@ type Call = [method: string, path: string, body?: unknown];
 const open: Client[] = [];
 afterEach(async () => void (await Promise.all(open.splice(0).map((c) => c.close()))));
 
-async function connect(answers: (call: Call) => unknown, project: string | null = "p 1") {
+async function connect(answers: (call: Call, clock: { now: number }) => unknown, project: string | null = "p 1") {
   const projectId = project ?? undefined;
   const calls: Call[] = [];
+  const clock = { now: 0 };
   const api: CutroomApi = {
-    get: async (path) => (calls.push(["GET", path]), answers(["GET", path])),
-    post: async (path, body) => (calls.push(["POST", path, body]), answers(["POST", path, body])),
+    get: async (path) => (calls.push(["GET", path]), answers(["GET", path], clock)),
+    post: async (path, body) => (calls.push(["POST", path, body]), answers(["POST", path, body], clock)),
   };
   const server = createScarletMcpServer(new ScarletClient({ baseUrl: "http://127.0.0.1:1" }), {
     projectId,
     allowProjectSwitch: true,
     author: { type: "agent", id: "test", name: "test" },
   });
-  let now = 0;
   registerLibraryPullTools(server, {
     api,
     projectId,
-    waiting: { now: () => now, sleep: async (ms) => void (now += ms), pollMs: 10, waitMs: 30 },
+    waiting: { now: () => clock.now, sleep: async (ms) => void (clock.now += ms), pollMs: 10, waitMs: 30 },
   });
   const [local, remote] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: "test", version: "1" });
@@ -95,6 +95,16 @@ describe("pull_moments", () => {
     calls.length = 0;
     expect((await call({ job_id: "j1" })).text).toContain("m1");
     expect(calls.map((c) => c[0])).toEqual(["GET"]);
+  });
+
+  it("counts the search and the start against the one wait the call has", async () => {
+    const { calls, call } = await connect((c, clock) => {
+      if (c[1].startsWith("/api/op/moments")) return (clock.now += 15), { items: [{ image_id: "ab" }] };
+      if (c[0] === "POST") return (clock.now += 10), { job: { id: "j1", state: "queued" } };
+      return { id: "j1", state: "running" };
+    });
+    expect(body((await call({ q: "cake" })).text)).toMatchObject({ status: "running", jobId: "j1" });
+    expect(calls.map((c) => c[0])).toEqual(["GET", "POST"]);
   });
 
   it("refuses more than twenty, two ways of choosing at once, or none", async () => {

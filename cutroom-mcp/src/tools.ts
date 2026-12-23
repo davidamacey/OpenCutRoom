@@ -1,15 +1,5 @@
 import { z } from "zod/v3";
-import {
-  ApiError,
-  JOB_WAIT_MS,
-  jobDone,
-  jobErrorText,
-  jobFailed,
-  readJob,
-  waitForJob,
-  type CutroomApi,
-  type Waiting,
-} from "./api.js";
+import { ApiError, jobDone, jobErrorText, jobFailed, jobWait, readJob, type CutroomApi, type Waiting } from "./api.js";
 import { registerLibraryPullTools } from "./libraryPullTools.js";
 import { failure, text, untrusted, type McpServer } from "./results.js";
 
@@ -72,9 +62,7 @@ export function registerCutroomTools(server: Pick<McpServer, "registerTool">, de
     args: { job_id?: string; prompt?: string; project_id?: string } & Record<string, unknown>,
     signal?: AbortSignal,
   ) {
-    // One wait for the whole call, the start included, so it ends inside the host's tool timeout with the job id.
-    const now = deps.waiting?.now ?? Date.now;
-    const calledAt = now();
+    const wait = jobWait(api, deps.waiting);
     try {
       const { job_id, project_id, ...body } = args;
       let started;
@@ -86,8 +74,7 @@ export function registerCutroomTools(server: Pick<McpServer, "registerTool">, de
         if (!body.prompt) throw new ApiError("Give a prompt, or a job_id to wait for.");
         started = readJob(await api.post(`/api/projects/${encodeURIComponent(project)}/gen/${kind}`, body, signal));
       }
-      const waitMs = (deps.waiting?.waitMs ?? JOB_WAIT_MS) - (now() - calledAt);
-      const job = await waitForJob(api, started, { ...deps.waiting, waitMs }, signal);
+      const job = await wait(started, signal);
       if (jobFailed(job)) throw new ApiError(jobErrorText(job));
       if (!jobDone(job)) {
         return text(

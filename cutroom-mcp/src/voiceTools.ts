@@ -1,5 +1,5 @@
 import { z } from "zod/v3";
-import { ApiError, jobDone, jobErrorText, jobFailed, readJob, waitForJob, type CutroomApi } from "./api.js";
+import { ApiError, jobDone, jobErrorText, jobFailed, jobWait, readJob, type CutroomApi } from "./api.js";
 import { failure, text, untrusted, type McpServer } from "./results.js";
 import type { ToolDeps } from "./tools.js";
 
@@ -31,6 +31,7 @@ async function voiceJob(
   signal?: AbortSignal,
 ) {
   const api: CutroomApi = deps.api;
+  const wait = jobWait(api, deps.waiting);
   try {
     let started;
     if (job_id) {
@@ -42,7 +43,7 @@ async function voiceJob(
       if (missing.length) throw new ApiError(`Give ${missing.join(", ")}, or a job_id to wait for.`);
       started = readJob(await api.post(`/api/projects/${encodeURIComponent(project)}/audio/${path}`, body, signal));
     }
-    const job = await waitForJob(api, started, deps.waiting, signal);
+    const job = await wait(started, signal);
     if (jobFailed(job)) throw new ApiError(jobErrorText(job));
     if (!jobDone(job)) {
       return text(

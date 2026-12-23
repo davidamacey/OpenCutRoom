@@ -141,3 +141,14 @@ export async function waitForJob(api: CutroomApi, first: Job, waiting: Waiting =
   }
   return job;
 }
+
+/**
+ * The one wait a tool call has for a job. It starts when this is called, so whatever the call does before waiting
+ * (a search, the start of the job) counts against it and the answer still arrives inside the host's tool timeout.
+ */
+export function jobWait(api: CutroomApi, waiting: Waiting = {}) {
+  const { waitMs = JOB_WAIT_MS, now = Date.now } = waiting;
+  const deadline = now() + waitMs;
+  return (first: Job, signal?: AbortSignal): Promise<Job> =>
+    waitForJob(api, first, { ...waiting, waitMs: deadline - now() }, signal);
+}
