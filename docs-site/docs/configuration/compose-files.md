@@ -26,6 +26,7 @@ Add these after the first part:
 | `docker-compose.suite.yml` | the suite network, and the suite addresses and keys from `.env` | the network `CUTROOM_SUITE_NETWORK` (default `open-suite`) exists |
 | `docker-compose.audio.yml` | the folder shared with the audio engine, for sound clean-up | the suite file before it; `CUTROOM_AUDIO_SHARE_HOST_DIR` and `CUTROOM_AUDIO_ENGINE_SHARE_DIR` |
 | `docker-compose.openwebui.yml` | Open WebUI's network, so it reaches the [tool server](../integrations/open-webui.md) by name | `CUTROOM_OPENWEBUI_NETWORK` |
+| `docker-compose.claude.yml` | your own Claude Code for the assistant, mounted read-only (the published image holds no agent program; see [AI providers](../ai-providers/overview.md#claude-code-in-the-docker-image)) | Claude Code installed on this computer; `CLAUDE_CODE_HOST_BIN` |
 | `docker-compose.gate.yml` | [sign-in by the home gate](../installation/security.md#behind-the-home-gate): joins this app's own gate network, `gate_opencutroom`, and binds the host port (`CUTROOM_PORT`, 5673 unless set) to `127.0.0.1`; keep it last in `COMPOSE_FILE` | the network `gate_opencutroom` exists (the gate makes it); `CUTROOM_PUBLIC_URL` and `CUTROOM_GATE_SECRET_HOST_FILE` |
 
 For example, published images with the GPU and the suite:

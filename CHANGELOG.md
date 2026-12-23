@@ -9,6 +9,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- The published Docker image no longer includes Claude Code; mount your own with `docker-compose.claude.yml` (setup offers it
+  when Claude Code is installed), or build an image for yourself with `CLAUDE_CODE_VERSION`.
 - Requests to `/api` and `/engine` that a browser marks as made by another page (`Sec-Fetch-Site`) are refused.
 - Changing `CUTROOM_PASSWORD` ends the sessions made with the old one. Upgrading ends the sessions there are now.
 - Sign-in attempts are no longer queued: one is checked at a time for each address (eight in all), and the rest are
