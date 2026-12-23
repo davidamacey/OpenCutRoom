@@ -4,3 +4,8 @@ node_modules
 package-lock.json
 src/lib/api/types.ts
 e2e/.artifacts
+# Copied from Scarlet byte for byte (engine/check_copies.sh), so never reformatted.
+src/lib/scarlet/cutStream.ts
+src/lib/scarlet/videoRequests.ts
+src/lib/scarlet/playbackFragments.ts
+src/lib/scarlet/editPlaybackRange.ts
