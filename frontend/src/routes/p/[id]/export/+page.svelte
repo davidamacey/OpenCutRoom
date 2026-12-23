@@ -47,8 +47,9 @@
     <Skeleton />
   {:then { project, timeline }}
     {#if timeline && timeline.tracks.some((track) => track.clips.length > 0)}
+      {const mix = $derived(project.branch ?? MAIN_MIX)}
       <p class="mb-3 text-body break-words text-fg-2">
-        {project.name}: the {mixLabel({ name: project.branch ?? MAIN_MIX })} mix,
+        {project.name}: the {mixLabel({ name: mix })} mix,
         {project.settings.aspect ?? `${project.settings.width}x${project.settings.height}`}. Switch
         mixes in the editor to export another.
       </p>
@@ -72,7 +73,7 @@
             at={times.at}
           />
           <HandoffExport {projectId} version={timeline.version} />
-          <Interchange {projectId} version={timeline.version} />
+          <Interchange {projectId} version={timeline.version} {mix} />
           <CaptionLinks
             {projectId}
             version={timeline.version}

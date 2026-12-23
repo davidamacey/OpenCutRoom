@@ -164,13 +164,13 @@ describe('StillExport', () => {
 
 describe('Interchange', () => {
   it('links the edit decision list and the OTIO file of the shown version', () => {
-    const el = mountUi(Interchange, { projectId: 'p1', version: 'v7' });
+    const el = mountUi(Interchange, { projectId: 'p1', version: 'v7', mix: '9:16' });
     const hrefs = [...el.querySelectorAll<HTMLAnchorElement>('a[download]')].map((a) =>
       a.getAttribute('href')
     );
     expect(hrefs).toEqual([
-      `${location.origin}/engine/api/projects/p1/versions/v7/export.edl`,
-      `${location.origin}/engine/api/projects/p1/versions/v7/export.otio`,
+      `${location.origin}/engine/api/projects/p1/versions/v7/export.edl?branch=9%3A16`,
+      `${location.origin}/engine/api/projects/p1/versions/v7/export.otio?branch=9%3A16`,
     ]);
   });
 });

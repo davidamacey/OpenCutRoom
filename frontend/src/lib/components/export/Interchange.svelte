@@ -5,7 +5,7 @@
   import { engine } from '#lib/engine/client.js';
   import { edlUrl } from './api.js';
 
-  let { projectId, version }: { projectId: string; version: string } = $props();
+  let { projectId, version, mix }: { projectId: string; version: string; mix: string } = $props();
 </script>
 
 <section class="surface flex flex-col gap-3 p-4" aria-labelledby="interchange-title">
@@ -15,8 +15,8 @@
     footage.
   </p>
   <div class="flex flex-wrap gap-2">
-    <a class="btn" href={edlUrl(projectId, version)} download><Icon name="download" /> EDL</a>
-    <a class="btn" href={engine.otioUrl(projectId, version)} download>
+    <a class="btn" href={edlUrl(projectId, version, mix)} download><Icon name="download" /> EDL</a>
+    <a class="btn" href={engine.otioUrl(projectId, version, mix)} download>
       <Icon name="download" /> OTIO
     </a>
   </div>
