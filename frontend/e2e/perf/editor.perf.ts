@@ -98,9 +98,9 @@ test('editor perf on a heavy project', async ({ page }) => {
     await page.waitForLoadState('networkidle', { timeout: 60_000 }).catch(() => undefined);
     console.log(`clip blocks drawn: ${await clips(page).count()}`);
 
-    await meter.measure('zoom in and out (=/- x8 each)', async () => {
+    await meter.measure('zoom in and out (+/- x8 each)', async () => {
       await focusTimeline(page);
-      for (let i = 0; i < 8; i++) await page.keyboard.press('=');
+      for (let i = 0; i < 8; i++) await page.keyboard.press('+');
       for (let i = 0; i < 8; i++) await page.keyboard.press('-');
     });
 
@@ -129,6 +129,9 @@ test('editor perf on a heavy project', async ({ page }) => {
       await page.mouse.up();
     });
 
+    // Skimming (S) is off by default: on for this scenario only.
+    await focusTimeline(page);
+    await page.keyboard.press('s');
     await meter.measure('skim over the timeline (60 moves)', async () => {
       const box = (await scroller(page).boundingBox())!;
       for (let i = 1; i <= 60; i++) {
@@ -136,6 +139,8 @@ test('editor perf on a heavy project', async ({ page }) => {
         await page.evaluate(() => new Promise(requestAnimationFrame));
       }
     });
+    await focusTimeline(page);
+    await page.keyboard.press('s');
 
     await meter.measure('drag a clip (30 moves) and save', async () => {
       await drag(page, clips(page).nth(3), 150);
@@ -218,7 +223,7 @@ test('editor perf on a heavy project', async ({ page }) => {
 
     await meter.measure('waveforms: zoom in on audio and scroll', async () => {
       await focusTimeline(page);
-      for (let i = 0; i < 4; i++) await page.keyboard.press('=');
+      for (let i = 0; i < 4; i++) await page.keyboard.press('+');
       const box = (await scroller(page).boundingBox())!;
       await page.mouse.move(box.x + box.width / 2, box.y + 60);
       for (let i = 0; i < 30; i++) {
