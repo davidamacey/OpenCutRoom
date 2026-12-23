@@ -1,0 +1,2 @@
+frontend/src/lib/transcript/cut.test.ts::saves the editor's own cut, applied at once	frontend/src/lib/components/transcript/TranscriptPanel.test.ts::shows the cut's words, seeks on a press and cuts the chosen passage (applyCut saved past the edit queue and is gone; the panel test asserts the same saved body)
+frontend/src/lib/transcript/cut.test.ts::says why a cut was not applied	frontend/src/lib/components/transcript/TranscriptPanel.test.ts::says why a cut was refused, as a timeline edit does

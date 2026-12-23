@@ -1,7 +1,10 @@
 // @vitest-environment jsdom
+import { Timeline } from '@scarlet/timeline';
 import { flushSync } from 'svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { mountUi } from '#lib/test/mountUi.js';
+import { toast } from '#lib/stores/toast.svelte.js';
+import { TimelineController } from '#lib/timeline/controller.svelte.js';
 import { HAND_EDIT } from '#lib/timeline/handEdit.js';
 import TranscriptPanel from './TranscriptPanel.svelte';
 
@@ -46,12 +49,14 @@ const mocks = vi.hoisted(() => {
       },
       timeline: {
         version: 'ver_1',
-        tracks: [{ id: 'trk_1', kind: 'video', muted: false, clips: [clip] }],
+        projectId: 'prj_1',
+        tracks: [{ id: 'trk_1', kind: 'video', name: 'V1', muted: false, clips: [clip] }],
       },
       playhead: 0,
       playing: false,
       range: null as unknown,
       sourceMediaId: null as string | null,
+      selectedClipIds: [] as string[],
       source: { time: 0, seek: vi.fn() },
       seek: vi.fn(),
       refresh: vi.fn(async () => {}),
@@ -60,6 +65,12 @@ const mocks = vi.hoisted(() => {
 });
 
 vi.mock('#lib/editor/session.svelte.js', () => ({ editorSession: () => mocks.session }));
+// The editor's one timeline controller, made for each panel opened.
+const shared = vi.hoisted(() => ({ timeline: null as unknown }));
+vi.mock('#lib/editor/shared.js', () => ({ timelineController: () => shared.timeline }));
+vi.mock('#lib/stores/toast.svelte.js', () => ({
+  toast: { error: vi.fn(), success: vi.fn(), info: vi.fn() },
+}));
 vi.mock('#lib/engine/client.js', () => ({
   engine: mocks.engine,
   engineError: (e: Error) => e.message,
@@ -74,10 +85,16 @@ vi.mock('#lib/engine/events.svelte.js', () => ({
   },
 }));
 
+// The edit queue applies ops itself, which needs the timeline whole, as the engine sends it.
+mocks.session.timeline = Timeline.parse(mocks.session.timeline) as never;
+
 const spans = (target: HTMLElement) => [...target.querySelectorAll<HTMLElement>('[data-w]')];
 const said = (target: HTMLElement) => spans(target).map((s) => s.textContent);
 
+const timelineNow = () => shared.timeline as TimelineController;
+
 async function open(expected: number) {
+  shared.timeline = new TimelineController(mocks.session as never, mocks.engine as never);
   const target = mountUi(TranscriptPanel as never);
   await vi.waitFor(() => expect(spans(target)).toHaveLength(expected));
   return target;
@@ -87,6 +104,99 @@ function press(node: HTMLElement, init: MouseEventInit = {}) {
   node.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0, ...init }));
   flushSync();
 }
+
+const cutButton = (target: HTMLElement) =>
+  [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Cut')!;
+
+/** Choose the words from place `from` to place `to` and press Cut. */
+function cutPassage(target: HTMLElement, from: number, to: number) {
+  press(spans(target)[from]);
+  press(spans(target)[to], { shiftKey: true });
+  cutButton(target).click();
+  flushSync();
+}
+
+interface Sent {
+  fromVersion: string;
+  description: string;
+  ops: unknown[];
+}
+const sent = () =>
+  (mocks.engine.proposeChangeSummary.mock.calls as unknown as [string, Sent][]).map(([, b]) => b);
+
+/** Saves held until released; each then moves the video on to the next version, or is refused. */
+function slowSaves(refuseFirst?: string) {
+  const timeline = mocks.session.timeline;
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  let saves = 0;
+  mocks.engine.proposeChangeSummary.mockImplementation(async () => {
+    await gate;
+    saves += 1;
+    if (saves === 1 && refuseFirst) throw new Error(refuseFirst);
+    timeline.version = `ver_${saves + 1}`;
+    return { change: { id: `chg_${saves}` } };
+  });
+  return () => release();
+}
+
+describe('TranscriptPanel cuts and the edit queue', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.session.sourceMediaId = null;
+    mocks.session.timeline.version = 'ver_1';
+    mocks.engine.proposeChangeSummary.mockImplementation(async () => ({ change: { id: 'chg_1' } }));
+  });
+
+  it('waits for the timeline edit still saving, shows at once and is saved on its version', async () => {
+    const target = await open(3);
+    const release = slowSaves();
+    const mute = timelineNow().commit(
+      [{ op: 'updateTrack', trackId: 'trk_1', patch: { muted: false } }],
+      'Unmute V1'
+    );
+    await vi.waitFor(() => expect(sent()).toHaveLength(1));
+    cutPassage(target, 1, 2);
+    await vi.waitFor(() => expect(said(target)).toEqual(['hello']));
+    expect(sent()).toHaveLength(1);
+    release();
+    await mute;
+    await vi.waitFor(() => expect(sent()).toHaveLength(2));
+    expect(sent()[1]).toMatchObject({
+      fromVersion: 'ver_2',
+      description: 'Cut “um world”',
+      ops: [{ op: 'rippleDelete', start: 2, end: 3.5 }],
+    });
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it('is not made, and says so, when the edit before it was refused and the words are elsewhere', async () => {
+    const target = await open(3);
+    const release = slowSaves('the clip moved');
+    // Takes the first second out, so the words play a second sooner, if it is saved.
+    const earlier = timelineNow().commit([{ op: 'rippleDelete', start: 0, end: 1 }], 'Delete');
+    await vi.waitFor(() => expect(said(target)).toEqual(['hello', 'um', 'world']));
+    await vi.waitFor(() => expect(sent()).toHaveLength(1));
+    cutPassage(target, 1, 2);
+    release();
+    await earlier;
+    await vi.waitFor(() => expect(timelineNow().busy).toBe(false));
+    expect(toast.error).toHaveBeenCalledWith('the clip moved');
+    expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/^Cut “um world”: not saved\./));
+    expect(sent()).toHaveLength(1);
+  });
+
+  it('says why a cut was refused, as a timeline edit does', async () => {
+    const target = await open(3);
+    // A 2xx that kept the change unapplied.
+    mocks.engine.proposeChangeSummary.mockResolvedValueOnce({
+      change: { id: 'chg_1' },
+      notApplied: { reason: new Error('The footage changed.'), currentVersion: 'ver_2' },
+    } as never);
+    cutPassage(target, 1, 2);
+    await vi.waitFor(() => expect(toast.error).toHaveBeenCalledWith('The footage changed.'));
+  });
+});
 
 describe('TranscriptPanel', () => {
   it('links to Settings instead of offering to transcribe with no transcriber set up', async () => {

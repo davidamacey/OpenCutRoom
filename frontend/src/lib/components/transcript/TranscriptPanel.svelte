@@ -5,13 +5,14 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
   import type { Task, WsEvent } from '@scarlet/shared';
-  import { carriesAudio } from '@scarlet/timeline';
+  import { carriesAudio, type MediaAsset, type Timeline } from '@scarlet/timeline';
   import { editorSession } from '#lib/editor/session.svelte.js';
+  import { timelineController } from '#lib/editor/shared.js';
   import { engine } from '#lib/engine/client.js';
   import { engineError, TRANSCRIPTION_NOT_SET_UP } from '#lib/engine/errors.js';
   import { engineEvents } from '#lib/engine/events.svelte.js';
   import { plural } from '#lib/format.js';
-  import { applyCut } from '#lib/transcript/cut.js';
+  import { queueCut } from '#lib/transcript/cut.js';
   import { groupByTrack } from '#lib/transcript/heard.js';
   import { paragraphs } from '#lib/transcript/paragraphs.js';
   import { findMatches, type WordSpan } from '#lib/transcript/search.js';
@@ -21,14 +22,17 @@
     mapWords,
     sourceWords,
     speechAssets,
+    type MappedWord,
   } from '#lib/transcript/transcriptMap.js';
   import { TranscriptStore } from '#lib/transcript/transcriptStore.svelte.js';
-  import { atSourceTimes, cutDescription, selectionCuts } from '#lib/transcript/wordRanges.js';
+  import { atSourceTimes, selectionCuts } from '#lib/transcript/wordRanges.js';
   import EmptyState from '#lib/components/ui/EmptyState.svelte';
   import Icon from '#lib/components/ui/Icon.svelte';
   import TranscriptWords from './TranscriptWords.svelte';
 
   const session = editorSession();
+  /** The editor's one timeline controller: cuts queue with the timeline's edits, and the words follow them. */
+  const controller = timelineController();
   const store = new TranscriptStore();
 
   /** The recording shown, or '' for the cut. Follows the source monitor until picked here. */
@@ -37,7 +41,6 @@
   let step = $state(0);
   let selection = $state<WordSpan | null>(null);
   let extending = $state(false);
-  let busy = $state(false);
   let error = $state<string | null>(null);
   let transcribing = $state<string[]>([]);
   /** False once the engine says it has no transcriber. */
@@ -46,26 +49,28 @@
   const media = $derived(session.project?.media ?? []);
   const recordings = $derived(media.filter(carriesAudio));
   const source = $derived(recordings.find((asset) => asset.id === view));
-  const assets = $derived(source ? [source] : speechAssets(session.timeline, media));
+  const assets = $derived(source ? [source] : speechAssets(controller.base, media));
   const untranscribed = $derived(assets.filter((asset) => !asset.transcriptId));
   const names = $derived(new Map(assets.map((asset) => [asset.id, asset.name])));
 
-  const words = $derived.by(() => {
-    const timeline = session.timeline;
-    if (source) {
-      const transcript = store.byMedia.get(source.id);
+  /** The words of `recording`, else of the cut, as `timeline` plays them. */
+  function wordsOn(timeline: Timeline | null, recording: MediaAsset | undefined): MappedWord[] {
+    if (recording) {
+      const transcript = store.byMedia.get(recording.id);
       if (!transcript) return [];
-      return timeline ? mapWords(transcript, timeline, source.id) : sourceWords(transcript);
+      return timeline ? mapWords(transcript, timeline, recording.id) : sourceWords(transcript);
     }
     if (!timeline) return [];
+    const spoken = speechAssets(timeline, media);
     return groupByTrack(
       cutWords(
         timeline,
-        assets.flatMap((asset) => store.byMedia.get(asset.id) ?? [])
+        spoken.flatMap((asset) => store.byMedia.get(asset.id) ?? [])
       )
     );
-  });
-  const trackNames = $derived(new Map(session.timeline?.tracks.map((t) => [t.id, t.name])));
+  }
+  const words = $derived(wordsOn(controller.base, source));
+  const trackNames = $derived(new Map(controller.base?.tracks.map((t) => [t.id, t.name])));
   const reading = $derived(paragraphs(words));
   /** The recording's words follow the source monitor while it shows that recording; the cut's follow the playhead. */
   const monitored = $derived(!!source && session.sourceMediaId === source.id);
@@ -82,8 +87,14 @@
     const wanted = assets;
     untrack(() => void store.load(wanted));
   });
-  // Places chosen in one list of words mean nothing in another: a different recording, edit or count.
-  const listed = $derived([source?.id, session.timeline?.version, words.length].join(':'));
+  // Places chosen in one list of words mean nothing in another: other words, or the same ones playing elsewhere. A
+  // save landing changes neither, so words chosen while it was on its way stay chosen.
+  const listed = $derived(
+    [
+      source?.id,
+      ...words.map((w) => [w.mediaId, w.word.start, ...w.placements.map((p) => p.start)].join()),
+    ].join(';')
+  );
   $effect(() => {
     void listed;
     selection = null;
@@ -153,22 +164,20 @@
     session.seek(cuts[0].start);
   }
 
-  async function cut() {
-    const version = session.timeline?.version;
-    if (!selection || !cuts.length || !version || busy) return;
-    busy = true;
-    error = null;
-    const description = cutDescription(words, selection.from, selection.to);
-    try {
-      await applyCut(engine, session.projectId, version, cuts, description);
-      selection = null;
-      session.range = null;
-    } catch (e) {
-      error = engineError(e);
-    } finally {
-      await session.refresh();
-      busy = false;
-    }
+  function cut() {
+    const shown = controller.base;
+    if (!selection || !cuts.length || !shown) return;
+    const recording = source;
+    const queued = queueCut(
+      controller,
+      (timeline) => wordsOn(timeline, recording),
+      shown,
+      selection,
+      recording ? 'source' : 'cut'
+    );
+    if (!queued) return;
+    selection = null;
+    session.range = null;
   }
 </script>
 
@@ -254,7 +263,7 @@
         {extending}
         onselect={(next) => (selection = next)}
         onseek={seekWord}
-        oncut={() => void cut()}
+        oncut={cut}
       />
     {:else if store.loading}
       <p class="text-meta text-fg-3" role="status">Loading the transcript</p>
@@ -298,14 +307,9 @@
   {#if selection}
     <div class="flex flex-wrap items-center gap-2" role="toolbar" aria-label="Chosen words">
       <span class="text-meta text-fg-2">{plural(chosen, 'word')}</span>
-      <button
-        type="button"
-        class="btn-sm btn-primary"
-        disabled={busy || !cuts.length}
-        onclick={() => void cut()}
-      >
+      <button type="button" class="btn-sm btn-primary" disabled={!cuts.length} onclick={cut}>
         <Icon name="scissors" size={14} />
-        {busy ? 'Cutting' : 'Cut'}
+        Cut
       </button>
       <button type="button" class="btn-sm" disabled={!cuts.length} onclick={markRange}>
         <Icon name="crosshair" size={14} /> Mark range

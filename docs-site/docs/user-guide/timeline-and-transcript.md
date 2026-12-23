@@ -152,6 +152,10 @@ The **Transcript** tab shows the words of the cut or of one media file. Click a 
 Where two tracks speak at once, each track's words are kept together under its name. **Cut** removes the time of the
 chosen words from every track, as it does elsewhere.
 
+A cut is an edit like any other: the words leave the video at once, and it is saved after the edits before it, as its
+own undo step. If it can't be saved, a message says why. Because a cut takes out a stretch of time, it is also dropped,
+with a message, when an edit before it was not saved and the chosen words are no longer where you chose them.
+
 ## Review
 
 The **Review** tab, beside **Clip**, lists the assistant's changes. Its tab shows how many wait for you. See
