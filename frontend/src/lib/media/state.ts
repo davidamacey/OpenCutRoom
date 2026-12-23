@@ -27,3 +27,18 @@ export function upsertMedia(list: readonly MediaAsset[], asset: MediaAsset): Med
     ? list.map((m) => (m.id === asset.id ? asset : m))
     : [...list, asset];
 }
+
+/**
+ * Whether a file's update changes what the timeline reads from it (its state, length, sound or words), so the
+ * workspace must be read again. Preparation progress alone does not: it is patched in place.
+ */
+export function changesTimeline(previous: MediaAsset | undefined, next: MediaAsset): boolean {
+  return (
+    !previous ||
+    previous.status !== next.status ||
+    previous.duration !== next.duration ||
+    previous.hasAudio !== next.hasAudio ||
+    previous.transcriptId !== next.transcriptId ||
+    previous.missing !== next.missing
+  );
+}

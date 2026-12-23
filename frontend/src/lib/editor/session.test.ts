@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { engine } from '#lib/engine/client.js';
 import { EditorSession } from './session.svelte.js';
 
-type Listener = (event: { type: string; projectId?: string }) => void;
+type Listener = (event: { type: string; projectId?: string; media?: unknown }) => void;
 const listeners = vi.hoisted(() => new Set<unknown>());
 
 vi.mock('#lib/engine/events.svelte.js', () => ({
@@ -33,7 +33,7 @@ beforeEach(() => {
 });
 
 describe('EditorSession', () => {
-  it.each(['project.updated', 'media.updated', 'media.removed', 'project.subscribed'])(
+  it.each(['project.updated', 'media.removed', 'project.subscribed'])(
     'reads the workspace again on %s of its own project only',
     async (type) => {
       const stop = new EditorSession('p').start();
@@ -48,4 +48,30 @@ describe('EditorSession', () => {
       expect(listeners.size).toBe(0);
     }
   );
+
+  it('patches a file in place on media progress and reads the workspace only when its state changes', async () => {
+    const asset = { id: 'm', kind: 'video', name: 'a.mp4', path: 'a.mp4', status: 'ingesting' };
+    workspace.mockResolvedValue({ project: { id: 'p', media: [asset] }, timeline: null } as never);
+    const session = new EditorSession('p');
+    const stop = session.start();
+    await settle();
+    const send = (media: object) => {
+      for (const listener of listeners) {
+        (listener as Listener)({ type: 'media.updated', projectId: 'p', media });
+      }
+    };
+    for (const fraction of [0.1, 0.5, 0.9]) {
+      send({ ...asset, preparation: { stage: 'preview', fraction } });
+      await settle();
+    }
+    expect(workspace).toHaveBeenCalledTimes(1);
+    expect(session.project?.media[0]).toMatchObject({ preparation: { fraction: 0.9 } });
+    send({ ...asset, status: 'ready', duration: 12 });
+    await settle();
+    expect(workspace).toHaveBeenCalledTimes(2);
+    send({ id: 'new', kind: 'audio', name: 'b.wav', path: 'b.wav' });
+    await settle();
+    expect(workspace).toHaveBeenCalledTimes(3);
+    stop();
+  });
 });

@@ -26,9 +26,6 @@
   import Icon from '#lib/components/ui/Icon.svelte';
   import TranscriptWords from './TranscriptWords.svelte';
 
-  /** Engine events come in bursts while files are read; the project is fetched once they pause. */
-  const REFRESH_AFTER_MS = 500;
-
   const session = editorSession();
   const store = new TranscriptStore();
 
@@ -85,20 +82,17 @@
     selection = null;
   });
 
+  // Follows the transcription requests; file progress is the session's.
   onMount(() => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
     const release = engineEvents.subscribe(session.projectId);
     const off = engineEvents.on((raw) => {
       const event = raw as unknown as WsEvent;
       if (!('projectId' in event) || event.projectId !== session.projectId) return;
       if (event.type === 'task.updated' && event.task.kind === 'transcribe') {
         transcriptionChanged(event.task);
-      } else if (event.type !== 'media.updated' && event.type !== 'media.removed') return;
-      clearTimeout(timer);
-      timer = setTimeout(() => void session.refresh(), REFRESH_AFTER_MS);
+      }
     });
     return () => {
-      clearTimeout(timer);
       off();
       release();
     };
@@ -110,6 +104,8 @@
     const running = !['done', 'failed', 'cancelled'].includes(task.state);
     transcribing = [...transcribing.filter((id) => id !== mediaId), ...(running ? [mediaId] : [])];
     if (task.state === 'failed') error = task.error ?? 'Transcription failed.';
+    // The file now names its transcript: read it once, in case the engine sent no file update.
+    if (task.state === 'done') void session.refresh();
   }
 
   async function transcribe(mediaId: string) {
