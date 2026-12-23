@@ -1,0 +1,1 @@
+frontend/src/lib/components/timeline/Timeline.test.ts::adds a marker on M, and opens the list on a second M	frontend/src/lib/components/timeline/Timeline.test.ts::adds a marker at the playhead on M (renamed: it only checks the add; opening the list on a second M is the next test)

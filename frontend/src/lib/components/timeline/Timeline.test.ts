@@ -206,7 +206,7 @@ describe('Timeline', () => {
     ]);
   });
 
-  it('adds a marker on M, and opens the list on a second M', async () => {
+  it('adds a marker at the playhead on M', async () => {
     mountUi(Timeline as never);
     key('m');
     await vi.waitFor(() => expect(fake.engine.proposeChangeSummary).toHaveBeenCalled());
