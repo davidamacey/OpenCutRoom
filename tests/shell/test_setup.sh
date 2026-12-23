@@ -297,6 +297,13 @@ check "processes: the install starts some" yes "$( ((total > 0)) && echo yes || 
 check "processes: at most $total_ceiling in one install" yes \
     "$( ((total <= total_ceiling)) && echo yes || echo "$total")"
 
+# Every setting .env.example offers is named in a compose file, or writing it in .env would do nothing.
+unpassed=""
+while read -r key; do
+    grep -qE "^[[:space:]]*(- )?$key(:|\$)|\\$\{${key}[}:?-]" "$ROOT"/docker-compose*.yml || unpassed+="$key "
+done < <(sed -n 's/^\(# \)\{0,1\}\(CUTROOM_[A-Z0-9_]*\)=.*/\2/p' "$ROOT/.env.example")
+check "every CUTROOM_ setting of .env.example reaches a compose file" "" "$unpassed"
+
 # The disk check.
 setup NO_GPU=1 MIN_FREE_GB=100000000 -- --env-only
 check_contains "little free space is a warning" "GB free where" "$output"
