@@ -63,6 +63,11 @@ What you do yourself is saved straight to the timeline. It starts no chat and as
 Work as fast as you like: an edit made while the one before it is still saving shows at once and is saved after it,
 in order, each its own undo step. If one can't be saved, a message says why.
 
+An edit made at a place in time (ripple delete, closing a gap, a split, a trim, a move, a placed file, a marker, a
+speed change) is also dropped, with a message, when an edit before it was not saved and the clips are no longer where
+they were when you made it: at those times it would now change other footage. Choose again and repeat it. Edits that
+only name clips, such as Delete, are still saved.
+
 Each track header has these controls. On a phone they are behind the header's one button, beside the track's name:
 
 - **Lock:** a locked track's clips can't be edited, and edits that would change them are refused.
