@@ -1,0 +1,29 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "targets": ["app", "dmg"],
+    "externalBin": [
+      "binaries/scarlet-engine",
+      "binaries/cutroom-node",
+      "binaries/cutroom",
+      "binaries/ffmpeg",
+      "binaries/ffprobe",
+      "binaries/whisper-cli"
+    ],
+    "resources": {
+      "resources/bin/uhm-runtime": "uhm-runtime",
+      "resources/bin/speaker-runtime": "speaker-runtime",
+      "resources/page": "page",
+      "resources/scarlet": "scarlet",
+      "resources/mcp": "mcp",
+      "resources/skills": "skills",
+      "resources/licenses": "licenses",
+      "resources/chrome-headless-shell": "browser"
+    },
+    "macOS": {
+      "minimumSystemVersion": "13.3",
+      "signingIdentity": "-",
+      "hardenedRuntime": false
+    }
+  }
+}

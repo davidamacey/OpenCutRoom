@@ -1,0 +1,17 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "OpenCutRoom",
+  "identifier": "org.opencutroom.desktop",
+  "app": {
+    "withGlobalTauri": false,
+    "windows": [],
+    "security": { "csp": null }
+  },
+  "bundle": {
+    "active": true,
+    "category": "Video",
+    "shortDescription": "Self-hosted AI video editor",
+    "longDescription": "OpenCutRoom: an assistant edits the cut, you review the changes. Built on Scarlet's engine.",
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.png", "icons/icon.icns"]
+  }
+}
