@@ -47,7 +47,7 @@ export async function saveOps(
     });
     // A 2xx can still be a refusal: the merge met a conflict and the change was kept unapplied
     // (Scarlet apps/server/src/services/changes/propose.ts).
-    if (result.notApplied) return { ok: false, message: result.notApplied.reason };
+    if (result.notApplied) return { ok: false, message: engineError(result.notApplied.reason) };
     // `steps` is new with the engine patches; the client's type does not name it yet.
     const { steps } = result as { steps?: SaveSteps };
     return { ok: true, ...(steps && { steps }) };

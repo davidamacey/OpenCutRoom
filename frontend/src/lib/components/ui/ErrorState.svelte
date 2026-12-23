@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { PROJECT_GONE } from '#lib/engine/errors.js';
   import Icon from './Icon.svelte';
 
   let { message, onretry }: { message: string; onretry?: () => void } = $props();
@@ -10,7 +11,9 @@
 >
   <Icon name="triangle-alert" class="text-danger-text" />
   <p class="min-w-0 flex-1 text-body break-words">{message}</p>
-  {#if onretry}
+  {#if message === PROJECT_GONE}
+    <a class="btn-sm" href="/"><Icon name="arrow-left" size={14} /> Back to Projects</a>
+  {:else if onretry}
     <button type="button" class="btn-sm" onclick={onretry}>
       <Icon name="refresh-cw" size={14} /> Retry
     </button>

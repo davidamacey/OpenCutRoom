@@ -32,6 +32,7 @@ const mocks = vi.hoisted(() => {
       proposeChangeSummary: vi.fn(async () => ({ change: { id: 'chg_1' } })),
       transcribe: vi.fn(async () => ({ task: {} })),
     },
+    events: { send: (() => {}) as (event: unknown) => void },
     session: {
       projectId: 'prj_1',
       project: {
@@ -62,7 +63,13 @@ vi.mock('#lib/engine/client.js', () => ({
   engineError: (e: Error) => e.message,
 }));
 vi.mock('#lib/engine/events.svelte.js', () => ({
-  engineEvents: { subscribe: () => () => {}, on: () => () => {} },
+  engineEvents: {
+    subscribe: () => () => {},
+    on: (handler: (event: unknown) => void) => {
+      mocks.events.send = handler;
+      return () => {};
+    },
+  },
 }));
 
 const spans = (target: HTMLElement) => [...target.querySelectorAll<HTMLElement>('[data-w]')];
@@ -133,5 +140,24 @@ describe('TranscriptPanel', () => {
     expect(mocks.session.source.seek).toHaveBeenCalledWith(20);
     expect(mocks.session.seek).not.toHaveBeenCalled();
     mocks.session.source.time = 0;
+  });
+
+  it('says in plain words that transcription is not set up, and links to Settings', async () => {
+    const target = await open(3);
+    mocks.events.send({
+      type: 'task.updated',
+      projectId: 'prj_1',
+      task: {
+        kind: 'transcribe',
+        state: 'failed',
+        context: { mediaId: 'med_2' },
+        error: 'transcription provider "none" is not configured',
+      },
+    });
+    flushSync();
+    const alert = target.querySelector('[role="alert"]')!;
+    expect(alert.textContent).toContain('Transcription is not set up.');
+    expect(alert.textContent).not.toContain('provider');
+    expect(alert.querySelector('a')?.getAttribute('href')).toBe('/settings');
   });
 });
