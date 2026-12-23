@@ -73,9 +73,10 @@ test('the sample project plays and steps through its cut', async ({ page }) => {
   await page.keyboard.press('k');
   await expect(player.getByRole('button', { name: 'Play' })).toBeVisible();
   await page.keyboard.press('Home');
-  await expect(player.getByText('00:00:00:00', { exact: true })).toBeVisible();
+  // The sample runs at 29.97, so its timecode is drop-frame, with a `;` before the frames as in Final Cut.
+  await expect(player.getByText('00:00:00;00', { exact: true })).toBeVisible();
   await page.keyboard.press('ArrowRight');
-  await expect(player.getByText('00:00:00:01', { exact: true })).toBeVisible();
+  await expect(player.getByText('00:00:00;01', { exact: true })).toBeVisible();
 
   await openReview(page);
   await expect(page.getByRole('tab', { name: /Needs review/ })).toBeVisible();
