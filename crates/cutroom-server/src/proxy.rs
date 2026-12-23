@@ -2,11 +2,12 @@
 //! (contracts: Scarlet `apps/server/src/auth.ts`; the owner's `webhost/nginx.conf` did the same).
 //!
 //! - HTTP: streamed both ways (uploads of media and long render waits), `Authorization: Bearer <editorToken>` set,
-//!   the browser's `Cookie`, `Origin` and `Authorization` dropped.
+//!   the browser's `Cookie`, `Origin` and `Authorization` dropped. A write's body passes `import_guard` first.
 //! - WebSocket (`/engine/ws`, `/engine/ws/...`): the upgrade is accepted only after the engine accepted ours; the token
 //!   goes as `?token=` (the engine's `/ws` reads it there first, `apps/server/src/ws.ts:51`); frames are pumped both
 //!   ways until either side closes. At most [`WS_MAX`] at once.
 
+use std::path::PathBuf;
 use std::time::Duration;
 
 use axum::body::{Body, Bytes};
@@ -22,7 +23,7 @@ use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 
 use crate::auth::GATE_HEADERS;
 use crate::error::ApiError;
-use crate::import_guard;
+use crate::import_guard::{self, Refused};
 use crate::state::AppState;
 
 /// Most WebSocket connections proxied at once.
@@ -39,6 +40,16 @@ fn engine_target(ready: &EngineReady, uri: &Uri) -> String {
     format!("{}{rest}", ready.base_url())
 }
 
+/// Whether `url`, parsed as it will be sent, is the engine's settings route in any spelling its router takes for that:
+/// it decodes percent-escapes first (Hono `getPath`). Taking more spellings for the route than it does only refuses more.
+fn is_settings(url: &reqwest::Url) -> bool {
+    // The query-pair reader is the `url` crate's percent decoder within reach of this crate.
+    let mut probe = url.clone();
+    probe.set_query(Some(url.path()));
+    let path = probe.query_pairs().next().map(|(path, _)| path.to_ascii_lowercase()).unwrap_or_default();
+    path.split('/').filter(|segment| !segment.is_empty()).eq(["api", "settings"])
+}
+
 /// Builds the headers sent to the engine: the browser's, minus credentials, `Origin` and the gate's, plus the editor
 /// token.
 fn engine_headers(ready: &EngineReady, from: &axum::http::HeaderMap) -> Option<axum::http::HeaderMap> {
@@ -50,25 +61,34 @@ fn engine_headers(ready: &EngineReady, from: &axum::http::HeaderMap) -> Option<a
     Some(headers)
 }
 
+fn too_large() -> Response {
+    ApiError::new(StatusCode::PAYLOAD_TOO_LARGE, "too_large", "That request is too large.").into_response()
+}
+
 /// Reads a write's body far enough to see whether it is JSON (the engine parses JSON whatever the content type says,
-/// `apps/server/src/routes/util.ts` `jsonBody`). A JSON body is read whole and refused when it names a file outside
-/// the import folders (review D2); anything else (a multipart upload) streams on untouched.
-async fn checked_body(state: &AppState, body: Body) -> Result<Body, Response> {
+/// `apps/server/src/routes/util.ts` `jsonBody`). A JSON body is read whole and refused when the guard cannot read it
+/// or it names a file outside the import folders (review D2); anything else (a multipart upload) streams on untouched.
+/// A write to the settings is always read whole and held to the settings the page may write.
+async fn checked_body(roots: &[PathBuf], settings: bool, body: Body) -> Result<Body, Response> {
     let mut stream = body.into_data_stream();
     let mut head: Vec<Bytes> = Vec::new();
     let mut seen = 0_usize;
-    let json = loop {
-        let Some(chunk) = stream.next().await else { break import_guard::starts_json(&head.concat()).unwrap_or(false) };
-        let chunk = chunk.map_err(|_| ApiError::invalid("The request body broke off.").into_response())?;
-        seen += chunk.len();
-        head.push(chunk);
-        if let Some(json) = import_guard::starts_json(&head.concat()) {
-            break json;
-        }
-        if seen > import_guard::BODY_MAX {
-            break false;
-        }
-    };
+    let json = settings
+        || loop {
+            let Some(chunk) = stream.next().await else {
+                break import_guard::starts_json(&head.concat()).unwrap_or(false);
+            };
+            let chunk = chunk.map_err(|_| ApiError::invalid("The request body broke off.").into_response())?;
+            seen += chunk.len();
+            head.push(chunk);
+            if let Some(json) = import_guard::starts_json(&head.concat()) {
+                break json;
+            }
+            // More white space than any JSON body may hold, and still no telling what follows it.
+            if seen > import_guard::BODY_MAX {
+                return Err(too_large());
+            }
+        };
     if !json {
         let rest = futures_util::stream::iter(head.into_iter().map(Ok::<_, axum::Error>)).chain(stream);
         return Ok(Body::from_stream(rest));
@@ -77,37 +97,61 @@ async fn checked_body(state: &AppState, body: Body) -> Result<Body, Response> {
     while let Some(chunk) = stream.next().await {
         let chunk = chunk.map_err(|_| ApiError::invalid("The request body broke off.").into_response())?;
         if bytes.len() + chunk.len() > import_guard::BODY_MAX {
-            return Err(
-                ApiError::new(StatusCode::PAYLOAD_TOO_LARGE, "too_large", "That request is too large.").into_response()
-            );
+            return Err(too_large());
         }
         bytes.extend_from_slice(&chunk);
     }
-    let roots = import_guard::import_roots(&state.config.media_roots, &state.config.data_dir);
-    if let Some(path) = import_guard::refused_path(&bytes, &roots).await {
-        tracing::warn!(path = %path, "refused an engine request naming a file outside the media folders");
-        return Err(ApiError::forbidden("Only files in the media folders can be imported.").into_response());
+    let refused =
+        if settings { import_guard::refused_setting(&bytes) } else { import_guard::refused_path(&bytes, roots).await };
+    match refused {
+        Some(refused) => Err(refusal(&refused)),
+        None => Ok(Body::from(bytes)),
     }
-    Ok(Body::from(bytes))
+}
+
+/// The answer to a body the guard refused.
+fn refusal(refused: &Refused) -> Response {
+    match refused {
+        Refused::Unreadable => {
+            tracing::warn!("refused an engine request whose JSON could not be read");
+            ApiError::invalid("The request body is not valid JSON.").into_response()
+        }
+        Refused::Path(path) => {
+            tracing::warn!(path = %path, "refused an engine request naming a file outside the media folders");
+            ApiError::forbidden("Only files in the media folders can be imported.").into_response()
+        }
+        Refused::Setting(key) => {
+            tracing::warn!(key = %key, "refused an engine setting the page does not write");
+            ApiError::forbidden("That engine setting cannot be changed from the page.").into_response()
+        }
+    }
 }
 
 /// Forwards an HTTP request to the engine.
 pub async fn engine_http(State(state): State<AppState>, req: Request) -> Response {
     let Some(ready) = state.engine.ready() else { return ApiError::engine_starting().into_response() };
-    let url = engine_target(&ready, req.uri());
+    let roots = import_guard::import_roots(&state.config.media_roots, &state.config.data_dir);
+    proxy_to(&ready, &state.engine_http, &roots, req).await
+}
+
+/// Sends one request to the engine, checking a write's body on the way.
+async fn proxy_to(ready: &EngineReady, client: &reqwest::Client, roots: &[PathBuf], req: Request) -> Response {
+    let Ok(url) = reqwest::Url::parse(&engine_target(ready, req.uri())) else {
+        return ApiError::invalid("That is not an engine address.").into_response();
+    };
     let (parts, body) = req.into_parts();
     let body = if matches!(parts.method, Method::POST | Method::PUT | Method::PATCH | Method::DELETE) {
-        match checked_body(&state, body).await {
+        match checked_body(roots, is_settings(&url), body).await {
             Ok(body) => body,
             Err(refused) => return refused,
         }
     } else {
         body
     };
-    let Some(headers) = engine_headers(&ready, &parts.headers) else {
+    let Some(headers) = engine_headers(ready, &parts.headers) else {
         return ApiError::internal(&"engine token is not a header value").into_response();
     };
-    match forward::send(&state.engine_http, parts.method, &url, headers, body).await {
+    match forward::send(client, parts.method, url.as_str(), headers, body).await {
         Ok(reply) => forward::response(reply),
         Err(e) => {
             tracing::warn!(error = %e, "engine request failed");
@@ -240,6 +284,100 @@ mod tests {
         assert!(headers.get(header::ORIGIN).is_none());
         assert!(headers.get(header::HOST).is_none());
         assert_eq!(headers.get(header::RANGE).unwrap(), "bytes=0-99");
+    }
+
+    /// A stand-in engine that takes any request: a 200 means the proxy forwarded it.
+    async fn engine() -> EngineReady {
+        let app = axum::Router::new().fallback(|body: Body| async {
+            let _ = axum::body::to_bytes(body, usize::MAX).await;
+        });
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move { axum::serve(listener, app).await });
+        EngineReady { port, ..ready() }
+    }
+
+    async fn through_the_proxy(method: Method, path: &str, body: Body) -> StatusCode {
+        let dir = tempfile::tempdir().unwrap();
+        let roots = [dir.path().to_path_buf()];
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        let request = Request::builder().method(method).uri(path).body(body).unwrap();
+        proxy_to(&engine().await, &client, &roots, request).await.status()
+    }
+
+    fn chunked(chunks: [Vec<u8>; 2]) -> Body {
+        Body::from_stream(futures_util::stream::iter(chunks.map(Ok::<_, std::io::Error>)))
+    }
+
+    const IMPORT: &str = "/engine/api/projects/p/media/import";
+
+    #[tokio::test]
+    async fn a_body_the_guard_cannot_read_is_a_bad_request() {
+        let body = Body::from(r#"{"path":"/etc/passwd","x":"\ud800"}"#);
+        assert_eq!(through_the_proxy(Method::POST, IMPORT, body).await, StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn white_space_past_the_limit_does_not_hide_the_json_behind_it() {
+        let body = chunked([vec![b' '; import_guard::BODY_MAX + 1], br#"{"path":"/etc/passwd"}"#.to_vec()]);
+        assert_eq!(through_the_proxy(Method::POST, IMPORT, body).await, StatusCode::PAYLOAD_TOO_LARGE);
+    }
+
+    #[tokio::test]
+    async fn a_split_byte_order_mark_does_not_hide_the_json_behind_it() {
+        let body = chunked([b"\xEF".to_vec(), b"\xBB\xBF{\"path\":\"/etc/passwd\"}".to_vec()]);
+        assert_eq!(through_the_proxy(Method::POST, IMPORT, body).await, StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn an_upload_that_is_not_json_still_goes_through() {
+        let body = Body::from("--x\r\ncontent\r\n--x--");
+        assert_eq!(through_the_proxy(Method::POST, IMPORT, body).await, StatusCode::OK);
+    }
+
+    const SETTINGS: &str = "/engine/api/settings";
+    const PROGRAM: &str = r#"{"transcription":{"localModel":"custom","whisperCppPath":"/bin/sh"}}"#;
+
+    async fn patch(path: &str, body: &str) -> StatusCode {
+        through_the_proxy(Method::PATCH, path, Body::from(body.to_owned())).await
+    }
+
+    #[tokio::test]
+    async fn the_page_cannot_name_a_program_for_the_engine_to_run() {
+        assert_eq!(patch(SETTINGS, PROGRAM).await, StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn another_spelling_of_the_settings_route_is_held_to_the_same_rule() {
+        for path in [
+            "/engine/api/%73ettings",
+            "/engine/api/x/../settings",
+            "/engine/api/x/%2E%2e/settings",
+            "/engine/%61pi/settings?x=1",
+        ] {
+            assert_eq!(patch(path, PROGRAM).await, StatusCode::FORBIDDEN, "{path}");
+        }
+    }
+
+    #[tokio::test]
+    async fn the_page_writes_only_the_settings_it_has_a_control_for() {
+        for body in [
+            r#"{"transcription":{"whisperModelPath":"models/x.bin"}}"#,
+            r#"{"remoteVideoFolders":["data"]}"#,
+            r#"{"defaultAgent":"codex","videoBrowsing":"computer"}"#,
+        ] {
+            assert_eq!(patch(SETTINGS, body).await, StatusCode::FORBIDDEN, "{body}");
+        }
+        assert_eq!(patch(SETTINGS, r#"{"defaultAgent":"codex"}"#).await, StatusCode::OK);
+        // The rule is for the settings route only.
+        assert_eq!(patch("/engine/api/projects/p", r#"{"name":"Trip"}"#).await, StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn a_settings_body_that_is_not_a_json_object_is_a_bad_request() {
+        for body in [r#""transcription""#, "[1]", "--x--", r#"{"defaultAgent":"\ud800"}"#] {
+            assert_eq!(patch(SETTINGS, body).await, StatusCode::BAD_REQUEST, "{body}");
+        }
     }
 
     #[test]
