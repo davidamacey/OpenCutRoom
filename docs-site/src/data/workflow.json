@@ -1,0 +1,7 @@
+[
+  {"step": "Add footage", "route": "Media", "desc": "Import files already on the server, upload from your computer, or pull them from your library."},
+  {"step": "Ask for an edit", "route": "Assistant, Quick edits", "desc": "Type what you want, run a skill, or press a one-click edit."},
+  {"step": "Review", "route": "Needs review", "desc": "Compare before and after, then keep, revise or reject each change."},
+  {"step": "Finish by hand", "route": "Timeline, Clip", "desc": "Trim, move and adjust anything yourself."},
+  {"step": "Export", "route": "Export", "desc": "Render the film, download captions, or hand the cut to Final Cut Pro."}
+]

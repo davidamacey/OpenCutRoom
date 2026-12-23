@@ -1,0 +1,25 @@
+# Suite integrations
+
+OpenCutRoom can use other self-hosted apps. Each is optional. Set its address and key in **Settings**, or give first values in `.env` (see [environment variables](../configuration/environment-variables.md)). The server holds the keys; the browser never gets them.
+
+In Docker, use `docker-compose.suite.yml` to share a network with them. See [installation](../installation/docker.md#gpu-encoding-and-suite-services).
+
+## OpenProcessor
+
+[OpenProcessor](https://github.com/davidamacey/OpenProcessor) is the photo and video library. With it you can start a project from an album, a memory, a search for a moment or a named person, open a project from a library link, and send finished films back.
+
+The key is a person's OpenProcessor API key. Reading needs the `library.read` and `curation.read` scopes; sending films needs `curation.write`. For films to be picked up, register the films folder as a source in OpenProcessor.
+
+What comes across is limited: place names, never coordinates, and only people somebody has named. Only the items you pick are copied.
+
+## OpenTranscribe
+
+[OpenTranscribe](https://github.com/attevon-llc/OpenTranscribe)'s engine gives transcripts with a time for every word, which cutting by text and captions use. Give its address and its secret.
+
+## Hearth
+
+Hearth is the gateway to the image and video models. It powers [generation](../user-guide/generating.md). Which models exist is read from it.
+
+## Sound and narration
+
+Cleaning up a clip's sound and adding narration, through a shared audio engine and OpenSpeakers, are being built.

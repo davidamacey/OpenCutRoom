@@ -1,0 +1,13 @@
+# Generating pictures and video
+
+Generation uses models on your own hardware through [Hearth](../integrations/suite.md#hearth). It is off until a Hearth address is set.
+
+Choose **Generate** at the top of a project, or ask the assistant for a shot.
+
+1. Choose a picture or a video and write a prompt. When a chat model is available, it can write a fuller prompt for you.
+2. Choose where it goes: a **New file** in the media bin, or **Fill a gap** between two clips. For a gap, the frames before and after it are shown.
+3. Choose the model, size and, for video, length. The list comes from Hearth; a model that can't run now says why.
+
+Jobs appear under **Queue**, where you can cancel or retry them. Results appear under **Generated files** and in the media bin. A shot the assistant places on the timeline is a change like any other, and waits for your review.
+
+A first run can take minutes while the model loads.

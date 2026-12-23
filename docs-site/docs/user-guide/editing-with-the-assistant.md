@@ -1,0 +1,38 @@
+# Editing with the assistant
+
+## Chat
+
+The **Assistant** tab holds your chats about a project. Describe the edit in plain words. The request carries the playhead position and, when you have marked one, the in and out range, so "cut this" means what you are looking at.
+
+Requests queue while another is running, and you can cancel one. When the assistant needs a decision it asks, with choices or a free answer.
+
+## Skills
+
+A skill is a written recipe for one kind of edit. Type `/` in the message box to pick one. The engine's own skills are there, plus these:
+
+| Skill | What it does |
+| --- | --- |
+| `/family-film` | turns home videos and photos into one film |
+| `/tighten-pauses` | shortens the waits between words and sentences |
+| `/beat-cut` | places picture cuts on the beat of a music track |
+| `/broll-from-library` | covers talking with shots from your project and library |
+| `/vertical-short` | makes a version for phones, framed on the speaker |
+| `/fill-gap` | fills a gap in the cut with a generated shot |
+
+## Quick edits
+
+The **Quick edits** tab has the common ones as buttons, with options such as length: remove silences, remove fillers and retakes, tighten pauses, make a vertical short, highlight reel, cut to the beat, add B-roll from the library, and music under speech.
+
+## Review every change
+
+Nothing the assistant does is final. Changes are listed under **Needs review**, **Working** and **Done**.
+
+- **Before** and **After** play the same stretch with and without the change.
+- **Keep** accepts it.
+- **Revise** sends your words back to the assistant for another try.
+- **Reject** takes it out.
+- **Undo keep** brings a kept change back for review.
+
+## What leaves your computer
+
+With a cloud model, what the assistant reads and looks at, such as transcripts and frames from your footage, is sent to that provider. With a local model it stays on your network. See [AI providers](../ai-providers/overview.md).
