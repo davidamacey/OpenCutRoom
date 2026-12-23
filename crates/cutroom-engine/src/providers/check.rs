@@ -183,7 +183,7 @@ pub(crate) async fn check(
 ) -> ProviderCheck {
     match provider {
         ProviderId::Anthropic => {
-            let Some(key) = &config.anthropic_key else { return unconfigured(provider, "No API key is saved.") };
+            let Some(key) = config.anthropic_key() else { return unconfigured(provider, "No API key is saved.") };
             let request = client
                 .get(format!("{}/v1/models?limit=100", endpoints.anthropic))
                 .header("x-api-key", key.expose())

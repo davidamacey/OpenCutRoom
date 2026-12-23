@@ -231,14 +231,26 @@ pub async fn run(args: AdapterArgs) -> Result<(), TranscribeError> {
     Ok(())
 }
 
-/// Whether the `OpenTranscribe` engine at `config` answers (`GET /v1/models`, 200) within a few seconds.
-pub async fn healthy(http: &reqwest::Client, config: &AdapterConfig) -> bool {
+/// What the `OpenTranscribe` engine at `config` answers to `GET /v1/models`, within a few seconds. The route needs
+/// the engine's secret, so a 401 means the key is wrong or missing.
+///
+/// # Errors
+/// When there is no answer.
+pub async fn models_status(
+    http: &reqwest::Client,
+    config: &AdapterConfig,
+) -> Result<reqwest::StatusCode, reqwest::Error> {
     let mut request =
         http.get(format!("{}/v1/models", config.url.trim_end_matches('/'))).timeout(Duration::from_secs(5));
     if let Some(key) = &config.key {
         request = request.bearer_auth(key);
     }
-    matches!(request.send().await, Ok(reply) if reply.status().is_success())
+    Ok(request.send().await?.status())
+}
+
+/// Whether the `OpenTranscribe` engine at `config` answers (`GET /v1/models`, 200) within a few seconds.
+pub async fn healthy(http: &reqwest::Client, config: &AdapterConfig) -> bool {
+    matches!(models_status(http, config).await, Ok(status) if status.is_success())
 }
 
 #[cfg(test)]

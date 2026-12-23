@@ -83,7 +83,7 @@
         "tags": [
           "assistant"
         ],
-        "summary": "Tests one provider with what is saved.",
+        "summary": "Tests one provider with the typed values, or what is saved. Nothing is saved.",
         "operationId": "check",
         "requestBody": {
           "content": {
@@ -101,6 +101,15 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ProviderCheck"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }
@@ -1248,6 +1257,45 @@
         }
       }
     },
+    "/api/settings/check": {
+      "post": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Tests a suite connection with the typed values, or what is saved. Nothing is saved.",
+        "operationId": "check",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SuiteCheckRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceCheck"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/status": {
       "get": {
         "tags": [
@@ -1734,14 +1782,28 @@
       },
       "CheckRequest": {
         "type": "object",
-        "description": "`POST /api/assistant/check`.",
+        "description": "`POST /api/assistant/check`: a provider and the values typed on its card, tested without saving them. A value\nleft out is the saved one; `\"\"` means none.",
         "required": [
           "provider"
         ],
         "properties": {
+          "key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The key as typed (Anthropic, `OpenRouter` and custom endpoint). Without one, a saved key is used only for the\naddress it was saved with."
+          },
           "provider": {
             "$ref": "#/components/schemas/ProviderId",
             "description": "The provider to test."
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The address as typed (local model, Ollama and custom endpoint)."
           }
         },
         "additionalProperties": false
@@ -2555,12 +2617,17 @@
         "type": "object",
         "description": "A provider that takes only a key.",
         "required": [
-          "key_set"
+          "key_set",
+          "from_env"
         ],
         "properties": {
+          "from_env": {
+            "type": "boolean",
+            "description": "The key in use comes from `ANTHROPIC_API_KEY` on the server, not from a save here."
+          },
           "key_set": {
             "type": "boolean",
-            "description": "A key is saved."
+            "description": "A key is in use: the saved one, or the server's environment's."
           }
         }
       },
@@ -2852,6 +2919,7 @@
         "description": "`GET /api/gen/models`: the provider's models, or why there are none.",
         "required": [
           "available",
+          "configured",
           "items"
         ],
         "properties": {
@@ -2865,6 +2933,10 @@
               "null"
             ],
             "description": "The chat model that can rewrite prompts, when one is reachable."
+          },
+          "configured": {
+            "type": "boolean",
+            "description": "A generation server is set up; when false, the page asks for one rather than reporting a failure."
           },
           "items": {
             "type": "array",
@@ -3770,6 +3842,24 @@
           "read+run"
         ]
       },
+      "ServiceCheck": {
+        "type": "object",
+        "description": "What a test found.",
+        "required": [
+          "ok",
+          "message"
+        ],
+        "properties": {
+          "message": {
+            "type": "string",
+            "description": "What was found, in one sentence."
+          },
+          "ok": {
+            "type": "boolean",
+            "description": "It answered and took the key."
+          }
+        }
+      },
       "ServiceStatus": {
         "type": "object",
         "description": "One suite service's reachability.",
@@ -4107,6 +4197,43 @@
             "description": "`cutroom`'s version."
           }
         }
+      },
+      "SuiteCheckRequest": {
+        "type": "object",
+        "description": "`POST /api/settings/check`: a suite service and the values typed on its card. A value left out is the saved one;\n`\"\"` means none.",
+        "required": [
+          "service"
+        ],
+        "properties": {
+          "key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The key as typed. Without one, the saved key is used only for the address it was saved with."
+          },
+          "service": {
+            "$ref": "#/components/schemas/SuiteService",
+            "description": "The service to test."
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The address as typed."
+          }
+        },
+        "additionalProperties": false
+      },
+      "SuiteService": {
+        "type": "string",
+        "description": "A suite service whose connection the settings page can test.",
+        "enum": [
+          "openprocessor",
+          "hearth",
+          "transcribe"
+        ]
       },
       "SuiteStatus": {
         "type": "object",

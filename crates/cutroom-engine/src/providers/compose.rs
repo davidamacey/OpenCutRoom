@@ -60,7 +60,7 @@ pub(crate) fn host_env(config: &AiConfig, home: &ClaudeHome<'_>) -> Vec<(String,
     config_dir(home, &mut out);
     match config.claude.uses {
         ClaudeAuth::ApiKey => {
-            if let Some(key) = &config.anthropic_key {
+            if let Some(key) = config.anthropic_key() {
                 out.push(("ANTHROPIC_API_KEY".into(), key.expose().to_owned()));
             }
         }

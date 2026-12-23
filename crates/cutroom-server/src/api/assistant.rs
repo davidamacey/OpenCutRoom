@@ -37,13 +37,16 @@ pub(crate) async fn patch(
     Ok(Json(state.providers.update(patch).await?))
 }
 
-/// Tests one provider with what is saved.
+/// Tests one provider with the typed values, or what is saved. Nothing is saved.
 #[utoipa::path(
     post, path = "/api/assistant/check", tag = "assistant", request_body = CheckRequest,
-    responses((status = 200, body = ProviderCheck))
+    responses((status = 200, body = ProviderCheck), (status = 400, body = ErrorBody))
 )]
-pub(crate) async fn check(State(state): State<AppState>, Json(request): Json<CheckRequest>) -> Json<ProviderCheck> {
-    Json(state.providers.check(request.provider).await)
+pub(crate) async fn check(
+    State(state): State<AppState>,
+    Json(request): Json<CheckRequest>,
+) -> ApiResult<Json<ProviderCheck>> {
+    Ok(Json(state.providers.check(request).await?))
 }
 
 /// Claude sign-in: start, send the code, cancel, or sign out. Answers the sign-in as it is now (`null` after a

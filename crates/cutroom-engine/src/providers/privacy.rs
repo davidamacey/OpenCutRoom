@@ -83,7 +83,7 @@ pub(crate) fn claude_ready(config: &AiConfig, installed: bool, signed_in: bool) 
     installed
         && match config.claude.uses {
             ClaudeAuth::Subscription => signed_in || config.claude.token.is_some(),
-            ClaudeAuth::ApiKey => config.anthropic_key.is_some(),
+            ClaudeAuth::ApiKey => config.anthropic_key().is_some(),
         }
 }
 

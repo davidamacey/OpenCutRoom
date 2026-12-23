@@ -457,3 +457,30 @@ fn the_committed_openapi_contract_is_current() {
     }
     assert!(stale.is_empty(), "{stale:?} were stale and have been rewritten; commit them");
 }
+
+#[tokio::test]
+async fn a_connection_test_needs_a_session_and_saves_nothing() {
+    let h = harness(false).await;
+    let send = |cookie: Option<String>, body: serde_json::Value| {
+        let mut request = Request::post("/api/settings/check").header(header::CONTENT_TYPE, "application/json");
+        if let Some(cookie) = cookie {
+            request = request.header(header::COOKIE, cookie);
+        }
+        request.body(Body::from(body.to_string())).unwrap()
+    };
+    let typed = serde_json::json!({ "service": "hearth", "url": "http://127.0.0.1:9", "key": "typed-key" });
+    assert_eq!(h.call(send(None, typed.clone())).await.status(), StatusCode::UNAUTHORIZED);
+
+    let cookie = h.login().await;
+    let found = h.call(send(Some(cookie.clone()), typed)).await;
+    assert_eq!(found.status(), StatusCode::OK);
+    let found = json(found).await;
+    assert_eq!(found["ok"], false);
+    assert!(!found.to_string().contains("typed-key"), "{found}");
+    let bad = serde_json::json!({ "service": "hearth", "url": "ftp://x" });
+    assert_eq!(h.call(send(Some(cookie.clone()), bad)).await.status(), StatusCode::BAD_REQUEST);
+    let saved = Request::get("/api/settings").header(header::COOKIE, cookie).body(Body::empty()).unwrap();
+    let saved = json(h.call(saved).await).await;
+    assert_eq!(saved["hearth_url"], serde_json::Value::Null);
+    assert_eq!(saved["hearth_key_set"], false);
+}

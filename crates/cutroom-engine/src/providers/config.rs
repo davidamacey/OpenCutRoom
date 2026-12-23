@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
 use super::ProviderError;
-use super::view::AssistantPatch;
+use super::view::{AssistantPatch, CheckRequest, CustomPatch, KeyPatch, KeyedPatch, LocalPatch, ProviderId, UrlPatch};
 
 /// Longest key or token accepted.
 const MAX_KEY: usize = 4096;
@@ -144,7 +144,12 @@ pub(crate) struct CustomConfig {
 #[serde(default)]
 pub(crate) struct AiConfig {
     pub(crate) claude: ClaudeConfig,
-    pub(crate) anthropic_key: Option<Secret>,
+    /// The Anthropic key saved on the settings page. Read the key to use through [`AiConfig::anthropic_key`].
+    #[serde(rename = "anthropic_key")]
+    pub(crate) saved_anthropic_key: Option<Secret>,
+    /// `ANTHROPIC_API_KEY` as this process was started with; never written to the file.
+    #[serde(skip)]
+    pub(crate) env_anthropic_key: Option<Secret>,
     pub(crate) openrouter: KeyedConfig,
     pub(crate) local: LocalConfig,
     pub(crate) ollama: UrlConfig,
@@ -153,16 +158,17 @@ pub(crate) struct AiConfig {
     pub(crate) default_model: Option<ModelChoice>,
 }
 
-/// First values from cutroom's environment (`CUTROOM_LOCAL_MODEL_URL`, `CUTROOM_LOCAL_MODEL_INPUTS`), used only
-/// until settings are first saved.
+/// What cutroom's environment gives the assistant. The local model's address and inputs
+/// (`CUTROOM_LOCAL_MODEL_URL`, `CUTROOM_LOCAL_MODEL_INPUTS`) are first values, used until settings are first saved.
+/// The Anthropic key is a fallback: it is used whenever no key is saved.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Seed {
     /// The local model's address.
     pub local_url: Option<String>,
     /// What it takes: `text`, `image`.
     pub local_inputs: Vec<String>,
-    /// An Anthropic API key from the environment (`ANTHROPIC_API_KEY` in the web build). Seeded, Claude Code runs on
-    /// it rather than a subscription until the owner changes that.
+    /// An Anthropic API key from the environment (`ANTHROPIC_API_KEY` in the web build). Until settings are first
+    /// saved, it also makes Claude Code run on the key rather than a subscription.
     pub anthropic_key: Option<Secret>,
 }
 
@@ -176,11 +182,23 @@ impl AiConfig {
         }
         let images = seed.local_inputs.iter().any(|i| i.trim().eq_ignore_ascii_case("image"));
         config.local.inputs = inputs(images.then_some(ModelInput::Image));
-        if let Some(key) = seed.anthropic_key.as_ref().and_then(|k| clean_key(k.expose()).ok().flatten()) {
-            config.anthropic_key = Some(key);
+        config = config.with_environment(seed);
+        if config.env_anthropic_key.is_some() {
             config.claude.uses = ClaudeAuth::ApiKey;
         }
         config
+    }
+
+    /// These settings with what the environment gives besides them: today, the fallback Anthropic key.
+    pub(crate) fn with_environment(mut self, seed: &Seed) -> Self {
+        self.env_anthropic_key = seed.anthropic_key.as_ref().and_then(|k| clean_key(k.expose()).ok().flatten());
+        self
+    }
+
+    /// The Anthropic key in use: the saved one, else the environment's. Removing the saved key goes back to the
+    /// environment's; to use none, unset the variable or run Claude on the subscription.
+    pub(crate) fn anthropic_key(&self) -> Option<&Secret> {
+        self.saved_anthropic_key.as_ref().or(self.env_anthropic_key.as_ref())
     }
 
     /// The settings after `patch`, or why the patch can't be taken. Nothing changes on an error.
@@ -195,7 +213,7 @@ impl AiConfig {
             }
         }
         if let Some(key) = patch.anthropic.and_then(|a| a.key) {
-            next.anthropic_key = clean_key(&key)?;
+            next.saved_anthropic_key = clean_key(&key)?;
         }
         if let Some(openrouter) = patch.openrouter {
             if let Some(key) = openrouter.key {
@@ -252,6 +270,42 @@ impl AiConfig {
         }
         next.check()?;
         Ok(next)
+    }
+
+    /// The settings a test of typed values runs with: these, with the request's address and key, under the rules of
+    /// a save. A saved key never goes to an address it was not saved with.
+    pub(crate) fn candidate(&self, request: &CheckRequest) -> Result<Self, ProviderError> {
+        let url = request.url.clone();
+        let key = request.key.as_ref().map(|k| k.expose().to_owned());
+        let mut patch = AssistantPatch::default();
+        match request.provider {
+            // `claude auth status` only says a token is there, not that it works.
+            ProviderId::Claude if key.is_some() => {
+                return Err(ProviderError::Invalid(
+                    "Claude Code can't check a token before it is used. Save it first.".into(),
+                ));
+            }
+            ProviderId::Claude => {}
+            ProviderId::Anthropic => patch.anthropic = Some(KeyPatch { key }),
+            ProviderId::Openrouter => patch.openrouter = Some(KeyedPatch { key, enabled: None }),
+            ProviderId::Local => patch.local = Some(LocalPatch { url, ..LocalPatch::default() }),
+            ProviderId::Ollama => patch.ollama = Some(UrlPatch { url, enabled: None }),
+            ProviderId::Custom => {
+                if key.is_none()
+                    && self.custom.key.is_some()
+                    && let Some(typed) = &url
+                    && clean_url(typed, None)?.is_some_and(|new| Some(&new) != self.custom.url.as_ref())
+                {
+                    return Err(ProviderError::Invalid(
+                        "Type the key again to test a new address. A saved key is sent only to the address it was \
+                         saved with."
+                            .into(),
+                    ));
+                }
+                patch.custom = Some(CustomPatch { url, key, enabled: None });
+            }
+        }
+        self.patched(patch)
     }
 
     /// Rules across fields.
@@ -506,7 +560,8 @@ mod tests {
     fn an_anthropic_key_from_the_environment_runs_claude_on_the_key() {
         let seed = Seed { anthropic_key: Some(Secret::new(" sk-ant-test ")), ..Seed::default() };
         let config = AiConfig::seeded(&seed);
-        assert_eq!(config.anthropic_key.as_ref().map(Secret::expose), Some("sk-ant-test"));
+        assert_eq!(config.anthropic_key().map(Secret::expose), Some("sk-ant-test"));
+        assert_eq!(config.saved_anthropic_key, None, "a save must not write the environment's key down");
         assert_eq!(config.claude.uses, ClaudeAuth::ApiKey);
         assert!(!format!("{config:?}").contains("sk-ant-test"));
         assert_eq!(AiConfig::seeded(&Seed::default()).claude.uses, ClaudeAuth::Subscription);

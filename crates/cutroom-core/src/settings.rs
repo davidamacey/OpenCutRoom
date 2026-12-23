@@ -172,6 +172,27 @@ fn some<'de, D: Deserializer<'de>, T: Deserialize<'de>>(d: D) -> std::result::Re
     Option::<T>::deserialize(d).map(Some)
 }
 
+/// A suite service whose connection the settings page can test.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SuiteService {
+    /// `OpenProcessor`.
+    Openprocessor,
+    /// Hearth.
+    Hearth,
+    /// The `OpenTranscribe` engine.
+    Transcribe,
+}
+
+/// Where a test of a suite service goes, and with which key.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SuiteConnection {
+    /// The address; `None` when none is typed or saved.
+    pub url: Option<String>,
+    /// The key, when there is one to send.
+    pub key: Option<Secret>,
+}
+
 /// The `OpenTranscribe` engine's default model id.
 pub const DEFAULT_TRANSCRIBE_MODEL: &str = "whisper-1";
 
@@ -228,6 +249,43 @@ impl Settings {
             store.write_settings(changes).await?;
         }
         Self::load(store, config).await
+    }
+
+    /// The connection a test of `service` uses: the typed address and key where given (`""` means none), else the
+    /// saved ones.
+    ///
+    /// # Errors
+    /// [`Error::Invalid`] for a bad address, or a new address that would get the saved key.
+    pub fn connection(&self, service: SuiteService, url: Option<&str>, key: Option<&str>) -> Result<SuiteConnection> {
+        let (saved_url, saved_key, field) = match service {
+            SuiteService::Openprocessor => (&self.openprocessor_url, &self.openprocessor_key, "openprocessor_url"),
+            SuiteService::Hearth => (&self.hearth_url, &self.hearth_key, "hearth_url"),
+            SuiteService::Transcribe => (&self.transcribe_url, &self.transcribe_key, "transcribe_url"),
+        };
+        // The same text as a save would keep, without the trailing slash that changes nothing.
+        let tidy = |address: &str| address.trim().trim_end_matches('/').to_owned();
+        let saved_url = saved_url.as_deref().map(tidy);
+        let url = match url {
+            Some(typed) => Some(tidy(typed)).filter(|u| !u.is_empty()),
+            None => saved_url.clone(),
+        };
+        if let Some(url) = &url {
+            check_url(field, url)?;
+        }
+        let key = match key {
+            Some(typed) => Some(typed.trim()).filter(|k| !k.is_empty()).map(Secret::new),
+            None if url.is_none() => None,
+            None if url == saved_url => saved_key.clone(),
+            None if saved_key.is_none() => None,
+            None => {
+                return Err(Error::Invalid(
+                    "Type the key again to test a new address. A saved key is sent only to the address it was saved \
+                     with."
+                        .to_owned(),
+                ));
+            }
+        };
+        Ok(SuiteConnection { url, key })
     }
 
     /// The films folder in effect.
@@ -364,6 +422,30 @@ mod tests {
         assert!(!bad(r#"{"op_project": "family", "op_films_dir": "/library/films", "openspeakers_key": "k"}"#));
         assert!(!bad(r#"{"films_dir": "C:\\Users\\o\\Videos\\OpenCutRoom"}"#));
         assert!(bad(r#"{"films_dir": "C:\\a\\..\\b"}"#));
+    }
+
+    #[test]
+    fn a_test_of_a_connection_takes_the_typed_values() {
+        let saved = Settings {
+            hearth_url: Some("http://hearth:8000".into()),
+            hearth_key: Some(Secret::new("saved")),
+            ..Settings::default()
+        };
+        let got = |url, key| saved.connection(SuiteService::Hearth, url, key);
+        let with = |url: &str, key: Option<&str>| SuiteConnection { url: Some(url.into()), key: key.map(Secret::new) };
+
+        assert_eq!(got(None, None).unwrap(), with("http://hearth:8000", Some("saved")));
+        assert_eq!(got(Some(" http://hearth:8000/ "), None).unwrap(), with("http://hearth:8000", Some("saved")));
+        assert_eq!(got(Some("http://other:1"), Some(" typed ")).unwrap(), with("http://other:1", Some("typed")));
+        assert_eq!(got(None, Some("")).unwrap(), with("http://hearth:8000", None));
+        assert_eq!(got(Some(""), None).unwrap(), SuiteConnection::default());
+        // A saved key goes only to the address it was saved with.
+        let moved = got(Some("http://elsewhere:1"), None).unwrap_err().to_string();
+        assert!(moved.contains("Type the key again"), "{moved}");
+        assert!(got(Some("ftp://x"), Some("k")).is_err());
+        // Nothing saved: a typed address needs no key.
+        let fresh = Settings::default().connection(SuiteService::Transcribe, Some("http://t:1"), None);
+        assert_eq!(fresh.unwrap(), with("http://t:1", None));
     }
 
     #[tokio::test]

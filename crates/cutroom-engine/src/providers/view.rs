@@ -5,6 +5,7 @@
 //! [`AssistantView`]. `POST /api/assistant/check` takes a [`CheckRequest`] and answers a [`ProviderCheck`].
 //! `POST /api/assistant/claude-login` takes a [`super::LoginAction`] and answers `LoginView | null`.
 
+use cutroom_core::Secret;
 use serde::{Deserialize, Deserializer, Serialize};
 use utoipa::ToSchema;
 
@@ -61,8 +62,10 @@ pub struct ClaudeView {
 /// A provider that takes only a key.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, ToSchema)]
 pub struct KeyView {
-    /// A key is saved.
+    /// A key is in use: the saved one, or the server's environment's.
     pub key_set: bool,
+    /// The key in use comes from `ANTHROPIC_API_KEY` on the server, not from a save here.
+    pub from_env: bool,
 }
 
 /// `OpenRouter`.
@@ -251,12 +254,28 @@ pub enum ProviderId {
     Custom,
 }
 
-/// `POST /api/assistant/check`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, ToSchema)]
+/// `POST /api/assistant/check`: a provider and the values typed on its card, tested without saving them. A value
+/// left out is the saved one; `""` means none.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CheckRequest {
     /// The provider to test.
     pub provider: ProviderId,
+    /// The address as typed (local model, Ollama and custom endpoint).
+    #[serde(default)]
+    pub url: Option<String>,
+    /// The key as typed (Anthropic, `OpenRouter` and custom endpoint). Without one, a saved key is used only for the
+    /// address it was saved with.
+    #[serde(default)]
+    #[schema(value_type = Option<String>)]
+    pub key: Option<Secret>,
+}
+
+impl From<ProviderId> for CheckRequest {
+    /// A test of what is saved.
+    fn from(provider: ProviderId) -> Self {
+        Self { provider, url: None, key: None }
+    }
 }
 
 /// What a test of one provider found.
