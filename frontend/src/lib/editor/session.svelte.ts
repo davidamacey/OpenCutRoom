@@ -7,7 +7,13 @@ import { engine, engineError } from '#lib/engine/client.js';
 import { engineEvents } from '#lib/engine/events.svelte.js';
 
 const KEY = Symbol('editor-session');
-const RELOAD_ON = new Set(['project.updated', 'media.updated', 'media.removed']);
+// `project.subscribed` arrives after a reconnect: whatever changed while the socket was down is read again.
+const RELOAD_ON = new Set([
+  'project.updated',
+  'project.subscribed',
+  'media.updated',
+  'media.removed',
+]);
 
 export interface TimeRange {
   start: number;

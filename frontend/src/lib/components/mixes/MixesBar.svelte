@@ -64,7 +64,9 @@
     return engineEvents.on((event) => {
       if (
         event.projectId === session.projectId &&
-        (event.type === 'branches.updated' || event.type === 'project.updated')
+        (event.type === 'branches.updated' ||
+          event.type === 'project.updated' ||
+          event.type === 'project.subscribed')
       ) {
         void load();
       }

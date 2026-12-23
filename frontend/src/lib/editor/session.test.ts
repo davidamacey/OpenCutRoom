@@ -33,7 +33,7 @@ beforeEach(() => {
 });
 
 describe('EditorSession', () => {
-  it.each(['project.updated', 'media.updated', 'media.removed'])(
+  it.each(['project.updated', 'media.updated', 'media.removed', 'project.subscribed'])(
     'reads the workspace again on %s of its own project only',
     async (type) => {
       const stop = new EditorSession('p').start();

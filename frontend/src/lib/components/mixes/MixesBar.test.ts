@@ -5,6 +5,7 @@ import { mountUi } from '#lib/test/mountUi.js';
 import MixesBar from './MixesBar.svelte';
 
 const fake = vi.hoisted(() => ({
+  listeners: new Set<(event: { type: string; projectId?: string }) => void>(),
   session: null as unknown as Record<string, unknown>,
   engine: { branches: vi.fn(), switchBranch: vi.fn() },
 }));
@@ -13,7 +14,14 @@ vi.mock('#lib/engine/client.js', () => ({
   engine: fake.engine,
   engineError: (e: Error) => e.message,
 }));
-vi.mock('#lib/engine/events.svelte.js', () => ({ engineEvents: { on: () => () => {} } }));
+vi.mock('#lib/engine/events.svelte.js', () => ({
+  engineEvents: {
+    on: (listener: (event: { type: string; projectId?: string }) => void) => {
+      fake.listeners.add(listener);
+      return () => fake.listeners.delete(listener);
+    },
+  },
+}));
 
 beforeEach(() => {
   fake.engine.branches.mockReset().mockResolvedValue({
@@ -76,5 +84,13 @@ describe('MixesBar', () => {
     await vi.waitFor(() =>
       expect(el.querySelector('[role="alert"]')?.textContent).toBe('Engine down.')
     );
+  });
+
+  it('reads the mixes again after the socket reconnects', async () => {
+    await open();
+    expect(fake.engine.branches).toHaveBeenCalledTimes(1);
+    for (const listener of fake.listeners)
+      listener({ type: 'project.subscribed', projectId: 'p1' });
+    await vi.waitFor(() => expect(fake.engine.branches).toHaveBeenCalledTimes(2));
   });
 });
