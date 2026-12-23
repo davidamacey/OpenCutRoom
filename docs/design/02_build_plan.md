@@ -313,13 +313,68 @@ for placement.
 **Done when:** unit tests for instruction and context building per action; skills lint (header fields present, tool
 names exist — test reads the real tool names).
 
+### Lane `ai-providers` (added 2026-12-22: model sign-in and keys, web and desktop)
+
+**Goal:** the owner can use the assistant with a Claude subscription, an API key or a local model, set up from the app,
+in the Docker web app and in the Tauri app, with nothing hand-edited.
+
+**Owns:** `crates/cutroom-engine/src/providers/` (new; no edit to `lib.rs`, report the `pub mod`), the settings page's
+AI section `frontend/src/lib/components/settings/ai/` and the lines in `frontend/src/routes/settings/+page.svelte`
+that place it.
+**Reads:** `contracts/scarlet.md` §4–4.1 (agent host, `agent.json` providers, `briefTools`, images off); Scarlet
+`apps/agent/src/{providers,runners/*}.ts` (how each CLI is found, what env each needs, how local providers are
+offered); Scarlet `apps/desktop/src-tauri/src/` sign-in and provider commands (what the desktop offers, for parity);
+`webhost/serve.mjs` on `feat/web-host` (Claude sign-in by code, `LMSTUDIO_HOST` proxy adding `input_modalities`);
+Claude Code docs for `claude auth login` / `auth status` and `ANTHROPIC_API_KEY` / `ANTHROPIC_AUTH_TOKEN` (cite).
+**Do:**
+
+- Provider kinds, each with a status (configured, signed in, reachable, models) and a test button:
+  - Claude subscription: the sign-in flow (start, show URL, paste code, done/failed), sign-out, status from
+    `claude auth status`; the config dir is under the data dir.
+  - Anthropic API key.
+  - OpenRouter key.
+  - Local model (Anthropic-style URL, model list, inputs text or text,image), offered as LM Studio through the
+    modalities proxy.
+  - Ollama URL; custom URL and key.
+  - Installed CLIs detected with versions (claude, codex, agy, opencode); only Claude Code ships in the image.
+- Keys stored 0600 in the data dir, never returned. The env and `agent.json` are composed for the agent host, which
+  restarts on change.
+- Default model per project and app-wide. Privacy: a cloud model is never chosen by default when a local one is set,
+  unless the owner picks it (plan §1 privacy rule).
+- Desktop: the same flows. The Tauri app finds the user's own CLIs on PATH and stores keys in its data dir.
+
+**Done when:** unit tests for env composition per provider (no key leaks into the wrong provider), status parsing,
+the sign-in state machine with a fake CLI script, privacy default rule; settings AI section `npm run check`.
+
+### Lane `cutroom-tools` (added 2026-12-22: Open WebUI and suite tool server)
+
+**Goal:** Open WebUI (and other Open* apps) can see what OpenCutRoom is doing and start basic work, without
+becoming an editor: list projects, project status (media, pending reviews, running AI tasks and jobs with progress),
+recent exports, start an edit request (text + optional skill), start a film export, get a share/open link.
+
+**Owns:** `crates/cutroom-tools/` (new crate, member through `crates/*`), `docs/integrations/openwebui.md`.
+**Reads:** Open WebUI's OpenAPI tool server docs (docs.openwebui.com, "OpenAPI Tool Servers"; cite the page);
+`/mnt/nvm/repos/run_openwebui` `feat/hearth` `docs/hearth_chat_tools.md` (how the owner's Open WebUI tools are
+written and what they return); `contracts/scarlet.md` §3.1, §3.5, §3.7; §3 above.
+**Do:** a separate OpenAPI document (`/tools/openapi.json`) with small, model-friendly operations and one-sentence
+descriptions; Bearer auth with tool keys (create, list and revoke in settings: hashed at rest, scope `read` or
+`read+run`); every response short and plain (names, states, counts, links), with no media or transcript text beyond a
+short excerpt; rate limits and bounds; `pub fn router<S>()` with a small state trait (engine reads, job submit, task
+create). Doc: how to add it in Open WebUI as a tool server, with a screenshot list of the expected tool names.
+**Done when:** unit tests for the response shaping (no secrets, no coordinates, bounded lists) and key hashing;
+the OpenAPI document test.
+
 ### Lane `desktop` (wave C; `apps/desktop/`)
 
 **Goal:** the Tauri 2 app on Linux (then macOS on the Mac Studio), from S7.
 **Reads:** `docs/design/01_spikes.md` S7; `.claude/tmp/spikes/desktop/`; Scarlet `apps/desktop/src-tauri/
 tauri.*.conf.json`, `apps/desktop/scripts/{fetch-ffmpeg,fetch-chrome}.mjs`.
-**Do:** `cutroom_server::serve` in-process on loopback with a random token; engine sidecar from
-`engine/prepare.sh --sea`; settings fall back to Scarlet's whisper.cpp when the OT engine is unreachable.
+**Do:** `cutroom_server::serve` in-process on loopback with a random token (as S7); engine sidecar from
+`engine/prepare.sh --sea`, ffmpeg and Chrome from Scarlet's `fetch-ffmpeg.mjs` / `fetch-chrome.mjs` (Linux: system
+ffmpeg as Scarlet's `.deb` does); the frontend build loaded through cutroom; app data under the OS data dir; tray-free
+single window, menu with Settings and Quit, graceful stop (engine stdin closed, then SIGTERM); deb and AppImage
+targets on Linux, `.app`/dmg config for macOS (built later on the Mac Studio); settings fall back to Scarlet's
+whisper.cpp when the OT engine is unreachable; `scripts/build_desktop.sh` doing the whole build.
 
 ## 5. Waves: what the coordinator runs
 
