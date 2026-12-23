@@ -119,7 +119,7 @@
     <p class="text-meta text-danger-text" role="alert">{store.hostsError}</p>
   {:else if problem}
     <p class="text-meta text-warn-text">{problem} Choose a model in the chat.</p>
-  {:else if !store.loading && !choices.length}
+  {:else if store.hostsLoaded && !choices.length}
     <p class="text-meta text-fg-2">
       No assistant is connected. <a class="underline" href="/settings">Set one up in Settings</a>.
     </p>

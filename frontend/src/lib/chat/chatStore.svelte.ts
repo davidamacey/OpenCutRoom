@@ -21,6 +21,8 @@ export class ChatStore {
   readonly projectId: string;
   data = $state.raw<ChatData>(emptyChat());
   hosts = $state.raw<AgentHost[]>([]);
+  /** True once the hosts have been read, so an empty list means there are none. */
+  hostsLoaded = $state(false);
   skills = $state.raw<Skill[]>([]);
   loading = $state(true);
   error = $state<string | null>(null);
@@ -148,6 +150,7 @@ export class ChatStore {
   async #loadHosts(): Promise<void> {
     try {
       this.hosts = (await engine.hosts()).hosts;
+      this.hostsLoaded = true;
       this.hostsError = null;
     } catch (e) {
       this.hostsError = engineError(e);
