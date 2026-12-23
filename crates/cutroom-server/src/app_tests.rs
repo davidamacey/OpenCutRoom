@@ -39,6 +39,8 @@ async fn fake_engine() -> u16 {
                 }))
             }),
         )
+        .route("/api/clip.mp4", get(|| async { ([(header::CONTENT_TYPE, "video/mp4")], vec![7_u8; 4096]) }))
+        .route("/api/big.json", get(|| async { Json(serde_json::json!({ "items": vec!["a timeline clip"; 400] })) }))
         .route(
             "/ws",
             get(|Query(q): Query<std::collections::HashMap<String, String>>, ws: WebSocketUpgrade| async move {
@@ -71,6 +73,8 @@ async fn harness(desktop: bool) -> Harness {
     let static_dir = dir.path().join("static");
     std::fs::create_dir_all(&static_dir).unwrap();
     std::fs::write(static_dir.join("index.html"), "<!doctype html><title>cutroom</title>").unwrap();
+    std::fs::create_dir_all(static_dir.join("_app/immutable/chunks")).unwrap();
+    std::fs::write(static_dir.join("_app/immutable/chunks/app.js"), "export const x = 1;\n".repeat(200)).unwrap();
     let data = dir.path().join("data").display().to_string();
     let media = dir.path().join("media");
     std::fs::create_dir_all(&media).unwrap();
@@ -440,6 +444,41 @@ async fn the_page_carries_a_content_security_policy() {
     assert!(policy.contains("script-src 'self'"), "{policy}");
     let api = h.call(Request::get("/healthz").body(Body::empty()).unwrap()).await;
     assert!(api.headers().get(header::CONTENT_SECURITY_POLICY).is_none());
+}
+
+#[tokio::test]
+async fn json_is_compressed_and_video_is_not() {
+    let h = harness(false).await;
+    h.ready().await;
+    let cookie = h.login().await;
+    let get = |path: &str| {
+        Request::get(path)
+            .header(header::COOKIE, &cookie)
+            .header(header::ACCEPT_ENCODING, "gzip, br")
+            .body(Body::empty())
+            .unwrap()
+    };
+    let json = h.call(get("/engine/api/big.json")).await;
+    assert_eq!(json.status(), StatusCode::OK);
+    assert_eq!(json.headers().get(header::CONTENT_ENCODING).map(|v| v.to_str().unwrap()), Some("br"));
+    let video = h.call(get("/engine/api/clip.mp4")).await;
+    assert_eq!(video.status(), StatusCode::OK);
+    assert!(video.headers().get(header::CONTENT_ENCODING).is_none());
+    let page = h.call(get("/_app/immutable/chunks/app.js")).await;
+    assert_eq!(page.headers().get(header::CONTENT_ENCODING).map(|v| v.to_str().unwrap()), Some("br"));
+}
+
+#[tokio::test]
+async fn hashed_assets_are_cached_for_good_and_the_page_is_revalidated() {
+    let h = harness(false).await;
+    let asset = h.call(Request::get("/_app/immutable/chunks/app.js").body(Body::empty()).unwrap()).await;
+    assert_eq!(asset.status(), StatusCode::OK);
+    assert_eq!(asset.headers().get(header::CACHE_CONTROL).unwrap(), "public, max-age=31536000, immutable");
+    let missing = h.call(Request::get("/_app/immutable/chunks/gone.js").body(Body::empty()).unwrap()).await;
+    assert_eq!(missing.status(), StatusCode::NOT_FOUND);
+    assert!(missing.headers().get(header::CACHE_CONTROL).is_none());
+    let page = h.call(Request::get("/p/123").body(Body::empty()).unwrap()).await;
+    assert_eq!(page.headers().get(header::CACHE_CONTROL).unwrap(), "no-cache");
 }
 
 #[test]
