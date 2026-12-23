@@ -2,23 +2,14 @@
 <script lang="ts">
   import Modal from '#lib/components/Modal.svelte';
   import Kbd from '#lib/components/ui/Kbd.svelte';
-  import { PLAYER_SHORTCUTS } from '#lib/player/keys.js';
-  import { TIMELINE_SHORTCUTS, type Shortcut } from '#lib/timeline/keyboard.js';
+  import { SHORTCUT_GROUPS } from '#lib/timeline/shortcutGroups.js';
 
   let { onclose }: { onclose: () => void } = $props();
-
-  const GROUPS: { title: string; items: readonly Pick<Shortcut, 'keys' | 'label'>[] }[] = [
-    { title: 'Playing', items: PLAYER_SHORTCUTS },
-    ...(['Tools', 'Edit', 'Marks and placing', 'View'] as const).map((group) => ({
-      title: group,
-      items: TIMELINE_SHORTCUTS.filter((s) => s.group === group),
-    })),
-  ];
 </script>
 
 <Modal title="Keyboard shortcuts" wide {onclose}>
   <div class="grid gap-4 sm:grid-cols-2">
-    {#each GROUPS as group (group.title)}
+    {#each SHORTCUT_GROUPS as group (group.title)}
       <section aria-label={group.title}>
         <h3 class="mb-1 text-meta font-semibold text-fg-2">{group.title}</h3>
         <dl class="flex flex-col gap-1">

@@ -6,11 +6,13 @@
   import NarrationDialog from '#lib/components/voice/NarrationDialog.svelte';
   import type { TimelineController } from '#lib/timeline/controller.svelte.js';
   import type { Tool } from '#lib/timeline/drag.js';
+  import { keyHint } from '#lib/timeline/keyboard.js';
 
   let { controller, srtUrl }: { controller: TimelineController; srtUrl: string | null } = $props();
 
   const TOOLS: { value: Tool; label: string }[] = [
     { value: 'select', label: 'Select' },
+    { value: 'blade', label: 'Blade' },
     { value: 'ripple', label: 'Ripple' },
     { value: 'roll', label: 'Roll' },
     { value: 'slip', label: 'Slip' },
@@ -42,7 +44,7 @@
   <button
     type="button"
     class="btn-sm"
-    title="Split at the playhead (C)"
+    title="Split at the playhead ({keyHint('blade')})"
     disabled={busy}
     onclick={() => controller.run('blade')}
   >
@@ -51,7 +53,7 @@
   <button
     type="button"
     class="btn-sm"
-    title="Delete, leaving the gap (Delete)"
+    title="Delete, leaving the gap ({keyHint('lift')})"
     disabled={busy || (!selection && !controller.selectedGap)}
     onclick={() => controller.run('lift')}
   >
@@ -61,20 +63,25 @@
     type="button"
     class="btn-sm"
     title={selection
-      ? 'Delete the selected clips and close up their tracks; a music bed or title across them stays (Shift+Delete)'
-      : 'Delete the marked range from every track and close up (Shift+Delete)'}
+      ? `Delete the selected clips and close up their tracks; a music bed or title across them stays (${keyHint('rippleDelete')})`
+      : `Delete the marked range from every track and close up (${keyHint('rippleDelete')})`}
     disabled={busy || (!selection && !range)}
     onclick={() => controller.run('rippleDelete')}
   >
     Ripple delete
   </button>
-  <button type="button" class="btn-sm" title="Mark in (I)" onclick={() => controller.run('markIn')}>
+  <button
+    type="button"
+    class="btn-sm"
+    title="Mark in ({keyHint('markIn')})"
+    onclick={() => controller.run('markIn')}
+  >
     In
   </button>
   <button
     type="button"
     class="btn-sm"
-    title="Mark out (O)"
+    title="Mark out ({keyHint('markOut')})"
     onclick={() => controller.run('markOut')}
   >
     Out
@@ -83,7 +90,7 @@
     <button
       type="button"
       class="btn-sm"
-      title="Clear the range (X)"
+      title="Clear the range ({keyHint('clearRange')})"
       onclick={() => controller.run('clearRange')}
     >
       <Icon name="x" />
@@ -93,11 +100,20 @@
   <button
     type="button"
     class="btn-sm"
-    title="Snap (S)"
+    title="Snap ({keyHint('toggleSnap')})"
     aria-pressed={controller.snapping}
     onclick={() => controller.run('toggleSnap')}
   >
     Snap
+  </button>
+  <button
+    type="button"
+    class="btn-sm"
+    title="Skim: the playhead follows the mouse ({keyHint('toggleSkim')})"
+    aria-pressed={controller.skimming}
+    onclick={() => controller.run('toggleSkim')}
+  >
+    Skim
   </button>
   <button
     type="button"
@@ -122,7 +138,7 @@
     type="button"
     class="btn-sm btn-icon"
     aria-label="Keyboard shortcuts"
-    title="Keyboard shortcuts (?)"
+    title="Keyboard shortcuts ({keyHint('shortcuts')})"
     onclick={() => controller.run('shortcuts')}
   >
     <Icon name="keyboard" />
@@ -161,11 +177,18 @@
   >
     <Icon name="zoom-in" />
   </button>
-  <button type="button" class="btn-sm" onclick={() => controller.fit()}>Fit</button>
   <button
     type="button"
     class="btn-sm"
-    title="Markers (M adds one at the playhead)"
+    title="Fit the timeline to the window ({keyHint('fit')})"
+    onclick={() => controller.run('fit')}
+  >
+    Fit
+  </button>
+  <button
+    type="button"
+    class="btn-sm"
+    title="Markers ({keyHint('addMarker')} adds one at the playhead)"
     onclick={() => (controller.markersOpen = true)}
   >
     <Icon name="tag" /> Markers

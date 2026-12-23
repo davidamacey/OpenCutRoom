@@ -15,6 +15,7 @@ const NAMES: Record<string, string> = {
   arrowdown: 'Down',
   ctrl: 'Ctrl',
   shift: 'Shift',
+  alt: 'Alt',
 };
 
 export function formatKey(combo: string): string {
@@ -32,13 +33,16 @@ export function typingTarget(target: EventTarget | null): boolean {
   );
 }
 
-/** Keys a focused control outside the timeline and player uses itself: Delete on a file must never delete clips. */
-const CONTROL_KEYS = new Set(['Delete', 'Backspace', 'Enter']);
+/**
+ * Keys a focused control outside the timeline and player uses itself: Delete on a file must never delete clips, and Up
+ * and Down scroll the list that has focus.
+ */
+const CONTROL_KEYS = new Set(['Delete', 'Backspace', 'Enter', 'ArrowUp', 'ArrowDown']);
 
 /**
  * True when a key press may drive the timeline: anywhere but a field, a dialog or a menu, so a click in the media bin
  * or the review does not silence the timeline's keys. Outside the areas marked `data-timeline-keys` (the timeline and
- * the player), Delete, Backspace and Enter stay with the control that has focus.
+ * the player), Delete, Backspace, Enter, Up and Down stay with the control that has focus.
  */
 export function timelineKeyTarget(target: EventTarget | null, key: string): boolean {
   if (!(target instanceof Element)) return true;

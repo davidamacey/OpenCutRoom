@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PLAYER_SHORTCUTS } from '#lib/player/keys.js';
-import { commandFor, TIMELINE_SHORTCUTS, type KeyPress } from './keyboard';
+import { commandFor, keyHint, TIMELINE_SHORTCUTS, type KeyPress } from './keyboard';
 
 const press = (key: string, mods: Partial<KeyPress> = {}): KeyPress => ({
   key,
@@ -19,8 +19,8 @@ describe('commandFor', () => {
     expect(commandFor(press('Backspace', { shiftKey: true }))).toBe('rippleDelete');
     expect(commandFor(press('i'))).toBe('markIn');
     expect(commandFor(press('O', { shiftKey: true }))).toBe('markOut');
-    expect(commandFor(press('s'))).toBe('toggleSnap');
-    expect(commandFor(press('='))).toBe('zoomIn');
+    expect(commandFor(press('n'))).toBe('toggleSnap');
+    expect(commandFor(press('+', { shiftKey: true }))).toBe('zoomIn');
     expect(commandFor(press('-'))).toBe('zoomOut');
     expect(commandFor(press('Escape'))).toBe('cancel');
   });
@@ -45,13 +45,20 @@ describe('commandFor', () => {
   });
 });
 
-describe('tools and trims (the Premiere Pro keys)', () => {
-  it('picks the drag tool: V select, B ripple, N roll, Y slip, U slide', () => {
+describe('tools and trims', () => {
+  it('picks the drag tool: V or A select, B blade, T ripple, Shift+T roll, Y slip, U slide', () => {
     expect(commandFor(press('v'))).toBe('toolSelect');
-    expect(commandFor(press('B', { shiftKey: true }))).toBe('toolRipple');
-    expect(commandFor(press('n'))).toBe('toolRoll');
+    expect(commandFor(press('a'))).toBe('toolSelect');
+    expect(commandFor(press('B', { shiftKey: true }))).toBe('toolBlade');
+    expect(commandFor(press('t'))).toBe('toolRipple');
+    expect(commandFor(press('T', { shiftKey: true }))).toBe('toolRoll');
     expect(commandFor(press('y'))).toBe('toolSlip');
     expect(commandFor(press('u'))).toBe('toolSlide');
+  });
+
+  it('splits at the playhead on Ctrl or Cmd with B, as Final Cut does', () => {
+    expect(commandFor(press('b', { ctrlKey: true }))).toBe('blade');
+    expect(commandFor(press('b', { metaKey: true }))).toBe('blade');
   });
 
   it('trims to the playhead with [ and ], and ripples with Q and W', () => {
@@ -85,6 +92,47 @@ describe('markers (the Premiere Pro keys)', () => {
   });
 });
 
+describe('the Final Cut keys', () => {
+  it('steps between edit points on Up and Down, and on ; and apostrophe', () => {
+    expect(commandFor(press('ArrowUp'))).toBe('previousEdit');
+    expect(commandFor(press(';'))).toBe('previousEdit');
+    expect(commandFor(press('ArrowDown'))).toBe('nextEdit');
+    expect(commandFor(press("'"))).toBe('nextEdit');
+  });
+
+  it('fits on Shift+Z, skims on S and snaps on N', () => {
+    expect(commandFor(press('Z', { shiftKey: true }))).toBe('fit');
+    expect(commandFor(press('z'))).toBeNull();
+    expect(commandFor(press('s'))).toBe('toggleSkim');
+    expect(commandFor(press('n'))).toBe('toggleSnap');
+  });
+
+  it('match frames on F and Shift+F', () => {
+    expect(commandFor(press('f'))).toBe('matchFrame');
+    expect(commandFor(press('F', { shiftKey: true }))).toBe('matchFrame');
+    expect(commandFor(press('f', { ctrlKey: true }))).toBeNull();
+  });
+
+  it('marks the clip on X, and clears on Alt or Option with X', () => {
+    expect(commandFor(press('x'))).toBe('markClip');
+    expect(commandFor(press('x', { altKey: true }))).toBe('clearRange');
+    // Option changes the character macOS types, so the physical key decides.
+    expect(commandFor(press('\u2248', { altKey: true, code: 'KeyX' }))).toBe('clearRange');
+    expect(commandFor(press('x', { altKey: true, ctrlKey: true }))).toBeNull();
+  });
+
+  it('opens timecode entry on Ctrl+P and on =', () => {
+    expect(commandFor(press('p', { ctrlKey: true }))).toBe('goToTimecode');
+    expect(commandFor(press('='))).toBe('goToTimecode');
+  });
+
+  it('gives a button’s key hint from the same table', () => {
+    expect(keyHint('toggleSnap')).toBe('N');
+    expect(keyHint('blade')).toBe('Ctrl+B');
+    expect(keyHint('clearRange')).toBe('Alt+X');
+  });
+});
+
 describe('TIMELINE_SHORTCUTS', () => {
   it('takes no key the player takes', () => {
     for (const { keys } of PLAYER_SHORTCUTS) {
@@ -98,7 +146,7 @@ describe('TIMELINE_SHORTCUTS', () => {
 
   it('lists the tool keys in their own group of the sheet', () => {
     const tools = TIMELINE_SHORTCUTS.filter((s) => s.group === 'Tools').flatMap((s) => s.keys);
-    expect(tools).toEqual(['v', 'b', 'n', 'y', 'u']);
+    expect(tools).toEqual(['v', 'a', 'b', 't', 'shift+t', 'y', 'u']);
   });
 
   it('lists every key the timeline takes, each once, from the same table', () => {

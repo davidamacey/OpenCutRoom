@@ -4,19 +4,23 @@
 -->
 <script lang="ts">
   import { untrack } from 'svelte';
+  import { MediaQuery } from 'svelte/reactivity';
   import ErrorState from '#lib/components/ui/ErrorState.svelte';
   import Icon from '#lib/components/ui/Icon.svelte';
   import CompareMonitor from '#lib/components/review/CompareMonitor.svelte';
   import { editorSession } from '#lib/editor/session.svelte.js';
   import { engine } from '#lib/engine/client.js';
+  import { sourceHasKeys } from '#lib/editor/source.svelte.js';
   import { typingTarget } from '#lib/keys.js';
   import { PlayerController } from '#lib/player/controller.svelte.js';
+  import { onPress } from '#lib/player/focus.js';
   import { playerCommand } from '#lib/player/keys.js';
   import { spaceIsTaken } from '#lib/player/space.js';
   import { cutStillUrl } from '#lib/player/still.js';
   import { timecode } from '#lib/player/timecode.js';
   import { reviewState } from '#lib/review/review.svelte.js';
   import SourceMonitor from './SourceMonitor.svelte';
+  import TimecodeField from './TimecodeField.svelte';
 
   const session = editorSession();
   const review = reviewState();
@@ -42,7 +46,14 @@
       player.duration
     );
   });
-  const covered = $derived(review.comparison !== null || session.sourceMediaId !== null);
+  /** From 1600 px the source monitor sits beside the programme; narrower, it lies over it. */
+  const wide = new MediaQuery('min-width: 100rem');
+  const split = $derived(
+    wide.current && session.sourceMediaId !== null && review.comparison === null
+  );
+  const covered = $derived(
+    review.comparison !== null || (session.sourceMediaId !== null && !split)
+  );
 
   $effect(() => {
     if (video) return player.attach(video);
@@ -51,11 +62,15 @@
     if (video && streamKey) untrack(() => player.load());
   });
   $effect(() => {
-    if (covered) untrack(() => player.pause());
+    session.sideBySide = split;
+  });
+  // One picture plays at a time: the programme stops when the source takes over.
+  $effect(() => {
+    if (covered || sourceHasKeys(session)) untrack(() => player.pause());
   });
 
   function onkeydown(e: KeyboardEvent) {
-    if (covered || e.defaultPrevented || typingTarget(e.target)) return;
+    if (covered || sourceHasKeys(session) || e.defaultPrevented || typingTarget(e.target)) return;
     const command = playerCommand(e);
     if (!command) return;
     if (command === 'toggle') {
@@ -76,7 +91,14 @@
 <svelte:window {onkeydown} />
 
 <section aria-label="Player" data-timeline-keys class="flex min-h-0 flex-1 flex-col">
-  <div class="relative aspect-video min-h-0 bg-black lg:aspect-auto lg:flex-1">
+  <!-- Side by side, the programme takes the right half and the source monitor the left. -->
+  <div
+    class={[
+      'relative aspect-video min-h-0 bg-black lg:aspect-auto lg:flex-1',
+      split && 'w-1/2 self-end',
+    ]}
+    {@attach onPress(() => (session.sourceFocused = false))}
+  >
     <video
       bind:this={video}
       class="absolute inset-0 size-full object-contain"
@@ -116,14 +138,23 @@
         Append.
       </p>
     {/if}
+    {#if split && !session.sourceFocused}
+      <div class="pointer-events-none absolute inset-0 border-2 border-accent"></div>
+    {/if}
     {#if review.comparison}
       <CompareMonitor />
     {:else if session.sourceMediaId}
-      <SourceMonitor mediaId={session.sourceMediaId} />
+      <SourceMonitor mediaId={session.sourceMediaId} {split} />
     {/if}
   </div>
 
-  <div class="flex flex-wrap items-center justify-center gap-1 border-b border-line px-2 py-1">
+  <div
+    class={[
+      'flex flex-wrap items-center justify-center gap-1 border-b border-line px-2 py-1',
+      split && 'w-1/2 self-end',
+    ]}
+    {@attach onPress(() => (session.sourceFocused = false))}
+  >
     <button
       type="button"
       class="btn-sm btn-ghost btn-icon"
@@ -170,7 +201,13 @@
       <Icon name="skip-forward" />
     </button>
     <p class="ml-2 font-mono text-meta tabular-nums">
-      <span>{timecode(session.playhead, player.fps)}</span>
+      <span>
+        <TimecodeField
+          time={session.playhead}
+          fps={player.fps}
+          disabled={review.comparison !== null}
+        />
+      </span>
       <span class="text-fg-3">/ {timecode(player.duration, player.fps)}</span>
     </p>
     {#if player.shuttle.direction < 0 || player.shuttle.rate > 1}

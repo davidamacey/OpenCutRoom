@@ -36,7 +36,17 @@ const head = { ...applyOps(before, [{ op: 'rippleDelete', start: 10, end: 20 }])
 const edit = item({ removed: { start: 10, end: 20 }, at: 10, beforeVersion: 'v1' });
 const media = { id: 'm', kind: 'video', name: 'beach.mp4', path: 'beach.mp4', duration: 60 };
 
+/** jsdom has no media queries: the test says whether the window is wide. */
+let wide = false;
+
 beforeEach(() => {
+  wide = false;
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    media: query,
+    matches: wide && query.includes('100rem'),
+    addEventListener() {},
+    removeEventListener() {},
+  }));
   // A socket that never opens.
   vi.stubGlobal(
     'WebSocket',
@@ -146,5 +156,39 @@ describe('Editor', () => {
     tab.click();
     flushSync();
     expect(review.closest('[hidden]')).toBeNull();
+  });
+
+  const play = (root: HTMLElement) =>
+    root.querySelector<HTMLButtonElement>('section[aria-label="Player"] [aria-label="Play"]')!;
+
+  /** Open the file in the source monitor, as a click in the bin does. */
+  async function openSource(root: HTMLElement): Promise<HTMLElement> {
+    await vi.waitFor(() => expect(root.textContent).toContain('beach.mp4'));
+    const file = [...root.querySelectorAll<HTMLButtonElement>('button')].find(
+      (b) => !b.closest('[data-timeline-keys]') && b.textContent?.includes('beach.mp4')
+    )!;
+    file.click();
+    flushSync();
+    return root.querySelector<HTMLElement>('[data-testid="source-monitor"]')!;
+  }
+
+  it('lays the source over the programme on a narrow window', async () => {
+    const root = mountUi(Editor as never, { projectId: 'p' });
+    expect(await openSource(root)).not.toBeNull();
+    expect(play(root).disabled).toBe(true);
+  });
+
+  it('shows the source beside the programme on a wide one, and gives the keys to the one pressed', async () => {
+    wide = true;
+    const root = mountUi(Editor as never, { projectId: 'p' });
+    const source = await openSource(root);
+    await vi.waitFor(() => expect(play(root).disabled).toBe(false));
+    expect(source.getAttribute('data-active')).toBe('true');
+    play(root).dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+    flushSync();
+    expect(source.getAttribute('data-active')).toBe('false');
+    source.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+    flushSync();
+    expect(source.getAttribute('data-active')).toBe('true');
   });
 });

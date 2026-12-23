@@ -67,33 +67,99 @@ beforeEach(() => {
 
 const key = (k: string) => window.dispatchEvent(new KeyboardEvent('keydown', { key: k }));
 
-const press = (el: Element, type: 'pointerdown' | 'pointerup', clientX: number) =>
-  el.dispatchEvent(new MouseEvent(type, { clientX, button: 0, buttons: 1, bubbles: true }));
-
 describe('clicking in the timeline, as in Final Cut', () => {
-  it('moves the playhead from any empty lane and clears the selection', () => {
+  const at = (type: string, clientX: number, clientY = 0, extra: MouseEventInit = {}) =>
+    new MouseEvent(type, { clientX, clientY, button: 0, buttons: 1, bubbles: true, ...extra });
+  const down = (el: Element, x: number, y = 0, extra: MouseEventInit = {}) =>
+    el.dispatchEvent(at('pointerdown', x, y, extra));
+  const move = (x: number, y = 0) => window.dispatchEvent(at('pointermove', x, y));
+  const up = (x: number, y = 0) => {
+    window.dispatchEvent(at('pointerup', x, y, { buttons: 0 }));
+    flushSync();
+  };
+  const laneNamed = (el: Element, name: string) =>
+    el.querySelector(`[data-lane][aria-label="${name}"]`)!;
+  /** jsdom lays nothing out: give each lane 40 px, top to bottom. */
+  const layOut = (el: Element) => {
+    [...el.querySelectorAll('[data-lane]')].forEach((node, i) => {
+      node.getBoundingClientRect = () => ({ top: i * 40, bottom: i * 40 + 40 }) as DOMRect;
+    });
+  };
+
+  it('moves the playhead on a click in an empty lane and clears the selection', () => {
     const el = mountUi(Timeline as never);
     fake.session.selectedClipIds = ['a'];
-    press(el.querySelector('[data-lane][aria-label="A1"]')!, 'pointerdown', 150);
+    down(laneNamed(el, 'A1'), 150);
+    up(150);
     expect(fake.session.seek).toHaveBeenLastCalledWith(3);
     expect(fake.session.selectedClipIds).toEqual([]);
+  });
+
+  it('selects the clips a drag over empty space draws a box round, and leaves the playhead', () => {
+    const el = mountUi(Timeline as never);
+    layOut(el);
+    // Lanes: c1, V2, v1, A1, A2. From A2 at 12 s up to v1 at 2 s.
+    down(laneNamed(el, 'A2'), 600, 180);
+    move(100, 100);
+    flushSync();
+    expect(el.querySelector('[data-testid="marquee"]')).not.toBeNull();
+    expect(fake.session.selectedClipIds).toEqual(['a', 'b']);
+    up(100, 100);
+    expect(el.querySelector('[data-testid="marquee"]')).toBeNull();
+    expect(fake.session.selectedClipIds).toEqual(['a', 'b']);
+    expect(fake.session.seek).not.toHaveBeenCalled();
+  });
+
+  it('adds to the selection when the box is drawn with Shift', () => {
+    const el = mountUi(Timeline as never);
+    layOut(el);
+    fake.session.selectedClipIds = ['c'];
+    down(laneNamed(el, 'A2'), 600, 180, { shiftKey: true });
+    move(400, 100);
+    up(400, 100);
+    expect(fake.session.selectedClipIds).toEqual(['c', 'b']);
+  });
+
+  it('scrubs on a drag along the ruler', () => {
+    const el = mountUi(Timeline as never);
+    const ruler = el.querySelector('[role="slider"][aria-label="Playhead"]')!;
+    // jsdom has no active pointer to capture.
+    (ruler as HTMLElement).setPointerCapture = () => {};
+    down(ruler, 50);
+    ruler.dispatchEvent(at('pointermove', 150));
+    expect(fake.session.seek).toHaveBeenLastCalledWith(3);
+    expect(el.querySelector('[data-testid="marquee"]')).toBeNull();
   });
 
   it('moves the playhead from a gap and selects the gap', () => {
     const el = mountUi(Timeline as never);
     const gap = el.querySelector<HTMLButtonElement>('[aria-label^="Gap from"]')!;
-    press(gap, 'pointerdown', 210);
+    down(gap, 210);
+    up(210);
     gap.click();
     flushSync();
     expect(fake.session.seek).toHaveBeenLastCalledWith(4.2);
     expect(gap.getAttribute('aria-pressed')).toBe('true');
   });
 
+  it('does not select the gap a box drawn from it ends on', () => {
+    const el = mountUi(Timeline as never);
+    layOut(el);
+    const gap = el.querySelector<HTMLButtonElement>('[aria-label^="Gap from"]')!;
+    down(gap, 210, 100);
+    move(100, 100);
+    up(100, 100);
+    gap.click();
+    flushSync();
+    expect(gap.getAttribute('aria-pressed')).toBe('false');
+    expect(fake.session.selectedClipIds).toEqual(['a']);
+  });
+
   it('selects a clip clicked and moves the playhead to the point clicked', () => {
     const el = mountUi(Timeline as never);
     const clip = el.querySelector('[data-clip="a"]')!;
-    press(clip, 'pointerdown', 100);
-    press(clip, 'pointerup', 101);
+    down(clip, 100);
+    clip.dispatchEvent(at('pointerup', 101));
     flushSync();
     expect(fake.session.selectedClipIds).toEqual(['a']);
     expect(fake.session.seek).toHaveBeenLastCalledWith(2);
@@ -102,9 +168,47 @@ describe('clicking in the timeline, as in Final Cut', () => {
   it('leaves the playhead where it is when a clip is dragged', () => {
     const el = mountUi(Timeline as never);
     const clip = el.querySelector('[data-clip="a"]')!;
-    press(clip, 'pointerdown', 100);
-    press(clip, 'pointerup', 180);
+    down(clip, 100);
+    clip.dispatchEvent(at('pointerup', 180));
     expect(fake.session.seek).not.toHaveBeenCalled();
+  });
+
+  it('follows the mouse with the playhead while skimming is on, not otherwise', () => {
+    const el = mountUi(Timeline as never);
+    const lane = laneNamed(el, 'A1');
+    const hover = (x: number) => lane.dispatchEvent(at('pointermove', x, 0, { buttons: 0 }));
+    hover(150);
+    expect(fake.session.seek).not.toHaveBeenCalled();
+    key('s');
+    hover(150);
+    expect(fake.session.seek).toHaveBeenLastCalledWith(3);
+    fake.session.playing = true;
+    hover(250);
+    expect(fake.session.seek).toHaveBeenLastCalledWith(3);
+  });
+
+  it('cuts a clip clicked with the blade tool, and neither drags nor seeks', async () => {
+    const el = mountUi(Timeline as never);
+    key('b');
+    flushSync();
+    expect(el.querySelector('[role="radio"][aria-checked="true"]')?.textContent?.trim()).toBe(
+      'Blade'
+    );
+    const clip = el.querySelector('[data-clip="a"]')!;
+    down(clip, 75);
+    clip.dispatchEvent(at('pointerup', 75));
+    await vi.waitFor(() => expect(fake.engine.proposeChangeSummary).toHaveBeenCalled());
+    expect(fake.engine.proposeChangeSummary.mock.calls[0][1].ops).toMatchObject([
+      { op: 'splitClip', clipId: 'a', at: 1.5 },
+    ]);
+    expect(fake.session.seek).not.toHaveBeenCalled();
+  });
+
+  it('gives the transport keys back to the programme on a press in the timeline', () => {
+    fake.session.sourceFocused = true;
+    const el = mountUi(Timeline as never);
+    down(laneNamed(el, 'A1'), 150);
+    expect(fake.session.sourceFocused).toBe(false);
   });
 });
 
@@ -169,9 +273,9 @@ describe('Timeline', () => {
     expect(fake.engine.proposeChangeSummary).not.toHaveBeenCalled();
   });
 
-  it('picks the ripple tool on B and shows it in the toolbar', () => {
+  it('picks the ripple tool on T and shows it in the toolbar', () => {
     const el = mountUi(Timeline as never);
-    key('b');
+    key('t');
     flushSync();
     expect(el.querySelector('[role="radio"][aria-checked="true"]')?.textContent?.trim()).toBe(
       'Ripple'

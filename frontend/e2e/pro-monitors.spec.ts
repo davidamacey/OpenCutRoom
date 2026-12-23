@@ -87,12 +87,38 @@ test('I and O mark the frames showing on the source, and Insert places that stre
   await page.keyboard.press('i');
   for (let i = 0; i < 3; i++) await page.keyboard.press('Shift+ArrowRight');
   await page.keyboard.press('o');
-  await expect(panel(page, 'Player').getByRole('status')).toHaveText('0:02.000 to 0:05.000');
+  await expect(panel(page, 'Player').getByRole('status')).toHaveText('00:00:02:00 to 00:00:05:00');
   await page.keyboard.press(',');
   await expect.poll(async () => (await cut.clips('V1')).length).toBe(2);
   const [placed, pushed] = await cut.clips('V1');
   expect(placed).toMatchObject({ timelineIn: 0, sourceIn: 2, sourceOut: 5 });
   expect(pushed!.timelineIn).toBeCloseTo(3, 3);
   // The playhead follows to the end of what was placed, ready for the next shot.
-  await expect(panel(page, 'Player').getByText('0:03.00', { exact: true })).toBeVisible();
+  await expect(panel(page, 'Player').getByText('00:00:03:00', { exact: true })).toBeVisible();
+});
+
+test('the programme fills its column, and the source sits beside it on a wide window', async ({
+  page,
+  cut,
+}) => {
+  await expect(lane(page, 'V1')).toBeVisible();
+  const programme = page.getByLabel('The cut');
+  await expect.poll(async () => (await programme.boundingBox())!.height).toBeGreaterThan(360);
+
+  await openSource(page, 'bars.mp4');
+  const source = page.getByTestId('source-monitor');
+  // Narrower than 1600 px: the source lies over the programme.
+  expect((await source.boundingBox())!.x).toBeCloseTo((await programme.boundingBox())!.x, 0);
+
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await expect
+    .poll(async () => {
+      const left = (await source.boundingBox())!;
+      return left.x + left.width - (await programme.boundingBox())!.x;
+    })
+    .toBeLessThanOrEqual(1);
+  await expect(source).toHaveAttribute('data-active', 'true');
+  await panel(page, 'Player').getByRole('button', { name: 'Forward one frame' }).click();
+  await expect(source).toHaveAttribute('data-active', 'false');
+  expect(await cut.clips('V1')).toHaveLength(1);
 });

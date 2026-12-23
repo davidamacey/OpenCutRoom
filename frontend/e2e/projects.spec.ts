@@ -1,5 +1,5 @@
 /** Projects: a new one, taking files in, Scarlet's sample, and delete. */
-import { lane, panel } from './support/editor';
+import { lane, openReview, panel } from './support/editor';
 import { fixture } from './support/env';
 import { Project, projectName } from './support/project';
 import { expect, test } from './support/test';
@@ -67,10 +67,11 @@ test('the sample project plays and steps through its cut', async ({ page }) => {
   await page.keyboard.press('k');
   await expect(player.getByRole('button', { name: 'Play' })).toBeVisible();
   await page.keyboard.press('Home');
-  await expect(player.getByText('0:00.00', { exact: true })).toBeVisible();
+  await expect(player.getByText('00:00:00:00', { exact: true })).toBeVisible();
   await page.keyboard.press('ArrowRight');
-  await expect(player.getByText('0:00.01', { exact: true })).toBeVisible();
+  await expect(player.getByText('00:00:00:01', { exact: true })).toBeVisible();
 
+  await openReview(page);
   await expect(page.getByRole('tab', { name: /Needs review/ })).toBeVisible();
   await expect(panel(page, 'Media').getByRole('listitem')).not.toHaveCount(0);
   await project.remove();
