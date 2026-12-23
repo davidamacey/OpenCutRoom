@@ -103,13 +103,29 @@ Under **Clean-up and sound effects**, switch on what a clip needs: voice clean-u
 
 The expander turns down sound under its **Threshold**, such as room noise between words, by at most its **Range**. **Ratio** sets how steeply, **Attack** how fast it opens when sound returns, and **Release** how fast it closes again.
 
-Under **Colour and picture effects** are colour correction, blur, sharpen, vignette, grain, noise reduction, area blur and pixelate, **Key out a colour** (green screen) and **Steady the picture**.
+Under **Colour and picture effects** are colour correction (exposure, brightness, contrast, saturation, gamma, warmth and tint), blur, sharpen, vignette, grain, noise reduction, area blur and pixelate, **Key out a colour** (green screen) and **Steady the picture**. A clip the assistant gave a brightness, contrast or saturation effect of its own also shows that effect's **Level**.
+
+### Effect settings over time
+
+These settings can change over a clip:
+
+- Colour correction: **Brightness**, **Contrast**, **Saturation** and **Gamma**
+- Vignette: **Amount**
+- The **Level** of a brightness, contrast or saturation effect
+
+The other settings, such as exposure, warmth or a blur's radius, hold one value for the whole clip. So do the effects of a track or of the whole video.
+
+A setting that can change has a diamond button under it, between a previous-key and a next-key button. Move the playhead over the clip and choose the diamond to add a key with the value shown; choose it again to take that key off. The field shows the value at the playhead. Once a setting has a key, changing its value adds or changes the key at the playhead. Before the first key the setting holds the first key's value, after the last the last's, and between two it follows the first key's curve.
+
+The key list under the setting changes a key's curve, moves it to the playhead, or removes it. Keys show as small diamonds on the clip in the timeline, above the opacity keys, one for each moment that has any. Switching an effect off removes its keys. The Final Cut, Premiere and OTIO files carry neither effects nor their keys.
+
+For a saturation fade to black and white: turn on **Colour correction**, put the playhead at the start and key **Saturation** at 1, then move to where the colour should be gone and set it to 0.
 
 ### Opacity over time
 
 In the **Picture** section, under **Opacity, blend and fades**, move the playhead over the clip and choose **Add an opacity key here**. A key holds a share of the clip's opacity: 100% leaves it as set, 0% hides the clip. Between two keys the opacity follows the first key's curve.
 
-In the key list you can change a key's curve, move it to the playhead, or remove it. Keys show as small diamonds on the clip in the timeline. The Final Cut, Premiere and OTIO files don't carry opacity keys.
+In the key list you can change a key's curve, move it to the playhead, or remove it. Keys show as small diamonds on the clip in the timeline. The Final Cut and Premiere files carry opacity keys; other editors play an OTIO file's clip at one opacity.
 
 ## Mixes
 
