@@ -2,6 +2,7 @@
 import { flushSync } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mountUi } from '#lib/test/mountUi.js';
+import ClaudeCard from './ClaudeCard.svelte';
 import ProviderCard from './ProviderCard.svelte';
 import type { AssistantView } from './api.js';
 import { PROVIDER_CARDS } from './forms.js';
@@ -17,7 +18,7 @@ const view: AssistantView = {
     token_set: false,
     login: null,
   },
-  anthropic: { key_set: false },
+  anthropic: { key_set: false, from_env: false },
   openrouter: { key_set: true, enabled: true },
   local: { url: null, model: null, inputs: ['text'], enabled: false },
   ollama: { url: null, enabled: false },
@@ -80,5 +81,122 @@ describe('provider card', () => {
     type(el.querySelector<HTMLInputElement>('input[type="url"]')!, 'http://me:pw@gpu:8000');
     expect(el.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled).toBe(true);
     expect(el.textContent).toMatch(/its own field/);
+  });
+});
+
+const testButton = (el: Element) =>
+  [...el.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Test')!;
+
+const answer = (body: unknown, status = 200) =>
+  vi.fn(async () => new Response(JSON.stringify(body), { status }));
+
+const sent = (fetched: ReturnType<typeof answer>) => {
+  const [url, init] = fetched.mock.calls[0] as unknown as [string, RequestInit];
+  return { url, body: JSON.parse(String(init.body)) as unknown };
+};
+
+const card = (id: string, ontest = vi.fn()) =>
+  mountUi(ProviderCard, {
+    spec: spec(id),
+    view,
+    check: undefined,
+    testing: false,
+    onchange: vi.fn(),
+    ontest,
+  });
+
+describe('testing what is typed, before it is saved', () => {
+  it('sends the typed address and shows the answer only while it is still typed', async () => {
+    const fetched = answer({
+      provider: 'local',
+      configured: true,
+      reachable: true,
+      signed_in: null,
+      models: [{ id: 'glimmer', label: null, inputs: ['text'] }],
+      message: null,
+    });
+    vi.stubGlobal('fetch', fetched);
+    const el = card('local');
+    const url = el.querySelector<HTMLInputElement>('input[type="url"]')!;
+    expect(testButton(el).disabled).toBe(true);
+    type(url, 'http://gpu:8000');
+    expect(testButton(el).disabled).toBe(false);
+    testButton(el).click();
+    await vi.waitFor(() => expect(el.textContent).toContain('1 model: glimmer'));
+    expect(sent(fetched).url).toMatch(/\/assistant\/check$/);
+    expect(sent(fetched).body).toEqual({ provider: 'local', url: 'http://gpu:8000' });
+    type(url, 'http://gpu:8001');
+    expect(el.textContent).not.toContain('glimmer');
+  });
+
+  it('can test Ollama on this computer with the address left empty', () => {
+    vi.stubGlobal('fetch', vi.fn());
+    const ontest = vi.fn();
+    const el = card('ollama', ontest);
+    expect(testButton(el).disabled).toBe(false);
+    testButton(el).click();
+    expect(ontest).toHaveBeenCalled();
+  });
+
+  it('sends a typed key, and shows why the server refused', async () => {
+    const fetched = answer({ error: { code: 'invalid', message: 'Type the key again.' } }, 400);
+    vi.stubGlobal('fetch', fetched);
+    const el = card('custom');
+    type(el.querySelector<HTMLInputElement>('input[type="url"]')!, 'https://gateway.example.com');
+    type(el.querySelector<HTMLInputElement>('input[type="password"]')!, 'typed');
+    testButton(el).click();
+    await vi.waitFor(() => expect(el.textContent).toContain('Type the key again.'));
+    expect(sent(fetched).body).toEqual({
+      provider: 'custom',
+      url: 'https://gateway.example.com',
+      key: 'typed',
+    });
+  });
+});
+
+describe('Claude card', () => {
+  const claude = (uses: 'api_key' | 'subscription', anthropic = view.anthropic) =>
+    mountUi(ClaudeCard, {
+      view: { ...view, anthropic, claude: { ...view.claude, uses } },
+      check: undefined,
+      testing: false,
+      onchange: vi.fn(),
+      ontest: vi.fn(),
+    });
+
+  it('tests a typed API key before it is saved', async () => {
+    const fetched = answer({
+      provider: 'anthropic',
+      configured: true,
+      reachable: true,
+      signed_in: false,
+      models: [],
+      message: 'The key was not accepted.',
+    });
+    vi.stubGlobal('fetch', fetched);
+    const el = claude('api_key');
+    expect(testButton(el).disabled).toBe(true);
+    const key = el.querySelector<HTMLInputElement>('input[type="password"]')!;
+    expect(key.placeholder).toBe('Paste a key');
+    type(key, 'sk-ant-typed');
+    testButton(el).click();
+    await vi.waitFor(() => expect(el.textContent).toContain('The key was not accepted.'));
+    expect(sent(fetched).body).toEqual({ provider: 'anthropic', key: 'sk-ant-typed' });
+  });
+
+  it("says when the key comes from the server's environment, which this page cannot remove", () => {
+    const el = claude('api_key', { key_set: true, from_env: true });
+    expect(el.textContent).toContain('From the server’s environment');
+    expect(el.textContent).not.toContain('Remove');
+    expect(testButton(el).disabled).toBe(false);
+  });
+
+  it('offers the token field with a button that looks like one', () => {
+    const el = claude('subscription');
+    const toggle = [...el.querySelectorAll('button')].find(
+      (b) => b.textContent?.trim() === 'Use a token instead'
+    )!;
+    expect(toggle.classList.contains('btn-sm')).toBe(true);
+    expect(toggle.classList.contains('btn-ghost')).toBe(false);
   });
 });

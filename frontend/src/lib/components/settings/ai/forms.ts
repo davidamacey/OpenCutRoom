@@ -104,6 +104,32 @@ function keyChange(draft: ProviderDraft): { key?: string } {
   return draft.key.trim() ? { key: draft.key.trim() } : {};
 }
 
+/** The typed values a test should use in place of the saved ones; empty when the card holds what is saved. */
+export function typedValues(
+  view: AssistantView,
+  id: CardId,
+  draft: ProviderDraft
+): { url?: string; key?: string } {
+  const url = draft.url.trim();
+  return {
+    ...(url !== providerDraft(view, id).url && { url }),
+    ...((id === 'openrouter' || id === 'custom') && keyChange(draft)),
+  };
+}
+
+/** Whether there is enough on the card to test. Ollama needs nothing: no address means this computer. */
+export function testable(view: AssistantView, id: CardId, draft: ProviderDraft): boolean {
+  switch (id) {
+    case 'ollama':
+      return true;
+    case 'openrouter':
+      return !!draft.key.trim() || (view.openrouter.key_set && !draft.removeKey);
+    case 'local':
+    case 'custom':
+      return !!draft.url.trim();
+  }
+}
+
 /** The change a card sends: only the fields that differ from what is saved. */
 export function providerPatch(
   view: AssistantView,

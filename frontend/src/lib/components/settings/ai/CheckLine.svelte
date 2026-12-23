@@ -6,11 +6,14 @@
 
   let {
     check,
+    error,
     busy,
     disabled = false,
     ontest,
   }: {
     check: ProviderCheck | undefined;
+    /** Why the test itself could not be run. */
+    error?: string;
     busy: boolean;
     disabled?: boolean;
     ontest: () => void;
@@ -24,7 +27,9 @@
     <Icon name={busy ? 'loader-circle' : 'refresh-cw'} />
     {busy ? 'Testing' : 'Test'}
   </button>
-  {#if check?.message}
+  {#if error}
+    <span class="text-meta break-words text-danger-text" role="alert">{error}</span>
+  {:else if check?.message}
     <span class="text-meta break-words text-fg-2" role="status">{check.message}</span>
   {:else if summary}
     <span class="text-meta break-words text-fg-2" role="status">{summary}</span>

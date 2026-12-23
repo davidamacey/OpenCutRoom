@@ -1,6 +1,8 @@
 <!-- One suite service: its address, its write-only key and whether cutroom can reach it. -->
 <script lang="ts">
   import { untrack, type Snippet } from 'svelte';
+  import type { ServiceCheck } from '#lib/api/generated/index.js';
+  import Icon from '#lib/components/ui/Icon.svelte';
   import { toast } from '#lib/stores/toast.svelte.js';
   import {
     errorText,
@@ -9,7 +11,8 @@
     type Settings,
     type SuiteId,
   } from './api.js';
-  import { reach, suiteDraft, suitePatch, urlError } from './forms.js';
+  import { reach, suiteDraft, suitePatch, typedSuiteValues, urlError } from './forms.js';
+  import { TypedTest } from './typedTest.svelte.js';
 
   let {
     id,
@@ -40,6 +43,14 @@
   const dirty = $derived(Object.keys(patch).length > 0);
   const reachability = $derived(reach(status));
   const chip = { ok: 'chip-success', down: 'chip-danger', off: '', unknown: '' };
+  const typed = $derived(typedSuiteValues(settings, id, draft));
+  const tester = new TypedTest<ServiceCheck>();
+  const found = $derived(tester.found(typed));
+
+  function test() {
+    const values = typed;
+    void tester.run(values, () => settingsApi.check({ service: id, ...values }));
+  }
 
   async function save(event: SubmitEvent) {
     event.preventDefault();
@@ -88,7 +99,7 @@
       class="input"
       type="password"
       autocomplete="new-password"
-      placeholder={settings[`${id}_key_set`] ? 'Saved. Type to replace it.' : 'Not set'}
+      placeholder={settings[`${id}_key_set`] ? 'Saved. Type to replace it.' : 'Paste a key'}
       disabled={draft.removeKey}
       bind:value={draft.key}
     />
@@ -97,6 +108,28 @@
         <input type="checkbox" bind:checked={draft.removeKey} />
         Remove the saved key
       </label>
+    {/if}
+  </div>
+
+  <div class="flex flex-wrap items-center gap-2">
+    <button
+      type="button"
+      class="btn-sm"
+      disabled={!draft.url.trim() || !!invalid || tester.busy}
+      onclick={test}
+    >
+      <Icon name={tester.busy ? 'loader-circle' : 'refresh-cw'} />
+      {tester.busy ? 'Testing' : 'Test'}
+    </button>
+    {#if found?.error}
+      <span class="text-meta break-words text-danger-text" role="alert">{found.error}</span>
+    {:else if found?.result}
+      <span
+        class="text-meta break-words {found.result.ok ? 'text-success-text' : 'text-warn-text'}"
+        role="status"
+      >
+        {found.result.message}
+      </span>
     {/if}
   </div>
 

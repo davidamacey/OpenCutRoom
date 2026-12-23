@@ -34,6 +34,18 @@ export function suitePatch(settings: Settings, id: SuiteId, draft: SuiteDraft): 
   return patch;
 }
 
+/** The typed values a test should use in place of the saved ones: what a save would change. */
+export function typedSuiteValues(
+  settings: Settings,
+  id: SuiteId,
+  draft: SuiteDraft
+): { url?: string; key?: string } {
+  const patch = suitePatch(settings, id, draft);
+  const url = patch[`${id}_url`];
+  const key = patch[`${id}_key`];
+  return { ...(url !== undefined && { url }), ...(key !== undefined && { key }) };
+}
+
 export interface FolderDraft {
   films_dir: string;
   fcp_path_from: string;

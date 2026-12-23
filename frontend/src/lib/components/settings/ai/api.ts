@@ -3,6 +3,7 @@
  * `crates/cutroom-engine/src/providers/view.rs`; they are written here until the server's `openapi.json` is generated
  * into the app's API types. Keys and tokens are write-only: sent to set, `""` to remove, never returned.
  */
+import type { CheckRequest } from '#lib/api/generated/index.js';
 import { request } from '../api.js';
 
 export type ModelInput = 'text' | 'image';
@@ -37,7 +38,8 @@ export interface AssistantView {
     token_set: boolean;
     login: LoginView | null;
   };
-  anthropic: { key_set: boolean };
+  /** `from_env`: the key in use is `ANTHROPIC_API_KEY` on the server, not one saved here. */
+  anthropic: { key_set: boolean; from_env: boolean };
   openrouter: { key_set: boolean; enabled: boolean };
   local: { url: string | null; model: string | null; inputs: ModelInput[]; enabled: boolean };
   ollama: { url: string | null; enabled: boolean };
@@ -87,6 +89,7 @@ export const aiApi = {
   assistant: (refresh = false) =>
     request<AssistantView>('GET', refresh ? '/assistant?refresh=true' : '/assistant'),
   save: (patch: AssistantPatch) => request<AssistantView>('PATCH', '/assistant', patch),
-  check: (provider: ProviderId) => request<ProviderCheck>('POST', '/assistant/check', { provider }),
+  /** Test a provider: with the typed address and key when given, else what is saved. */
+  check: (body: CheckRequest) => request<ProviderCheck>('POST', '/assistant/check', body),
   login: (body: LoginAction) => request<LoginView | null>('POST', '/assistant/claude-login', body),
 };

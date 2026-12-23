@@ -52,6 +52,35 @@ describe('settings cards', () => {
     expect(JSON.parse(String(init.body))).toEqual({ hearth_url: 'http://other:8000' });
   });
 
+  it('tests the address as typed, before saving it, and says what was found', async () => {
+    const fetched = vi.fn(
+      async () => new Response(JSON.stringify({ ok: false, message: 'It wants a key.' }))
+    );
+    vi.stubGlobal('fetch', fetched);
+    const el = mountUi(SuiteCard, {
+      id: 'openprocessor',
+      name: 'OpenProcessor',
+      unlocks: 'Library',
+      settings,
+      status: undefined,
+      onsaved: vi.fn(),
+    });
+    const test = [...el.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Test')!;
+    expect(test.disabled).toBe(true);
+    type(el.querySelector<HTMLInputElement>('input[type="url"]')!, 'http://op:8000');
+    expect(el.querySelector<HTMLInputElement>('input[type="password"]')!.placeholder).toBe(
+      'Paste a key'
+    );
+    test.click();
+    await vi.waitFor(() => expect(el.textContent).toContain('It wants a key.'));
+    const [url, init] = fetched.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toMatch(/\/settings\/check$/);
+    expect(JSON.parse(String(init.body))).toEqual({
+      service: 'openprocessor',
+      url: 'http://op:8000',
+    });
+  });
+
   it('enables saving the folders once one is changed', () => {
     const el = mountUi(FoldersCard, { settings, onsaved: vi.fn() });
     expect(submit(el).disabled).toBe(true);
