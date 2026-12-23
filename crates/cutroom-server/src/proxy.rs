@@ -7,6 +7,7 @@
 //!   goes as `?token=` (the engine's `/ws` reads it there first, `apps/server/src/ws.ts:51`); frames are pumped both
 //!   ways until either side closes. At most [`WS_MAX`] at once.
 
+use std::path::PathBuf;
 use std::time::Duration;
 
 use axum::body::{Body, Bytes};
@@ -53,7 +54,7 @@ fn engine_headers(ready: &EngineReady, from: &axum::http::HeaderMap) -> Option<a
 /// Reads a write's body far enough to see whether it is JSON (the engine parses JSON whatever the content type says,
 /// `apps/server/src/routes/util.ts` `jsonBody`). A JSON body is read whole and refused when it names a file outside
 /// the import folders (review D2); anything else (a multipart upload) streams on untouched.
-async fn checked_body(state: &AppState, body: Body) -> Result<Body, Response> {
+async fn checked_body(roots: &[PathBuf], body: Body) -> Result<Body, Response> {
     let mut stream = body.into_data_stream();
     let mut head: Vec<Bytes> = Vec::new();
     let mut seen = 0_usize;
@@ -83,8 +84,7 @@ async fn checked_body(state: &AppState, body: Body) -> Result<Body, Response> {
         }
         bytes.extend_from_slice(&chunk);
     }
-    let roots = import_guard::import_roots(&state.config.media_roots, &state.config.data_dir);
-    if let Some(path) = import_guard::refused_path(&bytes, &roots).await {
+    if let Some(path) = import_guard::refused_path(&bytes, roots).await {
         tracing::warn!(path = %path, "refused an engine request naming a file outside the media folders");
         return Err(ApiError::forbidden("Only files in the media folders can be imported.").into_response());
     }
@@ -94,20 +94,26 @@ async fn checked_body(state: &AppState, body: Body) -> Result<Body, Response> {
 /// Forwards an HTTP request to the engine.
 pub async fn engine_http(State(state): State<AppState>, req: Request) -> Response {
     let Some(ready) = state.engine.ready() else { return ApiError::engine_starting().into_response() };
-    let url = engine_target(&ready, req.uri());
+    let roots = import_guard::import_roots(&state.config.media_roots, &state.config.data_dir);
+    proxy_to(&ready, &state.engine_http, &roots, req).await
+}
+
+/// Sends one request to the engine, checking a write's body on the way.
+async fn proxy_to(ready: &EngineReady, client: &reqwest::Client, roots: &[PathBuf], req: Request) -> Response {
+    let url = engine_target(ready, req.uri());
     let (parts, body) = req.into_parts();
     let body = if matches!(parts.method, Method::POST | Method::PUT | Method::PATCH | Method::DELETE) {
-        match checked_body(&state, body).await {
+        match checked_body(roots, body).await {
             Ok(body) => body,
             Err(refused) => return refused,
         }
     } else {
         body
     };
-    let Some(headers) = engine_headers(&ready, &parts.headers) else {
+    let Some(headers) = engine_headers(ready, &parts.headers) else {
         return ApiError::internal(&"engine token is not a header value").into_response();
     };
-    match forward::send(&state.engine_http, parts.method, &url, headers, body).await {
+    match forward::send(client, parts.method, &url, headers, body).await {
         Ok(reply) => forward::response(reply),
         Err(e) => {
             tracing::warn!(error = %e, "engine request failed");
