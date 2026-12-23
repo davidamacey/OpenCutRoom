@@ -30,6 +30,7 @@ function setup() {
     selectedClipIds: [] as string[],
     range: null as { start: number; end: number } | null,
     refresh: vi.fn().mockResolvedValue(undefined),
+    catchUp: vi.fn().mockResolvedValue(undefined),
     seek: vi.fn(),
     sourceMediaId: null as string | null,
     source: new SourceMonitorState(),
@@ -618,5 +619,27 @@ describe('selecting with a box', () => {
     expect(session.selectedClipIds.sort()).toEqual(['a', 's']);
     controller.selectBox(['v1'], 5, 6, ['s']);
     expect(session.selectedClipIds.sort()).toEqual(['b', 's']);
+  });
+});
+
+describe('reading the save back', () => {
+  it('waits for the version the save made instead of reading the whole workspace again', async () => {
+    const { controller, session, engine } = setup();
+    engine.proposeChangeSummary.mockResolvedValue({
+      change: { id: 'c', state: 'approved', toVersion: 'v2' },
+    });
+    session.selectedClipIds = ['a'];
+    await controller.run('blade');
+    expect(session.catchUp).toHaveBeenCalledWith('v2');
+    expect(session.refresh).not.toHaveBeenCalled();
+  });
+
+  it('reads the workspace again after a refusal, to show what is saved', async () => {
+    const { controller, session, engine } = setup();
+    engine.proposeChangeSummary.mockRejectedValue(new Error('no'));
+    session.selectedClipIds = ['a'];
+    await controller.run('blade');
+    expect(session.refresh).toHaveBeenCalled();
+    expect(session.catchUp).not.toHaveBeenCalled();
   });
 });

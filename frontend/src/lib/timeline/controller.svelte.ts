@@ -507,7 +507,10 @@ export class TimelineController {
         result = { ok: false, message: engineError(e) };
       }
       if (!result.ok) toast.error(result.message);
-      await this.session.refresh();
+      // A save that names its version waits for it to be read (usually by the read its own event started); any
+      // other outcome reads the workspace again to show what is saved.
+      if (result.ok && result.version) await this.session.catchUp(result.version);
+      else await this.session.refresh();
       if (entry) this.#pending = this.#pending.filter((p) => p !== entry);
       this.#optimistic = this.#replay();
       return result;

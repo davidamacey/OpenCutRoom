@@ -24,6 +24,15 @@ function engine(over: Partial<Record<keyof TimelineEngine, unknown>> = {}): Time
 const ops = [{ op: 'removeClip' as const, clipId: 'a' }];
 
 describe('saveOps', () => {
+  it('says which version the save made, so the page can tell when it has read it', async () => {
+    const e = engine({
+      proposeChangeSummary: vi
+        .fn()
+        .mockResolvedValue({ change: { id: 'c1', state: 'approved', toVersion: 'v8' } }),
+    });
+    expect(await saveOps(e, 'p1', 'v7', ops, 'x')).toEqual({ ok: true, version: 'v8' });
+  });
+
   it('sends the ops on the version they were made on, applied at once, naming no branch', async () => {
     const e = engine();
     expect(await saveOps(e, 'p1', 'v7', ops, 'Delete a clip')).toEqual({ ok: true });

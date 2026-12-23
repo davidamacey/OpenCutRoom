@@ -23,7 +23,9 @@ export interface SaveSteps {
   splitJoins?: unknown[];
 }
 
-export type SaveResult = { ok: true; steps?: SaveSteps } | { ok: false; message: string };
+/** `version`: the version the save made, when the engine said. */
+export type SaveResult =
+  { ok: true; steps?: SaveSteps; version?: string } | { ok: false; message: string };
 
 /**
  * Save the editor's own ops, made on `fromVersion`, applied at once and marked as made by hand. They may hold steps the engine works out from what
@@ -52,7 +54,8 @@ export async function saveOps(
     if (result.notApplied) return { ok: false, message: engineError(result.notApplied.reason) };
     // `steps` is new with the engine patches; the client's type does not name it yet.
     const { steps } = result as { steps?: SaveSteps };
-    return { ok: true, ...(steps && { steps }) };
+    const version = result.change?.toVersion;
+    return { ok: true, ...(steps && { steps }), ...(version && { version }) };
   } catch (e) {
     return { ok: false, message: engineError(e) };
   }
