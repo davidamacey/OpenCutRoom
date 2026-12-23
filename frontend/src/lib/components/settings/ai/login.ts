@@ -1,7 +1,7 @@
-import type { ClaudeLogin } from './api.js';
+import type { LoginView } from './api.js';
 
 /** Waiting for Claude Code to print its address, or to judge a code that was sent. */
-export function shouldPoll(login: ClaudeLogin | null | undefined, codeSent: boolean): boolean {
+export function shouldPoll(login: LoginView | null | undefined, codeSent: boolean): boolean {
   return login?.state === 'waiting' && (!login.url || codeSent);
 }
 

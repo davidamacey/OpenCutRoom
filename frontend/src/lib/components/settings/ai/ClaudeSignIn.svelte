@@ -1,14 +1,15 @@
 <!--
-  Signing the assistant in to Claude: start, open the address Claude prints, paste the code back. Claude Code answers
-  on its own time, so the state is read again until the address or the result is there.
+  Signing Claude Code in to a Claude subscription: start, open the address Claude Code prints, paste the code back.
+  Claude Code answers on its own time, so the state is read again until the address or the result is there.
 -->
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
   import Icon from '#lib/components/ui/Icon.svelte';
-  import { errorText, settingsApi, type Assistant, type LoginRequest } from './api.js';
+  import { errorText } from '../api.js';
+  import { aiApi, type AssistantView, type LoginAction } from './api.js';
   import { safeLink, shouldPoll } from './login.js';
 
-  let { assistant, onchange }: { assistant: Assistant; onchange: (assistant: Assistant) => void } =
+  let { view, onchange }: { view: AssistantView; onchange: (view: AssistantView) => void } =
     $props();
 
   const POLL_MS = 2000;
@@ -23,7 +24,7 @@
   let timer: ReturnType<typeof setTimeout> | undefined;
   let gone = false;
 
-  const login = $derived(assistant.claude.login);
+  const login = $derived(view.claude.login);
   const waiting = $derived(login?.state === 'waiting');
   const link = $derived(safeLink(login?.url));
 
@@ -34,15 +35,15 @@
 
   function schedule() {
     clearTimeout(timer);
-    if (gone || !shouldPoll(assistant.claude.login, codeSent)) return;
+    if (gone || !shouldPoll(view.claude.login, codeSent)) return;
     if (polls >= MAX_POLLS) {
-      error = 'Claude has not answered. Cancel and start again.';
+      error = 'Claude Code has not answered. Cancel and start again.';
       return;
     }
     polls += 1;
     timer = setTimeout(async () => {
       try {
-        const next = await settingsApi.assistant();
+        const next = await aiApi.assistant();
         if (gone) return;
         onchange(next);
       } catch (err) {
@@ -52,14 +53,16 @@
     }, POLL_MS);
   }
 
-  async function send(request: LoginRequest) {
+  async function send(action: LoginAction) {
     if (busy) return;
     busy = true;
     error = '';
     try {
-      const next = await settingsApi.claudeLogin(request);
-      onchange({ ...assistant, claude: { ...assistant.claude, login: next } });
-      codeSent = request.action === 'code';
+      const login = await aiApi.login(action);
+      // A sign-out or a finished sign-in changes the status: read it all again.
+      const next = action.action === 'sign_out' ? await aiApi.assistant(true) : view;
+      onchange({ ...next, claude: { ...next.claude, login } });
+      codeSent = action.action === 'code';
       if (codeSent) code = '';
       polls = 0;
       schedule();
@@ -79,18 +82,7 @@
   onMount(schedule);
 </script>
 
-<div class="surface flex flex-col gap-3 p-4">
-  <div class="flex flex-wrap items-center justify-between gap-2">
-    <h3 class="text-title font-semibold">Claude</h3>
-    <span class="chip {assistant.claude.signed_in ? 'chip-success' : ''}">
-      {assistant.claude.signed_in ? 'Signed in' : 'Not signed in'}
-    </span>
-  </div>
-  <p class="text-meta text-fg-2">
-    A cloud model. Only the footage you pick is in a project, and what the assistant looks at is
-    sent to Anthropic.
-  </p>
-
+<div class="flex flex-col gap-2">
   {#if waiting}
     {#if link}
       <a class="btn self-start" href={link} target="_blank" rel="noreferrer noopener">
@@ -112,17 +104,31 @@
       Cancel
     </button>
   {:else}
-    <button
-      type="button"
-      class="btn self-start"
-      disabled={busy}
-      onclick={() => send({ action: 'start' })}
-    >
-      {assistant.claude.signed_in ? 'Sign in again' : 'Sign in'}
-    </button>
+    <div class="flex flex-wrap gap-2">
+      <button
+        type="button"
+        class="btn"
+        disabled={busy || !view.claude.installed}
+        onclick={() => send({ action: 'start' })}
+      >
+        {view.claude.signed_in ? 'Sign in again' : 'Sign in with Claude'}
+      </button>
+      {#if view.claude.signed_in && view.claude.signed_in_with === 'subscription' && !view.claude.token_set}
+        <button
+          type="button"
+          class="btn-sm btn-ghost"
+          disabled={busy}
+          onclick={() => send({ action: 'sign_out' })}
+        >
+          Sign out
+        </button>
+      {/if}
+    </div>
   {/if}
 
-  {#if login?.message}
+  {#if login?.state === 'done'}
+    <p class="text-meta text-fg-2" role="status">Signed in. The assistant restarted to use it.</p>
+  {:else if login?.message}
     <p class="text-meta break-words text-fg-2" role="status">{login.message}</p>
   {/if}
   {#if error}

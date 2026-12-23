@@ -22,19 +22,6 @@ export type SettingsPatch = Partial<
     Record<'fcp_path_from' | 'fcp_path_to' | 'films_dir', string>
 >;
 
-export type ModelInput = 'text' | 'image';
-
-export interface ClaudeLogin {
-  state: 'waiting' | 'done' | 'failed' | 'cancelled';
-  url?: string;
-  message?: string;
-}
-
-export interface Assistant {
-  claude: { signed_in: boolean; login?: ClaudeLogin | null };
-  local: { url: string | null; inputs: ModelInput[] };
-}
-
 export interface ServiceStatus {
   configured: boolean;
   reachable: boolean;
@@ -54,11 +41,10 @@ export interface GenModel {
   reason?: string | null;
 }
 
-export type LoginRequest = { action: 'start' | 'cancel' } | { action: 'code'; code: string };
-
 const TIMEOUT_MS = 20_000;
 
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+/** One call to cutroom's `/api`: JSON in and out, a deadline, and the server's error message on failure. */
+export async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   const response = await fetch(`${API_BASE}${path}`, {
     method,
     headers: body === undefined ? undefined : { 'content-type': 'application/json' },
@@ -77,11 +63,6 @@ export const settingsApi = {
   status: () => request<Status>('GET', '/status'),
   settings: () => request<Settings>('GET', '/settings'),
   saveSettings: (patch: SettingsPatch) => request<Settings>('PATCH', '/settings', patch),
-  assistant: () => request<Assistant>('GET', '/assistant'),
-  saveLocalModel: (local: { url: string; inputs: ModelInput[] }) =>
-    request<Assistant>('PATCH', '/assistant', { local }),
-  claudeLogin: (body: LoginRequest) =>
-    request<ClaudeLogin | null>('POST', '/assistant/claude-login', body),
   genModels: () => request<{ items: GenModel[] }>('GET', '/gen/models').then((r) => r.items),
 };
 

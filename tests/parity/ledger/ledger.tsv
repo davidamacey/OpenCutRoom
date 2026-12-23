@@ -1,1 +1,3 @@
 # Parity ledger: one row per deleted or renamed test. <test id><TAB><replacement id or reason>
+frontend/src/lib/components/settings/login.test.ts::links only https addresses	frontend/src/lib/components/settings/ai/login.test.ts::links only https addresses (moved with the AI section)
+frontend/src/lib/components/settings/login.test.ts::polls until there is an address, then only after a code	frontend/src/lib/components/settings/ai/login.test.ts::polls until there is an address, then only after a code (moved with the AI section)
