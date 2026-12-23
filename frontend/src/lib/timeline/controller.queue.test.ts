@@ -44,7 +44,7 @@ function fakeEngine(first: Timeline) {
         if (body.fromVersion !== head.version) throw new Error('made on an old version');
         const changeId = `c${versions.length + 1}`;
         add({ parent: head.version, changeId, timeline: applyOps(head.timeline, body.ops) });
-        return { change: { id: changeId } };
+        return { change: { id: changeId, toVersion: head.version } };
       }
     ),
     versions: vi.fn(async () => ({ versions: versions.map(({ timeline: _, ...v }) => v) })),
@@ -90,6 +90,10 @@ function setup() {
     refresh: vi.fn(async () => {
       session.timeline = fake.head().timeline;
       session.project = { ...session.project, head: fake.head().version } as Project;
+    }),
+    // As the session does: read only when the version is not shown yet.
+    catchUp: vi.fn(async (version: string) => {
+      if (session.timeline?.version !== version) await session.refresh();
     }),
     seek: vi.fn(),
     sourceMediaId: null,

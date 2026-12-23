@@ -49,15 +49,15 @@ import { snapPoints, snapToEdge } from './snap';
 import { MAX_SRT_BYTES, parseSrt } from './srt';
 import { mediaById, toPlayheadOps, type Edge, type EditContext } from './trim';
 import { changedUnder, unmoved } from './unmoved';
-import { lanes, zoomAround, type Lane } from './view';
+import { lanes, visibleWindow, zoomAround, type Lane } from './view';
 
 export type ControllerEngine = TimelineEngine & Pick<ScarletClient, 'timeline'>;
 
 /** A press that travels less than this is a click. */
 /** Pointer travel under which a press is a click, not a drag. */
 export const DRAG_SLOP_PX = 3;
-/** Drawn past both sides of the view, so a short scroll shows no blank clips. */
-const OVERSCAN_PX = 300;
+/** A zoom with no other step for this long has stopped: pictures and waveforms are fetched for it then. */
+const ZOOM_SETTLE_MS = 150;
 
 const TOOL_KEYS: Partial<Record<Command, Tool>> = {
   toolSelect: 'select',
@@ -106,6 +106,14 @@ interface Drag {
 
 export class TimelineController {
   pps = $state(50);
+  /** The zoom held for pictures and waveforms while a zoom gesture runs; null when they follow `pps`. */
+  #heldPps = $state<number | null>(null);
+  #zoomTimer: ReturnType<typeof setTimeout> | undefined;
+  /**
+   * The zoom pictures and waveforms are fetched at. During a zoom it stays where the zoom began and they are stretched
+   * to fit, so each step does not ask the engine for a new set that the next step throws away.
+   */
+  picturePps = $derived(this.#heldPps ?? this.pps);
   tool = $state<Tool>('select');
   snapping = $state(true);
   /** The playhead follows the mouse over the timeline. */
@@ -158,11 +166,11 @@ export class TimelineController {
   media = $derived.by(() => mediaById(this.session.project?.media ?? []));
   lanes: Lane[] = $derived(this.shown ? lanes(this.shown) : []);
   duration = $derived(this.shown ? timelineDuration(this.shown) : 0);
+  // Two numbers, so a scroll that leaves them as they were wakes nothing that reads `visible`.
+  #windowStart = $derived(visibleWindow(this.scrollLeft, this.viewWidth).start);
+  #windowEnd = $derived(visibleWindow(this.scrollLeft, this.viewWidth).end);
   /** The timeline times drawn. */
-  visible = $derived({
-    start: Math.max(0, (this.scrollLeft - OVERSCAN_PX) / this.pps),
-    end: (this.scrollLeft + this.viewWidth + OVERSCAN_PX) / this.pps,
-  });
+  visible = $derived({ start: this.#windowStart / this.pps, end: this.#windowEnd / this.pps });
 
   #context(timeline: Timeline): EditContext {
     return { timeline, media: this.media, fps: this.fps };
@@ -405,6 +413,9 @@ export class TimelineController {
   /** Zoom about `x` pixels from the left of the view; the view follows `scrollLeft`. */
   zoom(factor: number, x = this.viewWidth / 2): void {
     const next = zoomAround(this.pps, factor, x, this.scrollLeft);
+    this.#heldPps ??= this.pps;
+    clearTimeout(this.#zoomTimer);
+    this.#zoomTimer = setTimeout(() => (this.#heldPps = null), ZOOM_SETTLE_MS);
     this.pps = next.pps;
     this.scrollLeft = next.scrollLeft;
   }
@@ -520,7 +531,10 @@ export class TimelineController {
         result = { ok: false, message: engineError(e) };
       }
       if (!result.ok) toast.error(result.message);
-      await this.session.refresh();
+      // A save that names its version waits for it to be read (usually by the read its own event started); any
+      // other outcome reads the workspace again to show what is saved.
+      if (result.ok && result.version) await this.session.catchUp(result.version);
+      else await this.session.refresh();
       if (entry) this.#pending = this.#pending.filter((p) => p !== entry);
       this.#optimistic = this.#replay();
       return result;

@@ -86,7 +86,7 @@ async function open() {
 
 function type(target: HTMLElement, text: string) {
   const box = target.querySelector('textarea')!;
-  box.dispatchEvent(new FocusEvent('focus'));
+  box.focus();
   box.value = text;
   box.setSelectionRange(text.length, text.length);
   box.dispatchEvent(new Event('input', { bubbles: true }));
@@ -154,6 +154,10 @@ describe('ChatPanel', () => {
     const target = await open();
     button(target, 'New').click();
     await vi.waitFor(() => expect(target.textContent).toContain('Ask for an edit'));
+    target.querySelector('textarea')!.focus();
+    // The skills are read on the composer's first focus.
+    await vi.waitFor(() => expect(mocks.engine.skills).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 0));
     const box = type(target, '/cap');
     expect(target.querySelector('[role="option"]')?.textContent).toContain('/captions');
     box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));

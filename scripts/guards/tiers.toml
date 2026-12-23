@@ -16,6 +16,13 @@ needs = ["Docker", "frontend npm install", "Playwright Chromium (npx playwright 
 paths = ["frontend/e2e/**"]
 markers = []
 
+[tier.perf]
+description = "The editor's perf run (frontend/e2e/perf): one project of synthetic clips, each editor scenario measured (main-thread time, long tasks, frame times, input-to-paint, requests, heap) and printed as a table. Run by hand before and after a change that touches rendering; not part of scripts/e2e.sh (its files end in .perf.ts). PERF_ONLY runs one scenario at a time on a loaded host."
+runs = "cd frontend && npx vite build && npx vite preview --port 5188 --strictPort; then BASE_URL=http://127.0.0.1:5188 E2E_PASSWORD=... npx playwright test -c e2e/perf/playwright.perf.config.ts"
+needs = ["a running stack (cutroom on :5673)", "a production build served by vite preview", "Playwright Chromium", "ffmpeg (makes the clips once)"]
+paths = ["frontend/e2e/perf/**"]
+markers = []
+
 [tier.release]
 description = "The release round: the hooks of both stages, the builds, the image checks, the stack, e2e and a fresh install, on one pinned commit. Pending its first wave run."
 runs = "scripts/test/round.sh --expect-head <sha> (ROUND_DESKTOP=1 adds the desktop packages)"
