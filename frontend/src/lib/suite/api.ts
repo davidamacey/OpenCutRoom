@@ -1,4 +1,5 @@
 // cutroom's suite routes. The OpenProcessor key stays on the server; the page only talks to `/api`.
+import { apiGet, apiPost } from '#lib/api/http.js';
 import { API_BASE } from '#lib/api/transport.js';
 import type {
   Album,
@@ -12,32 +13,10 @@ import type {
   SuiteLink,
 } from './types.js';
 
-export class SuiteApiError extends Error {
-  constructor(
-    readonly code: string,
-    message: string
-  ) {
-    super(message);
-  }
-}
+/** Longer than cutroom waits for OpenProcessor (30 s, and one retry), so its answer arrives, not our deadline. */
+const TIMEOUT_MS = 90_000;
 
-async function call<T>(path: string, init?: RequestInit): Promise<T> {
-  let response: Response;
-  try {
-    response = await fetch(`${API_BASE}${path}`, init);
-  } catch {
-    throw new SuiteApiError('unreachable', 'The server did not answer.');
-  }
-  const body: unknown = await response.json().catch(() => null);
-  if (!response.ok) {
-    const error = (body as { error?: { code?: string; message?: string } } | null)?.error;
-    throw new SuiteApiError(
-      error?.code ?? `http_${response.status}`,
-      error?.message ?? `The server answered with status ${response.status}.`
-    );
-  }
-  return body as T;
-}
+const call = <T>(path: string) => apiGet<T>(path, { timeoutMs: TIMEOUT_MS });
 
 function query(values: Record<string, string | null | undefined>): string {
   const params = new URLSearchParams();
@@ -70,11 +49,7 @@ export const suite = {
   links: (asset: string, library: string | null) =>
     call<Page<SuiteLink>>(`/op/links${query({ asset, op_project: library })}`),
   pull: (project: string, request: PullRequest) =>
-    call<{ job: unknown }>(`/projects/${id(project)}/pull`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(request),
-    }),
+    apiPost<{ job: unknown }>(`/projects/${id(project)}/pull`, request, { timeoutMs: TIMEOUT_MS }),
 };
 
 export function thumbnailUrl(library: string, image: string): string {
