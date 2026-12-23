@@ -95,8 +95,16 @@ CREATE TABLE transcribe_links (
 /// The per-project list of `suite_links` had no caller, so the index that served it goes.
 const V4: &str = "DROP INDEX suite_links_project_id;";
 
+/// The export list reads jobs by kind, however many jobs of other kinds are newer.
+const V5: &str = "
+-- jobs::recent_of_kinds: WHERE kind = ? ORDER BY id DESC
+CREATE INDEX jobs_kind_id ON jobs (kind, id);
+-- jobs::recent_of_kinds in a project: WHERE project = ? AND kind = ? ORDER BY id DESC
+CREATE INDEX jobs_project_kind_id ON jobs (project, kind, id);
+";
+
 fn migrations() -> Migrations<'static> {
-    Migrations::new(vec![M::up(V1), M::up(V2), M::up(V3), M::up(V4)])
+    Migrations::new(vec![M::up(V1), M::up(V2), M::up(V3), M::up(V4), M::up(V5)])
 }
 
 /// Brings `conn`'s schema to the latest version.

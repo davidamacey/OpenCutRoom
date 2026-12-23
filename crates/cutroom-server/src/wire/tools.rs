@@ -1,16 +1,13 @@
 //! The Open `WebUI` tool server (`cutroom-tools`): the engine's address, the privacy-safe default model, and the jobs
 //! it reports on or starts.
 
-use cutroom_core::{Job, JobFilter, JobState as CoreState, PageRequest};
+use cutroom_core::{Job, JobFilter, JobState as CoreState, PageRequest, Store};
 use cutroom_engine::exports::{ExportError, Quality};
 use cutroom_engine::providers::{DefaultReason, DefaultView};
 use cutroom_tools::{EngineEndpoint, FilmQuality, HostError, HostJob, JobState, ModelChoice, Tools, ToolsHost};
 
 use crate::state::AppState;
 use crate::wire::exports::{FILM_KIND, HANDOFF_KIND, start_film};
-
-/// Most job pages read to find a project's exports.
-const EXPORT_PAGES: usize = 5;
 
 fn host_job(job: Job) -> HostJob {
     HostJob {
@@ -33,6 +30,15 @@ fn host_job(job: Job) -> HostJob {
 
 fn store_error(error: &cutroom_core::Error) -> HostError {
     HostError::Failed(format!("The job list could not be read: {error}"))
+}
+
+/// The newest film and handoff jobs, in one project or in all.
+async fn recent_exports(store: &Store, project: Option<&str>, limit: u32) -> Result<Vec<HostJob>, HostError> {
+    let jobs = store
+        .recent_jobs_of_kinds(&[FILM_KIND, HANDOFF_KIND], project.map(str::to_owned), limit)
+        .await
+        .map_err(|e| store_error(&e))?;
+    Ok(jobs.into_iter().map(host_job).collect())
 }
 
 /// The model a tool request runs on: the owner's pick, or a local model. A cloud model the owner did not pick is
@@ -73,25 +79,7 @@ impl ToolsHost for AppState {
     }
 
     async fn export_jobs(&self, project: Option<&str>, limit: u32) -> Result<Vec<HostJob>, HostError> {
-        let wanted = usize::try_from(limit).unwrap_or(usize::MAX);
-        let filter = JobFilter { project: project.map(str::to_owned) };
-        let mut found = Vec::new();
-        let mut cursor = None;
-        for _ in 0..EXPORT_PAGES {
-            let page = self
-                .jobs
-                .list(filter.clone(), PageRequest { cursor, limit: 200 })
-                .await
-                .map_err(|e| store_error(&e))?;
-            found
-                .extend(page.items.into_iter().filter(|j| j.kind == FILM_KIND || j.kind == HANDOFF_KIND).map(host_job));
-            cursor = page.next_cursor;
-            if found.len() >= wanted || cursor.is_none() {
-                break;
-            }
-        }
-        found.truncate(wanted);
-        Ok(found)
+        recent_exports(&self.store, project, limit).await
     }
 
     async fn start_film_export(
@@ -121,6 +109,21 @@ mod tests {
 
     fn view(choice: Option<Pick>, reason: DefaultReason) -> DefaultView {
         DefaultView { choice, reason, owner_choice: None, local: reason == DefaultReason::Local, options: Vec::new() }
+    }
+
+    #[tokio::test]
+    async fn an_old_export_is_still_listed_behind_a_thousand_newer_jobs() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("t.sqlite")).await.unwrap();
+        let input = serde_json::Value::Null;
+        let (_, film) = store.insert_job(FILM_KIND.into(), Some("p".into()), input.clone()).await.unwrap();
+        for _ in 0..1000 {
+            store.insert_job("gen_image".into(), Some("p".into()), input.clone()).await.unwrap();
+        }
+        for project in [Some("p"), None] {
+            let listed = recent_exports(&store, project, 5).await.unwrap();
+            assert_eq!(listed.iter().map(|j| j.id.clone()).collect::<Vec<_>>(), [film.id.to_string()], "{project:?}");
+        }
     }
 
     #[test]

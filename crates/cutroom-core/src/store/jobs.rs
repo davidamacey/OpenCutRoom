@@ -96,7 +96,7 @@ pub struct JobFilter {
 macro_rules! select_jobs {
     ($tail:literal) => {
         concat!(
-            "SELECT public_id, kind, project, state, progress, message, result, error, created_at, updated_at \
+            "SELECT public_id, kind, project, state, progress, message, result, error, created_at, updated_at, id \
              FROM jobs ",
             $tail
         )
@@ -105,6 +105,9 @@ macro_rules! select_jobs {
 pub(crate) const LIST_ALL: &str = select_jobs!("WHERE id < ?1 ORDER BY id DESC LIMIT ?2");
 pub(crate) const LIST_PROJECT: &str = select_jobs!("WHERE project = ?3 AND id < ?1 ORDER BY id DESC LIMIT ?2");
 pub(crate) const BY_KEY: &str = select_jobs!("WHERE id = ?1");
+pub(crate) const RECENT_OF_KIND: &str = select_jobs!("WHERE kind = ?1 ORDER BY id DESC LIMIT ?2");
+pub(crate) const RECENT_OF_KIND_IN_PROJECT: &str =
+    select_jobs!("WHERE project = ?3 AND kind = ?1 ORDER BY id DESC LIMIT ?2");
 pub(crate) const KEY_OF: &str = "SELECT id FROM jobs WHERE public_id = ?1";
 pub(crate) const FAIL_UNFINISHED: &str =
     "UPDATE jobs SET state = 'failed', error = ?1, updated_at = ?2 WHERE state IN ('queued', 'running')";
@@ -131,6 +134,11 @@ fn job_from_row(row: &Row<'_>) -> rusqlite::Result<Job> {
         created_at: row.get(8)?,
         updated_at: row.get(9)?,
     })
+}
+
+/// A row of `select_jobs!` with its integer key, to order rows of several reads.
+fn keyed_job_from_row(row: &Row<'_>) -> rusqlite::Result<(i64, Job)> {
+    Ok((row.get(10)?, job_from_row(row)?))
 }
 
 fn job_by_key(conn: &rusqlite::Connection, key: i64) -> Result<Job> {
@@ -234,6 +242,39 @@ impl Store {
         self.run(move |c| Ok(c.execute(FAIL_UNFINISHED, params![reason, now_ms()])?)).await
     }
 
+    /// The newest `limit` jobs of any of `kinds`, newest first, in one project or in all. `kinds` is a short fixed
+    /// list: each one is its own indexed read, so jobs of other kinds, however many are newer, are never walked.
+    ///
+    /// # Errors
+    /// [`Error::Db`].
+    pub async fn recent_jobs_of_kinds(
+        &self,
+        kinds: &'static [&'static str],
+        project: Option<String>,
+        limit: u32,
+    ) -> Result<Vec<Job>> {
+        self.run(move |c| {
+            let mut found: Vec<(i64, Job)> = Vec::new();
+            for kind in kinds {
+                let rows = match &project {
+                    Some(project) => c
+                        .prepare_cached(RECENT_OF_KIND_IN_PROJECT)?
+                        .query_map(params![kind, limit, project], keyed_job_from_row)?
+                        .collect::<rusqlite::Result<Vec<_>>>()?,
+                    None => c
+                        .prepare_cached(RECENT_OF_KIND)?
+                        .query_map(params![kind, limit], keyed_job_from_row)?
+                        .collect::<rusqlite::Result<Vec<_>>>()?,
+                };
+                found.extend(rows);
+            }
+            found.sort_unstable_by_key(|(key, _)| std::cmp::Reverse(*key));
+            found.truncate(usize::try_from(limit).unwrap_or(usize::MAX));
+            Ok(found.into_iter().map(|(_, job)| job).collect())
+        })
+        .await
+    }
+
     /// Lists jobs newest first, by keyset.
     ///
     /// # Errors
@@ -286,6 +327,30 @@ mod tests {
         for sql in [BY_KEY, SET_RUNNING, SET_PROGRESS, FINISH] {
             plan_uses(sql, "USING INTEGER PRIMARY KEY");
         }
+    }
+
+    #[test]
+    fn jobs_of_a_kind_are_read_from_their_index_without_sorting() {
+        for (sql, index) in [(RECENT_OF_KIND, "jobs_kind_id"), (RECENT_OF_KIND_IN_PROJECT, "jobs_project_kind_id")] {
+            plan_uses(sql, index);
+            let plan = query_plan(&test_support::connection(), sql);
+            assert!(!plan.iter().any(|l| l.contains("TEMP B-TREE")), "{sql}: {plan:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn recent_jobs_of_several_kinds_are_newest_first() {
+        let (store, _dir) = test_support::store().await;
+        let mut ids = Vec::new();
+        for (kind, project) in [("a", "p"), ("b", "p"), ("other", "p"), ("a", "q"), ("b", "p")] {
+            let (_, job) = store.insert_job(kind.into(), Some(project.into()), serde_json::Value::Null).await.unwrap();
+            ids.push(job.id);
+        }
+        let of = |jobs: Vec<Job>| jobs.into_iter().map(|j| j.id).collect::<Vec<_>>();
+        let all = store.recent_jobs_of_kinds(&["a", "b"], None, 10).await.unwrap();
+        assert_eq!(of(all), [ids[4], ids[3], ids[1], ids[0]]);
+        let in_p = store.recent_jobs_of_kinds(&["a", "b"], Some("p".into()), 2).await.unwrap();
+        assert_eq!(of(in_p), [ids[4], ids[1]]);
     }
 
     #[tokio::test]
