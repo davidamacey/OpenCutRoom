@@ -3,7 +3,7 @@
  * job. It never places anything: no span is sent with the pull, so the job proposes no timeline.
  */
 import { z } from "zod/v3";
-import { ApiError, jobDone, jobErrorText, jobFailed, readJob, waitForJob } from "./api.js";
+import { ApiError, jobDone, jobErrorText, jobFailed, jobWait, readJob } from "./api.js";
 import { failure, text, untrusted, type McpServer } from "./results.js";
 import type { ToolDeps } from "./tools.js";
 
@@ -65,6 +65,7 @@ export function registerLibraryPullTools(server: Pick<McpServer, "registerTool">
     },
     async ({ item_ids, q, limit, library, job_id, project_id }, extra) => {
       const { signal } = extra;
+      const wait = jobWait(api, deps.waiting);
       try {
         const spans = new Map<string, Span>();
         let started;
@@ -86,7 +87,7 @@ export function registerLibraryPullTools(server: Pick<McpServer, "registerTool">
           const body = { ...(library && { op_project: library }), item_ids: ids };
           started = readJob(await api.post(`/api/projects/${encodeURIComponent(project)}/pull`, body, signal));
         }
-        const job = await waitForJob(api, started, deps.waiting, signal);
+        const job = await wait(started, signal);
         if (jobFailed(job)) throw new ApiError(jobErrorText(job));
         if (!jobDone(job)) {
           return data({
