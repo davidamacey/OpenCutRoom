@@ -1,0 +1,98 @@
+// @vitest-environment jsdom
+import { Timeline as TimelineSchema } from '@scarlet/timeline';
+import { flushSync } from 'svelte';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { mountUi } from '#lib/test/mountUi.js';
+import { asset, caption, media, timeline, track } from '#lib/timeline/testFixtures.js';
+import Timeline from './Timeline.svelte';
+
+const fake = vi.hoisted(() => ({
+  session: null as unknown as Record<string, unknown>,
+  engine: {
+    proposeChangeSummary: vi.fn(),
+    waveform: vi.fn(),
+    frameUrl: (mediaId: string, time: number) => `/frame/${mediaId}?t=${time}`,
+    srtUrl: () => '/captions.srt',
+  },
+}));
+vi.mock('#lib/editor/session.svelte.js', () => ({ editorSession: () => fake.session }));
+vi.mock('#lib/engine/client.js', () => ({ engine: fake.engine, engineError: String }));
+
+const tl = TimelineSchema.parse(
+  timeline([
+    track('v1', 'video', [media('a', 0, 10, 14), media('b', 5, 20, 24)]),
+    track('c1', 'caption', [caption('c', 1, 3, '<b>spoken</b>')]),
+  ])
+);
+
+beforeAll(() => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    }
+  );
+  // jsdom draws nothing.
+  HTMLCanvasElement.prototype.getContext = () => null;
+});
+
+beforeEach(() => {
+  fake.engine.proposeChangeSummary.mockReset().mockResolvedValue({ change: { id: 'x' } });
+  fake.engine.waveform.mockReset().mockResolvedValue({ peaks: [0.5] });
+  fake.session = {
+    projectId: 'p1',
+    project: { id: 'p1', head: 'v1', settings: { fps: 30 }, media: [asset('m1', 100)] },
+    timeline: tl,
+    error: null,
+    playhead: 2,
+    playing: false,
+    selectedClipIds: [],
+    range: null,
+    seek: vi.fn(),
+    refresh: vi.fn().mockResolvedValue(undefined),
+  };
+});
+
+const key = (k: string) => window.dispatchEvent(new KeyboardEvent('keydown', { key: k }));
+
+describe('Timeline', () => {
+  it('draws the default lanes, the clips and their pictures and sound', () => {
+    const el = mountUi(Timeline as never);
+    const lanes = [...el.querySelectorAll('[data-lane]')].map((l) => l.getAttribute('aria-label'));
+    expect(lanes).toEqual(['c1', 'Video 2', 'v1', 'Audio 1', 'Audio 2']);
+    expect(el.querySelectorAll('[data-clip]')).toHaveLength(3);
+    expect(el.querySelector('img')?.getAttribute('src')).toContain('/frame/m1');
+    expect(fake.engine.waveform).toHaveBeenCalled();
+    expect(el.querySelector('[aria-label^="Gap from"]')).not.toBeNull();
+  });
+
+  it('shows caption text as text', () => {
+    const el = mountUi(Timeline as never);
+    expect(el.querySelector('[data-clip="c"]')?.textContent).toContain('<b>spoken</b>');
+    expect(el.querySelector('[data-clip="c"] b')).toBeNull();
+  });
+
+  it('splits at the playhead on B', async () => {
+    mountUi(Timeline as never);
+    key('b');
+    await vi.waitFor(() => expect(fake.engine.proposeChangeSummary).toHaveBeenCalled());
+    expect(fake.engine.proposeChangeSummary.mock.calls[0][1].ops[0]).toMatchObject({
+      op: 'splitClip',
+      clipId: 'a',
+      at: 2,
+    });
+  });
+
+  it('selects the clip pressed and leaves typing alone', () => {
+    const el = mountUi(Timeline as never);
+    const clip = el.querySelector<HTMLButtonElement>('[data-clip="a"]')!;
+    clip.click();
+    flushSync();
+    expect(fake.session.selectedClipIds).toEqual(['a']);
+    const input = el.appendChild(document.createElement('input'));
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true }));
+    expect(fake.engine.proposeChangeSummary).not.toHaveBeenCalled();
+  });
+});

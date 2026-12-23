@@ -1,10 +1,138 @@
+<!--
+  The timeline of the open project. It reads the editor session from context, draws Scarlet's timeline, and saves
+  every edit to the engine as ops; undo and redo are the engine's version history.
+-->
 <script lang="ts">
-  // Contract stub: the timeline lane replaces this. Reads the session from context; no props.
+  import { untrack } from 'svelte';
+  import EmptyState from '#lib/components/ui/EmptyState.svelte';
   import { editorSession } from '#lib/editor/session.svelte.js';
+  import { engine } from '#lib/engine/client.js';
+  import { typingTarget } from '#lib/keys.js';
+  import { TimelineController } from '#lib/timeline/controller.svelte.js';
+  import { commandFor } from '#lib/timeline/keyboard.js';
+  import { engineWaveforms } from '#lib/timeline/waveforms.js';
+  import Ruler from './Ruler.svelte';
+  import Toolbar from './Toolbar.svelte';
+  import TrackHeader from './TrackHeader.svelte';
+  import TrackLane from './TrackLane.svelte';
 
   const session = editorSession();
+  const controller = new TimelineController(session, engine);
+  const waveforms = engineWaveforms(engine);
+  const frameUrl = (mediaId: string, time: number, width: number) =>
+    engine.frameUrl(mediaId, time, width);
+
+  let scroller = $state<HTMLElement | null>(null);
+
+  const srtUrl = $derived(
+    session.project?.head && controller.lanes.some((l) => l.kind === 'caption' && l.track)
+      ? engine.srtUrl(session.projectId, session.project.head)
+      : null
+  );
+  // Room to drop a clip past the end.
+  const width = $derived(
+    Math.max(controller.viewWidth, controller.duration * controller.pps + controller.viewWidth / 2)
+  );
+
+  // The view follows a zoom, after the content has its new width.
+  $effect(() => {
+    const left = controller.scrollLeft;
+    void width;
+    if (scroller && Math.abs(scroller.scrollLeft - left) > 1) scroller.scrollLeft = left;
+  });
+
+  // While playing, turn the page when the playhead leaves the view.
+  $effect(() => {
+    if (!session.playing) return;
+    const x = session.playhead * controller.pps;
+    untrack(() => {
+      if (x < controller.scrollLeft || x > controller.scrollLeft + controller.viewWidth) {
+        controller.scrollLeft = x;
+      }
+    });
+  });
+
+  /** Ctrl or Cmd with the wheel zooms about the pointer. The listener must be able to stop the page zoom. */
+  function zoomWheel(node: HTMLElement) {
+    const onwheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      controller.zoom(Math.exp(-e.deltaY / 300), e.clientX - node.getBoundingClientRect().left);
+    };
+    node.addEventListener('wheel', onwheel, { passive: false });
+    return () => node.removeEventListener('wheel', onwheel);
+  }
+
+  function onkeydown(e: KeyboardEvent) {
+    if (e.defaultPrevented || typingTarget(e.target)) return;
+    const command = commandFor(e);
+    if (!command) return;
+    e.preventDefault();
+    void controller.run(command);
+  }
+
+  function onpointermove(e: PointerEvent) {
+    if (!controller.dragging) return;
+    const over = document.elementFromPoint?.(e.clientX, e.clientY);
+    const lane = over?.closest<HTMLElement>('[data-lane]')?.dataset.lane;
+    controller.moveDrag(e.clientX, lane ?? null);
+  }
 </script>
 
-<section aria-label="Timeline" class="h-full p-2 text-meta text-fg-3">
-  Timeline ({session.timeline?.tracks.length ?? 0} tracks)
+<svelte:window
+  {onkeydown}
+  {onpointermove}
+  onpointerup={() => void controller.endDrag()}
+  onpointercancel={() => controller.cancelDrag()}
+/>
+
+<section aria-label="Timeline" aria-busy={controller.busy} class="flex h-full min-h-0 flex-col">
+  <Toolbar {controller} {srtUrl} />
+  {#if !controller.shown}
+    <EmptyState
+      title={session.error ? 'The timeline could not be loaded' : 'No timeline yet'}
+      description={session.error ?? 'It appears once the project has one.'}
+    />
+  {:else}
+    <div class="flex min-h-0 flex-1 overflow-y-auto">
+      <div class="h-max w-32 shrink-0 border-r">
+        <div class="h-6 border-b bg-surface-2"></div>
+        {#each controller.lanes as lane (lane.id)}
+          <TrackHeader {lane} {controller} />
+        {/each}
+      </div>
+      <div
+        class="h-max min-w-0 flex-1 overflow-x-auto"
+        bind:this={scroller}
+        bind:clientWidth={controller.viewWidth}
+        onscroll={(e) => (controller.scrollLeft = e.currentTarget.scrollLeft)}
+        {@attach zoomWheel}
+      >
+        <div class="relative" style:width="{width}px">
+          <Ruler {controller} />
+          {#each controller.lanes as lane (lane.id)}
+            <TrackLane {lane} {controller} {waveforms} {frameUrl} />
+          {/each}
+          {#if session.range}
+            <div
+              class="pointer-events-none absolute inset-y-0 border-x border-accent bg-accent-soft"
+              style:left="{session.range.start * controller.pps}px"
+              style:width="{(session.range.end - session.range.start) * controller.pps}px"
+            ></div>
+          {/if}
+          {#if controller.snapLine !== null}
+            <div
+              class="pointer-events-none absolute inset-y-0 w-px bg-warn"
+              style:left="{controller.snapLine * controller.pps}px"
+            ></div>
+          {/if}
+          <div
+            data-testid="playhead"
+            class="pointer-events-none absolute inset-y-0 w-px bg-danger"
+            style:left="{session.playhead * controller.pps}px"
+          ></div>
+        </div>
+      </div>
+    </div>
+  {/if}
 </section>

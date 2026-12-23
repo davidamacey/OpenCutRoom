@@ -1,0 +1,65 @@
+import { describe, expect, it, vi } from 'vitest';
+import { historyStep, saveOps, type TimelineEngine } from './save';
+
+// The engine client module reads the page's address on load.
+vi.mock('#lib/api/transport.js', () => ({ ENGINE_BASE: 'http://cutroom.test/engine' }));
+
+function engine(over: Partial<Record<keyof TimelineEngine, unknown>> = {}): TimelineEngine {
+  return {
+    proposeChangeSummary: vi.fn().mockResolvedValue({ change: { id: 'c1', state: 'approved' } }),
+    versions: vi.fn().mockResolvedValue({
+      versions: [
+        { version: 'root', parent: null },
+        { version: 'e1', parent: 'root' },
+      ],
+    }),
+    historyEdit: vi.fn().mockResolvedValue({}),
+    ...over,
+  } as unknown as TimelineEngine;
+}
+
+const ops = [{ op: 'removeClip' as const, clipId: 'a' }];
+
+describe('saveOps', () => {
+  it('sends the ops on the version they were made on, applied at once, naming no branch', async () => {
+    const e = engine();
+    expect(await saveOps(e, 'p1', 'v7', ops, 'Delete a clip')).toEqual({ ok: true });
+    expect(e.proposeChangeSummary).toHaveBeenCalledWith('p1', {
+      fromVersion: 'v7',
+      ops,
+      description: 'Delete a clip',
+      autoApprove: true,
+    });
+  });
+
+  it('reports why the engine refused, as when it cannot merge the edit', async () => {
+    const e = engine({
+      proposeChangeSummary: vi.fn().mockRejectedValue(new Error("This change can't be merged")),
+    });
+    expect(await saveOps(e, 'p1', 'v7', ops, 'x')).toEqual({
+      ok: false,
+      message: "This change can't be merged",
+    });
+  });
+});
+
+describe('historyStep', () => {
+  const project = { id: 'p1', head: 'e1', branch: undefined, branchId: 'b1' };
+
+  it('reverts the newest edit against the head it read', async () => {
+    const e = engine();
+    expect(await historyStep(e, project, 'undo')).toEqual({ ok: true });
+    expect(e.historyEdit).toHaveBeenCalledWith('p1', 'e1', 'revert', 'e1', 'main', {
+      branchId: 'b1',
+    });
+  });
+
+  it('says when there is nothing to redo', async () => {
+    const e = engine();
+    expect(await historyStep(e, project, 'redo')).toEqual({
+      ok: false,
+      message: 'Nothing to redo.',
+    });
+    expect(e.historyEdit).not.toHaveBeenCalled();
+  });
+});

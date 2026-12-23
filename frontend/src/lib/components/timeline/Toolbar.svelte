@@ -1,0 +1,142 @@
+<!-- Tools, edit commands, zoom and captions in and out. -->
+<script lang="ts">
+  import Icon from '#lib/components/ui/Icon.svelte';
+  import Segmented from '#lib/components/ui/Segmented.svelte';
+  import type { TimelineController } from '#lib/timeline/controller.svelte.js';
+  import type { Tool } from '#lib/timeline/drag.js';
+
+  let { controller, srtUrl }: { controller: TimelineController; srtUrl: string | null } = $props();
+
+  const TOOLS: { value: Tool; label: string }[] = [
+    { value: 'select', label: 'Select' },
+    { value: 'ripple', label: 'Ripple' },
+    { value: 'roll', label: 'Roll' },
+    { value: 'slip', label: 'Slip' },
+    { value: 'slide', label: 'Slide' },
+  ];
+  const selection = $derived(controller.session.selectedClipIds.length > 0);
+  const range = $derived(controller.session.range);
+  const busy = $derived(controller.busy);
+</script>
+
+<div
+  role="toolbar"
+  aria-label="Timeline tools"
+  class="flex flex-wrap items-center gap-1 border-b p-1"
+>
+  <Segmented
+    options={TOOLS}
+    value={controller.tool}
+    label="Drag tool"
+    onchange={(value) => (controller.tool = value as Tool)}
+  />
+  <button type="button" class="btn-sm" disabled={busy} onclick={() => controller.run('undo')}>
+    <Icon name="undo-2" /> Undo
+  </button>
+  <button type="button" class="btn-sm" disabled={busy} onclick={() => controller.run('redo')}>
+    Redo
+  </button>
+  <button
+    type="button"
+    class="btn-sm"
+    title="Split at the playhead (B)"
+    disabled={busy}
+    onclick={() => controller.run('blade')}
+  >
+    <Icon name="scissors" /> Split
+  </button>
+  <button
+    type="button"
+    class="btn-sm"
+    title="Delete, leaving the gap (Delete)"
+    disabled={busy || (!selection && !controller.selectedGap)}
+    onclick={() => controller.run('lift')}
+  >
+    <Icon name="trash-2" /> Delete
+  </button>
+  <button
+    type="button"
+    class="btn-sm"
+    title="Delete and close up (Shift+Delete)"
+    disabled={busy || (!selection && !range)}
+    onclick={() => controller.run('rippleDelete')}
+  >
+    Ripple delete
+  </button>
+  <button type="button" class="btn-sm" title="Mark in (I)" onclick={() => controller.run('markIn')}>
+    In
+  </button>
+  <button
+    type="button"
+    class="btn-sm"
+    title="Mark out (O)"
+    onclick={() => controller.run('markOut')}
+  >
+    Out
+  </button>
+  {#if range}
+    <button
+      type="button"
+      class="btn-sm"
+      title="Clear the range (X)"
+      onclick={() => controller.run('clearRange')}
+    >
+      <Icon name="x" />
+      {(range.end - range.start).toFixed(2)} s marked
+    </button>
+  {/if}
+  <button
+    type="button"
+    class="btn-sm"
+    title="Snap (N)"
+    aria-pressed={controller.snapping}
+    onclick={() => controller.run('toggleSnap')}
+  >
+    Snap
+  </button>
+  <button
+    type="button"
+    class="btn-sm"
+    title="Select a picture with its sound (Alt selects one)"
+    aria-pressed={controller.linking}
+    onclick={() => (controller.linking = !controller.linking)}
+  >
+    <Icon name="link-2" /> Linked
+  </button>
+  <span class="ml-auto"></span>
+  <label class="btn-sm file-target">
+    <Icon name="upload" /> Import SRT
+    <input
+      type="file"
+      accept=".srt"
+      class="sr-only"
+      disabled={busy}
+      onchange={(e) => {
+        const input = e.currentTarget;
+        const file = input.files?.[0];
+        // Cleared so the same file can be picked again.
+        if (file) void controller.importSrt(file).finally(() => (input.value = ''));
+      }}
+    />
+  </label>
+  {#if srtUrl}
+    <a class="btn-sm" href={srtUrl} download><Icon name="download" /> SRT</a>
+  {/if}
+  <button
+    type="button"
+    class="btn-sm btn-icon"
+    aria-label="Zoom out"
+    onclick={() => controller.run('zoomOut')}
+  >
+    <Icon name="zoom-out" />
+  </button>
+  <button
+    type="button"
+    class="btn-sm btn-icon"
+    aria-label="Zoom in"
+    onclick={() => controller.run('zoomIn')}
+  >
+    <Icon name="zoom-in" />
+  </button>
+  <button type="button" class="btn-sm" onclick={() => controller.fit()}>Fit</button>
+</div>

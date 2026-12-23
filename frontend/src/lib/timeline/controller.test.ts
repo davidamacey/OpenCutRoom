@@ -1,0 +1,176 @@
+import type { Project, Timeline } from '@scarlet/timeline';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { EditorSession } from '#lib/editor/session.svelte.js';
+import { toast } from '#lib/stores/toast.svelte.js';
+import { TimelineController, type ControllerEngine } from './controller.svelte';
+import { FPS, asset, media, timeline, track } from './testFixtures';
+
+vi.mock('#lib/api/transport.js', () => ({ ENGINE_BASE: 'http://cutroom.test/engine' }));
+vi.mock('#lib/stores/toast.svelte.js', () => ({
+  toast: { error: vi.fn(), success: vi.fn(), info: vi.fn() },
+}));
+
+const tl: Timeline = timeline([
+  track('v1', 'video', [media('a', 0, 10, 14), media('b', 4, 20, 24)]),
+  track('a1', 'audio', [media('s', 0, 10, 14)]),
+]);
+
+function setup() {
+  const session = {
+    projectId: 'p1',
+    project: {
+      id: 'p1',
+      head: 'v1',
+      settings: { fps: FPS },
+      media: [asset('m1', 100)],
+    } as unknown as Project,
+    timeline: tl,
+    playhead: 2,
+    selectedClipIds: [] as string[],
+    range: null as { start: number; end: number } | null,
+    refresh: vi.fn().mockResolvedValue(undefined),
+    seek: vi.fn(),
+  };
+  const engine = {
+    proposeChangeSummary: vi.fn().mockResolvedValue({ change: { id: 'c', state: 'approved' } }),
+    versions: vi.fn().mockResolvedValue({ versions: [] }),
+    historyEdit: vi.fn(),
+  };
+  const controller = new TimelineController(
+    session as unknown as EditorSession,
+    engine as unknown as ControllerEngine
+  );
+  controller.pps = 100;
+  controller.snapping = false;
+  const saved = () => engine.proposeChangeSummary.mock.calls.at(-1)?.[1];
+  return { controller, session, engine, saved };
+}
+
+beforeEach(() => vi.clearAllMocks());
+
+describe('selection', () => {
+  it('takes the linked sound with its picture, unless asked for one clip', () => {
+    const { controller, session } = setup();
+    controller.select('a');
+    expect(session.selectedClipIds.sort()).toEqual(['a', 's']);
+    controller.select('a', { alone: true });
+    expect(session.selectedClipIds).toEqual(['a']);
+  });
+
+  it('adds and removes with the additive modifier', () => {
+    const { controller, session } = setup();
+    controller.select('b');
+    controller.select('a', { additive: true });
+    expect(session.selectedClipIds.sort()).toEqual(['a', 'b', 's']);
+    controller.select('a', { additive: true });
+    expect(session.selectedClipIds).toEqual(['b']);
+  });
+});
+
+describe('commands', () => {
+  it('saves a blade cut on the version shown and reads the result back', async () => {
+    const { controller, session, engine, saved } = setup();
+    await controller.run('blade');
+    expect(engine.proposeChangeSummary).toHaveBeenCalledTimes(1);
+    expect(saved()).toMatchObject({ fromVersion: 'v1', autoApprove: true });
+    expect(saved().ops.map((o: { op: string }) => o.op)).toEqual(['splitClip', 'splitClip']);
+    expect(session.refresh).toHaveBeenCalled();
+    expect(controller.busy).toBe(false);
+    expect(controller.preview).toBeNull();
+  });
+
+  it('marks in and out at the playhead', async () => {
+    const { controller, session } = setup();
+    await controller.run('markIn');
+    expect(session.range).toEqual({ start: 2, end: 8 });
+    session.playhead = 3;
+    await controller.run('markOut');
+    expect(session.range).toEqual({ start: 2, end: 3 });
+    await controller.run('clearRange');
+    expect(session.range).toBeNull();
+  });
+
+  it('closes a selected gap on its track only', async () => {
+    const { controller, saved } = setup();
+    controller.selectGap('v1', { start: 1, end: 2 });
+    await controller.run('lift');
+    expect(saved().ops).toEqual([{ op: 'rippleDelete', start: 1, end: 2, trackIds: ['v1'] }]);
+  });
+
+  it('says what the engine refused and keeps working', async () => {
+    const { controller, engine } = setup();
+    engine.proposeChangeSummary.mockRejectedValue(new Error('no such clip'));
+    controller.select('b');
+    await controller.run('lift');
+    expect(toast.error).toHaveBeenCalledWith('no such clip');
+    expect(controller.busy).toBe(false);
+  });
+
+  it('saves one edit at a time', async () => {
+    const { controller, engine } = setup();
+    controller.select('b');
+    await Promise.all([controller.run('lift'), controller.run('lift')]);
+    expect(engine.proposeChangeSummary).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('dragging', () => {
+  it('previews while the pointer moves and saves where it is let go', async () => {
+    const { controller, saved } = setup();
+    controller.startDrag('b', 'body', 500, 'v1');
+    controller.moveDrag(700, 'v1');
+    expect(controller.shown?.tracks[0].clips[1].timelineIn).toBe(6);
+    await controller.endDrag();
+    expect(saved().ops).toEqual([{ op: 'moveClip', clipId: 'b', timelineIn: 6 }]);
+  });
+
+  it('treats a press without movement as a click', async () => {
+    const { controller, engine } = setup();
+    controller.startDrag('b', 'body', 500, 'v1');
+    controller.moveDrag(501, 'v1');
+    await controller.endDrag();
+    expect(engine.proposeChangeSummary).not.toHaveBeenCalled();
+  });
+
+  it('makes the track a clip is dropped on, once', async () => {
+    const { controller, saved } = setup();
+    controller.startDrag('b', 'body', 500, 'v1');
+    controller.moveDrag(600, 'new:video:2');
+    controller.moveDrag(700, 'new:video:2');
+    await controller.endDrag();
+    expect(saved().ops.map((o: { op: string }) => o.op)).toEqual(['addTrack', 'moveClip']);
+  });
+
+  it('only moves in time over a lane of another kind', async () => {
+    const { controller, saved } = setup();
+    controller.startDrag('b', 'body', 500, 'v1');
+    controller.moveDrag(600, 'a1');
+    await controller.endDrag();
+    expect(saved().ops).toEqual([{ op: 'moveClip', clipId: 'b', timelineIn: 5 }]);
+  });
+
+  it('saves nothing when cancelled', async () => {
+    const { controller, engine } = setup();
+    controller.startDrag('b', 'body', 500, 'v1');
+    controller.moveDrag(700, 'v1');
+    await controller.run('cancel');
+    await controller.endDrag();
+    expect(controller.preview).toBeNull();
+    expect(engine.proposeChangeSummary).not.toHaveBeenCalled();
+  });
+});
+
+describe('importSrt', () => {
+  it('adds the cues as captions', async () => {
+    const { controller, saved } = setup();
+    await controller.importSrt(new File(['1\n00:00:01,000 --> 00:00:02,000\nhi'], 'a.srt'));
+    expect(saved().ops.map((o: { op: string }) => o.op)).toEqual(['addTrack', 'addClip']);
+  });
+
+  it('says when a file holds no captions', async () => {
+    const { controller, engine } = setup();
+    await controller.importSrt(new File(['not captions'], 'a.srt'));
+    expect(engine.proposeChangeSummary).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalled();
+  });
+});
