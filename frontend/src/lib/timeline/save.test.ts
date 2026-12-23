@@ -41,6 +41,19 @@ describe('saveOps', () => {
       message: "This change can't be merged",
     });
   });
+
+  it('reports a save the engine answered but did not apply, as when the merge met a conflict', async () => {
+    const e = engine({
+      proposeChangeSummary: vi.fn().mockResolvedValue({
+        change: { id: 'c1', state: 'pending' },
+        notApplied: { reason: 'The video changed under this edit.', currentVersion: 'v8' },
+      }),
+    });
+    expect(await saveOps(e, 'p1', 'v7', ops, 'Trim a clip')).toEqual({
+      ok: false,
+      message: 'The video changed under this edit.',
+    });
+  });
 });
 
 describe('historyStep', () => {

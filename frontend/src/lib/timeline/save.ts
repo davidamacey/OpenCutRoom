@@ -14,22 +14,25 @@ export type SaveResult = { ok: true } | { ok: false; message: string };
 /**
  * Save the editor's own ops, made on `fromVersion`, applied at once. When the video has moved on since, the engine
  * merges the ops onto it, or refuses the save and keeps nothing. No branch is named: with one, it refuses any
- * version that is no longer the head without trying to merge.
+ * version that is no longer the head without trying to merge. Every editor save goes through here.
  */
 export async function saveOps(
-  engine: TimelineEngine,
+  engine: Pick<TimelineEngine, 'proposeChangeSummary'>,
   projectId: string,
   fromVersion: string,
   ops: TimelineOp[],
   description: string
 ): Promise<SaveResult> {
   try {
-    await engine.proposeChangeSummary(projectId, {
+    const result = await engine.proposeChangeSummary(projectId, {
       fromVersion,
       ops,
       description,
       autoApprove: true,
     });
+    // A 2xx can still be a refusal: the merge met a conflict and the change was kept unapplied
+    // (Scarlet apps/server/src/services/changes/propose.ts).
+    if (result.notApplied) return { ok: false, message: result.notApplied.reason };
     return { ok: true };
   } catch (e) {
     return { ok: false, message: engineError(e) };
