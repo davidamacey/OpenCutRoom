@@ -1,6 +1,6 @@
 #!/bin/bash
 # Builds the desktop app: a deb and an AppImage on Linux (x86_64), a .app and a dmg on macOS. The packages are
-# collected in apps/desktop/dist/; nothing is published.
+# collected in apps/desktop/dist/ with their checksums (SHA256SUMS-<os>-<arch>.txt); nothing is published.
 #   scripts/build_desktop.sh                the whole build
 #   scripts/build_desktop.sh --stage        only build and stage the bundled files (then `cargo check` or `tauri dev`)
 #   scripts/build_desktop.sh --allow-dirty  build although tracked files have uncommitted changes
@@ -51,8 +51,8 @@ case "$(uname -s)" in
 esac
 
 tools=(node npm npx cargo rustc cmake unzip curl)
-[[ $platform == linux ]] && tools+=(docker ffmpeg ffprobe)
-[[ $platform == macos ]] && tools+=(otool xcrun codesign)
+[[ $platform == linux ]] && tools+=(docker ffmpeg ffprobe sha256sum)
+[[ $platform == macos ]] && tools+=(otool xcrun codesign shasum)
 for tool in "${tools[@]}"; do
     command -v "$tool" > /dev/null 2>&1 || die "$tool is not installed"
 done
@@ -263,4 +263,8 @@ else
     fi
     cp "${dmgs[0]}" "$dist/"
 fi
+# One list per system and architecture, so the builders' files can sit side by side on a release.
+checksum=(sha256sum)
+[[ $platform == macos ]] && checksum=(shasum -a 256)
+(cd "$dist" && "${checksum[@]}" -- * > "SHA256SUMS-$platform-${triple%%-*}.txt")
 ls -lh "$dist"

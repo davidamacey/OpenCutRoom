@@ -1,5 +1,5 @@
 ﻿# Builds the Windows desktop app: an NSIS installer (x64), collected in apps\desktop\dist. The same steps as
-# build_desktop.sh; nothing is published.
+# build_desktop.sh. The installer's checksum goes beside it (SHA256SUMS-windows-x86_64.txt); nothing is published.
 #   powershell -ExecutionPolicy Bypass -File scripts\build_desktop.ps1              the whole build
 #   ... build_desktop.ps1 -Stage         only build and stage the bundled files (then `cargo check` or `tauri dev`)
 #   ... build_desktop.ps1 -SpeakerGpu    also build the DirectML speaker runtime (slow; needs cmake)
@@ -287,3 +287,9 @@ foreach ($installer in $installers) {
     $signature = (Get-AuthenticodeSignature -LiteralPath $installer.FullName).Status
     Write-Host "$dist\$($installer.Name)  $([math]::Round($installer.Length / 1MB)) MB  signature: ${signature}"
 }
+# The lines sha256sum writes ("<hash>  <name>", LF), so `sha256sum -c` reads them too.
+$sums = @(Get-ChildItem -LiteralPath $dist -File | Sort-Object Name | ForEach-Object {
+        "$((Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant())  $($_.Name)"
+    })
+[IO.File]::WriteAllText("$dist\SHA256SUMS-windows-x86_64.txt", (($sums -join "`n") + "`n"),
+    (New-Object System.Text.UTF8Encoding($false)))
