@@ -5,9 +5,9 @@
   import Announcer from '#lib/components/Announcer.svelte';
   import AppSidebar from '#lib/components/shell/AppSidebar.svelte';
   import Toasts from '#lib/components/Toasts.svelte';
-  import type { LayoutData } from './$types';
+  import type { AuthSession } from '#lib/api/http.js';
 
-  let { data, children }: { data: LayoutData; children: Snippet } = $props();
+  let { data, children }: { data: { session: AuthSession | null }; children: Snippet } = $props();
 
   const signingIn = $derived(page.url.pathname === '/login');
 
