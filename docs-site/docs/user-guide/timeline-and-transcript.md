@@ -191,7 +191,11 @@ Under **Clean-up and sound effects**, switch on what a clip needs: voice clean-u
 
 The expander turns down sound under its **Threshold**, such as room noise between words, by at most its **Range**. **Ratio** sets how steeply, **Attack** how fast it opens when sound returns, and **Release** how fast it closes again.
 
-Under **Colour and picture effects** are colour correction (exposure, brightness, contrast, saturation, gamma, warmth and tint), blur, sharpen, vignette, grain, noise reduction, area blur and pixelate, **Key out a colour** (green screen) and **Steady the picture**. A clip the assistant gave a brightness, contrast or saturation effect of its own also shows that effect's **Level**.
+Under **Colour and picture effects** are colour correction (exposure, brightness, contrast, saturation, gamma, warmth and tint), blur, sharpen, vignette, grain, noise reduction, area blur and pixelate, **Key out a colour** (green screen) and **Steady the picture**.
+
+In the viewer, a blur, area blur or pixelate is drawn on the clip's smaller preview copy, scaled to look the same as in the export, so blurred clips play smoothly. The export always draws it on the original. Sharpen, grain, noise reduction and steadying need the original picture, so a clip with one of them previews from the original and can play more slowly.
+
+A clip the assistant gave a brightness, contrast or saturation effect of its own also shows that effect's **Level**.
 
 ### Effect settings over time
 
