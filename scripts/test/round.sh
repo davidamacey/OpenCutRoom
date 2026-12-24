@@ -120,7 +120,7 @@ build_images() {
     scripts/release/trivy_gate.sh config . || rc=1
     return "$rc"
 }
-export -f build_images
+export -f build_images stack_tier
 
 image_id() { docker image inspect --format '{{.Id}}' "$1" 2> /dev/null; }
 
