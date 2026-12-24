@@ -13,6 +13,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- Blurred and pixelated clips play smoothly in the viewer: the preview draws the effect on the smaller preview copy,
+  scaled so it looks the same as the export (engine patch 0013). Exports are unchanged.
 - A film export is no longer stopped after 5 hours 30 minutes. It is stopped when its render makes no progress for
   30 minutes, or after 48 hours, so a long film rendered on the CPU can finish.
 

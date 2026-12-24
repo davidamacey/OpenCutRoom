@@ -1,0 +1,399 @@
+Scarlet fixes from lane preview-blur (branch ocr/preview-blur), merged into opencutroom/fixes at 94a588443.
+Commits:
+  e74c8f6fe perf(render): draw a preview's blur on its preview copy at the copy's size
+---
+diff --git a/changelog/2026-12-24-blurred-previews-play-smoothly.md b/changelog/2026-12-24-blurred-previews-play-smoothly.md
+new file mode 100644
+index 000000000..b7579a019
+--- /dev/null
++++ b/changelog/2026-12-24-blurred-previews-play-smoothly.md
+@@ -0,0 +1,3 @@
++## December 24, 2026
++
++- Previews of a blurred or pixelated clip now play smoothly: Scarlet draws the blur on the smaller preview copy, made as much weaker as the copy is smaller, so it looks as it will in the export, which still blurs the original.
+diff --git a/packages/render/src/effects.ts b/packages/render/src/effects.ts
+index c21aa96cb..0da267baa 100644
+--- a/packages/render/src/effects.ts
++++ b/packages/render/src/effects.ts
+@@ -41,6 +41,12 @@ export interface EffectContext {
+   tenBit?: boolean;
+   /** The keyframes of the effect being built, by setting, timed in the clip's seconds (`setting`). */
+   keyframes?: Effect["keyframes"];
++  /**
++   * Pixels of the picture the effects are drawn on for each pixel of the source, where a preview reads a smaller copy of
++   * it: a blur's reach and a block's size are measured in the source's pixels, so on the copy they are this much smaller
++   * (`scalesWithPicture`). Left out, the picture is the source itself.
++   */
++  pixelScale?: number;
+   warn: (message: string) => void;
+ }
+ 
+@@ -125,6 +131,22 @@ export function hasPixelSizedEffect(effects: readonly Effect[] | undefined): boo
+   return (effects ?? []).some(e => e.enabled !== false && PIXEL_SIZED.has(e.type));
+ }
+ 
++/**
++ * Pixel-sized effects a preview draws on a smaller copy of the source with their reach made as much smaller
++ * (`EffectContext.pixelScale`), as an editor plays effects at the size it shows them: a blur's sigma and a block's size.
++ * The rest can't be made smaller and look the same. Sharpening and grain work on single pixels, which a copy no longer
++ * has; denoising and stabilizing follow what the source's own pixels do.
++ */
++const SCALES_WITH_PICTURE = new Set(["blur", "spotBlur", "pixelate"]);
++
++/** Whether every enabled pixel-sized effect can be drawn on a smaller copy of the source (`SCALES_WITH_PICTURE`). */
++export function scalesWithPicture(effects: readonly Effect[] | undefined): boolean {
++  return (effects ?? []).every(e => e.enabled === false || !PIXEL_SIZED.has(e.type) || SCALES_WITH_PICTURE.has(e.type));
++}
++
++/** A length in the source's pixels, in those of the picture the effect is drawn on (`EffectContext.pixelScale`). */
++const sourcePixels = (length: number, ctx: EffectContext) => ctx.pixelScale === undefined ? length : length * ctx.pixelScale;
++
+ /**
+  * Picture effects that set colour and tone by the values they are given: the grades and a look's LUT. They are made
+  * for, and seen on, BT.709 SDR pictures, which is what every preview and standard export gives them. A blur, grain,
+@@ -350,7 +372,7 @@ export function hasRevisedRegion(effects: readonly Effect[] | undefined): boolea
+  * `scale2ref` reads it from a copy of the picture, and what then becomes of the copy (`nullsink`) is to FFmpeg 7 an output of its own.
+  * It could wait for that one for ever, crash, or end after a few pictures as if all went well.
+  */
+-const inBlocks = (size: number) => "setsar=1," +
++const inBlocks = (size: number | string) => "setsar=1," +
+   `scale=w='max(2,trunc(iw/${size}))':h=ih:flags=area,scale=w='round(iw*sar)':h=ih:flags=neighbor,setsar=1,` +
+   `scale=w=iw:h='max(2,trunc(ih/${size}))':flags=area,scale=w=iw:h='round(ih/sar)':flags=neighbor,setsar=1`;
+ 
+@@ -381,11 +403,11 @@ function buildRegionCensor(
+     const block = Math.round(clamp(pick(p, ["blockSize", "size", "amount", "strength"], 16), 2, 128));
+     return [
+       `split[${tag}a][${tag}b]`,
+-      `[${tag}b]crop=w='${bwCrop}':h='${bhCrop}':x='${bxCrop}':y='${byCrop}':exact=1${start},${inBlocks(block)}${round}[${tag}c]`,
++      `[${tag}b]crop=w='${bwCrop}':h='${bhCrop}':x='${bxCrop}':y='${byCrop}':exact=1${start},${inBlocks(fnum(sourcePixels(block, ctx)))}${round}[${tag}c]`,
+       `[${tag}a][${tag}c]overlay=x='${ox}':y='${oy}'${layout}`,
+     ].join(";");
+   }
+-  const sigma = clamp(pick(p, ["sigma", "strength", "amount"], 20), 0.5, 256);
++  const sigma = sourcePixels(clamp(pick(p, ["sigma", "strength", "amount"], 20), 0.5, 256), ctx);
+   return [
+     `split[${tag}a][${tag}b]`,
+     `[${tag}b]crop=w='${bwCrop}':h='${bhCrop}':x='${bxCrop}':y='${byCrop}':exact=1${start},gblur=sigma=${fnum(sigma)}:steps=2${round}[${tag}c]`,
+@@ -462,7 +484,7 @@ registerStaticVideo("chromaKey", (p, ctx) => {
+ });
+ 
+ /** blur { sigma | amount | radius } (pixels, default 5) */
+-registerStaticVideo("blur", (p) => `gblur=sigma=${fnum(clamp(pick(p, ["sigma", "amount", "radius"], 5), 0.1, 1024))}`);
++registerStaticVideo("blur", (p, ctx) => `gblur=sigma=${fnum(sourcePixels(clamp(pick(p, ["sigma", "amount", "radius"], 5), 0.1, 1024), ctx))}`);
+ 
+ /**
+  * stabilize { radius (16, 32, 48 or 64, default 16): how far a shake may move the picture and still be followed, in the
+@@ -497,7 +519,7 @@ registerStaticVideo("spotBlur", (p, ctx) => {
+ registerStaticVideo("pixelate", (p, ctx) => {
+   const box = parseRegionBox(p);
+   if (box) return buildRegionCensor(box, "pixelate", p, ctx);
+-  return inBlocks(Math.round(clamp(pick(p, ["blockSize", "size", "amount", "strength"], 16), 2, 128)));
++  return inBlocks(fnum(sourcePixels(Math.round(clamp(pick(p, ["blockSize", "size", "amount", "strength"], 16), 2, 128)), ctx)));
+ });
+ 
+ /** flip { horizontal?: boolean, vertical?: boolean } — mirrors horizontally by default when neither axis is named. */
+diff --git a/packages/render/src/engineUpgrade.test.ts b/packages/render/src/engineUpgrade.test.ts
+index cd1b7fbfb..ad45ec8cd 100644
+--- a/packages/render/src/engineUpgrade.test.ts
++++ b/packages/render/src/engineUpgrade.test.ts
+@@ -718,7 +718,7 @@ describe("engine upgrade bundle — real FFmpeg pixel and audio verification", (
+     expect(progRms.right).toBeGreaterThan(progRms.left * 10);
+   });
+ 
+-  it("previews a track's blur at the strength the export has, from the footage as shot and not its small copy", async () => {
++  it("previews a track's blur at the strength the export has, from its small copy with the blur made as much smaller", async () => {
+     // Stripes 16 pixels wide, and the half-size copy a preview reads in their place.
+     const bars = "if(mod(floor(X/16),2),240,20)";
+     await runCapture(resolveFfmpeg(), [...FFMPEG_BASE_ARGS, "-y", "-f", "lavfi", "-i",
+@@ -742,9 +742,11 @@ describe("engine upgrade bundle — real FFmpeg pixel and audio verification", (
+     };
+     const blur = [{ type: "blur", enabled: true, params: { sigma: 6 } }];
+     const fromOriginal = await preview(blur, false), withCopy = await preview(blur, true);
+-    // On the original the stripes are softened and still there; on the copy the same blur all but wipes them out.
++    // On the original the stripes are softened and still there. On the copy, half the size, the blur reaches half as far
++    // and leaves them as they are there: at its full reach it all but wiped them out.
+     expect(fromOriginal.contrast).toBeGreaterThan(80);
+-    expect(withCopy).toEqual({ contrast: fromOriginal.contrast, asked: 0 });
++    expect(withCopy.asked).toBe(1);
++    expect(Math.abs(withCopy.contrast - fromOriginal.contrast)).toBeLessThan(8);
+     // A look that doesn't work in pixels, and a track's sound effects, still preview from the small copy.
+     expect((await preview([{ type: "saturation", enabled: true, params: { value: 1.2 } }, { type: "compressor", enabled: true, params: {} }], true)).asked).toBe(1);
+     expect((await preview([{ type: "blur", enabled: false, params: { sigma: 6 } }], true)).asked).toBe(1);
+diff --git a/packages/render/src/graph.ts b/packages/render/src/graph.ts
+index eaf430ff2..a5d0c4b23 100644
+--- a/packages/render/src/graph.ts
++++ b/packages/render/src/graph.ts
+@@ -48,7 +48,7 @@ import { seekInput } from "./matroskaSeek.js";
+ import { NO_INDEX, OWN_CLOCK, PICTURE_EDGE, ROUNDED, beatOf, breaksRate, counted, declaredRate, earlyEnd, exactRate, fromMoment, hair, hasSteadyRate, heldFrames, isUneven, nearsEnd, onScreenSeek, opensWithin, pictureAt, pictureEnd, pictureFrom, pictureOn, promisesRate, showsUntil, standsStill, timedHolds } from "./pictureSeek.js";
+ import { packedGraphicPath, restoreGraphicFile } from "./graphicRestore.js";
+ import { checkedGraphicFile } from "./graphicKey.js";
+-import { audioEffectDelay, effectFilters, effectKind, hasAlphaVaryingEffect, hasSdrGrade, logConversionFilters, onlyColors, playedEffects, staticOnStill } from "./effects.js";
++import { audioEffectDelay, effectFilters, effectKind, hasAlphaVaryingEffect, hasPixelSizedEffect, hasSdrGrade, logConversionFilters, onlyColors, playedEffects, staticOnStill } from "./effects.js";
+ import { convertTransfer, transferTag } from "./hdrConversion.js";
+ import { canZscale, toneMapChain, type HdrTransfer, type SdrLook } from "./hdr.js";
+ import { clipSoundContext, heardFades, isStretchedPart, masterSoundEffects, samplePlacement, sectionMixSpan, sourceSampleOverride, withSoundContext, type SectionClock } from "./masterSound.js";
+@@ -272,6 +272,8 @@ interface MediaPicture {
+   source?: { width?: number; height?: number; hasAlpha?: boolean; sar?: number };
+   /** Merged clip + track effects. */
+   effects: Effect[];
++  /** Pixels of the preview copy read for each of the source's, where its effects are measured in pixels (`EffectContext.pixelScale`). */
++  pixelScale?: number;
+   /** Exact source window `[start, end]` read for this visible placement. */
+   sourceWindow?: SourceWindow;
+   /** Precomputed speed-ramp slices when `clip.speedKeyframes` is active. */
+@@ -596,7 +598,7 @@ async function writeFilterGraph(
+     return Math.max(clip.sourceIn, end - (rate ? 1 / rate : 0));
+   };
+ 
+-  const videoForMedia = async (clip: MediaClip, idx: number, p: Placement, { copyOpaque, still, tiles, cudaScale, resizes, unpaired, sharedStart, opening, clock, held, heldStatic, short, filled, trimByEnd, lag = 0, repeats, sourceYuv, colors, toneMap, shrinks, sourceHdr, tf, smooth, source, opaque, effects: clipEffects, sourceWindow, rampSlices }: MediaPicture) => {
++  const videoForMedia = async (clip: MediaClip, idx: number, p: Placement, { copyOpaque, still, tiles, cudaScale, resizes, unpaired, sharedStart, opening, clock, held, heldStatic, short, filled, trimByEnd, lag = 0, repeats, sourceYuv, colors, toneMap, shrinks, sourceHdr, tf, smooth, source, opaque, effects: clipEffects, pixelScale, sourceWindow, rampSlices }: MediaPicture) => {
+     const speed = clip.speed ?? 1;
+     const tenBit = !!hdrOutput && !!sourceHdr;
+     const freeze = Boolean(clip.freezeFrame) || Boolean(heldStatic);
+@@ -610,7 +612,7 @@ async function writeFilterGraph(
+     const div = speed !== 1 && !still ? `/${fnum(speed)}` : "";
+     const localStart = videoClockStart(clip, p.local0, clipEffects);
+     const pictureFilters = effectFilters(clipEffects, "video", {
+-      ...effectCtx, sourceYuv, still, tenBit: tenBit && !source?.hasAlpha, constantAlpha: opaque && !still && !freeze && staticOnStill(clipEffects),
++      ...effectCtx, sourceYuv, still, tenBit: tenBit && !source?.hasAlpha, constantAlpha: opaque && !still && !freeze && staticOnStill(clipEffects), pixelScale,
+       gradeClock: {
+         localStart, sourceStart: reversed ? reverseFrameStart(clip, sourceWindow?.end ?? clip.sourceOut) : (sourceWindow?.start ?? clip.sourceIn),
+         speed: freeze || still || opts.singleFrame ? 0 : reversed ? -speed : speed, ramp: rampSlices,
+@@ -1123,7 +1125,7 @@ async function writeFilterGraph(
+       // video track needs its actual visible window calculated below instead.
+       const first = asset.previewClock?.videoStart ?? (await verifiedProbe(asset))?.videoStart;
+       if (first !== 0 || clip.sourceIn < 0) return false;
+-      const needed = proxyHeightForClip(clip, asset, W, H, effects);
++      const needed = proxyHeightForClip(clip, asset, W, H, effects, true);
+       if (needed === undefined) return true;
+       const win = mediaSourceWindow(clip, p.local0, p.vis);
+       const proxy = await previewCopy(opts.pictureSource, asset, win.start, win.start + win.duration, needed, false);
+@@ -1263,7 +1265,8 @@ async function writeFilterGraph(
+         }
+         let proxy: { file: string; start: number } | undefined;
+         if (!hdrOutput && opts.pictureSource && !still && !(freeze && opts.singleFrame) && !reversed && !ramped) {
+-          const needed = proxyHeightForClip(clip, asset, W, H, track.effects);
++          // Only a preview reads a copy, and draws a blur on it at the copy's size (`pixelScale`).
++          const needed = proxyHeightForClip(clip, asset, W, H, track.effects, true);
+           // A moving preview may stretch a copy a little; a still is read at the size it's shown.
+           if (needed !== undefined) proxy = selected.has(clip) ? selected.get(clip)
+             : await previewCopy(opts.pictureSource, asset, pictureSeek, pictureSeek + pictureDuration, needed, !!opts.singleFrame);
+@@ -1272,6 +1275,15 @@ async function writeFilterGraph(
+           // A held picture needs the recording's own time origin, not a partial copy's offset.
+           if ((freeze || heldStatic) && proxy && proxy.start !== 0) proxy = undefined;
+         }
++        // A blur's reach and a block's size are in the source's pixels. On the copy they are as much smaller as it is, which
++        // its own height tells. Without that, the original is read.
++        let pixelScale: number | undefined;
++        if (proxy && hasPixelSizedEffect(clipEffects)) {
++          const copyHeight = (await probeMedia(proxy.file, { ffprobePath: opts.ffprobePath, signal: opts.signal })
++            .catch(() => { opts.signal?.throwIfAborted(); return undefined; }))?.height;
++          if (copyHeight && asset.height) pixelScale = copyHeight / asset.height;
++          else proxy = undefined;
++        }
+         // A file that promises a steady rate can stand still all the same. Its copy tells without opening the original.
+         if (moving && steady && promisesRate(file) && !shared) {
+           let probe = proxy && await probeMedia(proxy.file, { ffprobePath: opts.ffprobePath, signal: opts.signal }).catch(() => undefined);
+@@ -1474,6 +1486,7 @@ async function writeFilterGraph(
+           // A single frame has no frames to share a mask with. Audio, disabled, and opaque-preserving video effects keep alpha fixed.
+           opaque: !opts.singleFrame && asset.hasAlpha === false && !hasAlphaVaryingEffect(pictureEffects, false),
+           effects: pictureEffects,
++          pixelScale,
+           sourceWindow: visWin,
+           rampSlices,
+         });
+diff --git a/packages/render/src/graphTransform.test.ts b/packages/render/src/graphTransform.test.ts
+index ebc719e51..e996e048a 100644
+--- a/packages/render/src/graphTransform.test.ts
++++ b/packages/render/src/graphTransform.test.ts
+@@ -63,6 +63,15 @@ it("asks for the original picture, not a smaller copy, under a track effect that
+     expect(proxyHeightForClip(clip, asset, 960, 540, on(type)), type).toBeUndefined();
+     expect(proxyHeightForClip({ ...clip, effects: on(type) }, asset, 960, 540), type).toBeUndefined();
+   }
++  // A preview that draws a blur or blocks at the copy's size can read the copy. The others still need the original.
++  for (const type of ["blur", "spotBlur", "pixelate"]) {
++    expect(proxyHeightForClip(clip, asset, 960, 540, on(type), true), type).toBe(540);
++    expect(proxyHeightForClip({ ...clip, effects: on(type) }, asset, 960, 540, undefined, true), type).toBe(540);
++  }
++  for (const type of ["sharpen", "grain", "videoDenoise", "stabilize"]) {
++    expect(proxyHeightForClip(clip, asset, 960, 540, [...on("blur"), ...on(type)], true), type).toBeUndefined();
++    expect(proxyHeightForClip({ ...clip, effects: on(type) }, asset, 960, 540, on("blur"), true), type).toBeUndefined();
++  }
+   // A look that is the same at any size, a track's sound, and an effect switched off leave the copy usable.
+   for (const effects of [on("color"), on("lut"), on("vignette"), on("flip"), on("compressor"), on("blur", false), []]) {
+     expect(proxyHeightForClip(clip, asset, 960, 540, effects)).toBe(540);
+diff --git a/packages/render/src/graphTransform.ts b/packages/render/src/graphTransform.ts
+index b095d1e3b..d1af06193 100644
+--- a/packages/render/src/graphTransform.ts
++++ b/packages/render/src/graphTransform.ts
+@@ -30,7 +30,7 @@ import type {
+   TransformKeyframe,
+ } from "@scarlet/timeline";
+ import { repeatCoverageAlpha, roundedCornersFilter } from "./alpha.js";
+-import { hasPixelSizedEffect } from "./effects.js";
++import { hasPixelSizedEffect, scalesWithPicture } from "./effects.js";
+ import { even, ffmpegFilters, fnum } from "./exec.js";
+ import { segments } from "./grade.js";
+ import { isMovingAsset, parseRate } from "./probe.js";
+@@ -96,12 +96,14 @@ export function videoClockStart(
+ 
+ /**
+  * Smallest source picture that preserves the layer at this canvas size. Pixel-sized effects run before scaling,
+- * so they need the original. A border or shadow is drawn after fitting the layer, in canvas pixels, and a
++ * so they need the original, unless `scaled`: a preview that draws a blur or blocks on the copy with their reach made
++ * as much smaller (`scalesWithPicture`, `EffectContext.pixelScale`). A border or shadow is drawn after fitting the layer, in canvas pixels, and a
+  * colour adjustment or sound effect can use the same picture on a clip as on its track. A clip that moves or zooms
+  * (keyframes) needs its closest pose's picture: the copy is the same picture at every pose, only smaller.
+  */
+-export function proxyHeightForClip(clip: MediaClip, asset: MediaAsset, width: number, height: number, trackEffects?: readonly Effect[]): number | undefined {
+-  if (!asset.width || !asset.height || hasPixelSizedEffect(clip.effects) || hasPixelSizedEffect(trackEffects) ||
++export function proxyHeightForClip(clip: MediaClip, asset: MediaAsset, width: number, height: number, trackEffects?: readonly Effect[], scaled = false): number | undefined {
++  const needsSource = (effects: readonly Effect[] | undefined) => hasPixelSizedEffect(effects) && !(scaled && scalesWithPicture(effects));
++  if (!asset.width || !asset.height || needsSource(clip.effects) || needsSource(trackEffects) ||
+       clip.reverse || clip.speedKeyframes?.length) return;
+   if (clip.freezeFrame) {
+     // A seek on the boundary of two pictures can pick a different one once the timestamp is rounded
+diff --git a/packages/render/src/previewEffects.test.ts b/packages/render/src/previewEffects.test.ts
+new file mode 100644
+index 000000000..efabad380
+--- /dev/null
++++ b/packages/render/src/previewEffects.test.ts
+@@ -0,0 +1,124 @@
++import { mkdtemp, rm } from "node:fs/promises";
++import { tmpdir } from "node:os";
++import { join } from "node:path";
++import { afterAll, beforeAll, describe, expect, it } from "vitest";
++import { createProject, emptyTimeline, makeMediaClip, type Effect, type Project, type Timeline } from "@scarlet/timeline";
++import { buildFilterGraph, effectFilters, probeMedia, probeToAssetFields, resolveFfmpeg, runCapture, segmentKey, type GraphOptions } from "./index.js";
++
++const width = 320, height = 180, fps = 10;
++let dir: string, original: string, copy: string, project: Project;
++
++const ff = async (...args: string[]) => (await runCapture(resolveFfmpeg(), ["-v", "error", ...args])).stdout;
++beforeAll(async () => {
++  dir = await mkdtemp(join(tmpdir(), "scarlet-preview-effects-"));
++  original = join(dir, "camera.mp4");
++  copy = join(dir, "camera-180.mp4");
++  await ff("-f", "lavfi", "-i", "testsrc2=s=1280x720:r=10:d=1", "-c:v", "libx264", "-preset", "ultrafast", "-qp", "0", "-g", "10", "-pix_fmt", "yuv420p", original);
++  // A preview copy, as Scarlet makes them: the whole recording, smaller.
++  await ff("-i", original, "-vf", "scale=320:180:flags=area", "-c:v", "libx264", "-preset", "ultrafast", "-qp", "0", "-g", "10", "-pix_fmt", "yuv420p", copy);
++  const probe = await probeMedia(original);
++  project = createProject("Preview effects", { width, height, fps });
++  project.media.push({ id: "cam", name: "Camera", kind: "video", path: original, hash: "fixture", ...probeToAssetFields(probe), previewClock: probe.previewClock });
++});
++afterAll(() => rm(dir, { recursive: true, force: true }));
++
++const blur = (sigma: number): Effect => ({ type: "blur", params: { sigma }, enabled: true });
++const cut = (effects: Effect[], trackEffects?: Effect[]): Timeline => {
++  const timeline = emptyTimeline(project.id);
++  timeline.tracks[0]!.clips = [makeMediaClip("cam", 0, 1, 0, { effects })];
++  if (trackEffects) timeline.tracks[0]!.effects = trackEffects;
++  return timeline;
++};
++const copies: GraphOptions["pictureSource"] = async (_asset, _from, _to, minimumHeight) => minimumHeight <= height ? { file: copy, start: 0 } : undefined;
++
++async function graphOf(timeline: Timeline, pictureSource?: GraphOptions["pictureSource"]) {
++  const graph = await buildFilterGraph(project, timeline, { start: 0, end: 1 }, { mediaRoot: dir, pictureOnly: true, pictureSource });
++  try {
++    const frame = await ff(...graph.args, "-ss", "0.5", "-frames:v", "1", "-pix_fmt", "gray", "-f", "rawvideo", "-");
++    return { recipe: graph.graph, reads: graph.args.filter(arg => arg === original || arg === copy), frame };
++  } finally { await graph.cleanup(); }
++}
++
++/** How far apart two grey pictures are on average, out of 255. */
++const apart = (a: Buffer, b: Buffer) => {
++  expect(a.length).toBe(b.length);
++  let sum = 0;
++  for (let i = 0; i < a.length; i++) sum += Math.abs(a[i]! - b[i]!);
++  return sum / a.length;
++};
++
++describe("pixel-sized effects in a preview", () => {
++  it("scales a blur's reach, a region's blur and a block's size by the picture it is drawn on", () => {
++    const ctx = { mediaRoot: "/", warn: () => {} };
++    const region = { left: .1, top: .1, right: .5, bottom: .5 };
++    const effects: Effect[] = [
++      blur(20),
++      { type: "spotBlur", params: { ...region, sigma: 24 }, enabled: true },
++      { type: "spotBlur", params: { ...region, mode: "pixelate", blockSize: 16 }, enabled: true },
++      { type: "pixelate", params: { blockSize: 32 }, enabled: true },
++    ];
++    const full = effectFilters(effects, "video", ctx).join(";");
++    const quarter = effectFilters(effects, "video", { ...ctx, pixelScale: .25 }).join(";");
++    expect(full).toMatch(/^gblur=sigma=20;/);
++    expect(full).toContain("gblur=sigma=24:steps=2");
++    expect(quarter).toMatch(/^gblur=sigma=5;/);
++    expect(quarter).toContain("gblur=sigma=6:steps=2");
++    // As many blocks across the copy as across the original.
++    expect(full).toContain("trunc(iw/16)");
++    expect(quarter).toContain("trunc(iw/4)");
++    expect(full).toContain("trunc(iw/32)");
++    expect(quarter).toContain("trunc(iw/8)");
++    // Drawn on the source itself, each is as it always was.
++    expect(effectFilters(effects, "video", { ...ctx, pixelScale: 1 }).join(";")).toBe(full);
++  });
++
++  it("reads the preview copy of a blurred clip and blurs it as much less as the copy is smaller", async () => {
++    const preview = await graphOf(cut([blur(8)]), copies);
++    expect(preview.reads).toEqual([copy]);
++    expect(preview.recipe).toContain("gblur=sigma=2");
++    expect(preview.recipe).not.toContain("gblur=sigma=8");
++    // A track's blur too.
++    const track = await graphOf(cut([], [blur(8)]), copies);
++    expect(track.reads).toEqual([copy]);
++    expect(track.recipe).toContain("gblur=sigma=2");
++  });
++
++  it("reads the original for an effect that can't be drawn smaller", async () => {
++    for (const effect of [{ type: "sharpen", params: { amount: 1 }, enabled: true }, { type: "grain", params: {}, enabled: true }, { type: "videoDenoise", params: {}, enabled: true }]) {
++      const { reads, recipe } = await graphOf(cut([blur(8), effect]), copies);
++      expect(reads, effect.type).toEqual([original]);
++      expect(recipe, effect.type).toContain("gblur=sigma=8");
++    }
++  });
++
++  it("exports a blurred clip from the original at its full reach", async () => {
++    const exported = await graphOf(cut([blur(8)]));
++    expect(exported.reads).toEqual([original]);
++    expect(exported.recipe).toContain("gblur=sigma=8");
++    expect(exported.recipe).not.toContain("gblur=sigma=2");
++  });
++
++  it("looks in the preview as the export does at the preview's size", async () => {
++    const exported = await graphOf(cut([blur(8)]));
++    const preview = await graphOf(cut([blur(8)]), copies);
++    // What the copy looked like with the blur drawn on it at the original's reach: four times as far.
++    const tooStrong = await ff("-ss", "0.5", "-i", copy, "-vf", "gblur=sigma=8", "-frames:v", "1", "-pix_fmt", "gray", "-f", "rawvideo", "-");
++    const near = apart(preview.frame, exported.frame), far = apart(tooStrong, exported.frame);
++    expect(near).toBeLessThan(1.5);
++    expect(far).toBeGreaterThan(4 * near);
++  });
++});
++
++describe("cache keys of previews with pixel-sized effects", () => {
++  const range = { start: 0, end: 1 };
++  const preview = { quality: "preview" as const, height, encoder: "libx264", pictureOnly: true, allowProxy: true };
++  const exported = { quality: "delivery" as const, height, encoder: "libx264", pictureOnly: true };
++  // A preview drawn on a copy looks as one drawn on the original, as it does for a clip without effects: they share a key.
++  it("never takes a preview section that may be drawn on a copy for an export", () => {
++    const key = (timeline: Timeline, format: Parameters<typeof segmentKey>[3]) => segmentKey(project, timeline, range, format);
++    for (const timeline of [cut([blur(8)]), cut([], [blur(8)])]) {
++      expect(key(timeline, preview)).not.toBe(key(timeline, exported));
++      expect(key(timeline, preview)).not.toBe(key(timeline, { ...preview, allowProxy: undefined }));
++    }
++  });
++});
+diff --git a/packages/render/src/segmentKey.ts b/packages/render/src/segmentKey.ts
+index 4b6ca92cd..93736e95f 100644
+--- a/packages/render/src/segmentKey.ts
++++ b/packages/render/src/segmentKey.ts
+@@ -288,7 +288,8 @@ function segmentClip(clip: Clip, range: TimeRange, media: Map<string, MediaAsset
+   const pictureLead = !previousSound && track.kind === "video" && !track.hidden ? fadeOutLead(rest.videoFadeOut, p.clipDur) : 0;
+   const pictureFadeLead = pictureLead ? fnum(pictureLead) : undefined;
+   // A track's blur, grain or sharpening was drawn on a preview's small copy of the footage, several times too strong.
+-  // Previews that may read a copy are set apart from the ones cached then; the footage itself is read for them now.
++  // Previews that may read a copy are set apart from the ones cached then; the footage itself is read for them now, or
++  // the copy with a blur's reach and a block's size made as much smaller (`scalesWithPicture`), which looks the same.
+   const fullPicture = (format.allowProxy && track.kind === "video" && !track.hidden && hasPixelSizedEffect(track.effects)) || undefined;
+   const colorBalance = (!format.previousColors && track.kind === "video" && !track.hidden && hasColorBalance(mergedEffects)) || undefined;
+   // A blurred or pixelated region that ends past the picture's edge (`hasRevisedRegion`), on the clip or its track.
