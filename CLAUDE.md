@@ -12,8 +12,9 @@ a **Tauri desktop app**.
 - **Lane cards and the HTTP surface:** [`docs/design/02_build_plan.md`](docs/design/02_build_plan.md). Index:
   [`docs/design/README.md`](docs/design/README.md).
 - **Research behind it** (local, not committed): `.claude/work/research/{scarlet,ltx,suite,market}.md`.
-- **Current state (2026-12-22):** the owner asked to build all phases now, past gates G1/G2. Lanes merge wave by
-  wave (`git log --merges` shows which are in); there is no release yet. Spike results: `docs/design/01_spikes.md`.
+- **Current state (2026-12-24):** v0.1.1 is released (image, Linux desktop packages, docs site). The work left, and
+  how to resume it, is in [`docs/design/06_next_steps.md`](docs/design/06_next_steps.md). Spike results:
+  `docs/design/01_spikes.md`.
 
 ## Layout
 
