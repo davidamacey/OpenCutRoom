@@ -1,9 +1,11 @@
 //! Test doubles of the engine, the library and a job, and a scratch folder.
 
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
+
+use tokio::time::Instant;
 
 use super::{
     CutInfo, CutSource, ExportEngine, ExportError, FilmLibrary, HandoffBundle, JobControl, Render, RenderSpec,
@@ -34,6 +36,9 @@ impl Drop for Scratch {
     }
 }
 
+/// What a paced render reports, by the time since it was asked for.
+pub(super) type Pace = fn(Duration) -> (RenderState, f64);
+
 #[derive(Default)]
 struct Calls {
     released: Vec<String>,
@@ -44,6 +49,8 @@ struct Calls {
 
 pub(super) struct FakeEngine {
     failure: Option<String>,
+    pace: Option<Pace>,
+    asked: OnceLock<Instant>,
     calls: Mutex<Calls>,
     pub(super) bundle: HandoffBundle,
 }
@@ -52,6 +59,8 @@ impl FakeEngine {
     pub(super) fn new() -> Self {
         Self {
             failure: None,
+            pace: None,
+            asked: OnceLock::new(),
             calls: Mutex::default(),
             bundle: HandoffBundle { files: Vec::new(), staging: None, processed_audio: None },
         }
@@ -59,6 +68,11 @@ impl FakeEngine {
 
     pub(super) fn failing(why: &str) -> Self {
         Self { failure: Some(why.into()), ..Self::new() }
+    }
+
+    /// Each wait call holds on as long as asked, then answers what `pace` says.
+    pub(super) fn paced(pace: Pace) -> Self {
+        Self { pace: Some(pace), ..Self::new() }
     }
 
     pub(super) fn released(&self) -> Vec<String> {
@@ -92,10 +106,16 @@ impl ExportEngine for FakeEngine {
     }
 
     async fn request_render(&self, _: &str, _: &RenderSpec) -> Result<Render, ExportError> {
-        Ok(self.render(RenderState::Queued))
+        self.asked.get_or_init(Instant::now);
+        Ok(Render { progress: 0.0, ..self.render(RenderState::Queued) })
     }
 
-    async fn wait_render(&self, _: &str, _: Duration) -> Result<Render, ExportError> {
+    async fn wait_render(&self, _: &str, wait: Duration) -> Result<Render, ExportError> {
+        if let Some(pace) = self.pace {
+            tokio::time::sleep(wait).await;
+            let (state, progress) = pace(self.asked.get_or_init(Instant::now).elapsed());
+            return Ok(Render { progress, ..self.render(state) });
+        }
         Ok(self.render(if self.failure.is_some() { RenderState::Failed } else { RenderState::Done }))
     }
 

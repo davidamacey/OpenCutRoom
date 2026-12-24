@@ -8,6 +8,8 @@ The film is kept on the server.
 
 Choose **Compressed**, **High** or **Original quality**, then **Export film**. The file goes into the films folder, named after the project and the date, with a small JSON file beside it that records its sources.
 
+A long film may take as long as it needs, as long as it keeps moving. The export is stopped, with the reason on the page, when the render's progress has not advanced for 30 minutes (time waiting behind the engine's other renders does not count), or after 48 hours in all.
+
 **Send to OpenProcessor** adds the film to your [library](../integrations/suite.md#openprocessor). It is ticked when films can be sent. It can't be ticked until OpenProcessor's address and key are set in **Settings** and the server has `CUTROOM_OP_PROJECT` and `CUTROOM_OP_FILMS_DIR`. Keep the films folder separate from your photo folders.
 
 In the web app the films folder is `films` inside your data folder. You can change it in **Settings**.

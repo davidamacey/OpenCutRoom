@@ -13,7 +13,7 @@ mod pathmap;
 mod scarlet;
 
 pub use engine::{CutInfo, CutSource, ExportEngine, HandoffBundle, HandoffFile, Render, RenderSpec, RenderState};
-pub use film::{FilmInputs, FilmLibrary, FilmResult, IngestState, Quality, run_film};
+pub use film::{FilmInputs, FilmLibrary, FilmResult, IngestState, Quality, RENDER_CEILING, run_film};
 pub use handoff::{HandoffInputs, HandoffResult, run_handoff};
 pub use http::{ExportRequest, ExportsState, router};
 pub use pathmap::PathMap;
@@ -41,8 +41,11 @@ pub enum ExportError {
     /// The engine's render ended without a file.
     #[error("the render failed: {0}")]
     Render(String),
-    /// The render ran past the job's time limit.
-    #[error("the render did not finish in time")]
+    /// The render's progress stood still for the whole stall window.
+    #[error("the render made no progress for {} minutes", film::RENDER_STALL.as_secs() / 60)]
+    Stalled,
+    /// The render ran past the absolute ceiling.
+    #[error("the render did not finish within {} hours", RENDER_CEILING.as_secs() / 3600)]
     Timeout,
     /// The job queue is full.
     #[error("too many jobs are waiting; try again shortly")]

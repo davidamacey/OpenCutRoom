@@ -99,9 +99,11 @@ impl IntoResponse for ApiError {
             ExportError::NotConfigured(_) => (StatusCode::CONFLICT, "export_not_configured"),
             ExportError::Engine(_) => (StatusCode::BAD_GATEWAY, "engine_failed"),
             ExportError::Busy => (StatusCode::SERVICE_UNAVAILABLE, "busy"),
-            ExportError::Render(_) | ExportError::Timeout | ExportError::Cancelled | ExportError::Io { .. } => {
-                (StatusCode::INTERNAL_SERVER_ERROR, "export_failed")
-            }
+            ExportError::Render(_)
+            | ExportError::Stalled
+            | ExportError::Timeout
+            | ExportError::Cancelled
+            | ExportError::Io { .. } => (StatusCode::INTERNAL_SERVER_ERROR, "export_failed"),
         };
         let body = serde_json::json!({"error": {"code": code, "message": self.0.to_string()}});
         let mut response = (status, Json(body)).into_response();

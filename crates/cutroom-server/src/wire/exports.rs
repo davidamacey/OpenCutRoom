@@ -7,7 +7,7 @@ use std::time::Duration;
 use cutroom_core::{Job, JobContext, JobFailure, JobKind, Settings};
 use cutroom_engine::exports::{
     ExportError, ExportRequest, ExportsState, FilmInputs, FilmLibrary, HandoffInputs, JobControl, PathMap, Quality,
-    run_film, run_handoff,
+    RENDER_CEILING, run_film, run_handoff,
 };
 use serde_json::{Value, json};
 
@@ -18,9 +18,13 @@ pub const FILM_KIND: &str = cutroom_tools::FILM_JOB_KIND;
 /// The job kind of a Final Cut handoff.
 pub const HANDOFF_KIND: &str = "fcp_handoff";
 
-/// One film and one handoff at a time; a film may take six hours, a handoff two.
+/// The film lane's time after the render's ceiling, to fetch the file.
+const FILM_FETCH: Duration = Duration::from_secs(30 * 60);
+
+/// One film and one handoff at a time. A film's render is watched for stalls, so its lane only sits above the render's
+/// ceiling; a handoff may take two hours.
 pub fn register(jobs: &cutroom_core::Jobs) {
-    jobs.register(JobKind { name: FILM_KIND, concurrency: 1, timeout: Duration::from_secs(6 * 60 * 60) });
+    jobs.register(JobKind { name: FILM_KIND, concurrency: 1, timeout: RENDER_CEILING.saturating_add(FILM_FETCH) });
     jobs.register(JobKind { name: HANDOFF_KIND, concurrency: 1, timeout: Duration::from_secs(2 * 60 * 60) });
 }
 
