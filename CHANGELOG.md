@@ -5,6 +5,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-24
+
 ### Added
 
 - Settings > About credits Scarlet and, for filler-word detection, "Powered by Desert Ant Labs", with links.
@@ -89,5 +91,6 @@ All notable changes to this project are documented here. The format follows
 - The runtime image carries only production dependencies; base images are pinned by digest; `npm ci` and
   `cargo build --locked`.
 
-[Unreleased]: https://github.com/davidamacey/OpenCutRoom/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/davidamacey/OpenCutRoom/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/davidamacey/OpenCutRoom/releases/tag/v0.1.1
 [0.1.0]: https://github.com/davidamacey/OpenCutRoom/releases/tag/v0.1.0

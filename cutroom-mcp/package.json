@@ -1,7 +1,7 @@
 {
   "name": "cutroom-mcp",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.1.1",
   "license": "AGPL-3.0-or-later",
   "type": "module",
   "description": "Scarlet's MCP server plus OpenCutRoom's tools (generation, OpenProcessor). Started by Scarlet's assistant host through SCARLET_MCP_CLI.",

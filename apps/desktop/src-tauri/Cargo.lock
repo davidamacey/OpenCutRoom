@@ -786,7 +786,7 @@ dependencies = [
 
 [[package]]
 name = "cutroom-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "deadpool-sqlite",
  "rusqlite",
@@ -803,7 +803,7 @@ dependencies = [
 
 [[package]]
 name = "cutroom-engine"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "axum",
  "cutroom-core",
@@ -824,7 +824,7 @@ dependencies = [
 
 [[package]]
 name = "cutroom-gen"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -843,7 +843,7 @@ dependencies = [
 
 [[package]]
 name = "cutroom-server"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -873,7 +873,7 @@ dependencies = [
 
 [[package]]
 name = "cutroom-suite"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "axum",
  "cutroom-core",
@@ -897,7 +897,7 @@ dependencies = [
 
 [[package]]
 name = "cutroom-tools"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "axum",
  "cutroom-core",
@@ -2886,7 +2886,7 @@ dependencies = [
 
 [[package]]
 name = "opencutroom-desktop"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "cutroom-core",
  "cutroom-server",

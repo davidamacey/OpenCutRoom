@@ -8,7 +8,7 @@ set -euo pipefail
 
 # The release these files belong to; tests/shell/test_setup.sh keeps it equal to VERSION. The one-line installer
 # fetches the files of this tag.
-OPENCUTROOM_VERSION="0.1.0"
+OPENCUTROOM_VERSION="0.1.1"
 # Empty when bash reads this script from stdin, as the one-line installer does.
 SCRIPT_PATH="${BASH_SOURCE[0]:-}"
 RAW_BASE="${OPENCUTROOM_RAW_BASE:-https://raw.githubusercontent.com/davidamacey/OpenCutRoom/v$OPENCUTROOM_VERSION}"

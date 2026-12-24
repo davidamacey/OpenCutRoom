@@ -36,7 +36,7 @@ One line, without a clone (it needs `curl`). It downloads the release's compose 
 Docker, the GPU, the disk and the suite network, and pulls the published image:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/davidamacey/OpenCutRoom/v0.1.0/setup-opencutroom.sh | bash
+curl -fsSL https://raw.githubusercontent.com/davidamacey/OpenCutRoom/v0.1.1/setup-opencutroom.sh | bash
 cd opencutroom
 ./opencutroom.sh start
 ```
