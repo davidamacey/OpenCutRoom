@@ -264,7 +264,7 @@ call them from the pinned Scarlet tree; we don't copy them.
 | Hooks, test integrity, generated artifacts, docs vs code (02–05) | OpenAudio's hook set plus the Rust gates; Scarlet's source is third-party and excluded from our linters, covered instead by the engine contract tests | `repo-bootstrap`; both hook stages `--all-files` in CI |
 | Docker and supply chain (08, 11) | multi-stage, non-root, digest-pinned bases, Trivy HIGH/CRITICAL gate (covers the Node dependencies too), `cargo deny` | hadolint, Trivy gate, release round |
 | Lanes and waves (06), cleanup (17) | one lane per crate or page group; light checks in lanes; one test wave after merge | `lane-waves`; Opus review at phase exit; cleanup report |
-| Privacy (suite rules) | only footage the owner picks goes to a cloud model; place names, never coordinates; only confirmed people; transcripts and OCR treated as untrusted | unit tests on `cutroom-suite` |
+| Privacy (suite rules) | only footage the owner picks goes to a cloud model (library search results may, decision 11); place names, never coordinates; only confirmed people; transcripts and OCR treated as untrusted | unit tests on `cutroom-suite` |
 
 ## 6. Scope
 
@@ -418,3 +418,17 @@ Reused unchanged from Scarlet: about 215k lines without tests.
 8. Chat model for 0.1: decided by G2 (Glimmer or Claude).
 9. Before publishing generation features: the LTX-2 weights licence, clause 20 (products competing with Lightricks).
    Home use isn't affected.
+10. **[D]** Licences, 2026-12-24 (owner: "use best practice and industry standard"):
+    - GPL-3.0 FFmpeg static builds may ship in the macOS and Windows packages, with the written source offer kept three
+      years (`NOTICE`, `ffmpeg/ffmpeg.txt`). Linux and the Docker image use the distribution's FFmpeg.
+    - The Uhm filler model (Desert Ant Labs Source-Available License 1.0) is used as Scarlet uses it: weights are
+      downloaded on first use, never shipped; "Powered by Desert Ant Labs" with a link is shown in Settings > About.
+    - Go: the image ships `scarlet-artifacts` (Go standard library), so `go.txt` is in `/app/licenses` and the image
+      check requires it; the desktop's Go notice is in `scarlet-net.txt`.
+    - Code signing of the desktop builds waits; unsigned builds say so in the release notes.
+11. **[D]** `find_moments` and `list_people` may return library captions, places and names to any agent, cloud models
+    included (2026-12-24, audit U-1). The editor chose the library; the results are marked as untrusted data.
+12. **[D]** Jobs and renders, 2026-12-24: finished job records are pruned after 90 days (takes are kept); a film render
+    stops when it makes no progress for 30 minutes, not after a fixed 5 h 30, with a 48 h ceiling.
+13. **[D]** Blur and other pixel-sized effects render at preview size in previews only, scaled to look the same as the
+    export (2026-12-24).

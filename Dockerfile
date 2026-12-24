@@ -113,6 +113,8 @@ COPY --from=chrome /app/engine/.scarlet/apps/desktop/src-tauri/binaries/chrome-h
      chrome-headless-shell.txt
 # Scarlet's notices for the speech, filler and text-reading runtimes and models its engine uses.
 COPY --from=engine-source /app/engine/.scarlet/apps/desktop/src-tauri/licenses/ scarlet-runtime/
+# scarlet-artifacts, the assistant's file helper, is a Go program built from the Go standard library alone.
+COPY --from=go /usr/local/go/LICENSE go.txt
 COPY scripts/licenses/third_party.sh /app/scripts/licenses/third_party.sh
 # Where the page says the source is (AGPL-3.0 §13); a changed image built for others must name its own.
 ARG OPENCUTROOM_SOURCE_URL=https://github.com/davidamacey/OpenCutRoom

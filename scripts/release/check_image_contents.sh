@@ -8,7 +8,7 @@
 #   - a tests/, docs/ or docs-site/ folder, except under /usr/share/doc
 #   - .git, .env and .env.* (not .env.example), Dockerfile*, playwright*, vitest*, *.test.ts
 #   - /app/frontend/src and /app/frontend/e2e
-# and on a root USER (empty, root or 0) or a missing /app/licenses/LICENSE or NOTICE.
+# and on a root USER (empty, root or 0) or a missing /app/licenses/LICENSE, NOTICE or go.txt (scarlet-artifacts is Go).
 # Claude Code is never published: its licence may not allow it (owner, 2026-12-23). The check fails on a `claude` in
 # any folder of the image's PATH, and on @anthropic-ai/claude-code* anywhere, node_modules included.
 # Exit: 0 clean, 1 forbidden or missing content, 2 the image cannot be inspected (never reported as clean).
@@ -46,7 +46,7 @@ done
 unset IFS
 find . -xdev -path '*/@anthropic-ai/claude-code*' -prune -print
 echo @missing
-for file in app/licenses/LICENSE app/licenses/NOTICE; do
+for file in app/licenses/LICENSE app/licenses/NOTICE app/licenses/go.txt; do
     [ -f "$file" ] || echo "./$file"
 done
 SH

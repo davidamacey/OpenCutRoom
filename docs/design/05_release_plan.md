@@ -285,6 +285,8 @@ Cleanup at the end: `.claude/tmp/cargo-target/*`, `.claude/tmp/fresh`, round log
 
 ## 4. Owner decisions
 
+All decided by 0.1.1 (`00_plan.md` §10, decisions 10 to 13; D2, D4, D5 and D12 at 0.1.0). D9 and D10: unsigned for now.
+
 | # | Decision | Evidence | Blocks |
 | --- | --- | --- | --- |
 | D1 | GPL FFmpeg static builds bundled in the macOS and Windows packages (written source offer, keep sources three years) | `NOTICE:58-63`, `scripts/licenses/ffmpeg.txt`, `releasing.md` item 7 | desktop release (mac, win) |

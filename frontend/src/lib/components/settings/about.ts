@@ -14,6 +14,25 @@ export interface Licences {
   files: string[];
 }
 
+/**
+ * Credits shown on every build. Desert Ant Labs' licence for the Uhm filler model asks for a visible "powered by" line
+ * linked to desertant.com (Desert Ant Labs Source-Available License 1.0, section 9).
+ */
+export const CREDITS = [
+  {
+    what: 'Editing engine',
+    name: 'Scarlet',
+    href: 'https://github.com/Forward-Future/scarlet',
+    note: 'MIT licence',
+  },
+  {
+    what: 'Filler-word detection (Uhm)',
+    name: 'Powered by Desert Ant Labs',
+    href: 'https://desertant.com',
+    note: 'Desert Ant Labs Source-Available License 1.0',
+  },
+] as const;
+
 const TIMEOUT_MS = 20_000;
 
 async function get(path: string): Promise<Response> {

@@ -53,6 +53,11 @@ Chrome for Testing headless shell 158.0.8127.107 (Google): BSD-3-Clause and the 
   chrome-headless-shell.txt. Source: https://chromium.googlesource.com/chromium/src/+/refs/tags/158.0.8127.107
 Scarlet's runtimes and models (whisper.cpp and ggml, MIT; sherpa-onnx, Apache-2.0; ONNX Runtime, MIT; the Uhm filler
   model under the Desert Ant Labs Source-Available License 1.0; and others): Scarlet's notices, in scarlet-runtime/.
+  The Uhm model's weights are not shipped: the engine downloads them from Hugging Face the first time filler words
+  are detected, which accepts that licence. Powered by Desert Ant Labs, https://desertant.com (credited under
+  Settings > About).
+scarlet-artifacts, Scarlet's file helper for the assistant (Go standard library, BSD-3-Clause): go.txt in the
+  Docker image; in the desktop app Go's licence is part of scarlet-net.txt.
 scarlet-net, Scarlet's linking helper (Go, with Tailscale's tsnet; desktop only): scarlet-net.txt.
 
 FFmpeg (ffmpeg and ffprobe):

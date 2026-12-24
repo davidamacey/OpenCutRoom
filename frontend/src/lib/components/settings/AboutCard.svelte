@@ -8,6 +8,7 @@
   import ErrorState from '#lib/components/ui/ErrorState.svelte';
   import Icon from '#lib/components/ui/Icon.svelte';
   import {
+    CREDITS,
     LICENCE_FILE,
     loadLicences,
     NOTICE_FILE,
@@ -53,6 +54,26 @@
     Free software, licensed under the GNU Affero General Public License v3 or later. If you run a
     changed copy for other people, offer them its source too.
   </p>
+
+  <div>
+    <p class="label">Credits</p>
+    <ul class="flex flex-col gap-1">
+      {#each CREDITS as credit (credit.href)}
+        <li class="text-body">
+          <span class="text-fg-3">{credit.what}:</span>
+          <a
+            class="text-accent-text hover:underline"
+            href={credit.href}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            {credit.name}
+          </a>
+          <span class="text-meta text-fg-3">({credit.note})</span>
+        </li>
+      {/each}
+    </ul>
+  </div>
 
   {#if error}
     <ErrorState message={error} onretry={load} />

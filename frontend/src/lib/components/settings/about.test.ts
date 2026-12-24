@@ -84,6 +84,16 @@ describe('AboutCard', () => {
     );
   });
 
+  it('credits Scarlet and Desert Ant Labs with links, even without licence files', async () => {
+    serve({ '/licenses/index.json': 404 });
+    const el = mountUi(AboutCard, { version: undefined });
+    const ant = el.querySelector<HTMLAnchorElement>('a[href="https://desertant.com"]');
+    expect(ant?.textContent).toContain('Powered by Desert Ant Labs');
+    expect(ant?.rel).toContain('noopener');
+    expect(el.textContent).toContain('Uhm');
+    expect(el.querySelector('a[href="https://github.com/Forward-Future/scarlet"]')).not.toBeNull();
+  });
+
   it('says so when the build carries no licence files', async () => {
     serve({ '/licenses/index.json': 404 });
     const el = mountUi(AboutCard, { version: undefined });

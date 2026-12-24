@@ -53,7 +53,7 @@ export PATH="$tmp/bin:$PATH"
 
 # A clean image: what runs, the licences, and the places the check leaves alone.
 mkdir -p "$FAKE_ROOT"/app/{licenses,static,engine/node_modules/pkg/{tests,docs}} "$FAKE_ROOT/usr/share/doc/tool/docs"
-touch "$FAKE_ROOT"/app/licenses/{LICENSE,NOTICE} "$FAKE_ROOT/app/static/index.html" "$FAKE_ROOT/app/.env.example" \
+touch "$FAKE_ROOT"/app/licenses/{LICENSE,NOTICE,go.txt} "$FAKE_ROOT/app/static/index.html" "$FAKE_ROOT/app/.env.example" \
     "$FAKE_ROOT"/app/engine/node_modules/pkg/{.env,vitest.config.ts,x.test.ts}
 
 # run_in SCRIPT [VAR=VALUE...] -- [ARGS...]: sets $status, $output and $calls.
@@ -163,7 +163,7 @@ check "a dangling claude link on PATH is refused too" 1 "$status"
 rm "$FAKE_ROOT/usr/local/bin/claude"
 contents -- "$image:test"
 check "and the image without it passes again" 0 "$status"
-for file in LICENSE NOTICE; do
+for file in LICENSE NOTICE go.txt; do
     mv "$FAKE_ROOT/app/licenses/$file" "$tmp/$file"
     contents -- "$image:test"
     check "a missing $file fails" 1 "$status"

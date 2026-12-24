@@ -5,6 +5,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Settings > About credits Scarlet and, for filler-word detection, "Powered by Desert Ant Labs", with links.
+- The Docker image carries Go's licence (`/licenses/go.txt`) for Scarlet's `scarlet-artifacts` helper, and the release
+  check refuses an image without it.
+
 ## [0.1.0] - 2026-12-23
 
 ### Changed
