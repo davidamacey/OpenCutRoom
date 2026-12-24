@@ -2,19 +2,24 @@
 //! to `OpenProcessor`.
 
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use cutroom_core::FailedPolls;
 use cutroom_core::id::safe_segment;
 use serde::{Deserialize, Serialize};
 use tokio::fs;
+use tokio::time::Instant;
 
 use super::engine::{CutInfo, ExportEngine, ExportOptions, Render, RenderSpec, RenderState};
 use super::names::{dated_stem, reserve_film, today};
 use super::{ExportError, JobControl, Keep, cancellable, check_output_dir};
 
-/// Longest a render may take: inside the film lane's six hours, so that there is time left to fetch the file.
-const RENDER_TIMEOUT: Duration = Duration::from_secs(5 * 60 * 60 + 30 * 60);
+/// A render is stopped when it stalls, not because it is long (as render managers do): this long at work without its
+/// progress advancing. Time waiting behind the engine's other renders does not count.
+pub(super) const RENDER_STALL: Duration = Duration::from_secs(30 * 60);
+/// A safety net for a render that creeps or never leaves the queue, far past an honest feature on a CPU. The film
+/// lane's timeout sits above it, so that there is time left to fetch the file.
+pub const RENDER_CEILING: Duration = Duration::from_secs(48 * 60 * 60);
 /// A part untouched this long belongs to no running export: a download writes all the time.
 const STALE_PART: Duration = Duration::from_secs(60 * 60);
 /// How long one wait call holds on.
@@ -157,12 +162,46 @@ async fn check(inputs: &FilmInputs) -> Result<(), ExportError> {
     Ok(())
 }
 
+/// Watches a render that is still going, one look at a time.
+struct Watchdog {
+    started: Instant,
+    looked: Instant,
+    /// The furthest the render has got. An engine that starts a render over has to pass it again.
+    furthest: f64,
+    stalled: Duration,
+}
+
+impl Watchdog {
+    fn new() -> Self {
+        let now = Instant::now();
+        Self { started: now, looked: now, furthest: 0.0, stalled: Duration::ZERO }
+    }
+
+    fn look(&mut self, render: &Render) -> Result<(), ExportError> {
+        let now = Instant::now();
+        let since = now.duration_since(std::mem::replace(&mut self.looked, now));
+        if render.progress > self.furthest {
+            self.furthest = render.progress;
+            self.stalled = Duration::ZERO;
+        } else if render.state == RenderState::Running {
+            self.stalled += since;
+        }
+        if self.stalled >= RENDER_STALL {
+            return Err(ExportError::Stalled);
+        }
+        if now.duration_since(self.started) >= RENDER_CEILING {
+            return Err(ExportError::Timeout);
+        }
+        Ok(())
+    }
+}
+
 async fn wait_for<E: ExportEngine>(
     engine: &E,
     mut render: Render,
     control: &dyn JobControl,
 ) -> Result<Render, ExportError> {
-    let started = Instant::now();
+    let mut watchdog = Watchdog::new();
     let mut polls = FailedPolls::default();
     loop {
         match render.state {
@@ -176,9 +215,7 @@ async fn wait_for<E: ExportEngine>(
             }
             RenderState::Queued | RenderState::Running => {}
         }
-        if started.elapsed() >= RENDER_TIMEOUT {
-            return Err(ExportError::Timeout);
-        }
+        watchdog.look(&render)?;
         control.progress(render.progress.clamp(0.0, 1.0) * RENDER_SHARE);
         let asked = Instant::now();
         let answer = match cancellable(control, engine.wait_render(&render.id, RENDER_WAIT)).await {
@@ -354,7 +391,7 @@ pub async fn run_film<E: ExportEngine, L: FilmLibrary>(
 mod tests {
     use super::*;
     use crate::exports::HandoffBundle;
-    use crate::exports::fake::{Control, FakeEngine, FakeLibrary, Scratch};
+    use crate::exports::fake::{Control, FakeEngine, FakeLibrary, Pace, Scratch};
 
     fn inputs(dir: &Path, ingest: bool) -> FilmInputs {
         FilmInputs {
@@ -617,6 +654,88 @@ mod tests {
         for kept in [".film-live.part", "Holiday.mp4", "notes.part"] {
             assert!(left.contains(&kept.to_owned()), "{kept} is gone: {left:?}");
         }
+    }
+
+    /// Exports through an engine whose render reports what `pace` says, and tells how long it took.
+    async fn paced(name: &str, pace: Pace) -> (Result<FilmResult, ExportError>, Duration, Vec<String>) {
+        let dir = Scratch::new(name);
+        let engine = FakeEngine::paced(pace);
+        let started = Instant::now();
+        let outcome =
+            run_film(&engine, &FakeLibrary::new(Ok(None)), &inputs(dir.path(), false), &Control::default()).await;
+        assert_eq!(engine.released(), ["r1"]);
+        (outcome, started.elapsed(), names(&dir.path().join("films")))
+    }
+
+    const MINUTE: Duration = Duration::from_secs(60);
+    const HOUR: Duration = Duration::from_secs(60 * 60);
+    const STALLED: &str = "the render made no progress for 30 minutes";
+
+    #[tokio::test(start_paused = true)]
+    async fn a_render_that_keeps_advancing_may_take_longer_than_six_hours() {
+        let eight_hours = |t: Duration| {
+            let state = if t < 8 * HOUR { RenderState::Running } else { RenderState::Done };
+            (state, t.div_duration_f64(8 * HOUR))
+        };
+        let (outcome, took, files) = paced("film-long", eight_hours).await;
+
+        outcome.expect("exported");
+        assert!(took >= 8 * HOUR, "{took:?}");
+        assert_eq!(files.len(), 2);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_render_whose_progress_stands_still_is_stopped() {
+        let stuck_after_an_hour = |t: Duration| (RenderState::Running, t.min(HOUR).div_duration_f64(2 * HOUR));
+        let (outcome, took, files) = paced("film-stuck", stuck_after_an_hour).await;
+
+        assert_eq!(outcome.expect_err("stopped").to_string(), STALLED);
+        assert!((HOUR + 30 * MINUTE..HOUR + 31 * MINUTE).contains(&took), "{took:?}");
+        assert_eq!(files, [] as [String; 0]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_render_that_advances_for_ever_is_stopped_at_the_ceiling() {
+        // Looked at directly: two days of wait calls would be most of a million timer ticks.
+        let mut watchdog = Watchdog::new();
+        let mut render =
+            Render { id: "r1".into(), version: "v7".into(), state: RenderState::Running, progress: 0.0, error: None };
+        let started = Instant::now();
+        let mut stopped = None;
+        while stopped.is_none() && started.elapsed() < 100 * HOUR {
+            tokio::time::advance(20 * MINUTE).await;
+            render.progress += 0.001;
+            stopped = watchdog.look(&render).err();
+        }
+
+        let stopped = stopped.expect("stopped").to_string();
+        assert_eq!(stopped, "the render did not finish within 48 hours");
+        assert_eq!(started.elapsed(), 48 * HOUR);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn waiting_in_the_engines_queue_is_not_a_stall() {
+        let queued_for_six_hours = |t: Duration| match t {
+            t if t < 6 * HOUR => (RenderState::Queued, 0.0),
+            t if t < 7 * HOUR => (RenderState::Running, t.saturating_sub(6 * HOUR).div_duration_f64(HOUR)),
+            _ => (RenderState::Done, 1.0),
+        };
+        let (outcome, _, _) = paced("film-queued", queued_for_six_hours).await;
+
+        outcome.expect("exported");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn going_back_to_the_queue_does_not_restart_the_stall_window() {
+        // Ten minutes running, ten queued, over and over, never past the same point.
+        let flapping = |t: Duration| {
+            let running = (t.as_secs() / 600).is_multiple_of(2);
+            if running { (RenderState::Running, 0.4) } else { (RenderState::Queued, 0.0) }
+        };
+        let (outcome, took, _) = paced("film-flapping", flapping).await;
+
+        assert_eq!(outcome.expect_err("stopped").to_string(), STALLED);
+        assert!(took < 2 * HOUR, "{took:?}");
     }
 
     #[cfg(unix)]

@@ -5,6 +5,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- A film export is no longer stopped after 5 hours 30 minutes. It is stopped when its render makes no progress for
+  30 minutes, or after 48 hours, so a long film rendered on the CPU can finish.
+
 ## [0.1.0] - 2026-12-23
 
 ### Changed
