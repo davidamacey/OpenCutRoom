@@ -31,7 +31,7 @@ declare -A TIER_CMD=(
     [frontend]="(cd frontend && npm ci && npm run check && npm test && npm run build) && (cd cutroom-mcp && npm ci && npm run check && npm test && npm run build)"
     [docs]="cd docs-site && npm ci && npm run typecheck && npm run build"
     [images]="build_images"
-    [stack]="./opencutroom.sh start && ./opencutroom.sh health"
+    [stack]="stack_tier"
     [e2e]='E2E_IMAGE_VERSION="$ROUND_TAG" E2E_PORT="${E2E_PORT:-5674}" scripts/e2e.sh'
     [fresh]="scripts/test/fresh_install.sh"
     [desktop]="scripts/build_desktop.sh"
@@ -80,6 +80,27 @@ export IMAGE="$CUTROOM_REPOSITORY/opencutroom"
 ROUND_TAG="$(< VERSION)-g${head:0:12}"
 [[ -z "$(git status --porcelain)" ]] || ROUND_TAG+="-dirty"
 export ROUND_TAG
+
+# The stack runs beside the live instance, never in its place: its own compose project (so its own container name),
+# port, data and footage folders and password; it is stopped again whatever the result. (2026-12-24: run
+# from the checkout's .env it tried to recreate the live opencutroom-app.)
+stack_tier() {
+    local dir="$PWD/.claude/tmp/round-stack" rc=0
+    mkdir -p "$dir/data" "$dir/media"
+    export COMPOSE_PROJECT_NAME="opencutroom-round" CUTROOM_PORT="${ROUND_STACK_PORT:-5694}" CUTROOM_BIND_ADDR=127.0.0.1
+    # opencutroom.sh runs the VERSION file's image, which build_images tagged from this round's build. The password is
+    # the round's own: the checkout's .env need not hold one.
+    export CUTROOM_DATA_DIR="$dir/data" CUTROOM_MEDIA_DIR="$dir/media" COMPOSE_FILE=docker-compose.yml
+    CUTROOM_PASSWORD="$(head -c 24 /dev/urandom | base64 | tr -d '/+=')"
+    export CUTROOM_PASSWORD
+    if grep -qx "$COMPOSE_PROJECT_NAME-app" <<< "$(docker ps -a --format '{{.Names}}')"; then
+        echo "stack: $COMPOSE_PROJECT_NAME-app is left from another run; remove it first" >&2
+        return 1
+    fi
+    ./opencutroom.sh start && ./opencutroom.sh health || rc=1
+    ./opencutroom.sh stop || rc=1
+    return "$rc"
+}
 
 # build-push.sh tags the build with --version before it checks it, so an image carrying ROUND_TAG was built from this
 # commit whether or not its checks passed. grype is a second opinion to read: it never fails the tier.
