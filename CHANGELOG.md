@@ -5,6 +5,26 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The texts for a new sound, a take and a filled gap say that it waits in **Review** instead of that it is in the cut.
+  They open the Review tab, and a take that waits says so in place of **Use**. The assistant is told the same.
+- Setup refuses a password shorter than 12 characters, which the server would refuse.
+- With Claude Code mounted, its read rules are given as managed settings, because the engine's way of starting it
+  ignores a user settings file. An organisation's own managed settings replace them.
+
+### Fixed
+
+- A sound, take or gap job stays on the mix it was started from (or, from the assistant, the mix of its request), even
+  when another mix is opened before it ends.
+- `opencutroom.sh` finds Claude Code again after it updated itself.
+- Setup expands `~` in a folder answer, asks again for a footage folder that does not exist, and updates an install in
+  place when it is run inside it.
+- The engine build asks for no more CPUs than Docker has.
+- A submitted job runs to its end when the page that asked for it goes away.
+- Stopping the server takes a bounded time when a request stays open.
+- Saving an AI provider keeps nothing when the assistant host could not be told.
+
 ## [0.1.1] - 2026-12-24
 
 ### Added
