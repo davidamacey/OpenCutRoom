@@ -48,7 +48,11 @@
   });
   $effect(() => {
     const current = transport;
-    return () => current?.stop();
+    const detach = current?.attach();
+    return () => {
+      detach?.();
+      current?.stop();
+    };
   });
 
   function onkeydown(e: KeyboardEvent) {

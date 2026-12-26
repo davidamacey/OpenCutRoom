@@ -15,7 +15,13 @@ function setup(duration = 10) {
     paused = true;
   });
   const transport = new SourceTransport(media, 25);
-  return { media, transport };
+  const detach = transport.attach();
+  /** The element stops by itself: the file ran out, or its own controls were pressed. */
+  const halt = (event: 'pause' | 'ended') => {
+    paused = true;
+    media.dispatchEvent(new Event(event));
+  };
+  return { media, transport, detach, halt };
 }
 
 afterEach(() => vi.useRealTimers());
@@ -66,5 +72,38 @@ describe('SourceTransport', () => {
     expect(media.currentTime).toBe(10);
     transport.command('start');
     expect(media.currentTime).toBe(0);
+  });
+
+  it.each(['ended', 'pause'] as const)('starts afresh after the element reports %s', (event) => {
+    const { media, transport, halt } = setup();
+    transport.command('l');
+    transport.command('l');
+    halt(event);
+    expect(transport.rateLabel).toBe('');
+    expect(media.playbackRate).toBe(1);
+    transport.command('toggle');
+    expect(media.play).toHaveBeenCalledTimes(3);
+    halt(event);
+    transport.command('l');
+    expect(media.playbackRate).toBe(1);
+  });
+
+  it('keeps reversing when its own pause is reported late', () => {
+    vi.useFakeTimers();
+    const { media, transport, halt } = setup();
+    media.currentTime = 5;
+    transport.command('j');
+    halt('pause');
+    expect(transport.rateLabel).toBe('Reverse 1x');
+    transport.stop();
+  });
+
+  it('stops listening once detached', () => {
+    const { transport, detach, halt } = setup();
+    transport.command('l');
+    transport.command('l');
+    detach();
+    halt('pause');
+    expect(transport.rateLabel).toBe('2x');
   });
 });

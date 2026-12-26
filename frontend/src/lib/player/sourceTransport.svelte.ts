@@ -15,6 +15,22 @@ export class SourceTransport {
     private readonly fps: number
   ) {}
 
+  /** Follow the element when it stops by itself (end of file, its own controls); returns the detach function. */
+  attach(): () => void {
+    const halted = () => {
+      // In reverse the element is paused on purpose; `ended` or a `pause` from before a new play() is stale.
+      if (this.#reverse !== undefined || !this.media.paused) return;
+      this.shuttle = STOPPED;
+      this.media.playbackRate = 1;
+    };
+    this.media.addEventListener('pause', halted);
+    this.media.addEventListener('ended', halted);
+    return () => {
+      this.media.removeEventListener('pause', halted);
+      this.media.removeEventListener('ended', halted);
+    };
+  }
+
   /** What the monitor shows beside the picture while shuttling, empty at normal play. */
   get rateLabel(): string {
     const { direction, rate } = this.shuttle;

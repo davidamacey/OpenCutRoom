@@ -137,7 +137,8 @@ export class PlayerController {
   load(): void {
     const video = this.#video;
     if (!video) return;
-    const resume = untrack(() => this.playing);
+    // In reverse the step timer plays on by itself; play() would turn it forward.
+    const resume = untrack(() => this.playing && this.shuttle.direction >= 0);
     this.#close();
     this.error = null;
     const { project, timeline, playbackWindows, playhead } = untrack(() => ({
