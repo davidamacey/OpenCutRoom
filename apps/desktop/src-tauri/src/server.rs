@@ -15,8 +15,9 @@ use crate::settings::{self, Folders};
 
 /// The port tried first; see [`net::bind_loopback`].
 const PREFERRED_PORT: u16 = 45673;
-/// The engine is given 15 s after each of its two stop signals and the assistant host 8 s.
-const STOP_TIMEOUT: Duration = Duration::from_secs(45);
+/// Requests and jobs are given 10 s, then the assistant host 8 s and then the engine 15 s after each of their two stop
+/// signals.
+const STOP_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// The running server.
 pub struct Server {
