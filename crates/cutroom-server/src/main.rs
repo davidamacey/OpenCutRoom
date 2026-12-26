@@ -44,7 +44,7 @@ fn web_config() -> cutroom_core::Result<(Config, Option<Gate>)> {
     let gate = std::env::var_os(GATE_SECRET_FILE_VAR)
         .map(|file| -> cutroom_core::Result<Gate> {
             let sign_out = std::env::var(GATE_LOGOUT_URL_VAR).ok();
-            Gate::from_file(file.into())?.with_logout_url(sign_out.as_deref())
+            Gate::from_file(std::path::Path::new(&file))?.with_logout_url(sign_out.as_deref())
         })
         .transpose()?;
     let config = Config::from_env()?;

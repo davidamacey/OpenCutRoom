@@ -1,0 +1,57 @@
+{
+  "permissions": {
+    "deny": [
+      "Read(//data/cutroom.sqlite)",
+      "Read(//data/cutroom.sqlite-wal)",
+      "Read(//data/cutroom.sqlite-shm)",
+      "Read(//data/tool_keys.sqlite)",
+      "Read(//data/tool_keys.sqlite-wal)",
+      "Read(//data/tool_keys.sqlite-shm)",
+      "Read(//data/library/access-token)",
+      "Read(//data/library/desktop-session.json)",
+      "Read(//data/agent/cutroom-mcp.json)",
+      "Read(//data/agent/agent.json)",
+      "Read(//data/ai/providers.json)",
+      "Read(//data/ai/claude/.credentials.json)",
+      "Read(//data/ai/claude/.claude.json)",
+      "Read(//data/ai/claude/backups/**)",
+      "Read(//data/secrets/**)",
+      "Read(//run/secrets/**)",
+      "Read(//proc/*/environ)",
+      "Read(//proc/*/task/*/environ)"
+    ]
+  },
+  "sandbox": {
+    "credentials": {
+      "files": [
+        { "path": "/data/cutroom.sqlite", "mode": "deny" },
+        { "path": "/data/cutroom.sqlite-wal", "mode": "deny" },
+        { "path": "/data/cutroom.sqlite-shm", "mode": "deny" },
+        { "path": "/data/tool_keys.sqlite", "mode": "deny" },
+        { "path": "/data/tool_keys.sqlite-wal", "mode": "deny" },
+        { "path": "/data/tool_keys.sqlite-shm", "mode": "deny" },
+        { "path": "/data/library/access-token", "mode": "deny" },
+        { "path": "/data/library/desktop-session.json", "mode": "deny" },
+        { "path": "/data/agent/cutroom-mcp.json", "mode": "deny" },
+        { "path": "/data/agent/agent.json", "mode": "deny" },
+        { "path": "/data/ai/providers.json", "mode": "deny" },
+        { "path": "/data/ai/claude/.credentials.json", "mode": "deny" },
+        { "path": "/data/ai/claude/.claude.json", "mode": "deny" },
+        { "path": "/data/ai/claude/backups", "mode": "deny" },
+        { "path": "/data/secrets", "mode": "deny" },
+        { "path": "/run/secrets", "mode": "deny" }
+      ],
+      "envVars": [
+        { "name": "CUTROOM_PASSWORD", "mode": "deny" },
+        { "name": "CUTROOM_ACCESS_TOKEN", "mode": "deny" },
+        { "name": "CUTROOM_OPENPROCESSOR_KEY", "mode": "deny" },
+        { "name": "CUTROOM_HEARTH_KEY", "mode": "deny" },
+        { "name": "CUTROOM_TRANSCRIBE_KEY", "mode": "deny" },
+        { "name": "CUTROOM_TRANSCRIBE_BACKEND_TOKEN", "mode": "deny" },
+        { "name": "CUTROOM_OPENSPEAKERS_KEY", "mode": "deny" },
+        { "name": "ANTHROPIC_API_KEY", "mode": "deny" },
+        { "name": "CUTROOM_API_TOKEN", "mode": "deny" }
+      ]
+    }
+  }
+}

@@ -31,12 +31,11 @@ pub mod wire;
 
 use std::future::Future;
 use std::net::SocketAddr;
-use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
 use cutroom_core::{Config, Jobs, Secret, Settings, Store};
-use cutroom_engine::providers::{Guarded, Mode, Providers, ProvidersOptions, Seed, model_proxy};
+use cutroom_engine::providers::{Mode, Providers, ProvidersOptions, Seed, model_proxy};
 use cutroom_engine::{AgentHandle, EngineClient, launch, skills};
 use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
@@ -127,33 +126,9 @@ fn mode(config: &Config) -> Mode {
     if config.access_token.is_some() && config.password.is_none() { Mode::Desktop } else { Mode::Web }
 }
 
-/// The files and folders the assistant's tools must never read (review B12).
-fn guarded(config: &Config, gate_file: Option<&Path>) -> Guarded {
-    let data = &config.data_dir;
-    let library = config.engine_data_dir();
-    let mut files = Vec::new();
-    for db in ["cutroom.sqlite", "tool_keys.sqlite"] {
-        for suffix in ["", "-wal", "-shm"] {
-            files.push(data.join(format!("{db}{suffix}")));
-        }
-    }
-    files.push(library.join("access-token"));
-    files.push(library.join("desktop-session.json"));
-    files.push(config.agent_home.join("cutroom-mcp.json"));
-    files.push(config.agent_home.join("agent.json"));
-    for name in cutroom_core::config::SECRET_VARS {
-        if let Some(path) = std::env::var_os(format!("{name}_FILE")) {
-            files.push(path.into());
-        }
-    }
-    files.extend(gate_file.map(Path::to_path_buf));
-    Guarded { files, folders: vec![data.join("ai")] }
-}
-
 /// Opens the providers, with the modalities proxy listening on loopback in front of the local model.
 async fn providers(
     config: &Config,
-    gate_file: Option<&Path>,
     http: &reqwest::Client,
     tasks: &TaskTracker,
     stop: &CancellationToken,
@@ -187,11 +162,6 @@ async fn providers(
     });
     if let Err(e) = providers.write_agent_json().await {
         tracing::warn!(error = %e, "could not write the assistant host's settings");
-    }
-    match providers.write_claude_guard(guarded(config, gate_file)).await {
-        Ok(Some(path)) => tracing::info!(path = %path.display(), "assistant read guard written"),
-        Ok(None) => {}
-        Err(e) => tracing::error!(error = %e, "could not write the assistant read guard"),
     }
     Ok(providers)
 }
@@ -234,7 +204,7 @@ pub async fn serve_behind_gate(
     let api_url = format!("http://127.0.0.1:{}", listener.local_addr()?.port());
     let settings = Settings::load(&store, &config).await?;
     write_mcp_config(&config, &api_url, &api_token).await;
-    let providers = providers(&config, gate.as_ref().map(auth::Gate::file), &engine_http, &tasks, &stop).await?;
+    let providers = providers(&config, &engine_http, &tasks, &stop).await?;
     let tools = cutroom_tools::Tools::open(&config.data_dir, cutroom_tools::public_url_from_env()).await?;
 
     let seed = skills_seed(&config).await;
@@ -310,11 +280,45 @@ pub async fn serve_behind_gate(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
+    use std::path::Path;
 
+    /// The rules the image gives Claude Code (docker/README.md) are a fixed file, so a store, token or key that moves or is
+    /// added has to be named there too.
     #[test]
-    fn the_assistant_may_not_read_the_gate_secret() {
-        let config = Config::from_lookup(|k| (k == "CUTROOM_ACCESS_TOKEN").then(|| "t".into()));
-        let file = Path::new("/run/secrets/cutroom_gate_secret");
-        assert!(guarded(&config.unwrap(), Some(file)).files.iter().any(|f| f == file));
+    fn the_images_claude_rules_deny_every_secret_of_the_web_build() {
+        let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docker/claude-managed-settings.json");
+        let settings: serde_json::Value = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
+        // CUTROOM_DATA as the Dockerfile sets it.
+        let set = [("CUTROOM_PASSWORD", "a-long-password"), ("CUTROOM_DATA", "/data")];
+        let config =
+            Config::from_lookup(|k| set.iter().find(|(name, _)| *name == k).map(|(_, v)| (*v).into())).unwrap();
+        let mut files = vec![
+            config.engine_data_dir().join("access-token"),
+            config.engine_data_dir().join("desktop-session.json"),
+            config.agent_home.join("cutroom-mcp.json"),
+            config.agent_home.join("agent.json"),
+            config.data_dir.join("ai/providers.json"),
+            config.data_dir.join("ai/claude/.credentials.json"),
+        ];
+        for db in [config.database_path(), config.data_dir.join("tool_keys.sqlite")] {
+            files.extend(["", "-wal", "-shm"].map(|suffix| format!("{}{suffix}", db.display()).into()));
+        }
+        let deny = settings["permissions"]["deny"].as_array().unwrap();
+        let credentials = &settings["sandbox"]["credentials"];
+        let denied = |path: &str| json!({"path": path, "mode": "deny"});
+        for path in files.iter().map(|p| p.to_str().unwrap()) {
+            assert!(deny.contains(&json!(format!("Read(/{path})"))), "the file tools can read {path}");
+            assert!(credentials["files"].as_array().unwrap().contains(&denied(path)), "the shell can read {path}");
+        }
+        // Where the gate's secret is mounted, and where .env.example puts the *_FILE secrets.
+        for folder in ["/run/secrets", "/data/secrets"] {
+            assert!(deny.contains(&json!(format!("Read(/{folder}/**)"))), "the file tools can read {folder}");
+            assert!(credentials["files"].as_array().unwrap().contains(&denied(folder)), "the shell can read {folder}");
+        }
+        for name in cutroom_core::config::SECRET_VARS.iter().chain(&["CUTROOM_API_TOKEN"]) {
+            let var = json!({"name": name, "mode": "deny"});
+            assert!(credentials["envVars"].as_array().unwrap().contains(&var), "the shell can read {name}");
+        }
     }
 }

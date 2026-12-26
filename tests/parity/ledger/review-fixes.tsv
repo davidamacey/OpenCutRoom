@@ -1,0 +1,6 @@
+# Parity ledger: one row per deleted or renamed test. <test id><TAB><replacement id or reason>
+crates/cutroom-engine/src/providers/guard.rs::every_guarded_path_is_denied_and_other_settings_stay	crates/cutroom-server/src/lib.rs::the_images_claude_rules_deny_every_secret_of_the_web_build (the rules are a file of the image; Claude Code ignores the settings.json cutroom wrote)
+crates/cutroom-engine/src/providers/guard.rs::every_secret_variable_cutroom_reads_is_denied_in_the_sandbox	crates/cutroom-server/src/lib.rs::the_images_claude_rules_deny_every_secret_of_the_web_build
+crates/cutroom-engine/src/providers/guard.rs::a_windows_path_becomes_an_absolute_rule	the rules are for the Linux image only; nothing makes them from a path any more
+crates/cutroom-engine/src/providers/mod.rs::the_web_build_writes_the_deny_list_into_claudes_settings	crates/cutroom-server/src/lib.rs::the_images_claude_rules_deny_every_secret_of_the_web_build
+crates/cutroom-server/src/lib.rs::the_assistant_may_not_read_the_gate_secret	crates/cutroom-server/src/lib.rs::the_images_claude_rules_deny_every_secret_of_the_web_build

@@ -20,7 +20,7 @@
 
 use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -101,7 +101,6 @@ pub const GATE_LOGOUT_URL_VAR: &str = "CUTROOM_GATE_LOGOUT_URL";
 pub struct Gate {
     /// SHA-256 of the secret.
     digest: Vec<u8>,
-    file: PathBuf,
     logged: Mutex<PeerLog>,
     /// The gate's own sign-out page.
     logout_url: Option<String>,
@@ -113,8 +112,8 @@ impl Gate {
     /// # Errors
     /// [`Error::Config`] when the file cannot be read, or holds fewer than 32 characters or any that is not printable
     /// ASCII (a space is not). The error never holds the content.
-    pub fn from_file(file: PathBuf) -> cutroom_core::Result<Self> {
-        let secret = read_secret_file(&file)
+    pub fn from_file(file: &Path) -> cutroom_core::Result<Self> {
+        let secret = read_secret_file(file)
             .map_err(|e| Error::Config(format!("{GATE_SECRET_FILE_VAR} could not be read: {e}")))?;
         // Anything else cannot arrive unchanged in an HTTP header.
         if !secret.bytes().all(|b| b.is_ascii_graphic()) {
@@ -127,10 +126,10 @@ impl Gate {
                 "{GATE_SECRET_FILE_VAR} must hold at least {MIN_GATE_SECRET} characters"
             )));
         }
-        if open_to_others(&file) {
+        if open_to_others(file) {
             tracing::warn!("other users can read the file named by {GATE_SECRET_FILE_VAR}; set its mode to 600");
         }
-        Ok(Self { digest: sha256(&secret), file, logged: Mutex::default(), logout_url: None })
+        Ok(Self { digest: sha256(&secret), logged: Mutex::default(), logout_url: None })
     }
 
     /// Names the gate's sign-out page, where a sign-out through the gate goes on to; `None` or blank names none.
@@ -149,12 +148,6 @@ impl Gate {
         };
         self.logout_url = Some(page.to_string());
         Ok(self)
-    }
-
-    /// The secret's file, which the assistant's tools must not read.
-    #[must_use]
-    pub fn file(&self) -> &Path {
-        &self.file
     }
 
     /// Whether the gate vouches for this request. A user named without the secret is logged once per peer.
@@ -484,7 +477,7 @@ mod tests {
         assert_eq!(split_access(&"/?x=1".parse().unwrap()), None);
     }
 
-    fn gate_file(content: &[u8], mode: u32) -> (tempfile::TempDir, PathBuf) {
+    fn gate_file(content: &[u8], mode: u32) -> (tempfile::TempDir, std::path::PathBuf) {
         use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("gate_secret");
@@ -501,7 +494,7 @@ mod tests {
             "é123456789abcdef0123456789abcdef",
         ] {
             let (_dir, file) = gate_file(bad.as_bytes(), 0o600);
-            let error = Gate::from_file(file).err().unwrap().to_string();
+            let error = Gate::from_file(&file).err().unwrap().to_string();
             assert!(error.contains("printable ASCII"), "{error}");
             assert!(!error.contains("123456789"), "{error}");
         }
@@ -512,7 +505,7 @@ mod tests {
         for (mode, warnings) in [(0o600, 0), (0o400, 0), (0o640, 1), (0o604, 1)] {
             let (_dir, file) = gate_file(b"0123456789abcdef0123456789abcdef\n", mode);
             let (captured, _log) = crate::trace::tests::capture(tracing::Level::WARN);
-            Gate::from_file(file).unwrap();
+            Gate::from_file(&file).unwrap();
             assert_eq!(captured.text().matches("set its mode to 600").count(), warnings, "{mode:o}");
         }
     }
@@ -520,7 +513,7 @@ mod tests {
     #[test]
     fn the_gates_sign_out_page_is_an_https_address_or_nothing() {
         let (_dir, file) = gate_file(b"0123456789abcdef0123456789abcdef\n", 0o600);
-        let gate = || Gate::from_file(file.clone()).unwrap();
+        let gate = || Gate::from_file(&file).unwrap();
         for good in ["https://auth.example.org/logout", "  https://auth.example.org:8443/logout?rd=x  "] {
             assert!(gate().with_logout_url(Some(good)).unwrap().logout_url.is_some(), "{good}");
         }

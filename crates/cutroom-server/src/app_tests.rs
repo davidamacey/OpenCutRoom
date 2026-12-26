@@ -659,7 +659,7 @@ async fn gated() -> Harness {
     let mut h = harness(false).await;
     let file = h.dir.path().join("gate_secret");
     std::fs::write(&file, format!("{GATE_SECRET}\n")).unwrap();
-    h.state.gate = Some(Arc::new(Gate::from_file(file).unwrap()));
+    h.state.gate = Some(Arc::new(Gate::from_file(&file).unwrap()));
     h
 }
 
@@ -747,7 +747,7 @@ const GATE_SIGN_OUT: &str = "https://auth.example.org/logout";
 /// [`gated`], with the gate's own sign-out page named.
 async fn gated_with_sign_out() -> Harness {
     let mut h = gated().await;
-    let gate = Gate::from_file(h.dir.path().join("gate_secret")).unwrap();
+    let gate = Gate::from_file(&h.dir.path().join("gate_secret")).unwrap();
     h.state.gate = Some(Arc::new(gate.with_logout_url(Some(GATE_SIGN_OUT)).unwrap()));
     h
 }

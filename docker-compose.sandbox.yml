@@ -1,8 +1,10 @@
 # The assistant's shell sandbox (bubblewrap) in the web app. OFF by default: without this file the assistant runs with
 # no shell tools, which is safe. With it, the container may make mounts, so turn it on only if you want the shell.
-# At start cutroom writes Claude Code's read-deny settings for its databases, keys, the engine's access token, the
-# Claude sign-in and /proc/*/environ (crates/cutroom-engine/src/providers/guard.rs, build review B12). If it cannot,
-# it logs "could not write the assistant read guard"; do not use this file then.
+# DO NOT USE IT YET with footage or transcripts you did not make: words in them can steer the assistant, and its shell
+# reaches the whole web. Claude Code's own sandbox leaves /data and /run/secrets readable; only the deny rules in
+# docker/claude-managed-settings.json (the image's /etc/claude-code/managed-settings.json) close the databases, keys and
+# tokens there. No real run has shown yet that they hold (docker/README.md says how to check). They cover *_FILE secrets
+# in /data/secrets and /run/secrets only, and Claude Code skips them when your organization sends its own settings.
 # Host setup once (owner, root): sudo apparmor_parser -r -W docker/apparmor/opencutroom-sandbox
 # Then: docker compose -f docker-compose.yml -f docker-compose.sandbox.yml up -d
 services:
