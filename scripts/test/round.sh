@@ -110,6 +110,8 @@ build_images() {
     if docker image inspect "$IMAGE:$ROUND_TAG" > /dev/null 2>&1; then
         # The tags the stack and the fresh install run.
         docker tag "$IMAGE:$ROUND_TAG" "$IMAGE:$(< VERSION)" || rc=1
+        # opencutroom.sh's tag for a build from the checkout (COMPOSE_FILE without the published overlay).
+        docker tag "$IMAGE:$ROUND_TAG" "$IMAGE:$(< VERSION)-local" || rc=1
         docker tag "$IMAGE:$ROUND_TAG" "$IMAGE:latest" || rc=1
         if command -v grype > /dev/null; then
             grype "$IMAGE:$ROUND_TAG" || echo "grype: no report"
@@ -128,7 +130,8 @@ image_id() { docker image inspect --format '{{.Id}}' "$1" 2> /dev/null; }
 built_here() {
     local built
     built="$(image_id "$IMAGE:$ROUND_TAG")"
-    [[ -n "$built" && "$(image_id "$IMAGE:latest")" == "$built" && "$(image_id "$IMAGE:$(< VERSION)")" == "$built" ]]
+    [[ -n "$built" && "$(image_id "$IMAGE:latest")" == "$built" && "$(image_id "$IMAGE:$(< VERSION)")" == "$built"
+        && "$(image_id "$IMAGE:$(< VERSION)-local")" == "$built" ]]
 }
 
 check_preflight() {

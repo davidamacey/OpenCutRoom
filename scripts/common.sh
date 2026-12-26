@@ -179,6 +179,14 @@ uses_published_images() {
     [[ "${COMPOSE_FILE:-$(get_env_value COMPOSE_FILE)}" == *docker-compose.prod.yml* ]]
 }
 
+# export_image_tag: VERSION, the image's tag in docker-compose.yml. A build from the checkout gets "-local", so it
+# never stands in for the published image of the same release.
+export_image_tag() {
+    VERSION="$(cat VERSION)"
+    uses_published_images || VERSION+=-local
+    export VERSION
+}
+
 # repair_claude_path: with docker-compose.claude.yml in use, make CLAUDE_CODE_HOST_BIN name a file that exists. Claude
 # Code updates itself and deletes old versions, and Compose refuses to start on a missing file. Call it before anything
 # is stopped.

@@ -24,6 +24,7 @@ cat > "$tmp/bin/docker" << 'FAKE'
 case "$*" in
     "compose config --images") echo "davidamacey/opencutroom:${VERSION:-dev}" ;;
     "image inspect "*) [[ " ${DOCKER_IMAGES:-} " == *" $3 "* ]] ;;
+    "compose build") echo "$*" >> "$DOCKER_LOG" && echo "${VERSION:-}" > "$DOCKER_LOG.version" ;;
     "compose pull") echo "$*" >> "$DOCKER_LOG" && [[ -z "${DOCKER_PULL_FAIL:-}" ]] ;;
     *) exec "${0%/*}/docker.shared" "$@" ;;
 esac
@@ -221,6 +222,7 @@ check "a full run succeeds" 0 "$status"
 check "the GPU and suite files are added" \
     docker-compose.yml:docker-compose.gpu.yml:docker-compose.suite.yml "$(files)"
 check_contains "the image is built" "compose build" "$(cat "$DOCKER_LOG")"
+check "under a local build's own tag" "$version-local" "$(cat "$DOCKER_LOG.version")"
 setup DOCKER_NETWORKS=open-suite -- --build
 check "a second run adds nothing twice" \
     docker-compose.yml:docker-compose.gpu.yml:docker-compose.suite.yml "$(files)"

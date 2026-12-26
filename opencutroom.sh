@@ -8,8 +8,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")"
 source scripts/common.sh
 
 # The image's tag (docker-compose.yml), for the build and for every later command that names the image.
-VERSION="$(cat VERSION)"
-export VERSION
+export_image_tag
 
 SERVICE=app
 # Left out of a backup: scratch that Scarlet and Chrome remake, caches under HOME, and what an interrupted restore left.
@@ -128,7 +127,7 @@ update() {
     if uses_published_images; then
         # VERSION names one release, the one of this checkout: this fetches its image again.
         log_info "Image of release $VERSION (the VERSION file). For a newer release, check out its tag first."
-        docker compose pull
+        docker compose pull --policy always
     else
         # Built from this checkout: pulling would replace the build.
         docker compose build --pull

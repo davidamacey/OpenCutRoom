@@ -2,7 +2,7 @@
 
 `docker-compose.yml` is the app. The other files add to it. `COMPOSE_FILE` in `.env` names the ones in use, separated by `:`, and both `./opencutroom.sh` and a plain `docker compose` read it. `./setup-opencutroom.sh` writes it.
 
-Start the app with `./opencutroom.sh`: it also gives Compose the image's tag, which is the `VERSION` file's. A plain `docker compose up` asks for the tag `dev`, which is not published, so put the tag in front of it: `VERSION="$(cat VERSION)" docker compose up -d`.
+Start the app with `./opencutroom.sh`: it also gives Compose the image's tag. That is the `VERSION` file's for the published image, and `<VERSION>-local` for one built from your checkout, so a build never stands in for the published image of the same release. A plain `docker compose up` asks for the tag `dev`, which is not published, so put the tag in front of it: `VERSION="$(cat VERSION)" docker compose up -d` (add `-local` to the tag for a build).
 
 ## Where the image comes from
 

@@ -425,9 +425,7 @@ pull_missing_image() {
 setup_image() {
     local VERSION
     log_header "Image"
-    # The image's tag in docker-compose.yml.
-    VERSION="$(cat VERSION)"
-    export VERSION
+    export_image_tag
     if uses_published_images; then
         pull_missing_image
     elif confirm "Build the image now? It fetches and builds the editing engine and takes a while."; then

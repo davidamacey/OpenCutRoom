@@ -30,6 +30,9 @@ if [[ "$1 $2" == "compose run" && -n "${FAKE_DATA:-}" ]]; then
     [[ -z "${INTERRUPT:-}" ]] || kill -TERM "$PPID"
     exit "$status"
 fi
+case "$*" in
+    "compose "*build* | "compose "*pull* | "compose "*up*) echo "${VERSION:-}" >> "$DOCKER_LOG.version" ;;
+esac
 exec "${0%/*}/docker.shared" "$@"
 FAKE
 chmod +x "$tmp/bin/docker"
@@ -71,6 +74,7 @@ run() {
     done
     shift
     : > "$DOCKER_LOG"
+    : > "$DOCKER_LOG.version"
     status=0
     output="$(env "${vars[@]}" bash "$project/opencutroom.sh" "$@" 2>&1 < /dev/null)" || status=$?
     calls="$(grep -vE '^(info|compose version)$' "$DOCKER_LOG" || true)"
@@ -158,8 +162,12 @@ rm -rf "$project/backups"
 run -- update
 check "update rebuilds a checkout" \
     $'compose build --pull\ncompose up -d --wait --wait-timeout 300' "$calls"
+# A build has its own tag, so it can never stand in for the published image of the same release.
+check "a build is tagged apart from the published image" "$version-local" "$(sort -u "$DOCKER_LOG.version")"
 run COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml -- update
-check "update pulls published images" $'compose pull\ncompose up -d --wait --wait-timeout 300' "$calls"
+check "update pulls published images, also a tag that is already here" \
+    $'compose pull --policy always\ncompose up -d --wait --wait-timeout 300' "$calls"
+check "and they have the release's tag" "$version" "$(sort -u "$DOCKER_LOG.version")"
 check_contains "of this checkout's release" "$version" "$output"
 
 # backup: stop, tar the data folder in a container, copy .env, start again when it was running.
