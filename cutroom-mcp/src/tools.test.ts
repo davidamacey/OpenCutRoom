@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
@@ -7,7 +7,9 @@ import { SCARLET_TOOL_NAMES, ScarletClient } from "@scarlet/shared";
 import { afterEach, describe, expect, it } from "vitest";
 import { ApiError, type CutroomApi } from "./api.js";
 import { CUE_TOOL_NAMES } from "./cueTools.js";
+import { LIBRARY_PULL_TOOL_NAME } from "./libraryPullTools.js";
 import { CUTROOM_TOOL_NAMES, registerCutroomTools } from "./tools.js";
+import { VOICE_TOOL_NAMES } from "./voiceTools.js";
 
 type Call = [method: string, path: string, body?: unknown];
 
@@ -172,11 +174,18 @@ describe("calls", () => {
 
 describe("shipped skills", () => {
   const skills = fileURLToPath(new URL("../../skills", import.meta.url));
-  const known = new Set<string>([...SCARLET_TOOL_NAMES, ...CUTROOM_TOOL_NAMES, ...CUE_TOOL_NAMES]);
+  const known = new Set<string>([
+    ...SCARLET_TOOL_NAMES,
+    ...CUTROOM_TOOL_NAMES,
+    ...CUE_TOOL_NAMES,
+    ...VOICE_TOOL_NAMES,
+    LIBRARY_PULL_TOOL_NAME,
+  ]);
+  const read = (name: string) => readFileSync(`${skills}/${name}/SKILL.md`, "utf8");
   const ourArguments = new Set(["from_frame", "job_id", "project_id"]);
 
   it.each(readdirSync(skills))("%s has Scarlet's header and names only real tools", (name) => {
-    const body = readFileSync(`${skills}/${name}/SKILL.md`, "utf8");
+    const body = read(name);
     const header = /^---\n([\s\S]*?)\n---\n/.exec(body)?.[1] ?? "";
     expect(header).toContain(`name: ${name}\n`);
     expect(header).toMatch(/^description: ".+"$/m);
@@ -184,5 +193,22 @@ describe("shipped skills", () => {
     const named = [...body.matchAll(/`([a-z]+(?:_[a-z]+)+)`/g)].map((m) => m[1]!);
     expect(named.length).toBeGreaterThan(0);
     expect(named.filter((t) => !known.has(t) && !ourArguments.has(t))).toEqual([]);
+  });
+
+  // No model hears the sound, and whole-file word lists cost several times what sentences do.
+  it.each(readdirSync(skills))("%s asks for no hearing and no word-timed transcript of a file", (name) => {
+    expect(read(name).match(/\b(listen\w*|source_audio|watch_video|transcript_get)\b/gi)).toBeNull();
+  });
+
+  it.each(["family-film", "broll-from-library", "highlight-reel"])("%s brings library items in with pull_moments", (name) => {
+    expect(read(name)).toContain("`find_moments`");
+    expect(read(name)).toContain("`pull_moments`");
+  });
+
+  it("replaces Scarlet's highlight-reel with a copy that says where it came from", () => {
+    const pin = readFileSync(new URL("../../engine/scarlet.pin", import.meta.url), "utf8");
+    const tag = /^tag=(.+)$/m.exec(pin)![1]!;
+    expect(existsSync(new URL("../../engine/.scarlet/skills/highlight-reel/SKILL.md", import.meta.url))).toBe(true);
+    expect(read("highlight-reel")).toContain(`Scarlet ${tag}, skills/highlight-reel/SKILL.md (MIT`);
   });
 });

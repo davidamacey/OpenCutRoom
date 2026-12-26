@@ -15,7 +15,7 @@ category: Story and pacing
 
 ## Look at both sides
 
-- Look at the last moment before the gap and the first after it (`timeline_frame`), and read what is said around it (`timeline_transcript`).
+- Look at the last moment before the gap and the first after it (`timeline_frame` at width 640), and read what is said around it (`timeline_transcript` with `detail` `lines`).
 - Write one prompt that carries what matters across the gap: place, light, weather, lens and camera movement, and what plausibly happens between the two shots. Prefer scenery, hands, objects and the setting over faces. Never invent words someone says, and never generate a picture of a real person doing something they did not do.
 
 ## Generate
