@@ -1,22 +1,22 @@
-Scarlet fixes from lane frame-abort (branch ocr/frame-abort), merged into opencutroom/fixes at 82119cd2b.
+Scarlet fixes from lane frame-abort, merged into opencutroom/fixes-v0.1.1666 at 3c9648716.
 Commits:
-  bff6c98a7 fix(server): answer 404 for work stopped when its project is deleted (frame-abort)
+  f0e4f1543 fix(server): answer 404 for work stopped when its project is deleted (frame-abort)
 ---
 diff --git a/apps/server/src/app.ts b/apps/server/src/app.ts
-index 9eb6ad5c3..dca28c33e 100644
+index bd30ad196..ffb7d922b 100644
 --- a/apps/server/src/app.ts
 +++ b/apps/server/src/app.ts
-@@ -16,6 +16,7 @@ import { startFileLog } from "./files.js";
- import { logStateChanges } from "./eventLog.js";
+@@ -17,6 +17,7 @@ import { logStateChanges } from "./eventLog.js";
+ import { FfmpegError } from "./render/ffmpeg.js";
  import { deviceRoutes } from "./routes/devices.js";
  import { authRoutes } from "./routes/auth.js";
 +import { goneSinceAsked } from "./routes/util.js";
  import { changeRoutes } from "./routes/changes.js";
  import { hostRoutes } from "./routes/hosts.js";
  import { inspectionRoutes } from "./routes/inspection.js";
-@@ -305,6 +306,9 @@ export function createApp(options: ServerOptions): ScarletApp {
-     // fault: no stack in the log, and the same answer the routes that check for it give.
-     const cancelled = err.name === "AbortError" || (err as NodeJS.ErrnoException).code === "ECONNRESET" || err.message === "aborted";
+@@ -313,6 +314,9 @@ export function createApp(options: ServerOptions): ScarletApp {
+     const cancelled = err.name === "AbortError" || (err as NodeJS.ErrnoException).code === "ECONNRESET" || err.message === "aborted"
+       || err instanceof FfmpegError && err.message.endsWith(" cancelled");
      if (cancelled && (c.req.raw.signal?.aborted || ctx.shutdown.aborted)) return new Response(null, { status: ctx.shutdown.aborted ? 503 : 499 });
 +    // Work stopped because its project went to the trash is no fault either.
 +    const gone = cancelled ? goneSinceAsked(ctx, c.req.path) : undefined;
@@ -25,10 +25,10 @@ index 9eb6ad5c3..dca28c33e 100644
        const diskErr = outOfDiskError();
        ctx.log(`[error] ${c.req.method} ${c.req.path}: out of disk space (${clip(err.message, 200)})`);
 diff --git a/apps/server/src/context.ts b/apps/server/src/context.ts
-index d82ef23dc..c86e3a399 100644
+index 0bb3fc943..188961f2b 100644
 --- a/apps/server/src/context.ts
 +++ b/apps/server/src/context.ts
-@@ -356,7 +356,7 @@ export function createContext(options: ServerOptions): Omit<Ctx, "renders"> {
+@@ -358,7 +358,7 @@ export function createContext(options: ServerOptions): Omit<Ctx, "renders"> {
      pending,
      shutdown: shutdown.signal,
      projectSignal(id) {
@@ -95,10 +95,10 @@ index 8aebe9e1e..059f93606 100644
    // A JPEG saved as .jfif is imported under that name: it is a still by what it holds, not by how it is spelled.
    const source = join(directory, "Chart.jfif");
 diff --git a/apps/server/src/routes/renders.test.ts b/apps/server/src/routes/renders.test.ts
-index a193ee08b..e2a755578 100644
+index 0d76a9771..bed9cb039 100644
 --- a/apps/server/src/routes/renders.test.ts
 +++ b/apps/server/src/routes/renders.test.ts
-@@ -349,6 +349,19 @@ function cutPlayback(start: number, end: number, savedVersion = version, urgent?
+@@ -351,6 +351,19 @@ function cutPlayback(start: number, end: number, savedVersion = version, urgent?
    });
  }
  
@@ -119,10 +119,10 @@ index a193ee08b..e2a755578 100644
    const { ctx } = workspace;
    const low = { concurrency: 2, burst: 0, lowMemory: true };
 diff --git a/apps/server/src/routes/renders.ts b/apps/server/src/routes/renders.ts
-index 1124b2a6c..055651a75 100644
+index 9bcb291e1..df7fa8697 100644
 --- a/apps/server/src/routes/renders.ts
 +++ b/apps/server/src/routes/renders.ts
-@@ -345,6 +345,8 @@ export function renderRoutes(ctx: Ctx) {
+@@ -404,6 +404,8 @@ export function renderRoutes(ctx: Ctx) {
          c.header("X-Scarlet-Playback-Deferred", "1");
          throw conflict("playback_unavailable", "This preview can be prepared when more memory or disk space is available.");
        }

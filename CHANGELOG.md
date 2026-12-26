@@ -5,6 +5,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The editing engine is Scarlet v0.1.1666 (was v0.1.1538), with OpenCutRoom's 13 patches moved onto it. Among its own
+  fixes: the engine no longer freezes or closes itself on recordings of about two hours and up while it places a
+  transcript's last words, keeping or rejecting a change on a long video no longer stalls, and stills of iPhone HDR
+  footage match playback. The engine updates its library on the first start: make a backup before you update.
+- The engine no longer runs a final check of its own after a first cut or a large edit.
+
 ## [0.1.1] - 2026-12-24
 
 ### Added

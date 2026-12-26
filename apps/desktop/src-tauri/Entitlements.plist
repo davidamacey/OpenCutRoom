@@ -2,7 +2,7 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!--
   Applied to the app and its sidecar programs under the hardened runtime. The same set as Scarlet's desktop app
-  (v0.1.1538), without its microphone entry: this page does not record.
+  (v0.1.1666), without its microphone entry: this page does not record.
 -->
 <plist version="1.0">
 <dict>

@@ -9,7 +9,7 @@ import { registerVoiceTools } from "./voiceTools.js";
 
 /**
  * Scarlet's server for this run with our tools added, not yet connected. The client and context follow `main` in
- * Scarlet's packages/mcp/src/cli.ts (v0.1.1538), which connects internally and gives no server to add tools to.
+ * Scarlet's packages/mcp/src/cli.ts (v0.1.1666), which connects internally and gives no server to add tools to.
  */
 export async function createCutroomServer(opts: CliOptions, env: NodeJS.ProcessEnv = process.env) {
   if (!opts.server) throw new Error("missing --server (or SCARLET_SERVER)");

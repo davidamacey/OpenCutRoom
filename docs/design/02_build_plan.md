@@ -83,9 +83,9 @@ Common to every lane (put in each brief):
 - Light checks only: `cargo check`, `cargo test -p <crate>` for unit tests, `cargo clippy -p <crate>`, `cargo fmt`;
   `npm run check`, `npx vitest run <files>`, `npx eslint <files>`. No Docker, no engine runs, no Playwright.
 - Copy from Scarlet only framework-free files from `apps/web/src/lib` at the pinned tag, unchanged, with line 1:
-  `// Copied from Scarlet (MIT, Copyright (c) 2026 Matthew Berman and Scarlet contributors), apps/web/src/lib/<file> at v0.1.1538.`
+  `// Copied from Scarlet (MIT, Copyright (c) 2026 Matthew Berman and Scarlet contributors), apps/web/src/lib/<file> at v0.1.1666.`
   A copy that must change is listed in `engine/copies_changed.txt` with the reason.
-- Read the sibling checkout with `git -C ../scarlet show v0.1.1538:<path>`; never change that repo.
+- Read the sibling checkout with `git -C ../scarlet show v0.1.1666:<path>`; never change that repo.
 - Hand-back per the template, with the corner-cut checklist.
 
 ### Lane `server` (Rust: `cutroom-core`, `cutroom-engine`, `cutroom-server`)
@@ -393,12 +393,12 @@ After merging a wave's lanes (`--no-ff`, one at a time, guards after each):
 The owner cleared fixing Scarlet itself for bugs and for features a regular video editor should have. This relaxes
 "patching Scarlet is a last resort" for those two cases only.
 
-- **Where:** branch `opencutroom/fixes` in the Scarlet checkout, from tag `v0.1.1538`. The worktree is
-  `<scarlet>/.claude/worktrees/ocr-fixes`. The owner's `feat/web-host` branch is never touched.
+- **Where:** branch `opencutroom/fixes-<tag>` in the Scarlet checkout, from the pinned tag. Its worktrees go under
+  `<scarlet>/.claude/worktrees/`. The owner's `feat/web-host` branch is never touched.
 - **What ships:** one commit per fix, with a test where Scarlet has a test for that area. Each fix is exported with
   `git format-patch` into `engine/patches/NNNN-<slug>.patch`, which `prepare.sh` applies. Each patch names the bug or
   missing feature and how it was shown.
 - **Upstream:** nothing goes upstream without the owner's OK. Fixes are written so they could go upstream: small,
   Scarlet's style, and Scarlet's tests pass.
-- **Order:** an audit (`.claude/work/scarlet-audit.md`) comes first, then fix lanes by area. A pin change later
-  means rebasing the branch and regenerating the patches.
+- **Order:** an audit (`.claude/work/scarlet-audit.md`) comes first, then fix lanes by area. A pin change
+  rebases the branch onto the new tag and regenerates the patches (`engine/scarlet_pin.md`).

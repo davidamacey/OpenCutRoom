@@ -1,12 +1,12 @@
-Scarlet fixes from lane render-out (branch ocr/render-out), merged into opencutroom/fixes at a656ce071.
+Scarlet fixes from lane render-out, merged into opencutroom/fixes-v0.1.1666 at 8d7baa7ab.
 Commits:
-  94610b6a1 feat(api): full-size PNG still of any frame (F5)
-  74b7b8743 feat(export): MP4 chapters from chapter markers (F6)
-  69a98b7a6 feat(export): H.265, AV1, ProRes, DNxHR, sound only, PNG sequence and GIF (F4)
-  d6330d56b fix(export): write NTSC frame rates as exact fractions (B5)
+  f57a10d12 feat(api): full-size PNG still of any frame (F5)
+  bc2799866 feat(export): MP4 chapters from chapter markers (F6)
+  f652c3b5f feat(export): H.265, AV1, ProRes, DNxHR, sound only, PNG sequence and GIF (F4)
+  a8fbc0f1f fix(export): write NTSC frame rates as exact fractions (B5)
 ---
 diff --git a/apps/server/src/devices/export.ts b/apps/server/src/devices/export.ts
-index dc1c18cb7..f3b9a2a13 100644
+index 617e42676..391145bbf 100644
 --- a/apps/server/src/devices/export.ts
 +++ b/apps/server/src/devices/export.ts
 @@ -1,15 +1,15 @@
@@ -25,18 +25,18 @@ index dc1c18cb7..f3b9a2a13 100644
  import { HttpError, notFound } from "../errors.js";
 -import { serveOpenVideo } from "../files.js";
 +import { contentTypeFor, serveOpenVideo } from "../files.js";
+ import { mapPer } from "../util.js";
  import { isOutOfDiskError } from "../services/diskSpace.js";
  import { shortFileName } from "../services/fileName.js";
- import { foldersInReach, makeFolder, takeName } from "../services/videoFolderAccess.js";
-@@ -18,6 +18,7 @@ import { Id } from "./files.js";
+@@ -19,6 +19,7 @@ import { Id } from "./files.js";
  
  type Saved = { path: string; downloadId?: string };
- const savingHostExports = new WeakMap<Ctx, Map<string, Promise<Saved>>>();
+ const hostExportMap = mapPer<Ctx, string, Promise<Saved>>();
 +const exportName = new RegExp(`\\.(?:${[...new Set(Object.values(EXPORT_EXTENSIONS))].join("|")})$`, "i");
  const readFlags = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0);
  
  /** The folders exports go in: the system's own Movies or Videos folder, then the one in the home folder used before it was known. */
-@@ -70,7 +71,7 @@ function savedExport(ctx: Ctx, peer: string, owner: string) {
+@@ -62,7 +63,7 @@ function savedExport(ctx: Ctx, peer: string, owner: string) {
  /** Only the computer that requested this export may read the original published file. */
  export async function downloadHostExport(ctx: Ctx, peer: string, owner: string, req: Request): Promise<Response> {
    const saved = savedExport(ctx, peer, owner);
@@ -45,7 +45,7 @@ index dc1c18cb7..f3b9a2a13 100644
    const path = await findSaved(ctx, saved);
    if (!path) throw notFound("Exported video");
    let file: FileHandle | undefined;
-@@ -78,7 +79,7 @@ export async function downloadHostExport(ctx: Ctx, peer: string, owner: string,
+@@ -70,7 +71,7 @@ export async function downloadHostExport(ctx: Ctx, peer: string, owner: string,
      file = await open(path, readFlags);
      const info = await file.stat({ bigint: true });
      if (!isSaved(info, saved.stamp)) throw notFound("Exported video");
@@ -54,7 +54,7 @@ index dc1c18cb7..f3b9a2a13 100644
    } catch {
      await file?.close().catch(() => {});
      throw notFound("Exported video");
-@@ -109,8 +110,9 @@ export async function saveOnDevice(ctx: Ctx, peer: string, input: unknown): Prom
+@@ -101,8 +102,9 @@ export async function saveOnDevice(ctx: Ctx, peer: string, input: unknown): Prom
      const source = await fileInDirectoryAsync(ctx.paths.renders(render.projectId), render.path!);
      if (!source) throw notFound("Rendered video");
      const folder = await makeFolder(await exportFolders(ctx));
@@ -66,7 +66,7 @@ index dc1c18cb7..f3b9a2a13 100644
      // Windows opens no file named after one of its devices, such as CON or AUX, whatever its ending.
      const name = process.platform === "win32" ? handoffFileNames([short])[0]! : short;
      const partial = join(folder, "." + randomUUID() + ".partial");
-@@ -121,7 +123,7 @@ export async function saveOnDevice(ctx: Ctx, peer: string, input: unknown): Prom
+@@ -113,7 +115,7 @@ export async function saveOnDevice(ctx: Ctx, peer: string, input: unknown): Prom
        const original = await lstat(partial, { bigint: true });
        if (!original.isFile() || original.nlink !== 1n) throw notFound("Exported video");
        for (let n = 1; ; n++) {
@@ -158,10 +158,10 @@ index d456b6bed..52be33cab 100644
    },
  };
 diff --git a/apps/server/src/routes/renders.test.ts b/apps/server/src/routes/renders.test.ts
-index 0b1949e03..a193ee08b 100644
+index 06300dfb3..0d76a9771 100644
 --- a/apps/server/src/routes/renders.test.ts
 +++ b/apps/server/src/routes/renders.test.ts
-@@ -1370,3 +1370,48 @@ it("pins active preview reads and reuses an idle slot when more versions arrive"
+@@ -1436,3 +1436,48 @@ it("pins active preview reads and reuses an idle slot when more versions arrive"
    const expected = packets(Buffer.from(await next.arrayBuffer()));
    for (const active of open) expect(packets(Buffer.from(await active.arrayBuffer()))).toEqual(expected);
  });
@@ -211,19 +211,19 @@ index 0b1949e03..a193ee08b 100644
 +  expect([png.subarray(1, 4).toString(), png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual(["PNG", 320, 180]);
 +});
 diff --git a/apps/server/src/routes/renders.ts b/apps/server/src/routes/renders.ts
-index 8985202d6..1124b2a6c 100644
+index 04e21d79e..9bcb291e1 100644
 --- a/apps/server/src/routes/renders.ts
 +++ b/apps/server/src/routes/renders.ts
 @@ -1,7 +1,7 @@
  import { resolve } from "node:path";
  import { stat } from "node:fs/promises";
  import { createHash, randomUUID } from "node:crypto";
--import { TRANSITION_RENDER_REVISION, effectKind, extractFrame, extractFilmstrip, fileInDirectory, fileInDirectoryAsync, graphicFileStamp, isStillAsset, lutFileStamps, mediaFilePath, nativePictureKey, packFiles, parseRate, probeMedia, renderTimelineFrame, timelinePreviewDecoder, transitionPackStamps, webmAlpha, webmAlphaPacks, type CaptionFonts } from "@scarlet/render";
-+import { TRANSITION_RENDER_REVISION, effectKind, extractFrame, extractFilmstrip, fileInDirectory, fileInDirectoryAsync, graphicFileStamp, isStillAsset, lutFileStamps, mediaFilePath, nativePictureKey, packFiles, parseRate, probeMedia, renderTimelineFrame, renderTimelineFrameFFmpeg, timelinePreviewDecoder, transitionPackStamps, webmAlpha, webmAlphaPacks, type CaptionFonts } from "@scarlet/render";
+-import { TRANSITION_RENDER_REVISION, effectKind, extractFrame, extractFilmstrip, fileInDirectory, fileInDirectoryAsync, graphicFileStamp, isStillAsset, lutFileStamps, mediaFilePath, nativePictureKey, packFiles, parseRate, probeMedia, readsRangeInRgb, renderTimelineFrame, timelinePreviewDecoder, transitionPackStamps, webmAlpha, webmAlphaPacks, type CaptionFonts } from "@scarlet/render";
++import { TRANSITION_RENDER_REVISION, effectKind, extractFrame, extractFilmstrip, fileInDirectory, fileInDirectoryAsync, graphicFileStamp, isStillAsset, lutFileStamps, mediaFilePath, nativePictureKey, packFiles, parseRate, probeMedia, readsRangeInRgb, renderTimelineFrame, renderTimelineFrameFFmpeg, timelinePreviewDecoder, transitionPackStamps, webmAlpha, webmAlphaPacks, type CaptionFonts } from "@scarlet/render";
  import { clipEnd, intervalCandidates, isPlaybackWindow, previewPixelHeight, FILMSTRIP_SEEK_BATCH, MAX_CUT_PLAYBACK_SECONDS, planTransitions, snapToFrame, timelineDuration, type MediaAsset, type Project, type Timeline, type TimeRange, type TransitionMotion } from "@scarlet/timeline";
  import { Hono } from "hono";
  import { z } from "zod/v3";
-@@ -130,7 +130,7 @@ export function renderRoutes(ctx: Ctx) {
+@@ -163,7 +163,7 @@ export function renderRoutes(ctx: Ctx) {
    const frames = new FrameCache();
    // A GPU or a preview copy that fails does so for every frame of a scrub, so the retry is logged once a minute.
    const retried = throttledLog(line => ctx.log(line));
@@ -232,7 +232,7 @@ index 8985202d6..1124b2a6c 100644
      try {
        const headers = { "Cache-Control": cacheControl, ...(etag ? { ETag: etag } : {}) };
        // Only the editor's window asks for a cut's pictures: background work yields while they look (editorFirst.ts).
-@@ -139,7 +139,7 @@ export function renderRoutes(ctx: Ctx) {
+@@ -172,7 +172,7 @@ export function renderRoutes(ctx: Ctx) {
        // Frames share the engine's picture lane with the agent's contact sheets. The editor's own requests go first.
        const job = frames.get(ctx, projectId, key, priority, request.signal, signal => editorFirst.making(() => decode(signal)));
        const jpeg = await ctx.track(job, projectId);
@@ -241,7 +241,7 @@ index 8985202d6..1124b2a6c 100644
      } catch (error) {
        if (ctx.shutdown.aborted || request.signal.aborted) return new Response(null, { status: ctx.shutdown.aborted ? 503 : 499 });
        throw error;
-@@ -180,8 +180,10 @@ export function renderRoutes(ctx: Ctx) {
+@@ -219,8 +219,10 @@ export function renderRoutes(ctx: Ctx) {
      if (!Number.isSafeInteger(frame) || frame < 0 || frame >= Math.ceil(sampledDuration * fps - 1e-6))
        throw badRequest("outside_timeline", "Choose a frame within the timeline.");
      const range = { start: frame / fps, end: (frame + 1) / fps };
@@ -251,10 +251,10 @@ index 8985202d6..1124b2a6c 100644
 +    const full = c.req.query("w") === "full";
 +    const monitor = full || c.req.query("view") === "monitor";
 +    const size = full ? Math.max(width, height) : monitor ? 960 : c.req.query("w") === "640" ? 640 : 160;
-     const { read, transitionsAt } = sourcesAt;
      const moves = transitionsAt(range.start, range.end).filter(m => m.start < range.end && m.end > range.start);
      const transitions = moves.length > 0;
-@@ -195,7 +197,7 @@ export function renderRoutes(ctx: Ctx) {
+     const { layers, dependencies, source, hasIphone, onlyIphone } = await read(range);
+@@ -233,7 +235,7 @@ export function renderRoutes(ctx: Ctx) {
      const { hwaccel: accel, engine } = ctx.settings().render;
      const plain = transitions ? undefined : source;
      const frameMedia = plain?.inputs ?? inputs;
@@ -263,7 +263,7 @@ index 8985202d6..1124b2a6c 100644
      const root = ctx.paths.media(project.id);
      const packs = transitionPackStamps(moves, root);
      const key = plain
-@@ -203,6 +205,11 @@ export function renderRoutes(ctx: Ctx) {
+@@ -241,6 +243,11 @@ export function renderRoutes(ctx: Ctx) {
        : frameKey([project.id, composition, frame, size, pictureInputs, [...dependencies, ...webmAlphaPacks(moves, root), ...packs]], transitions);
      const sameFormat = c.req.query("format") === `${width}x${height}@${fps}`;
      return requestFrame(c.req.raw, project.id, key, monitor ? "monitor" : framePriority(c.req.query("priority")), sameFormat ? "private, no-cache" : "no-store", async signal => {
@@ -275,7 +275,7 @@ index 8985202d6..1124b2a6c 100644
        const time = frame / fps;
        const targetHeight = Math.min(previewPixelHeight({ width, height }, ctx.settings().render.previewHeight), Math.ceil(size * height / Math.max(width, height)));
        const preview = await ctx.renders.coveringPreview(project, version, range, targetHeight);
-@@ -219,10 +226,6 @@ export function renderRoutes(ctx: Ctx) {
+@@ -260,10 +267,6 @@ export function renderRoutes(ctx: Ctx) {
            retried(`cached-frame/${preview.id}`, `[render] frame_fallback render=${logId(preview.id)} project=${logId(project.id)} version=${version} reason=cached_preview frame=${frame}: ${clip((error as Error)?.message ?? String(error))}`);
          }
        }
@@ -286,7 +286,7 @@ index 8985202d6..1124b2a6c 100644
        const pictures = previewPictures(root, { signal });
        let usedProxy = false;
        // The editor waits on this picture: the CPU decodes it while the machine has room (`timelinePreviewDecoder`).
-@@ -247,7 +250,7 @@ export function renderRoutes(ctx: Ctx) {
+@@ -288,7 +291,7 @@ export function renderRoutes(ctx: Ctx) {
          retried(`frame/${project.id}`, `[render] frame_fallback project=${logId(project.id)} version=${version} reason=decode_retry frame=${frame}`);
          return renderTimelineFrame(project, timeline, range, root, signal, size, { lutRoots, fontDirs, chromePath, transitionPacks });
        }
@@ -295,7 +295,7 @@ index 8985202d6..1124b2a6c 100644
    });
  
    const requireRender = (renderId: string, projectId?: string) => requireScoped(ctx.repos.renders, "render", renderId, projectId);
-@@ -514,7 +517,7 @@ export function renderRoutes(ctx: Ctx) {
+@@ -573,7 +576,7 @@ export function renderRoutes(ctx: Ctx) {
        // A wait that ends because Scarlet is quitting wasn't one: the tool pauses before it asks again.
        return c.json({ render: await waitForRender(ctx, render, AbortSignal.any([ctx.shutdown, c.req.raw.signal, timeout])), waited: !ctx.shutdown.aborted });
      }
@@ -318,10 +318,10 @@ index 76dbfd5e2..672503a5d 100644
    if (!row || !/^[a-zA-Z0-9_-]+\.mp4$/i.test(row.path)) return;
    const file = inside(checkedProjectDir(ctx, projectId), "renders/" + row.path);
 diff --git a/apps/server/src/services/renderKeys.ts b/apps/server/src/services/renderKeys.ts
-index e55063ef3..42288267a 100644
+index 17a70cff9..a75ca9630 100644
 --- a/apps/server/src/services/renderKeys.ts
 +++ b/apps/server/src/services/renderKeys.ts
-@@ -578,6 +578,10 @@ export function computeRenderContentKey(
+@@ -584,6 +584,10 @@ export function computeRenderContentKey(
      material.push(pictureInputs);
      if (local) material.push(input.version, luts);
      if (captions) material.push(captions);
@@ -333,19 +333,19 @@ index e55063ef3..42288267a 100644
      // changing over the video, isn't reused (`resolveLoudness`).
      if (masterSoundEffects(timeline).some(effect => effect.type === "loudnorm")) material.push({ programAudio: 2 });
 diff --git a/apps/server/src/services/renderQueue.ts b/apps/server/src/services/renderQueue.ts
-index 68d80e670..4b64d6ee2 100644
+index fd83315e2..f0241ef47 100644
 --- a/apps/server/src/services/renderQueue.ts
 +++ b/apps/server/src/services/renderQueue.ts
 @@ -3,7 +3,7 @@ import { join } from "node:path";
  import { setTimeout as delay } from "node:timers/promises";
- import { isLinkedMedia, mediaFilePath } from "@scarlet/render";
+ import { isLinkedMedia, mediaFilePath, type CaptionFonts } from "@scarlet/render";
  import type { Render, ResourcePressure, StorageDisk } from "@scarlet/shared";
 -import { newId, spanningSections, stableStringify, timelineDuration, type MediaAsset, type Project, type TimeRange } from "@scarlet/timeline";
 +import { EXPORT_EXTENSIONS, newId, spanningSections, stableStringify, timelineDuration, type MediaAsset, type Project, type TimeRange } from "@scarlet/timeline";
  import type { Ctx } from "../context.js";
  import { now } from "../db.js";
  import { conflict } from "../errors.js";
-@@ -153,6 +153,11 @@ function beforeRead(project: Project, unread: readonly MediaAsset[]): Project {
+@@ -154,6 +154,11 @@ function beforeRead(project: Project, unread: readonly MediaAsset[]): Project {
    return { ...project, media: project.media.map(asset => colors.has(asset.id) ? { ...asset, color: colors.get(asset.id) } : asset) };
  }
  
@@ -357,7 +357,7 @@ index 68d80e670..4b64d6ee2 100644
  function isFullPreview(render: Pick<Render, "kind" | "quality">): boolean {
    return render.kind === "full" && render.quality === "preview";
  }
-@@ -313,7 +318,7 @@ export class RenderQueue {
+@@ -318,7 +323,7 @@ export class RenderQueue {
            if (render.demandPid) {
              // Windows refuses while another program holds the file. The render is given up either way.
              try {
@@ -408,7 +408,7 @@ index 68d80e670..4b64d6ee2 100644
            automaticConcurrency: !this.ctx.settings().render.concurrencyChosen,
            shortPreviewRuns: this.priority(job) === Priority.FullCache && !!job.restartDelay,
            beforePictureBatch: worker ? signal => this.acquirePictureBatch(worker, fullPreview, signal) : undefined,
-@@ -1627,7 +1635,7 @@ export class RenderQueue {
+@@ -1628,7 +1636,7 @@ export class RenderQueue {
          let mode: string;
          if (encoding.encoder === "copy") mode = "copied original video";
          else if (encoding.rendered === 0) mode = "assembled cached video";
@@ -418,7 +418,7 @@ index 68d80e670..4b64d6ee2 100644
        }
      } catch (e) {
 diff --git a/apps/server/src/services/storage.ts b/apps/server/src/services/storage.ts
-index 6376c9208..6c7ad1432 100644
+index 97de2b5bf..64bb9d23b 100644
 --- a/apps/server/src/services/storage.ts
 +++ b/apps/server/src/services/storage.ts
 @@ -4,7 +4,7 @@ import { basename, join } from "node:path";
@@ -430,7 +430,7 @@ index 6376c9208..6c7ad1432 100644
  import { engineIsAlive, type Ctx, type ProjectWork } from "../context.js";
  import { OWED_RENDER } from "../dbMigrations.js";
  import { conflict } from "../errors.js";
-@@ -162,8 +162,12 @@ export async function missingSource(ctx: Ctx, id: string): Promise<boolean> {
+@@ -169,8 +169,12 @@ export async function missingSource(ctx: Ctx, id: string): Promise<boolean> {
  // a mixed sound, and the loudness measured for the whole video (`resolveLoudness`).
  const segmentName = /^(?:[a-f0-9]{64}\.mp4(?:\.flac-[0-9]+(?:-[0-9]+)?(?:\.section-[a-f0-9]{64})?\.mp4)?|(?:mix|program|section)-[a-f0-9]{64}\.m4a|loudness-[a-f0-9]{64}\.json)$/;
  
@@ -445,7 +445,7 @@ index 6376c9208..6c7ad1432 100644
  
  // Engine-written playback proxies, source pictures, recordings' decoded sound and chunk/checkpoint folders inside `proxies/`.
  // Never matches `*.part.mp4` / `*.part.mov`.
-@@ -185,8 +189,7 @@ function protectedRenderNames(ctx: Ctx, id: string, keepExports = false): Set<st
+@@ -192,8 +196,7 @@ function protectedRenderNames(ctx: Ctx, id: string, keepExports = false): Set<st
      stmt => stmt.all(id, keepExports, uploading, id)) as Array<{ id: string; key: string; path: string | null }>;
    const keep = new Set<string>();
    for (const row of rows) {
@@ -455,17 +455,26 @@ index 6376c9208..6c7ad1432 100644
      if (row.path) keep.add(basename(row.path));
    }
    return keep;
-@@ -627,8 +630,7 @@ function keepCurrentPreview(ctx: Ctx, projectId: string, head: string | null, ke
-         AND COALESCE(json_extract(json, '$.quality'), 'preview') = 'preview'
-       ORDER BY created_at DESC LIMIT 1`).get(projectId, head) as { id: string; key: string; path: string | null } | undefined;
-     if (latestHead) {
--      keep.add(`${latestHead.id}.mp4`);
--      keep.add(`${latestHead.key}.mp4`);
-+      for (const name of [...renderNames(latestHead.id), ...renderNames(latestHead.key)]) keep.add(name);
-       if (latestHead.path) keep.add(basename(latestHead.path));
-     }
+@@ -712,8 +715,7 @@ function keepCurrentPreviews(ctx: Ctx, projectId: string, heads: ReadonlyArray<s
+     const preview = `${row.hdr} ${row.version}`;
+     if (seen.has(preview)) continue;
+     seen.add(preview);
+-    keep.add(`${row.id}.mp4`);
+-    keep.add(`${row.key}.mp4`);
++    for (const name of [...renderNames(row.id), ...renderNames(row.key)]) keep.add(name);
+     if (row.path) keep.add(basename(row.path));
    }
-@@ -652,7 +654,7 @@ function renderRetention(ctx: Ctx, projectId: string, head: string | null) {
+ }
+@@ -731,7 +733,7 @@ function supersededFullPreviewNames(ctx: Ctx, projectId: string, head: string |
+   const keptSuperseded = new Set<string>();
+   const candidates = new Set<string>();
+   for (const row of rows) {
+-    const names = [`${row.id}.mp4`, `${row.key}.mp4`, ...(row.path ? [basename(row.path)] : [])];
++    const names = [...renderNames(row.id), ...renderNames(row.key), ...(row.path ? [basename(row.path)] : [])];
+     if (names.some(name => keep.has(name))) continue;
+     const file = row.path ? basename(row.path) : `${row.id}.mp4`;
+     if (!renderFileName.test(file) || keptSuperseded.has(file)) continue;
+@@ -834,7 +836,7 @@ function renderRetention(ctx: Ctx, projectId: string, head: string | null) {
      const isNewest = !newestByQuality.has(row.quality);
      newestByQuality.add(row.quality);
      const maxAge = isNewest ? 7 * DAY : 1 * DAY;
@@ -640,7 +649,7 @@ index 000000000..978e8a509
 +  });
 +}
 diff --git a/packages/render/src/exec.ts b/packages/render/src/exec.ts
-index 36ce57e42..7115915b0 100644
+index d3867bf39..9c40cc45a 100644
 --- a/packages/render/src/exec.ts
 +++ b/packages/render/src/exec.ts
 @@ -9,6 +9,7 @@ import { accessSync, constants, statSync } from "node:fs";
@@ -651,7 +660,7 @@ index 36ce57e42..7115915b0 100644
  import { encoderRests, usesGraphicsChip, watchGraphicsChip } from "./chipWatch.js";
  
  /** Quiet banner/stdin/error flags shared across ffmpeg invocations. */
-@@ -859,6 +860,16 @@ export function fnum(n: number, digits = 6): string {
+@@ -905,6 +906,16 @@ export function fnum(n: number, digits = 6): string {
    return trimmed === "" || trimmed === "-" || trimmed === "-0" ? "0" : trimmed;
  }
  
@@ -1004,10 +1013,10 @@ index 59572253a..d26605d54 100644
      if (typeof output !== "string") {
        this.ffmpeg.stdout!.on("data", (chunk: Buffer) => {
 diff --git a/packages/render/src/index.ts b/packages/render/src/index.ts
-index 40af4f4fc..fe38e4c93 100644
+index 1c0317a2a..9fe3f8204 100644
 --- a/packages/render/src/index.ts
 +++ b/packages/render/src/index.ts
-@@ -21,6 +21,8 @@ export { joinedSoundRevised, loudnessReady, renderProgramAudio, resolveLoudness
+@@ -23,6 +23,8 @@ export { joinedSoundRevised, loudnessReady, renderProgramAudio, resolveLoudness
  export * from "./graph.js";
  export * from "./webmAlpha.js";
  export * from "./render.js";
@@ -1015,9 +1024,9 @@ index 40af4f4fc..fe38e4c93 100644
 +export * from "./chapters.js";
  export * from "./renderEta.js";
  export * from "./segments.js";
- export { captionFaces, captionFontStamps, captionFonts, type CaptionFace, type CaptionFonts } from "./segmentKey.js";
+ export { captionFaces, captionFontStamps, captionFonts, readsRangeInRgb, type CaptionFace, type CaptionFonts } from "./segmentKey.js";
 diff --git a/packages/render/src/nativeFrames.test.ts b/packages/render/src/nativeFrames.test.ts
-index 96dd90bf0..c23b43609 100644
+index 1db5c59f5..d393006bf 100644
 --- a/packages/render/src/nativeFrames.test.ts
 +++ b/packages/render/src/nativeFrames.test.ts
 @@ -225,10 +225,11 @@ it("calibrates only the standard native 4K quality target", () => {
@@ -1037,7 +1046,7 @@ index 96dd90bf0..c23b43609 100644
    expect(movieClock(fps)).toEqual({ scale, ticks });
  });
 diff --git a/packages/render/src/nativeMovie.ts b/packages/render/src/nativeMovie.ts
-index e2b8ff362..b7bc43116 100644
+index 6bf0ba61f..8a4e6645f 100644
 --- a/packages/render/src/nativeMovie.ts
 +++ b/packages/render/src/nativeMovie.ts
 @@ -3,7 +3,7 @@ import { dirname, resolve } from "node:path";
@@ -1046,10 +1055,10 @@ index e2b8ff362..b7bc43116 100644
  import type { VideoEncoder } from "./encoder.js";
 -import { fnum, logReason, logRender, runFfmpeg, settsClock } from "./exec.js";
 +import { logReason, logRender, rateArg, runFfmpeg, settsClock } from "./exec.js";
+ import { setMp4AmbientViewing } from "./joinMovies.js";
  import { CaptionPictures } from "./nativeCaptions.js";
  import { nativeFrameBinary, readyWorker, renderFramePlan, UnsupportedPicture, type OutputPlan } from "./nativeFrames.js";
- import { nativePlan, type NativeRequest } from "./nativePlan.js";
-@@ -90,13 +90,15 @@ export function deliveryRuns(todo: readonly Pending[], fps: number, workers: num
+@@ -91,13 +91,15 @@ export function deliveryRuns(todo: readonly Pending[], fps: number, workers: num
  }
  
  // FFmpeg parses a decimal video rate into a fraction with both terms
@@ -1069,7 +1078,7 @@ index e2b8ff362..b7bc43116 100644
      const n = Math.round(d * rate);
      const distance = Math.abs(rate - n / d);
      if (distance < error) {
-@@ -201,17 +203,17 @@ export async function nativeMovie(project: Project, timeline: Timeline, range: T
+@@ -202,17 +204,17 @@ export async function nativeMovie(project: Project, timeline: Timeline, range: T
      // Hardware returns one complete access unit per picture. The elementary
      // stream carries no container clock, so stamp HEVC on remux.
      const encode = avc ? [] : hevc && hdr ? [
@@ -1091,10 +1100,10 @@ index e2b8ff362..b7bc43116 100644
      const pictures = { ...size, fps, format: "bgra" as const, frames,
        planarInput: gradedPicture ? true as const : undefined,
 diff --git a/packages/render/src/render.test.ts b/packages/render/src/render.test.ts
-index e17fd7bd1..c0aa2aaa3 100644
+index f903d9430..7a7af2b09 100644
 --- a/packages/render/src/render.test.ts
 +++ b/packages/render/src/render.test.ts
-@@ -179,6 +179,16 @@ function fixture(): { project: Project; timeline: Timeline } {
+@@ -184,6 +184,16 @@ function fixture(): { project: Project; timeline: Timeline } {
    return { project, timeline };
  }
  
@@ -1112,7 +1121,7 @@ index e17fd7bd1..c0aa2aaa3 100644
    const p = await probeMedia(file);
    return { duration: p.duration, width: p.width, height: p.height, hasAudio: p.hasAudio, fps: p.fps };
 diff --git a/packages/render/src/render.ts b/packages/render/src/render.ts
-index 42f837cd9..1685e8c66 100644
+index 275e1ce3f..1e5ba2b23 100644
 --- a/packages/render/src/render.ts
 +++ b/packages/render/src/render.ts
 @@ -8,7 +8,7 @@ import path from "node:path";
@@ -1124,7 +1133,7 @@ index 42f837cd9..1685e8c66 100644
  import type { FontOptions } from "./fonts.js";
  import { buildFilterGraph, type GraphOptions } from "./graph.js";
  import type { CaptionRendererMode } from "./chromeCaptions.js";
-@@ -246,7 +246,7 @@ export async function renderRange(
+@@ -247,7 +247,7 @@ export async function renderRange(
      // Bound the amount of video a random seek must decode in an editor preview.
      ...(quality === "preview" ? ["-g", String(Math.max(1, Math.round(settings.fps / 2)))] : []),
      "-pix_fmt", pixelFormat,
@@ -1134,7 +1143,7 @@ index 42f837cd9..1685e8c66 100644
      ...(quality === "preview" && !opts.pictureOnly && !opts.splits?.length ? previewClock(settings) : []),
      ...(opts.cacheIntermediate ? [] : ["-movflags", "+faststart"]),
 diff --git a/packages/render/src/segmentKey.ts b/packages/render/src/segmentKey.ts
-index ee2b95935..ba5899f65 100644
+index 30d4ca1d9..485b12344 100644
 --- a/packages/render/src/segmentKey.ts
 +++ b/packages/render/src/segmentKey.ts
 @@ -15,7 +15,7 @@ import { usesRampAudio } from "./stretchedSound.js";
@@ -1154,7 +1163,7 @@ index ee2b95935..ba5899f65 100644
  
  export interface SegmentKeyOptions {
    quality: RenderQuality;
-@@ -577,6 +578,8 @@ export function segmentInfo(project: Project, timeline: Timeline, range: TimeRan
+@@ -602,6 +603,8 @@ export function segmentInfo(project: Project, timeline: Timeline, range: TimeRan
      if (format.encoder?.includes("-native-sdr-") && ((captionRenderer === "chrome" && faces.length > 0) || helperLayers(timeline, range, media, transitions))) {
        key = sha256(stableStringify([key, NATIVE_LAYERS_REVISION]));
      }

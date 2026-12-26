@@ -1,7 +1,7 @@
 //! The saved provider settings (`<data>/ai/providers.json`, 0600), the rules a change must meet, and the addresses
 //! as Scarlet's agent host reads them.
 //!
-//! Address rules follow Scarlet's `normalizeHost` (`apps/agent/src/providers.ts` at v0.1.1538): no scheme means http
+//! Address rules follow Scarlet's `normalizeHost` (`apps/agent/src/providers.ts` at v0.1.1666): no scheme means http
 //! on the provider's default port, `0.0.0.0` is reached on `127.0.0.1`, a trailing `/v1` is dropped (Claude Code adds
 //! it), and a user, password, query or fragment is refused (the address ends up on a command line). A custom key goes
 //! only over https or to this computer (`canSendCustomKey`), and a model id has Scarlet's `MODEL_ID` form. The custom

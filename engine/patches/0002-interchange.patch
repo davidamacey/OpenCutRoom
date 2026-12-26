@@ -1,10 +1,10 @@
-Scarlet fixes from lane interchange (branch ocr/interchange), merged into opencutroom/fixes at 743a6072b.
+Scarlet fixes from lane interchange, merged into opencutroom/fixes-v0.1.1666 at 740b8422f.
 Commits:
-  d21f68446 feat(import): bring an OTIO timeline back as a change to review (F10)
-  ecbc6314e test(export): expect no reverse-playback loss now the timeline files carry it (F9)
-  ff724aee6 feat(export): export a CMX 3600 EDL, in the hand-off folder and on its own (F10)
-  736a5387c feat(export): write reverse and speed ramps into FCPXML, Premiere XML and OTIO (F9)
-  c5d911515 fix(export): describe a variable-rate recording at its stream's own rate (B8)
+  95c1eed8f feat(import): bring an OTIO timeline back as a change to review (F10)
+  c07745c14 test(export): expect no reverse-playback loss now the timeline files carry it (F9)
+  5d32aa428 feat(export): export a CMX 3600 EDL, in the hand-off folder and on its own (F10)
+  0cb2f6cbc feat(export): write reverse and speed ramps into FCPXML, Premiere XML and OTIO (F9)
+  40e8d612b fix(export): describe a variable-rate recording at its stream's own rate (B8)
 ---
 diff --git a/apps/server/src/routes/timeline.routes.test.ts b/apps/server/src/routes/timeline.routes.test.ts
 index 08784096e..1c0cf973e 100644
@@ -199,15 +199,15 @@ index a7787776e..1e0ea155d 100644
 +  }
 +}, 60_000);
 diff --git a/apps/server/src/services/handoff.ts b/apps/server/src/services/handoff.ts
-index a7635c30c..b9f10e715 100644
+index 645cc73a8..763ed0509 100644
 --- a/apps/server/src/services/handoff.ts
 +++ b/apps/server/src/services/handoff.ts
 @@ -7,10 +7,10 @@ import type { BigIntStats } from "node:fs";
  import { mkdir, stat, writeFile } from "node:fs/promises";
  import { basename, extname, join, posix, win32 } from "node:path";
  import { pathToFileURL } from "node:url";
--import { cachedMediaHeaders, extractFrame, isLinkedMedia, isStillAsset, LOCAL_MEDIA_INPUT, removeTemporary, renameWithRetry, resolveMediaFileAsync, restoredTransitionFile, type FfprobeOutput } from "@scarlet/render";
-+import { cachedMediaHeaders, extractFrame, isLinkedMedia, isStillAsset, LOCAL_MEDIA_INPUT, removeTemporary, renameWithRetry, parseRate, resolveMediaFileAsync, restoredTransitionFile, type FfprobeOutput } from "@scarlet/render";
+-import { cachedMediaHeaders, extractFrame, isLinkedMedia, isStillAsset, LOCAL_MEDIA_INPUT, removeTemporary, renameWithRetry, resolveMediaFileAsync, restoredTransitionFile, toneMapRevision, type FfprobeOutput } from "@scarlet/render";
++import { cachedMediaHeaders, extractFrame, isLinkedMedia, isStillAsset, LOCAL_MEDIA_INPUT, parseRate, removeTemporary, renameWithRetry, resolveMediaFileAsync, restoredTransitionFile, toneMapRevision, type FfprobeOutput } from "@scarlet/render";
  import {
 -  captionTracks, exactRate, handoffFileNames, handoffLosses, handoffRateWarnings, handoffReadMe, isDropFrameRate,
 -  styledCaptionFile, parseColor, timecodeFrames, timelineDuration, timelineToSrt, timeReferenceStart, toFcpxml, toOtio, toPremiereXml, usedMedia, type HandoffSource, type Project, type Timeline,
@@ -318,7 +318,7 @@ index a7635c30c..b9f10e715 100644
      files.push({ path: `Media/${names[i]}`, source: file, size });
    }
  
-@@ -191,11 +222,12 @@ export async function buildHandoff(ctx: Ctx, project: Project, timeline: Timelin
+@@ -193,11 +224,12 @@ export async function buildHandoff(ctx: Ctx, project: Project, timeline: Timelin
      mediaBytes += size;
    }
  
@@ -332,7 +332,7 @@ index a7635c30c..b9f10e715 100644
    );
    const captions = captionTracks(timeline);
    const captionFiles = handoffFileNames(captions.map(({ track }) =>
-@@ -226,7 +258,7 @@ export async function buildHandoff(ctx: Ctx, project: Project, timeline: Timelin
+@@ -228,7 +260,7 @@ export async function buildHandoff(ctx: Ctx, project: Project, timeline: Timelin
    files.push({ path: "Read me.txt", text: handoffReadMe({
      processedPremiere,
      processedAudio: audio?.files.map(file => file.path),
@@ -342,7 +342,7 @@ index a7635c30c..b9f10e715 100644
    }) });
    ctx.log(`[export] hand-off of ${logId(project.id)} ready in ${humanDuration(Date.now() - started)}: ${assets.length} footage ${assets.length === 1 ? "file" : "files"}`
 diff --git a/apps/server/src/telemetry/featureUsage.test.ts b/apps/server/src/telemetry/featureUsage.test.ts
-index 78e468e09..a82a9e05d 100644
+index d980f9af2..31db242c5 100644
 --- a/apps/server/src/telemetry/featureUsage.test.ts
 +++ b/apps/server/src/telemetry/featureUsage.test.ts
 @@ -14,6 +14,7 @@ it.each([

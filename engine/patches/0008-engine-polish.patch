@@ -1,8 +1,8 @@
-Scarlet fixes from lane engine-polish (branch ocr/engine-polish), merged into opencutroom/fixes at 02d7dbdfe.
+Scarlet fixes from lane engine-polish, merged into opencutroom/fixes-v0.1.1666 at b691bce02.
 Commits:
-  5aff351d1 fix(export): name the mix when Scarlet's app and the assistant export timeline files
-  af344ab20 feat(handoff): carry opacity keyframes into the timeline files
-  2d92c3788 feat(effects): add keyframes on effect settings (F8)
+  20257494d fix(export): name the mix when Scarlet's app and the assistant export timeline files
+  1b897f771 feat(handoff): carry opacity keyframes into the timeline files
+  fac224048 feat(effects): add keyframes on effect settings (F8)
 ---
 diff --git a/apps/web/src/lib/exportJobs.test.ts b/apps/web/src/lib/exportJobs.test.ts
 index aefbeeefa..320e6295f 100644
@@ -100,7 +100,7 @@ index 000000000..20d21f59f
 +
 +- A picture's opacity keyframes now go to Final Cut Pro, DaVinci Resolve and Premiere Pro with the timeline files, and the export notes say where a file can't carry them.
 diff --git a/packages/mcp/src/admin-tools.ts b/packages/mcp/src/admin-tools.ts
-index fed58edd6..0554eda02 100644
+index 5481c05f5..f49e2bcae 100644
 --- a/packages/mcp/src/admin-tools.ts
 +++ b/packages/mcp/src/admin-tools.ts
 @@ -353,7 +353,8 @@ export interface ExportAndTaskToolsDeps {
@@ -142,10 +142,10 @@ index fed58edd6..0554eda02 100644
        exported?.(dest);
        return json({ path: dest, version: v });
 diff --git a/packages/mcp/src/server.test.ts b/packages/mcp/src/server.test.ts
-index 670db94aa..17f8d67da 100644
+index 19743031d..c7ac98b94 100644
 --- a/packages/mcp/src/server.test.ts
 +++ b/packages/mcp/src/server.test.ts
-@@ -409,6 +409,22 @@ describe("MCP file tools", () => {
+@@ -410,6 +410,22 @@ describe("MCP file tools", () => {
      }
    });
  
@@ -169,10 +169,10 @@ index 670db94aa..17f8d67da 100644
      // An export is handed to the editor by its path, to import in Resolve: it outlasts the session that wrote it.
      const c = await connect(undefined, undefined, undefined, undefined, "codex");
 diff --git a/packages/mcp/src/server.ts b/packages/mcp/src/server.ts
-index e80d1b7fe..a3091bfba 100644
+index 81907c22f..40f0309be 100644
 --- a/packages/mcp/src/server.ts
 +++ b/packages/mcp/src/server.ts
-@@ -665,7 +665,7 @@ export function createScarletMcpServer(workspace: ScarletClient, ctx: ScarletMcp
+@@ -659,7 +659,7 @@ export function createScarletMcpServer(workspace: ScarletClient, ctx: ScarletMcp
      registerExportAndTaskTools({
        standalone: allowProjectSwitch,
        tool, client, projectId, taskId: ctx.taskId, startedAt, task: ctx.task,
@@ -182,7 +182,7 @@ index e80d1b7fe..a3091bfba 100644
      });
  
 diff --git a/packages/mcp/src/timeline-validation.ts b/packages/mcp/src/timeline-validation.ts
-index 641427057..2e19a3dc4 100644
+index a4dec4eda..d265fca88 100644
 --- a/packages/mcp/src/timeline-validation.ts
 +++ b/packages/mcp/src/timeline-validation.ts
 @@ -4,6 +4,7 @@ import {
@@ -193,9 +193,9 @@ index 641427057..2e19a3dc4 100644
    MaskKeyframePatch,
    ProposedOp,
    stableStringify,
-@@ -204,6 +205,7 @@ Clip fields:
+@@ -201,6 +202,7 @@ Clip fields:
  - transform: replaces whole transform. x/y canvas fractions from center, scale 1 fits cropped source, rotation deg CW, cropLeft/Right/Top/Bottom source fractions, cornerRadius 0–0.5, flipX/flipY mirror, borderWidth (0–40) + borderColor, shadow (true or {blur, offsetX, offsetY, opacity, color}). keyframes: [{time, transform?, mask?, ease}] animate x/y/scale/rotation/crops & mask (ease: linear | easeIn/Out/InOut | hold | cubicIn/Out/InOut | expoIn/Out/InOut | [x1,y1,x2,y2]). Animated crop trims edges in place; for full-frame zooms/pans use timeline_framing.
- - mask: alpha mask across stacked video tracks (mask:null removes). Shapes: linear {progress 0..1, angle deg}, circle {centerX, centerY, radius 0..2}, rect {x, y, width, height, cornerRadius 0..0.5}; plus feather 0..0.5, invert bool.
+ - mask: alpha mask across stacked video tracks (mask:null removes), keyed by \`shape\` (not \`type\`): {"shape":"linear", progress 0..1, angle deg}, {"shape":"circle", centerX, centerY, radius 0..2}, {"shape":"rect", x, y, width, height, cornerRadius 0..0.5}; plus feather 0..0.5, invert bool.
  - effects: [{type, params, enabled}] (replaces array). Video: spotBlur {left, top, right, bottom (0–1, or x/y/width/height), sigma, mode?, blockSize?, cornerRadius?}, pixelate {blockSize, box?, cornerRadius?}, flip {horizontal?, vertical?}, vignette {amount}, grain {amount}, videoDenoise {amount}, stabilize {radius 16, 32, 48 or 64 source pixels (default 16)} (steadies a shaky take), color {exposure (-3..3), brightness (-1..1), contrast/saturation (0..3), gamma (0.1..10), warmth/tint/shadows/highlights/blacks/whites (-1..1), kelvin (1000..40000)}, whiteBalance {warmth, tint, kelvin}, shadowsHighlights {shadows, highlights, blacks, whites}, exposure {exposure, black}, colorBalance {rs/gs/bs/rm/gm/bm/rh/gh/bh or shadows/midtones/highlights [r,g,b], preserveLightness}, grade {see color_analyze}, lut {file (.cube/.3dl), interp, look:true for creative LUTs after Log conversion; see lut_create}, fromLog {curve (S-Log3, S-Log2, S-Log, Apple Log, V-Log, C-Log3, C-Log2, C-Log, N-Log, F-Log2, F-Log, LogC, LogC4, D-Log), gamut (S-Gamut3.Cine, S-Gamut3, V-Gamut, Cinema Gamut, Rec.2020, Rec.709, ARRI Wide Gamut 3/4, D-Gamut; default the curve's usual one)} (converts Log before other effects, automatic for named curves; add for untagged Log, or {enabled:false} to keep flat), blur {sigma}, sharpen {amount}, chromaKey {color (#RRGGBB of the screen, default #00B140), similarity (0.01–1, default 0.12), blend (edge softness 0–1, default 0.06), spill (0–1, default 1)} (makes a green or blue screen see-through, so put the background on an earlier video track). Audio: denoise {amount dB (default 12), noiseFloor dBFS (~6–10 dB above roomToneDbfs)}, deesser {intensity, max, frequency: each 0–1, never Hz}, declick {window, overlap, threshold}, pan {value -1..1}, reverb {mix, decay, delay ms}, expander {thresholdDb, rangeDb (default -12), ratio, attack ms, release ms}, eq {highpass, lowpass, bands [{frequency, gain, width}]}, compressor {thresholdDb, ratio, attack ms (default 20), release ms (default 250), makeupDb}, limiter {limitDb, attack ms, release ms}, loudnorm {i LUFS (default -14), tp dBTP (default -1), lra}, voiceCleanup {mix 0–1 (default 0.67)} (speech-model noise/room separation; put voiceCleanup on only when the editor asked for it, in their words or in a skill of theirs; never on your own initiative). Left out, a value takes its default; your skill says which.
 +- effect keyframes: a clip's effect takes keyframes {"<setting>": [{time, value, ease}]}, moving that setting over the clip, timed and held as opacityKeyframes; each replaces the setting's value. Only these move: ${Object.entries(KEYABLE_EFFECT_PARAMS).map(([type, params]) => `${type} ${params.join("/")}`).join(", ")}. A track's or the mix's effects hold one value.
  - A later video track composites on top of an earlier one. A caption clip can carry a title or label.`;
@@ -316,7 +316,7 @@ index a275fc3bf..c21aa96cb 100644
    filters.push(...whiteBalanceFilters(
      pick(p, ["warmth", "temperature"], 0),
 diff --git a/packages/render/src/graph.ts b/packages/render/src/graph.ts
-index 23059fe6a..d624c748d 100644
+index ab052336c..fb9a5a69c 100644
 --- a/packages/render/src/graph.ts
 +++ b/packages/render/src/graph.ts
 @@ -20,6 +20,7 @@ import os from "node:os";
@@ -327,7 +327,7 @@ index 23059fe6a..d624c748d 100644
    mediaSourceWindow,
    pictureOrder,
    parseColor,
-@@ -650,11 +651,14 @@ async function writeFilterGraph(
+@@ -652,11 +653,14 @@ async function writeFilterGraph(
      // both round down, so supply one extra tick and let the overlay window own the cut.
      // Explicit freezes and stills keep their normal duration unless they would stop short.
      const loopTrim = heldStatic || short ? `trim=end_frame=${Math.ceil(p.vis * fps) + 1}` : `trim=duration=${fnum(p.vis)}`;
@@ -343,7 +343,7 @@ index 23059fe6a..d624c748d 100644
        const stages = smoothTransformStages(tf, W, H, {
          tenBit,
          fps,
-@@ -665,16 +669,16 @@ async function writeFilterGraph(
+@@ -667,16 +671,16 @@ async function writeFilterGraph(
          singleFrame: opts.singleFrame || staticStill,
          nextName: () => `tf${labelN++}`,
        });
@@ -351,7 +351,7 @@ index 23059fe6a..d624c748d 100644
        chain.push("trim=end_frame=1");
        chain.push(...colors, ...toneMap);
 +      if (keyed) chain.push(...clipClock);
-       chain.push(...pictureFilters);
+       chain.push(...pictureFilters, ...stillLook);
        // A still's pixel-aspect tag is ignored as image viewers do, so the fit and the cover check agree.
        if (still) chain.push("setsar=1");
        chain.push(...stages.prepare);
@@ -363,12 +363,12 @@ index 23059fe6a..d624c748d 100644
        if (!staticStill) chain.push(...stages.animate);
      } else if (smooth) {
        // Video clip with animated zoom/pan: normalize to project frame rate before `perspective` so `on` advances
-@@ -714,22 +718,21 @@ async function writeFilterGraph(
+@@ -716,22 +720,21 @@ async function writeFilterGraph(
        // Freeze frame without animated zoom: process frame 0 once, then repeat for the clip's visible duration.
        chain.push("trim=end_frame=1");
        chain.push(...colors, ...toneMap);
--      chain.push(...pictureFilters);
-+      if (!keyed) chain.push(...pictureFilters);
+-      chain.push(...pictureFilters, ...stillLook);
++      if (!keyed) chain.push(...pictureFilters, ...stillLook);
        // As for a photo, fit the held frame once. Fades and transitions still run on the clip's clock below.
 -      const fittedOnce = (opaque || Boolean(heldStatic)) && !tf.base.shadow && !tf.base.borderWidth && !tf.mask && !isAnimatedTransform(tf);
 +      const fittedOnce = !keyed && (opaque || Boolean(heldStatic)) && !tf.base.shadow && !tf.base.borderWidth && !tf.mask && !isAnimatedTransform(tf);
@@ -379,7 +379,7 @@ index 23059fe6a..d624c748d 100644
 -      }
 +      if (!opts.singleFrame) chain.push(...repeatFirst, loopTrim);
        chain.push(`setpts=(PTS-STARTPTS)${localStart > 0 ? offset(localStart) : ""}`);
-+      if (keyed) chain.push(...pictureFilters);
++      if (keyed) chain.push(...pictureFilters, ...stillLook);
        if (!fittedOnce) chain.push(...fit);
      } else {
        // Filter and fit a stationary photo once. Fades still run on the clock below. Keep shadows on
@@ -483,10 +483,10 @@ index ea59152d9..b4d50cf67 100644
 +  });
 +});
 diff --git a/packages/render/src/nativePlan.test.ts b/packages/render/src/nativePlan.test.ts
-index 3f66da4bf..b6ace8b2e 100644
+index 86517af70..764176efe 100644
 --- a/packages/render/src/nativePlan.test.ts
 +++ b/packages/render/src/nativePlan.test.ts
-@@ -993,6 +993,17 @@ describe("native picture composition", () => {
+@@ -997,6 +997,17 @@ describe("native picture composition", () => {
      expect(reasons).toEqual(Array(4).fill("HDR or log"));
    });
  
@@ -505,7 +505,7 @@ index 3f66da4bf..b6ace8b2e 100644
      /** A phone's clock: ticks early or late, and pictures that never came. The screen's: nothing new for most of a second. A camera's, in whole milliseconds. */
      const clocks = { phone: "settb=1/600,setpts='floor((N+floor((N+11)/16))*20.4)+mod(N*7,3)'", screen: "settb=1/600,setpts='N*20+400*floor(N/9)'",
 diff --git a/packages/render/src/nativePlan.ts b/packages/render/src/nativePlan.ts
-index 07a9c07a3..32b9424f6 100644
+index 1b91c0424..4afe6400e 100644
 --- a/packages/render/src/nativePlan.ts
 +++ b/packages/render/src/nativePlan.ts
 @@ -1,5 +1,5 @@
@@ -515,7 +515,7 @@ index 07a9c07a3..32b9424f6 100644
    type TimeRange, type Timeline, type TransformKeyframe, type TransitionMotion } from "@scarlet/timeline";
  import { resolveMediaFileAsync } from "./assetPath.js";
  import { hasVisibleCaptions } from "./captionCues.js";
-@@ -403,7 +403,7 @@ export function gradedCameraCut(project: Project, timeline: Timeline, range: { s
+@@ -404,7 +404,7 @@ export function gradedCameraCut(project: Project, timeline: Timeline, range: { s
      for (const clip of track.clips) {
        if (clip.enabled === false || !clipPlacement(clip, range, .5 / project.settings.sampleRate)) continue;
        if (clip.kind !== "media" || plan.motions.get(clip.id)?.length || clip.transform || clip.keyframes?.length ||
@@ -524,7 +524,7 @@ index 07a9c07a3..32b9424f6 100644
            (clip.blendMode && clip.blendMode !== "normal")) return false;
        const asset = assets.get(clip.mediaId);
        const effects = [...clip.effects, ...track.effects ?? []].filter(changesPicture);
-@@ -542,6 +542,8 @@ export async function nativePlan(project: Project, timeline: Timeline, opts: Nat
+@@ -543,6 +543,8 @@ export async function nativePlan(project: Project, timeline: Timeline, opts: Nat
        const blend = nativeBlend(clip);
        if (clip.blendMode && clip.blendMode !== "normal" && (!blend || opts.outputHdr)) return fallback("blend mode");
        const all = [...clip.effects, ...track.effects ?? []], blurs = all.filter(effect => isBlur(effect.type) && changesPicture(effect));
@@ -534,7 +534,7 @@ index 07a9c07a3..32b9424f6 100644
        const effects = all.filter(effect => !isBlur(effect.type) && effect.type !== "flip"), effect = effects.find(changesPicture);
        // An area that is blurred once the picture is mirrored is measured from its other side.
 diff --git a/packages/timeline/src/adjustEdit.ts b/packages/timeline/src/adjustEdit.ts
-index 46fddcaaa..8587ffaa5 100644
+index 46fddcaaa..121132549 100644
 --- a/packages/timeline/src/adjustEdit.ts
 +++ b/packages/timeline/src/adjustEdit.ts
 @@ -4,6 +4,7 @@ import { applyOps, type TimelineOp } from "./ops.js";
@@ -549,7 +549,7 @@ index 46fddcaaa..8587ffaa5 100644
          ...(clip.opacityKeyframes?.length && Math.abs(clipDeltaStart) > EPS && {
            opacityKeyframes: clip.opacityKeyframes.map(k => ({ ...k, time: k.time - clipDeltaStart })),
          }),
-+        ...(clip.effects.some(e => e.keyframes) && Math.abs(clipDeltaStart) > EPS && { effects: effectsFromStart(clip.effects, clipDeltaStart) }),
++        ...(clip.effects?.some(e => e.keyframes) && Math.abs(clipDeltaStart) > EPS && { effects: effectsFromStart(clip.effects, clipDeltaStart) }),
          ...(clip.speedKeyframes?.length && Math.abs(clipDeltaStart) > EPS && {
            speedKeyframes: clip.speedKeyframes.map(k => ({ ...k, time: k.time - clipDeltaStart })),
          }),
@@ -557,7 +557,7 @@ index 46fddcaaa..8587ffaa5 100644
              ...(next.keyframes?.length && { keyframes: next.keyframes.map(k => ({ ...k, time: k.time + shiftNext })) }),
              ...(next.volumeKeyframes?.length && { volumeKeyframes: next.volumeKeyframes.map(k => ({ ...k, time: k.time + shiftNext })) }),
              ...(next.opacityKeyframes?.length && { opacityKeyframes: next.opacityKeyframes.map(k => ({ ...k, time: k.time + shiftNext })) }),
-+            ...(next.effects.some(e => e.keyframes) && { effects: effectsFromStart(next.effects, -shiftNext) }),
++            ...(next.effects?.some(e => e.keyframes) && { effects: effectsFromStart(next.effects, -shiftNext) }),
            },
          },
        );
@@ -565,19 +565,19 @@ index 46fddcaaa..8587ffaa5 100644
            ...(next.keyframes?.length && Math.abs(nextDelta) > EPS && { keyframes: next.keyframes.map(k => ({ ...k, time: k.time - nextDelta })) }),
            ...(next.volumeKeyframes?.length && Math.abs(nextDelta) > EPS && { volumeKeyframes: next.volumeKeyframes.map(k => ({ ...k, time: k.time - nextDelta })) }),
            ...(next.opacityKeyframes?.length && Math.abs(nextDelta) > EPS && { opacityKeyframes: next.opacityKeyframes.map(k => ({ ...k, time: k.time - nextDelta })) }),
-+          ...(next.effects.some(e => e.keyframes) && Math.abs(nextDelta) > EPS && { effects: effectsFromStart(next.effects, nextDelta) }),
++          ...(next.effects?.some(e => e.keyframes) && Math.abs(nextDelta) > EPS && { effects: effectsFromStart(next.effects, nextDelta) }),
          },
        },
      );
 diff --git a/packages/timeline/src/changedSpots.ts b/packages/timeline/src/changedSpots.ts
-index eaae17eee..c4d2ba738 100644
+index eaae17eee..53a886eb7 100644
 --- a/packages/timeline/src/changedSpots.ts
 +++ b/packages/timeline/src/changedSpots.ts
 @@ -90,6 +90,9 @@ function indexedLayers(timeline: Timeline) {
            ...(rest.volumeKeyframes?.length && { volumeKeyframes: onSource(rest.volumeKeyframes) }),
            ...(rest.speedKeyframes?.length && { speedKeyframes: onSource(rest.speedKeyframes) }),
            ...(rest.opacityKeyframes?.length && { opacityKeyframes: onSource(rest.opacityKeyframes) }),
-+          ...(rest.effects.some(e => e.keyframes) && { effects: rest.effects.map(e => !e.keyframes ? e : {
++          ...(rest.effects?.some(e => e.keyframes) && { effects: rest.effects.map(e => !e.keyframes ? e : {
 +            ...e, keyframes: Object.fromEntries(Object.entries(e.keyframes).map(([param, keys]) => [param, onSource(keys)])),
 +          }) }),
            ...(trackEffects && { trackEffects }),
@@ -840,7 +840,7 @@ index b63bef967..dcbc39a66 100644
 +  return [...times].sort((a, b) => a - b).map(time => ({ time, opacity: opacityAt(clip, time) * faded(time) }));
 +}
 diff --git a/packages/timeline/src/ops.ts b/packages/timeline/src/ops.ts
-index cc3f8f5e9..d32fa732c 100644
+index 103a00e3a..297ef0220 100644
 --- a/packages/timeline/src/ops.ts
 +++ b/packages/timeline/src/ops.ts
 @@ -4,11 +4,12 @@
@@ -879,7 +879,7 @@ index cc3f8f5e9..d32fa732c 100644
        ...(clip.keyframes?.length && { keyframes: shift(clip.keyframes) }),
        ...(clip.volumeKeyframes?.length && { volumeKeyframes: shift(clip.volumeKeyframes) }),
        ...(clip.speedKeyframes?.length && { speedKeyframes: shift(clip.speedKeyframes) }),
-+      ...(clip.effects.some(effect => effect.keyframes) && { effects: effectsFromStart(clip.effects, moved) }),
++      ...(clip.effects?.some(effect => effect.keyframes) && { effects: effectsFromStart(clip.effects, moved) }),
      }),
    };
  }

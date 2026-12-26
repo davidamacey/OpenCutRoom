@@ -13,7 +13,7 @@ const UNIX_HOME_TOOLS: [&str; 7] =
     [".local/bin", ".claude/local", ".npm-global/bin", ".volta/bin", ".bun/bin", ".local/share/pnpm", ".opencode/bin"];
 const UNIX_SYSTEM_TOOLS: [&str; 4] = ["/usr/local/bin", "/opt/homebrew/bin", "/usr/bin", "/bin"];
 
-// The Windows folders are the ones Scarlet's desktop app searches (`apps/desktop/src-tauri/src/util.rs`, v0.1.1538).
+// The Windows folders are the ones Scarlet's desktop app searches (`apps/desktop/src-tauri/src/util.rs`, v0.1.1666).
 const WINDOWS_HOME_TOOLS: [&[&str]; 5] =
     [&[".local", "bin"], &[".claude", "local"], &[".codex", "bin"], &[".opencode", "bin"], &[".bun", "bin"]];
 const WINDOWS_LOCAL_APP_TOOLS: [&[&str]; 7] = [

@@ -1,6 +1,6 @@
-Scarlet fixes from lane export-title (branch ocr/export-title), merged into opencutroom/fixes at fda4e9992.
+Scarlet fixes from lane export-title, merged into opencutroom/fixes-v0.1.1666 at ae3e3c693.
 Commits:
-  5ea463220 fix(export): title timeline files after the mix they are exported for
+  caa1c6481 fix(export): title timeline files after the mix they are exported for
 ---
 diff --git a/apps/server/src/routes/timeline.routes.test.ts b/apps/server/src/routes/timeline.routes.test.ts
 index 1c0cf973e..9b6f1f556 100644
@@ -138,7 +138,7 @@ index 100205484..895b22e86 100644
      logActivity(ctx, {
        projectId: project.id,
 diff --git a/apps/server/src/services/handoff.ts b/apps/server/src/services/handoff.ts
-index b9f10e715..c212152cd 100644
+index 763ed0509..c73502777 100644
 --- a/apps/server/src/services/handoff.ts
 +++ b/apps/server/src/services/handoff.ts
 @@ -111,7 +111,7 @@ async function solidPng(color: string, width: number, height: number, signal?: A
@@ -150,7 +150,7 @@ index b9f10e715..c212152cd 100644
    // The folder is on the computer that asked. A linked one can run another system, so its path goes by its own rules.
    const paths = posix.isAbsolute(folder) ? posix : win32;
    if (!paths.isAbsolute(folder)) throw badRequest("handoff_folder", "Choose where to save the folder.");
-@@ -224,10 +224,10 @@ export async function buildHandoff(ctx: Ctx, project: Project, timeline: Timelin
+@@ -226,10 +226,10 @@ export async function buildHandoff(ctx: Ctx, project: Project, timeline: Timelin
  
    const fcpxml = `${base}.fcpxml`, otio = `${base}.otio`, premiere = `${base} Premiere.xml`, edl = `${base}.edl`;
    files.unshift(
@@ -165,7 +165,7 @@ index b9f10e715..c212152cd 100644
    );
    const captions = captionTracks(timeline);
    const captionFiles = handoffFileNames(captions.map(({ track }) =>
-@@ -253,7 +253,7 @@ export async function buildHandoff(ctx: Ctx, project: Project, timeline: Timelin
+@@ -255,7 +255,7 @@ export async function buildHandoff(ctx: Ctx, project: Project, timeline: Timelin
      files.push({ path: processedPremiere, text: toPremiereXml(project, timeline, sources, colorStills, freezes, {
        url: fileUrl(mix.path), fileName: basename(mix.path), hasVideo: false, hasAudio: true,
        audioRate: project.settings.sampleRate, audioChannels: project.settings.audioChannels, duration: timelineDuration(timeline),
@@ -221,10 +221,10 @@ index b3810c678..0d808f2b0 100644
      expect(await paths(c => c.timeline("p1"))).toEqual(["/projects/p1/timeline?version=head"]);
      expect(await paths(c => c.timeline("p1", "v&x=1"))).toEqual(["/projects/p1/timeline?version=v%26x%3D1"]);
 diff --git a/packages/shared/src/client.ts b/packages/shared/src/client.ts
-index 3731b9a2a..723051a54 100644
+index 4a5e83449..005a46faa 100644
 --- a/packages/shared/src/client.ts
 +++ b/packages/shared/src/client.ts
-@@ -508,8 +508,9 @@ export class ScarletClient extends ClientTransport {
+@@ -515,8 +515,9 @@ export class ScarletClient extends ClientTransport {
    checkout(projectId: string, version: string) {
      return this.post<{ project: Project }>(`/projects/${projectId}/versions/${version}/checkout`);
    }
@@ -236,7 +236,7 @@ index 3731b9a2a..723051a54 100644
    }
    srtUrl(projectId: string, version: string, opts?: { trackId?: string; start?: number; end?: number }) {
      return this.captionUrl(projectId, version, "srt", opts);
-@@ -1258,8 +1259,9 @@ export class ScarletClient extends ClientTransport {
+@@ -1268,8 +1269,9 @@ export class ScarletClient extends ClientTransport {
      return this.post<{ project: Project }>(`/projects/${projectId}/restore`);
    }
    /** What the folder for finishing the edit in another app holds, linked as it will sit at `folder`. */
