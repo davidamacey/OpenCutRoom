@@ -11,6 +11,7 @@ cd opencutroom
 The line downloads `setup-opencutroom.sh` of one release and runs it. It needs `curl`, and it downloads the release's compose files and scripts into `./opencutroom`, then runs the steps below and pulls the published image. To build the image yourself instead, [install from a clone](#from-a-clone).
 
 - Options go after `bash -s --`, for example `| bash -s -- --yes`.
+- Run inside an existing install, it updates that one.
 - `OPENCUTROOM_DIR` names another install folder. Put it before `bash`: `curl -fsSL … | OPENCUTROOM_DIR=/srv/opencutroom-app bash`.
 - `OPENCUTROOM_RAW_BASE` names where the files are downloaded from, for a mirror or a test. The default is the release tag of the installer.
 - `--build` and `--dev` are refused: an install without a clone has no source to build from.

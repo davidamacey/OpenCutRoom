@@ -352,6 +352,19 @@ check "and leaves .env as it was" docker-compose.yml:docker-compose.prod.yml \
 piped "$tmp/cwd" -- --yes --env-only
 check "without OPENCUTROOM_DIR it installs into ./opencutroom" yes \
     "$([[ -f "$tmp/cwd/opencutroom/.env" ]] && echo yes)"
+# Inside an install, the one-liner updates it: a second one below it would take over its containers with empty data.
+echo old > "$tmp/install/VERSION"
+piped "$tmp/install" -- --yes --env-only
+check "inside an install it updates that one" "0 $version" "$status $(cat "$tmp/install/VERSION")"
+check "and makes no second one below it" no "$([[ -e "$tmp/install/opencutroom" ]] && echo yes || echo no)"
+check "and keeps its password" "$installed_password" "$(get_env_value CUTROOM_PASSWORD "$tmp/install/.env")"
+# A clone's files are git's to change.
+cp "$tmp/install/.env" "$env_file"
+piped "$project" -- --yes --env-only
+check "inside a clone that is set up it is refused" 1 "$status"
+check_contains "and says to update the clone" "git" "$output"
+check "and nothing is installed there" no "$([[ -e "$project/opencutroom" ]] && echo yes || echo no)"
+rm -f "$env_file"
 piped "$tmp/cwd" OPENCUTROOM_DIR="$tmp/in\$tall" -- --yes --env-only
 check "a folder with a dollar in its name is quoted" "CUTROOM_DATA_DIR='$tmp/in\$tall/data'" \
     "$(grep '^CUTROOM_DATA_DIR=' "$tmp/in\$tall/.env" 2> /dev/null)"

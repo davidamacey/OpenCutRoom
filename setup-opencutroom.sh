@@ -59,8 +59,9 @@ Without a mode a new .env uses the published image of VERSION, and an existing .
 Any setting of .env.example that is set in the environment is written to .env, for example:
   CUTROOM_DATA_DIR=/srv/opencutroom CUTROOM_MEDIA_DIR=/srv/footage ./setup-opencutroom.sh --yes
 
-The one-line installer also reads OPENCUTROOM_DIR (the install folder, default ./opencutroom) and
-OPENCUTROOM_RAW_BASE (where the files are fetched from; default the release tag of this installer).
+The one-line installer also reads OPENCUTROOM_DIR (the install folder, default ./opencutroom, or the
+present folder when that is an install) and OPENCUTROOM_RAW_BASE (where the files are fetched from; default the
+release tag of this installer).
 MIN_FREE_GB (default 20) is the free space below which setup warns.
 
 .env is created once. Running setup again keeps it and only fills what is still missing. The password is never
@@ -127,6 +128,15 @@ download_files() {
         echo "curl is required" >&2
         exit 1
     }
+    # A second install inside this one would have its container names and an empty data folder.
+    if [[ -z "${OPENCUTROOM_DIR:-}" && -f .env && -f docker-compose.yml && -f opencutroom.sh ]]; then
+        if has_source; then
+            echo "This is a clone that is already set up: update it with git and ./opencutroom.sh update," \
+                "or name another install folder in OPENCUTROOM_DIR." >&2
+            exit 1
+        fi
+        target=.
+    fi
     mkdir -p "$target"
     cd "$target"
     echo "Downloading OpenCutRoom into $PWD" >&2
