@@ -27,7 +27,7 @@ describe('taskRequest', () => {
       run,
       [],
       { version: 'ver_1', playhead: 1, range: { start: 3, end: 8 }, clipIds: ['clp_1'] },
-      'tsk_0'
+      { threadId: 'tsk_0' }
     );
     expect(request.context).toEqual({
       version: 'ver_1',
@@ -37,5 +37,14 @@ describe('taskRequest', () => {
       clipIds: ['clp_1'],
       threadId: 'tsk_0',
     });
+  });
+
+  it('asks for a second pass over the edit only when told to', () => {
+    const place = { version: 'ver_1', playhead: 1, range: null, clipIds: [] };
+    const context = (doubleCheck: boolean) =>
+      taskRequest('shorten this', run, [], place, { doubleCheck }).context;
+    expect(context(true)).toMatchObject({ doubleCheck: true });
+    // The engine takes `true` or nothing.
+    expect(context(false)).not.toHaveProperty('doubleCheck');
   });
 });

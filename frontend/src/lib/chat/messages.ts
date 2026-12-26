@@ -51,7 +51,10 @@ function taskEntries(thread: Thread, task: Task, events: readonly TaskEvent[]): 
   const out: ChatEntry[] = [];
   const key = (part: string | number) => `${task.id}:${part}`;
   const asked = requestText(task);
-  if (asked && task.createdBy.type !== 'scarlet') {
+  // Queued by the engine for the person who asked for it, with a message nobody typed.
+  if (task.context.finalReview) {
+    out.push({ key: key('check'), kind: 'progress', text: 'Double-checking the edit' });
+  } else if (asked && task.createdBy.type !== 'scarlet') {
     out.push({ key: key('request'), kind: 'request', text: asked });
   }
 

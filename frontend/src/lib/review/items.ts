@@ -135,6 +135,7 @@ export function requestOf(
 ): string | undefined {
   const taskId = changes.find((c) => c.id === item.changeId)?.taskId ?? item.taskId;
   const task = tasks.find((t) => t.id === taskId);
-  // A task the engine started on its own carries its instructions, which are nobody's message.
-  return task && task.createdBy.type !== 'scarlet' ? requestText(task) : undefined;
+  // A task the engine started on its own, or as a second pass over an edit, carries words nobody wrote.
+  const written = task && task.createdBy.type !== 'scarlet' && !task.context.finalReview;
+  return written ? requestText(task) : undefined;
 }

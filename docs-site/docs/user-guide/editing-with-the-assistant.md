@@ -8,6 +8,16 @@ A new chat starts on your [default model](../ai-providers/overview.md#the-defaul
 
 Requests queue while another is running, and you can cancel one. When the assistant needs a decision it asks, with choices or a free answer.
 
+### Double-check
+
+Switch on **Double-check** above the message box before you send, and the assistant goes over the edit once it is saved:
+it watches and listens to the passage again, fixes clear mistakes and flags what needs your decision. What it changes is
+listed in **Review** like any other change. It works for the request you send, then switches off.
+
+It is a second request to the same model, or to the one the project uses by then, so it takes more time and tokens and,
+with a cloud model, sends that provider more of your footage. It does not run when the request changed nothing, failed or
+was cancelled.
+
 ## Skills
 
 A skill is a written recipe for one kind of edit. Type `/` in the message box to pick one. The engine's own skills are there, plus these:

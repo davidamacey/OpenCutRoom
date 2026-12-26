@@ -14,7 +14,7 @@ import { engine, engineError } from '#lib/engine/client.js';
 import { engineEvents } from '#lib/engine/events.svelte.js';
 import { applyChatEvent, emptyChat, type ChatData } from './chatState.js';
 import { defaultModel } from './defaultModel.svelte.js';
-import { taskRequest, type RequestPlace } from './request.js';
+import { taskRequest, type RequestOptions, type RequestPlace } from './request.js';
 import { skillIdsFor } from './skillMenu.js';
 
 /**
@@ -91,17 +91,17 @@ export class ChatStore {
     }
   }
 
-  /** Send a new request, or a follow-up in `threadId`. Returns the task it became. */
+  /** Send a new request, or a follow-up in the thread `options` names. Returns the task it became. */
   async send(
     text: string,
     run: ChatModel,
     place: RequestPlace,
-    threadId: string | undefined
+    options?: RequestOptions
   ): Promise<Task> {
     const skillIds = await this.#skillIds(text);
     const { task } = await engine.createTask(
       this.projectId,
-      taskRequest(text, run, skillIds, place, threadId)
+      taskRequest(text, run, skillIds, place, options)
     );
     this.#taskChanged(task);
     return task;

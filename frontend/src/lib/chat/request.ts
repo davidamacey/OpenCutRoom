@@ -10,12 +10,20 @@ export interface RequestPlace {
   clipIds: readonly string[];
 }
 
+/** What else a chat message says about its request. */
+export interface RequestOptions {
+  /** The conversation it follows on in. */
+  threadId?: string;
+  /** Have the engine queue a second pass that checks the edit, once it is saved. */
+  doubleCheck?: boolean;
+}
+
 export function taskRequest(
   instruction: string,
   run: ChatModel,
   skillIds: readonly string[],
   place: RequestPlace,
-  threadId?: string
+  { threadId, doubleCheck }: RequestOptions = {}
 ): CreateTaskRequest {
   const { version, playhead, range, clipIds } = place;
   return {
@@ -32,6 +40,7 @@ export function taskRequest(
       }),
       ...(clipIds.length > 0 && { clipIds: [...clipIds] }),
       ...(threadId && { threadId }),
+      ...(doubleCheck && { doubleCheck }),
     },
   };
 }

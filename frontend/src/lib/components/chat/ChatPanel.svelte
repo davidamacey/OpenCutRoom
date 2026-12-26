@@ -35,6 +35,8 @@
   let chosen = false;
   let listing = $state(false);
   let busy = $state(false);
+  /** Asked for with the next request only: a second pass takes more time and tokens. */
+  let doubleCheck = $state(false);
   let actionError = $state<string | null>(null);
   let scroller = $state<HTMLDivElement>();
 
@@ -103,8 +105,9 @@
         range: session.range,
         clipIds: session.selectedClipIds,
       },
-      thread?.id
+      { threadId: thread?.id, doubleCheck }
     );
+    doubleCheck = false;
     open(task.context.threadId ?? task.id);
   }
 
@@ -209,6 +212,16 @@
       {#if session.selectedClipIds.length}
         <span class="chip">{session.selectedClipIds.length} selected</span>
       {/if}
+      <button
+        type="button"
+        role="switch"
+        class="chip {doubleCheck ? 'chip-accent' : ''}"
+        aria-checked={doubleCheck}
+        title="When the edit is done, the assistant watches it again and fixes what it finds. Takes more time and tokens."
+        onclick={() => (doubleCheck = !doubleCheck)}
+      >
+        <Icon name="list-checks" size={12} /> Double-check
+      </button>
     </div>
     {#if store.hostsError}
       <p class="text-meta text-danger-text" role="alert">{store.hostsError}</p>

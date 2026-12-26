@@ -7,6 +7,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- **Double-check** in the chat: switch it on before you send, and once the edit is saved the assistant goes over it
+  again, fixes clear mistakes and flags what needs your decision. It is off for each new request, as it takes more time
+  and tokens.
 - **Restore** in the transcript: choose words the video leaves out (struck through) and they return where they were cut,
   in sync on every track, a whole cut or only some of its words.
 
