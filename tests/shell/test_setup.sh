@@ -104,6 +104,25 @@ rm -f "$env_file"
 setup NO_GPU=1 CUTROOM_PASSWORD=given-password-123 -- --env-only
 check "a password from the environment is kept" given-password-123 "$(get_env_value CUTROOM_PASSWORD "$env_file")"
 check "and not printed" "" "$(grep -F given-password-123 <<< "$output" || true)"
+# The server refuses a shorter one, in a container that then restarts for ever.
+check "setup asks for the server's shortest password" \
+    "$(sed -n 's/^const MIN_PASSWORD: usize = \(.*\);$/\1/p' "$ROOT/crates/cutroom-core/src/config.rs")" \
+    "$(sed -n 's/^MIN_PASSWORD=//p' "$ROOT/setup-opencutroom.sh")"
+rm -f "$env_file"
+setup NO_GPU=1 CUTROOM_PASSWORD=eleven-char -- --env-only
+check "a password the server refuses fails setup" 1 "$status"
+check_contains "and says the length" "12 characters" "$output"
+check "and is not printed" "" "$(grep -F eleven-char <<< "$output" || true)"
+setup NO_GPU=1 -- --env-only
+check "as does one .env already holds" 1 "$status"
+setup NO_GPU=1 -- --env-only --new-password
+check "--new-password replaces it" 0 "$status"
+rm -f "$env_file"
+setup NO_GPU=1 CUTROOM_PASSWORD=twelve-chars -- --env-only
+check "twelve characters are enough" 0 "$status"
+rm -f "$env_file"
+setup NO_GPU=1 CUTROOM_PASSWORD=short CUTROOM_PASSWORD_FILE=/data/secrets/password -- --env-only
+check "a password file wins over the value, so its length is not checked" 0 "$status"
 
 # What comes from the shell is written so that it is read back as given (Compose would interpolate a $ and drop
 # what follows " #" in a bare value), and is named.

@@ -31,6 +31,8 @@ STANDALONE_FILES=(
 
 # The containers run as this user.
 APP_UID=1000
+# The server's shortest password (MIN_PASSWORD in crates/cutroom-core/src/config.rs).
+MIN_PASSWORD=12
 # Below this many free gigabytes where the data folder is, setup warns: renders and generated takes grow there.
 MIN_FREE_GB="${MIN_FREE_GB:-20}"
 PLACEHOLDER=/path/to/
@@ -210,10 +212,17 @@ apply_mode() {
 }
 
 fill_password() {
+    local password
     if [[ "$NEW_PASSWORD" != true ]]; then
-        [[ -z "$(get_env_value CUTROOM_PASSWORD)" ]] || return 0
+        password="$(get_env_value CUTROOM_PASSWORD)"
         if [[ -n "$(get_env_value CUTROOM_PASSWORD_FILE)" ]]; then
             log_info "The password comes from CUTROOM_PASSWORD_FILE"
+            return 0
+        fi
+        if [[ -n "$password" ]]; then
+            # The server refuses a shorter one, in a container that then restarts for ever.
+            ((${#password} >= MIN_PASSWORD)) || die "CUTROOM_PASSWORD has fewer than $MIN_PASSWORD characters: \
+change it in .env, or run ./setup-opencutroom.sh --new-password"
             return 0
         fi
     fi
