@@ -1,6 +1,6 @@
 <!--
-  The takes of one clip: see each, put one in the cut (as a change to review) or ask for another. For the editor page;
-  it reads the session from context.
+  The takes of one clip: see each, propose one for the cut (a change to review) or ask for another. For the editor page;
+  it reads the session and the review from context.
 -->
 <script lang="ts">
   import { untrack } from 'svelte';
@@ -8,12 +8,15 @@
   import Icon from '#lib/components/ui/Icon.svelte';
   import { editorSession } from '#lib/editor/session.svelte.js';
   import { engine } from '#lib/engine/client.js';
+  import { reviewState } from '#lib/review/review.svelte.js';
   import { ClipTakes } from '#lib/takes/takes.svelte.js';
 
   let { clipId }: { clipId: string } = $props();
 
   const session = editorSession();
-  const takes = $derived(new ClipTakes(session.projectId, clipId));
+  const review = reviewState();
+  const openReview = () => void (session.panel = 'review');
+  const takes = $derived(new ClipTakes(session.projectId, clipId, review, openReview));
   const generateHref = $derived(
     `/p/${encodeURIComponent(session.projectId)}/generate?clip=${encodeURIComponent(clipId)}&t=${session.playhead}`
   );
@@ -55,6 +58,8 @@
         </div>
         {#if take.chosen}
           <span class="chip chip-success"><Icon name="check" size={12} /> In use</span>
+        {:else if takes.waits(take.id)}
+          <button type="button" class="btn-sm" onclick={openReview}>Waits in Review</button>
         {:else}
           <button
             type="button"

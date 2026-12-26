@@ -42,7 +42,9 @@ export class GenQueue {
       const next = generationJobs((await listJobs(this.projectId)).items, this.projectId);
       for (const job of finished(this.jobs, next)) {
         toast.success(
-          job.result?.change_id ? 'The gap is filled; review the change.' : 'Generated.'
+          job.result?.change_id
+            ? "The clip for the gap waits in the editor's Review. Keep it to put it in the cut."
+            : 'Generated.'
         );
       }
       this.jobs = next;

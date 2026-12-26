@@ -23,7 +23,8 @@
   let {
     onclose,
     session = editorSession(),
-  }: { onclose: () => void; session?: Pick<EditorSession, 'projectId' | 'playhead'> } = $props();
+  }: { onclose: () => void; session?: Pick<EditorSession, 'projectId' | 'playhead' | 'panel'> } =
+    $props();
 
   let voices = $state<Voice[] | null>(null);
   let loadError = $state<string | null>(null);
@@ -72,7 +73,13 @@
     added = null;
     const at = session.playhead;
     const result = await run.run(() => startNarration(session.projectId, words(text.trim()), at));
-    if (result) added = `Added at ${clock(at)}. Review the change to keep it.`;
+    if (result)
+      added = `The narration for ${clock(at)} waits in Review. Keep it to put it in the cut.`;
+  }
+
+  function openReview() {
+    session.panel = 'review';
+    onclose();
   }
 </script>
 
@@ -122,7 +129,10 @@
       {/if}
       <JobProgress {run} />
       {#if added}
-        <p class="text-body" role="status">{added}</p>
+        <div class="flex flex-wrap items-center gap-2" role="status">
+          <p class="text-body">{added}</p>
+          <button type="button" class="btn-sm" onclick={openReview}>Open Review</button>
+        </div>
       {/if}
 
       <div class="flex flex-wrap justify-end gap-2">

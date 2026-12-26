@@ -24,8 +24,11 @@ Narration and the sound tools need different services.
    OpenSpeakers. Each model has its own limit on the length of the text, 4096 characters at most.
 4. Set the speed (0.5 to 2) if you want to.
 5. **Preview** speaks the first 200 characters so you can hear the voice.
-6. **Add at** the playhead's time makes the narration and lays it on a **Narration** audio track. A new track is made
-   when that one has no room there.
+6. **Add at** the playhead's time makes the narration and proposes it on a **Narration** audio track. A new track is
+   made when that one has no room there.
+
+The narration then waits in the **Review** tab. **Keep** puts it in the cut; until then the timeline does not change.
+The same holds for the two tools below.
 
 Keep each narration to a few sentences: short lines are easier to time against the picture.
 
@@ -52,8 +55,8 @@ A progress bar shows while the work runs, with **Cancel**. One job of each kind 
 
 ## The assistant
 
-The assistant has the same tools: `list_voices`, `narrate`, `clean_audio` and `separate_audio`. What it makes is also
-a change for you to review.
+The assistant has the same tools: `list_voices`, `narrate`, `clean_audio` and `separate_audio`. What it makes also
+waits in **Review**, and it is told not to plan other edits around it before you keep it.
 
 ## API
 

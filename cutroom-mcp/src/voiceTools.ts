@@ -5,7 +5,6 @@ import type { ToolDeps } from "./tools.js";
 
 export const VOICE_TOOL_NAMES = ["clean_audio", "separate_audio", "list_voices", "narrate"] as const;
 
-
 const id = (what: string) =>
   z
     .string()
@@ -61,7 +60,7 @@ async function voiceJob(
         status: "done",
         mediaId: result.media_id,
         changeId: result.change_id,
-        next: "The change is already on the timeline and waits for the editor's review. Do not place the file again.",
+        next: "The change is proposed and waits for the editor's review. It is not on the timeline until they keep it, so do not plan other edits around it. Do not place the file yourself and do not start this again.",
       }),
     );
   } catch (err) {

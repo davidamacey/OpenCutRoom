@@ -66,6 +66,9 @@ describe("voice tools", () => {
       { text: "Summer.", model: "kokoro", voice: "af_heart", at: 2.5 },
     ]);
     expect(JSON.parse(result.text)).toMatchObject({ status: "done", mediaId: "m9", changeId: "ch1" });
+    // Only proposed: the run must not build on a cut that lacks it, nor place the file itself.
+    expect(JSON.parse(result.text).next).toMatch(/not on the timeline/i);
+    expect(JSON.parse(result.text).next).toMatch(/do not place the file/i);
   });
 
   it("does not start a job that lacks its arguments", async () => {
