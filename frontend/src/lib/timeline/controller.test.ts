@@ -278,6 +278,49 @@ describe('placing with the sound apart', () => {
     expect(lay[0].clip.volume).toBe(0);
     expect(lay[1].clip.link).toBe(lay[0].clip.link);
   });
+
+  const shots = timeline([
+    track('v1', 'video', [media('a', 0, 10, 14), media('b', 4, 20, 24), media('c', 8, 30, 34)]),
+    track('a1', 'audio', [media('x', 0, 10, 14), media('y', 4, 20, 24), media('z', 8, 30, 34)]),
+  ]);
+  const soundTrack = (ops: { op: string; trackId?: string }[]) =>
+    ops.find((o) => o.op === 'overwriteClip')?.trackId;
+
+  it('inserts at a cut with the sound on the track whose later clips it moves right', async () => {
+    const { controller, session, saved } = setup();
+    session.timeline = shots;
+    controller.soundApart = true;
+    session.sourceMediaId = 'm1';
+    session.playhead = 4;
+    await controller.run('insert');
+    expect(saved().ops.map((o: { op: string }) => o.op)).toEqual(['insertClip', 'overwriteClip']);
+    expect(soundTrack(saved().ops)).toBe('a1');
+    const a1 = applyOps(shots, saved().ops).tracks[1];
+    expect(a1.clips.map((c) => c.timelineIn)).toEqual([0, 4, 104, 108]);
+  });
+
+  it('gives the sound a new track when a clip plays across the insert, or an overwrite covers one', async () => {
+    const { controller, session, saved } = setup();
+    session.timeline = shots;
+    controller.soundApart = true;
+    session.sourceMediaId = 'm1';
+    session.playhead = 6;
+    await controller.run('insert');
+    expect(saved().ops[0]).toMatchObject({ op: 'addTrack', track: { name: 'A2' } });
+    session.playhead = 4;
+    await controller.run('overwrite');
+    expect(saved().ops[0]).toMatchObject({ op: 'addTrack', track: { kind: 'audio' } });
+  });
+
+  it('chooses the sound track of a drop by whether it inserts', async () => {
+    const { controller, session, saved } = setup();
+    session.timeline = shots;
+    controller.soundApart = true;
+    controller.beginMediaDrag('m1');
+    await controller.dropMedia('v1', 400, true);
+    expect(saved().ops.map((o: { op: string }) => o.op)).toEqual(['insertClip', 'overwriteClip']);
+    expect(soundTrack(saved().ops)).toBe('a1');
+  });
 });
 
 describe('a click while a save runs', () => {

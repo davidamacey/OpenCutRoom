@@ -75,7 +75,10 @@ export function destination(
   return first ? { trackId: first.id } : { create: newTrack(kind, kind === 'audio' ? 'A1' : 'V1') };
 }
 
-/** Where detached sound goes: the first unlocked audio track with nothing playing over `range`, else a new one. */
+/**
+ * Where detached sound goes: the first unlocked audio track with nothing playing over `range`, else a new one. A point
+ * (`start === end`) asks only that nothing plays across it, as an insert there does.
+ */
 export function soundDestination(timeline: Timeline, range: TimeRange): TrackTarget {
   const free = timeline.tracks.find(
     (t) =>

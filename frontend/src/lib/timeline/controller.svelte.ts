@@ -714,13 +714,14 @@ export class TimelineController {
     }
     const at =
       mode === 'append' ? trackEnd(base, target) : (session.range?.start ?? session.playhead);
+    const laid = mode === 'append' ? 'overwrite' : mode;
     const placement: Placement = {
       asset,
       span,
       at,
       target,
-      mode: mode === 'append' ? 'overwrite' : mode,
-      ...this.#sound(base, at, span.sourceOut - span.sourceIn),
+      mode: laid,
+      ...this.#sound(base, at, span.sourceOut - span.sourceIn, laid),
     };
     return this.#place(placement, mode === 'append' ? 'Append' : undefined);
   }
@@ -757,10 +758,11 @@ export class TimelineController {
   }
 
   /** With sound placed apart, the audio track it goes on. */
-  #sound(base: Timeline, at: number, duration: number): Pick<Placement, 'sound'> {
-    return this.soundApart
-      ? { sound: soundDestination(base, { start: at, end: at + duration }) }
-      : {};
+  #sound(base: Timeline, at: number, duration: number, mode: PlaceMode): Pick<Placement, 'sound'> {
+    if (!this.soundApart) return {};
+    // An insert moves the clips after `at` out of its way, so only one playing across that point is in it.
+    const end = mode === 'insert' ? at : at + duration;
+    return { sound: soundDestination(base, { start: at, end }) };
   }
 
   /** Save a placement, select the new clip and move the playhead to its end, as editors expect after an edit. */
@@ -790,8 +792,9 @@ export class TimelineController {
   /** Where the dragged file would land `x` pixels into `laneId`, or null where it cannot go. */
   #dropPlan(
     laneId: string,
-    x: number
-  ): { placement: Omit<Placement, 'mode'>; snapLine: number | null } | null {
+    x: number,
+    mode: PlaceMode
+  ): { placement: Placement; snapLine: number | null } | null {
     const base = this.base;
     const asset = this.mediaDrag ? this.#asset(this.mediaDrag) : undefined;
     const lane = this.lanes.find((l) => l.id === laneId);
@@ -804,12 +807,14 @@ export class TimelineController {
       ? { trackId: lane.track.id }
       : { create: newTrack(lane.kind, lane.name) };
     const duration = span.sourceOut - span.sourceIn;
-    return { placement: { asset, span, at, target, ...this.#sound(base, at, duration) }, snapLine };
+    const sound = this.#sound(base, at, duration, mode);
+    return { placement: { asset, span, at, target, mode, ...sound }, snapLine };
   }
 
   /** Show where the dragged file would land; false where it cannot be dropped. */
   hoverMediaDrop(laneId: string, x: number): boolean {
-    const plan = this.#dropPlan(laneId, x);
+    // Where it lands is the same for an insert.
+    const plan = this.#dropPlan(laneId, x, 'overwrite');
     const p = plan?.placement;
     this.dropGhost = p
       ? { laneId, start: p.at, end: p.at + p.span.sourceOut - p.span.sourceIn }
@@ -820,13 +825,13 @@ export class TimelineController {
 
   /** Drop the dragged file: Overwrite, or Insert with Ctrl or Cmd held. */
   async dropMedia(laneId: string, x: number, insert: boolean): Promise<boolean> {
-    const plan = this.#dropPlan(laneId, x);
+    const plan = this.#dropPlan(laneId, x, insert ? 'insert' : 'overwrite');
     this.endMediaDrag();
     if (!plan) {
       toast.error('Drop pictures on a video track and sound on an audio track.');
       return false;
     }
-    return this.#place({ ...plan.placement, mode: insert ? 'insert' : 'overwrite' });
+    return this.#place(plan.placement);
   }
 
   async importSrt(file: File): Promise<void> {
