@@ -10,7 +10,7 @@ data="${CUTROOM_DATA:-/data}"
 refuse() {
     echo "opencutroom: $1" >&2
     echo "opencutroom: on the host run: install -d -o $(id -u) -g $(id -g) -m 700 \"\$CUTROOM_DATA_DIR\"" >&2
-    echo "opencutroom: then: docker compose up -d --force-recreate" >&2
+    echo "opencutroom: then: ./opencutroom.sh restart" >&2
     exec sleep infinity
 }
 

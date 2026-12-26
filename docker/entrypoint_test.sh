@@ -61,6 +61,8 @@ if [[ $(id -u) -ne 0 ]]; then
     [[ $status -eq 124 ]] || fail "an unwritable data folder ended with $status instead of waiting"
     grep -q "cannot write the data folder" "$work/err" || fail "no clear message: $(cat "$work/err")"
     grep -q "install -d -o" "$work/err" || fail "the message does not say how to fix it"
+    # Not a plain docker compose: that asks for an image tag that is not published (opencutroom.sh exports VERSION).
+    grep -q "opencutroom.sh restart" "$work/err" || fail "the message does not say how to start again: $(cat "$work/err")"
 fi
 status=0
 timeout 2 env CUTROOM_DATA="$work/missing" "$entry" true 2> "$work/err" || status=$?
