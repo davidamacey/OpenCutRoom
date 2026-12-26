@@ -1,4 +1,4 @@
-// Copied from Scarlet (MIT, Copyright (c) 2026 Matthew Berman and Scarlet contributors), apps/web/src/lib/liveEditUpdate.ts at v0.1.1538.
+// Copied from Scarlet (MIT, Copyright (c) 2026 Matthew Berman and Scarlet contributors), apps/web/src/lib/liveEditUpdate.ts at v0.1.1666.
 /**
  * Decide whether a newly saved timeline version can be applied live while playback continues,
  * without interrupting the footage currently being watched.

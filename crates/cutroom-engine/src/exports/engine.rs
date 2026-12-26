@@ -1,4 +1,4 @@
-//! The engine calls the export jobs need (Scarlet v0.1.1538). The server's typed engine client
+//! The engine calls the export jobs need (Scarlet v0.1.1666). The server's typed engine client
 //! implements [`ExportEngine`]; every call must carry its own timeout.
 
 use std::collections::HashSet;

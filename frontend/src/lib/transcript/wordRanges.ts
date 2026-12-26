@@ -74,15 +74,20 @@ export function rippleOps(ranges: readonly TimeRange[]): TimelineOp[] {
     .map(({ start, end }) => ({ op: 'rippleDelete', start, end }));
 }
 
-/** The edit's name in the history: the words it takes out, shortened in the middle. */
-export function cutDescription(words: readonly MappedWord[], a: number, b: number): string {
-  const [from, to] = a <= b ? [a, b] : [b, a];
-  const said = words.slice(from, to + 1).map((w) => w.word.text);
+/** The words in quotes, shortened in the middle, to name an edit by in the history. */
+export function quoteWords(words: readonly MappedWord[]): string {
+  const said = words.map((w) => w.word.text);
   const short =
     said.length > QUOTE_WORDS
       ? [...said.slice(0, 4), '…', ...said.slice(-3)].join(' ')
       : said.join(' ');
-  return `Cut “${short}”`;
+  return `“${short}”`;
+}
+
+/** The name of the edit that takes the words from `a` to `b` out. */
+export function cutDescription(words: readonly MappedWord[], a: number, b: number): string {
+  const [from, to] = a <= b ? [a, b] : [b, a];
+  return `Cut ${quoteWords(words.slice(from, to + 1))}`;
 }
 
 /** The words placed at their own times in the recording, to follow the source monitor's clock instead of the cut's. */

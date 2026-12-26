@@ -161,6 +161,15 @@ A cut is an edit like any other: the words leave the video at once, and it is sa
 own undo step. If it can't be saved, a message says why. Because a cut takes out a stretch of time, it is also dropped,
 with a message, when an edit before it was not saved and the chosen words are no longer where you chose them.
 
+To put cut words back, choose the recording in **Words of**: the words the video leaves out are struck through. Select
+them and choose **Restore**. They return where they were cut, on every track that was cut there, and later clips move
+along. Choose part of a cut and only those words come back. Words cut off the start or the end of the video
+can be restored too. **Restore** appears once a chosen word is struck through.
+
+It can't put words back where the video does not go on to the same recording at the same speed, where another clip lies
+across the cut, or where another track would have to play more than its file holds, such as music that starts at its first
+second together with the video. A message says so, and nothing changes.
+
 ## Review
 
 The **Review** tab, beside **Clip**, lists the assistant's changes. Its tab shows how many wait for you. See

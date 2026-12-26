@@ -1,4 +1,4 @@
-//! The timeline changes of the voice jobs, as Scarlet ops (`packages/timeline/src/ops.ts` at v0.1.1538): swap a
+//! The timeline changes of the voice jobs, as Scarlet ops (`packages/timeline/src/ops.ts` at v0.1.1666): swap a
 //! clip's sound for a new file, or lay narration on an audio track. Pure functions over the timeline JSON.
 
 use serde::Deserialize;

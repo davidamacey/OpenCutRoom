@@ -1,7 +1,7 @@
-Scarlet fixes from lane preview-nvdec (branch ocr/preview-nvdec), merged into opencutroom/fixes at a6c3571b5.
+Scarlet fixes from lane preview-nvdec, merged into opencutroom/fixes-v0.1.1666 at 4584689ac.
 Commits:
-  2a5c0a7c3 feat(render): decode other preview clips with NVDEC, frames back in memory
-  904ff359a feat(render): downscale colour-graded preview clips on the GPU
+  efce2aebb feat(render): decode other preview clips with NVDEC, frames back in memory
+  2ef2857c4 feat(render): downscale colour-graded preview clips on the GPU
 ---
 diff --git a/changelog/2026-12-23-colour-graded-previews-on-nvidia.md b/changelog/2026-12-23-colour-graded-previews-on-nvidia.md
 new file mode 100644
@@ -22,7 +22,7 @@ index 000000000..36b759d84
 +
 +- On a computer with an NVIDIA graphics card, previews of a clip that is moved, cropped, blurred, keyframed, reversed or stored sideways are now decoded on the graphics card too, as on a Mac, so a busy processor no longer slows them down as much.
 diff --git a/packages/render/src/graph.ts b/packages/render/src/graph.ts
-index d624c748d..eaf430ff2 100644
+index fb9a5a69c..96db23fc2 100644
 --- a/packages/render/src/graph.ts
 +++ b/packages/render/src/graph.ts
 @@ -97,7 +97,7 @@ import {
@@ -34,7 +34,7 @@ index d624c748d..eaf430ff2 100644
  import { isPlatformDecoder, platformDecodeArgs, type PlatformDecoder } from "./platformDecode.js";
  import { cudaDecodes, hasIndexedAvc, hasIndexedClock, hasPalette, isQuickTimeAvc, isStillAsset, parseRate, photoTiles, probeMedia, sampleAspectRatio, storedAsShown, unnamedMatrix, verifiedQuickTimeIndex, type ProbeResult } from "./probe.js";
  import { applyJoinOverlays, applyLayerMotions, motionOffsets, motionsIn, planTransitions, type TransitionMotion } from "./transitions.js";
-@@ -1077,6 +1077,11 @@ async function writeFilterGraph(
+@@ -1092,6 +1092,11 @@ async function writeFilterGraph(
      const probe = await verifiedProbe(asset);
      return !!probe && storedAsShown(probe) && cudaDecodes(probe);
    };
@@ -46,7 +46,7 @@ index d624c748d..eaf430ff2 100644
    // Older imports may predate colour detection.
    const colorOf = async (asset: MediaAsset) => asset.color ?? (await verifiedProbe(asset))?.color;
    let zscale: Promise<boolean> | undefined;
-@@ -1293,11 +1298,17 @@ async function writeFilterGraph(
+@@ -1308,11 +1313,17 @@ async function writeFilterGraph(
          const hardwareCodec = codec ?? (mkvCodec === "hevc" ? "hvc1" : mkvCodec === "h264" ? "avc1" : undefined);
          const accelerate = !proxy && opts.decoder && asset.kind === "video" && hardwareCodec &&
            (!opts.decoder.endsWith("-hevc") || hardwareCodec === "hvc1");
@@ -66,7 +66,7 @@ index d624c748d..eaf430ff2 100644
          const rowThreads = !proxy && !!opts.rowThreads && !still && codec === "hvc1" && (await verifiedProbe(asset))?.rowParallel === true;
          if (indexedPicture && !proxy && isQuickTimeAvc(asset)) {
            indexedOriginal = verifiedQuickTimeIndex(asset, await verifiedProbe(asset));
-@@ -1311,7 +1322,7 @@ async function writeFilterGraph(
+@@ -1326,7 +1337,7 @@ async function writeFilterGraph(
          const proRes = !still && asset.hasAlpha && (proxy || asset.kind === "graphic") && /\.mov$/i.test(proxy?.file ?? file);
          // Graphics and preview copies are Scarlet's own and never change their size.
          const resizes = asset.kind === "video" && !still && !proxy && !cudaScale && !opts.singleFrame;
@@ -90,10 +90,10 @@ index a98d2bb5d..25f87a282 100644
  // Decode slices of one picture in parallel instead. Keep the queue short even on large Macs.
  export const PRORES_INPUT = ["-thread_type:v", "slice", "-threads:v", String(Math.min(8, availableParallelism()))] as const;
 diff --git a/packages/render/src/render.test.ts b/packages/render/src/render.test.ts
-index c0aa2aaa3..e91048873 100644
+index 7a7af2b09..644d6efeb 100644
 --- a/packages/render/src/render.test.ts
 +++ b/packages/render/src/render.test.ts
-@@ -59,6 +59,7 @@ import {
+@@ -64,6 +64,7 @@ import {
    waveformFromCache,
    wrapText,
  } from "./index.js";
@@ -101,7 +101,7 @@ index c0aa2aaa3..e91048873 100644
  
  /** Stands in for an FFmpeg built without libfreetype: real FFmpeg on PATH, without drawtext, which it refuses as such a build does. */
  async function ffmpegWithoutText(dir: string): Promise<string> {
-@@ -993,6 +994,44 @@ describe("render", () => {
+@@ -998,6 +999,44 @@ describe("render", () => {
      }
    });
  
@@ -146,7 +146,7 @@ index c0aa2aaa3..e91048873 100644
    it("keeps a clip stored sideways off the GPU downscale, which would not turn it", async () => {
      const { project, timeline } = fixture();
      // A phone's portrait video: the same landscape stream, with a note to show it turned.
-@@ -1003,6 +1042,8 @@ describe("render", () => {
+@@ -1008,6 +1047,8 @@ describe("render", () => {
      try {
        expect(graph.graph.includes("scale_cuda=")).toBe(false);
        expect(graph.args.includes("-hwaccel_output_format")).toBe(false);

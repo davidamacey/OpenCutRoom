@@ -1,6 +1,6 @@
-Scarlet fixes from lane perf-engine (branch ocr/perf-engine), merged into opencutroom/fixes at 86a24d255.
+Scarlet fixes from lane perf-engine, merged into opencutroom/fixes-v0.1.1666 at 77440bced.
 Commits:
-  51c965bb5 perf(timeline): skip the source search when an edit moves no clip
+  28ac5dacd perf(timeline): skip the source search when an edit moves no clip
 ---
 diff --git a/changelog/2026-12-23-faster-look-and-sound-saves.md b/changelog/2026-12-23-faster-look-and-sound-saves.md
 new file mode 100644
@@ -12,7 +12,7 @@ index 000000000..b9450eb22
 +
 +- Changing how a clip looks or sounds saves faster on long timelines.
 diff --git a/packages/timeline/src/changedSpots.ts b/packages/timeline/src/changedSpots.ts
-index c4d2ba738..30340c5a7 100644
+index 53a886eb7..9cad7e9b2 100644
 --- a/packages/timeline/src/changedSpots.ts
 +++ b/packages/timeline/src/changedSpots.ts
 @@ -4,7 +4,7 @@ import type { CaptionClip, Clip, MediaClip, Timeline, Track } from "./timelineSc

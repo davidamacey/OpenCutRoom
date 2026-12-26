@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Write engine/patches/ from the Scarlet fixes branch: one patch per merged fix lane, in merge order, so that the
 # pinned tag plus the patches equals the branch byte for byte. Then prove it on a fresh copy of the tag.
-#   engine/export_patches.sh [scarlet-repo] [branch]   defaults: $SCARLET_REPO or ../scarlet, opencutroom/fixes
-# The lane branches (ocr/<lane>) keep one commit per fix; those, not these patches, become upstream pull requests.
+#   engine/export_patches.sh [scarlet-repo] [branch]   defaults: $SCARLET_REPO or ../scarlet, opencutroom/fixes-<tag>
+# The branch keeps one commit per fix inside each lane merge; those, not these patches, become upstream pull requests.
 set -euo pipefail
 
 # From a git hook, git's own variables (GIT_DIR, GIT_INDEX_FILE...) would point every git call here at that repo.
@@ -10,8 +10,8 @@ while read -r var; do unset "$var"; done < <(git rev-parse --local-env-vars)
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo="${1:-${SCARLET_REPO:-$here/../../scarlet}}"
-branch="${2:-opencutroom/fixes}"
 tag="$(sed -n 's/^tag=//p' "$here/scarlet.pin")"
+branch="${2:-opencutroom/fixes-$tag}"
 out="$here/patches"
 work="$(mktemp -d "$here/../.claude/tmp/export-patches.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
@@ -31,7 +31,7 @@ while read -r merge; do
     }
     file="$(printf '%s/%04d-%s.patch' "$out" "$n" "$lane")"
     {
-        echo "Scarlet fixes from lane $lane (branch ocr/$lane), merged into $branch at $(git -C "$repo" rev-parse --short "$merge")."
+        echo "Scarlet fixes from lane $lane, merged into $branch at $(git -C "$repo" rev-parse --short "$merge")."
         echo "Commits:"
         git -C "$repo" log --format='  %h %s' --no-merges "$prev..$merge"
         echo "---"

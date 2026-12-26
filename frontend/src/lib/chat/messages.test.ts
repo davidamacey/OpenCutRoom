@@ -59,6 +59,13 @@ describe('threadEntries', () => {
     expect(got[2]).toMatchObject({ text: 'I removed the intro.' });
   });
 
+  it("shows the engine's second pass as its own work, not as something the person said", () => {
+    const context = { finalReview: true, message: 'Final check', checksTaskId: 'tsk_0' } as const;
+    const got = entries(task({ context, state: 'running' }));
+    expect(got.map((e) => e.kind)).toEqual(['progress', 'status']);
+    expect(got[0]).toMatchObject({ text: 'Double-checking the edit' });
+  });
+
   it('keeps only the latest of a counting line', () => {
     const got = entries(task({ state: 'running' }), [
       progress('Checked 1 picture', { reviewCounter: 'pictures', count: 1 }),

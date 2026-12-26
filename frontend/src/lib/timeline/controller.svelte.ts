@@ -487,19 +487,26 @@ export class TimelineController {
   }
 
   /**
-   * Save steps the engine works out itself (`duckUnderSpeech`, `splitJoin`), after the edits before them: nothing is
-   * shown before the answer, as this page cannot apply them.
+   * Save steps the engine works out itself (`duckUnderSpeech`, `splitJoin`, `restoreCut`), after the edits before
+   * them: nothing is shown before the answer, as this page does not apply them. `holds` is asked when their turn comes,
+   * as `edit` asks it.
    */
-  propose(steps: ProposedOp[], description: string): Promise<SaveResult> {
+  propose(
+    steps: ProposedOp[],
+    description: string,
+    holds?: (timeline: Timeline) => boolean
+  ): Promise<SaveResult> {
     if (!steps.length) return Promise.resolve({ ok: false, message: 'Nothing to save.' });
     return this.#enqueue(null, () => {
       const head = this.#current();
-      return head
-        ? saveOps(this.#engine, this.session.projectId, head.version, steps, description)
-        : Promise.resolve({
-            ok: false,
-            message: `${description}: not saved, the timeline is gone.`,
-          });
+      if (!head)
+        return Promise.resolve({
+          ok: false,
+          message: `${description}: not saved, the timeline is gone.`,
+        });
+      if (holds && !holds(head))
+        return Promise.resolve({ ok: false, message: changedUnder(description) });
+      return saveOps(this.#engine, this.session.projectId, head.version, steps, description);
     });
   }
 

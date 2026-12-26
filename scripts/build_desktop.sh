@@ -197,7 +197,7 @@ if [[ $stage_only == 1 ]]; then
 fi
 
 # Tauri signs the app and its sidecars. The programs and libraries among the resources are signed here, before the app
-# is sealed around them, or notarisation refuses it (Scarlet's .github/scripts/sign-macos-release.sh, v0.1.1538).
+# is sealed around them, or notarisation refuses it (Scarlet's .github/scripts/sign-macos-release.sh, v0.1.1666).
 sign_resources() {
     local sign=(codesign --force --timestamp --options runtime --sign "$APPLE_SIGNING_IDENTITY")
     local file work

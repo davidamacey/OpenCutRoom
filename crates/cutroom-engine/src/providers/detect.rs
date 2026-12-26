@@ -1,10 +1,11 @@
 //! Finding the agent programs and asking Claude Code whether it is signed in.
 //!
-//! As Scarlet's host does (`apps/agent/src/detect.ts` at v0.1.1538): each program is the first copy on `PATH`
-//! (`opencode` also in `~/.opencode/bin`), its version comes from `--version`, and Claude Code's sign-in from
-//! `claude auth status`, which prints JSON and exits 1 when signed out. Its `authMethod` is one of `none`,
-//! `claude.ai`, `oauth_token`, `api_key`, `api_key_helper` or `third_party` (code.claude.com/docs/en/cli-reference,
-//! "claude auth status"). Every run has a deadline and reads a bounded amount of output.
+//! As Scarlet's host does (`apps/agent/src/detect.ts` at v0.1.1666): each program is the first copy on `PATH`
+//! (`opencode` also in `~/.opencode/bin`; Scarlet's host also takes `codex` from the macOS desktop apps that bundle it,
+//! which is not done here), its version comes from `--version`, and Claude Code's sign-in from `claude auth status`, which
+//! prints JSON and exits 1 when signed out. Its `authMethod` is one of `none`, `claude.ai`, `oauth_token`, `api_key`,
+//! `api_key_helper` or `third_party` (code.claude.com/docs/en/cli-reference, "claude auth status"). Every run has a
+//! deadline and reads a bounded amount of output.
 
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};

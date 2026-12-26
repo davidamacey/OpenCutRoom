@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { Timeline } from '@scarlet/timeline';
 import { flushSync } from 'svelte';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mountUi } from '#lib/test/mountUi.js';
 import { toast } from '#lib/stores/toast.svelte.js';
 import { TimelineController } from '#lib/timeline/controller.svelte.js';
@@ -42,6 +42,7 @@ const mocks = vi.hoisted(() => {
       projectId: 'prj_1',
       project: {
         id: 'prj_1',
+        settings: { fps: 30 },
         media: [
           { id: 'med_1', name: 'talk.mp4', kind: 'video', transcriptId: 'trn_1' },
           { id: 'med_2', name: 'other.wav', kind: 'audio' },
@@ -105,8 +106,9 @@ function press(node: HTMLElement, init: MouseEventInit = {}) {
   flushSync();
 }
 
-const cutButton = (target: HTMLElement) =>
-  [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Cut')!;
+const button = (target: HTMLElement, label: string) =>
+  [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === label);
+const cutButton = (target: HTMLElement) => button(target, 'Cut')!;
 
 /** Choose the words from place `from` to place `to` and press Cut. */
 function cutPassage(target: HTMLElement, from: number, to: number) {
@@ -195,6 +197,78 @@ describe('TranscriptPanel cuts and the edit queue', () => {
     } as never);
     cutPassage(target, 1, 2);
     await vi.waitFor(() => expect(toast.error).toHaveBeenCalledWith('The footage changed.'));
+  });
+});
+
+describe('TranscriptPanel restoring cut words', () => {
+  const clipOf = (id: string, timelineIn: number, sourceIn: number, sourceOut: number) => ({
+    ...mocks.session.timeline.tracks[0].clips[0],
+    id,
+    timelineIn,
+    sourceIn,
+    sourceOut,
+  });
+  const { clips } = mocks.session.timeline.tracks[0];
+  const whole = clips.slice();
+
+  // "um" (2 to 2.5 s) is cut out; "later" (20 s) is past the end.
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.session.sourceMediaId = 'med_1';
+    mocks.session.timeline.version = 'ver_1';
+    mocks.engine.proposeChangeSummary.mockImplementation(async () => ({ change: { id: 'chg_1' } }));
+    clips.splice(0, 1, clipOf('clp_1', 0, 0, 1.8), clipOf('clp_2', 1.8, 2.8, 10));
+  });
+  afterEach(() => {
+    clips.splice(0, clips.length, ...whole);
+    mocks.session.sourceMediaId = null;
+  });
+
+  it('offers to restore only where a chosen word is struck through', async () => {
+    const target = await open(4);
+    press(spans(target)[0]);
+    expect(button(target, 'Restore')).toBeUndefined();
+    press(spans(target)[1]);
+    expect(button(target, 'Restore')).toBeDefined();
+    expect(cutButton(target).disabled).toBe(true);
+  });
+
+  it('sends the cut back to the engine as a step on the version shown', async () => {
+    const target = await open(4);
+    press(spans(target)[1]);
+    button(target, 'Restore')!.click();
+    await vi.waitFor(() => expect(sent()).toHaveLength(1));
+    expect(sent()[0]).toMatchObject({
+      fromVersion: 'ver_1',
+      description: 'Restore “um”',
+      ops: [{ op: 'restoreCut', at: 1.8 }],
+      reason: HAND_EDIT,
+    });
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it('saves nothing when an edit before it was refused and the cut is elsewhere', async () => {
+    const target = await open(4);
+    const release = slowSaves('the clip moved');
+    const earlier = timelineNow().commit([{ op: 'rippleDelete', start: 0, end: 1 }], 'Delete');
+    await vi.waitFor(() => expect(sent()).toHaveLength(1));
+    press(spans(target)[1]);
+    button(target, 'Restore')!.click();
+    release();
+    await earlier;
+    await vi.waitFor(() => expect(timelineNow().busy).toBe(false));
+    expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/^Restore “um”: not saved\./));
+    expect(sent()).toHaveLength(1);
+  });
+
+  it('says why words can’t be restored, and sends nothing', async () => {
+    clips.splice(1, 1, { ...clipOf('clp_2', 1.8, 0, 5), mediaId: 'med_2' });
+    const target = await open(4);
+    press(spans(target)[1]);
+    button(target, 'Restore')!.click();
+    flushSync();
+    expect(target.querySelector('[role="alert"]')?.textContent).toContain('source monitor');
+    expect(sent()).toHaveLength(0);
   });
 });
 

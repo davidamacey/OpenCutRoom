@@ -1,6 +1,6 @@
 // An edit that names timeline times means what it did only while the video is laid out as it was when the edit was
 // made: queued behind one the engine then refuses, the same times are another stretch of footage.
-import { clipEnd, type Timeline, type TimelineOp } from '@scarlet/timeline';
+import { clipEnd, type ProposedOp, type Timeline } from '@scarlet/timeline';
 
 /** Far under a frame: what the same edits computed twice may differ by. */
 export const SAME_S = 0.001;
@@ -8,7 +8,7 @@ export const SAME_S = 0.001;
 const TIME_FIELDS = ['timelineIn', 'timelineOut', 'sourceIn', 'sourceOut', 'time'];
 
 /** Whether an op names only clips, tracks and markers. One not listed here, a new one too, is taken to name times. */
-function namesNoTime(op: TimelineOp): boolean {
+function namesNoTime(op: ProposedOp): boolean {
   switch (op.op) {
     case 'removeClip':
     case 'addTrack':
@@ -62,7 +62,7 @@ function sameLayout(a: Timeline, b: Timeline): boolean {
  */
 export function unmoved(
   shown: Timeline | null,
-  ops: readonly TimelineOp[]
+  ops: readonly ProposedOp[]
 ): ((timeline: Timeline) => boolean) | undefined {
   if (!shown || ops.every(namesNoTime)) return undefined;
   return (timeline) => sameLayout(shown, timeline);

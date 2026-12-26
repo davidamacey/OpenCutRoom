@@ -75,7 +75,7 @@
       clipIds: session.selectedClipIds,
     };
     const text = instructionFor(action, values[action.id] ?? {}, context);
-    await act(() => store.send(text, model, place, undefined));
+    await act(() => store.send(text, model, place));
     sending = null;
   }
 

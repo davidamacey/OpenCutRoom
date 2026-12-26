@@ -1,6 +1,6 @@
-Scarlet fixes from lane preview-blur (branch ocr/preview-blur), merged into opencutroom/fixes at 94a588443.
+Scarlet fixes from lane preview-blur, merged into opencutroom/fixes-v0.1.1666 at 330bdb8dc.
 Commits:
-  e74c8f6fe perf(render): draw a preview's blur on its preview copy at the copy's size
+  895efca7f perf(render): draw a preview's blur on its preview copy at the copy's size
 ---
 diff --git a/changelog/2026-12-24-blurred-previews-play-smoothly.md b/changelog/2026-12-24-blurred-previews-play-smoothly.md
 new file mode 100644
@@ -93,7 +93,7 @@ index c21aa96cb..0da267baa 100644
  
  /** flip { horizontal?: boolean, vertical?: boolean } — mirrors horizontally by default when neither axis is named. */
 diff --git a/packages/render/src/engineUpgrade.test.ts b/packages/render/src/engineUpgrade.test.ts
-index cd1b7fbfb..ad45ec8cd 100644
+index c7b1c15fa..c05b7aec5 100644
 --- a/packages/render/src/engineUpgrade.test.ts
 +++ b/packages/render/src/engineUpgrade.test.ts
 @@ -718,7 +718,7 @@ describe("engine upgrade bundle — real FFmpeg pixel and audio verification", (
@@ -120,7 +120,7 @@ index cd1b7fbfb..ad45ec8cd 100644
      expect((await preview([{ type: "saturation", enabled: true, params: { value: 1.2 } }, { type: "compressor", enabled: true, params: {} }], true)).asked).toBe(1);
      expect((await preview([{ type: "blur", enabled: false, params: { sigma: 6 } }], true)).asked).toBe(1);
 diff --git a/packages/render/src/graph.ts b/packages/render/src/graph.ts
-index eaf430ff2..a5d0c4b23 100644
+index 96db23fc2..5722dfdd4 100644
 --- a/packages/render/src/graph.ts
 +++ b/packages/render/src/graph.ts
 @@ -48,7 +48,7 @@ import { seekInput } from "./matroskaSeek.js";
@@ -130,9 +130,9 @@ index eaf430ff2..a5d0c4b23 100644
 -import { audioEffectDelay, effectFilters, effectKind, hasAlphaVaryingEffect, hasSdrGrade, logConversionFilters, onlyColors, playedEffects, staticOnStill } from "./effects.js";
 +import { audioEffectDelay, effectFilters, effectKind, hasAlphaVaryingEffect, hasPixelSizedEffect, hasSdrGrade, logConversionFilters, onlyColors, playedEffects, staticOnStill } from "./effects.js";
  import { convertTransfer, transferTag } from "./hdrConversion.js";
- import { canZscale, toneMapChain, type HdrTransfer, type SdrLook } from "./hdr.js";
+ import { canZscale, stillLookFilters, toneMapChain, type HdrTransfer, type SdrLook } from "./hdr.js";
  import { clipSoundContext, heardFades, isStretchedPart, masterSoundEffects, samplePlacement, sectionMixSpan, sourceSampleOverride, withSoundContext, type SectionClock } from "./masterSound.js";
-@@ -272,6 +272,8 @@ interface MediaPicture {
+@@ -274,6 +274,8 @@ interface MediaPicture {
    source?: { width?: number; height?: number; hasAlpha?: boolean; sar?: number };
    /** Merged clip + track effects. */
    effects: Effect[];
@@ -141,16 +141,16 @@ index eaf430ff2..a5d0c4b23 100644
    /** Exact source window `[start, end]` read for this visible placement. */
    sourceWindow?: SourceWindow;
    /** Precomputed speed-ramp slices when `clip.speedKeyframes` is active. */
-@@ -596,7 +598,7 @@ async function writeFilterGraph(
+@@ -598,7 +600,7 @@ async function writeFilterGraph(
      return Math.max(clip.sourceIn, end - (rate ? 1 / rate : 0));
    };
  
--  const videoForMedia = async (clip: MediaClip, idx: number, p: Placement, { copyOpaque, still, tiles, cudaScale, resizes, unpaired, sharedStart, opening, clock, held, heldStatic, short, filled, trimByEnd, lag = 0, repeats, sourceYuv, colors, toneMap, shrinks, sourceHdr, tf, smooth, source, opaque, effects: clipEffects, sourceWindow, rampSlices }: MediaPicture) => {
-+  const videoForMedia = async (clip: MediaClip, idx: number, p: Placement, { copyOpaque, still, tiles, cudaScale, resizes, unpaired, sharedStart, opening, clock, held, heldStatic, short, filled, trimByEnd, lag = 0, repeats, sourceYuv, colors, toneMap, shrinks, sourceHdr, tf, smooth, source, opaque, effects: clipEffects, pixelScale, sourceWindow, rampSlices }: MediaPicture) => {
+-  const videoForMedia = async (clip: MediaClip, idx: number, p: Placement, { copyOpaque, still, tiles, cudaScale, resizes, unpaired, sharedStart, opening, clock, held, heldStatic, short, filled, trimByEnd, lag = 0, repeats, sourceYuv, colors, toneMap, stillLook, shrinks, sourceHdr, tf, smooth, source, opaque, effects: clipEffects, sourceWindow, rampSlices }: MediaPicture) => {
++  const videoForMedia = async (clip: MediaClip, idx: number, p: Placement, { copyOpaque, still, tiles, cudaScale, resizes, unpaired, sharedStart, opening, clock, held, heldStatic, short, filled, trimByEnd, lag = 0, repeats, sourceYuv, colors, toneMap, stillLook, shrinks, sourceHdr, tf, smooth, source, opaque, effects: clipEffects, pixelScale, sourceWindow, rampSlices }: MediaPicture) => {
      const speed = clip.speed ?? 1;
      const tenBit = !!hdrOutput && !!sourceHdr;
      const freeze = Boolean(clip.freezeFrame) || Boolean(heldStatic);
-@@ -610,7 +612,7 @@ async function writeFilterGraph(
+@@ -612,7 +614,7 @@ async function writeFilterGraph(
      const div = speed !== 1 && !still ? `/${fnum(speed)}` : "";
      const localStart = videoClockStart(clip, p.local0, clipEffects);
      const pictureFilters = effectFilters(clipEffects, "video", {
@@ -159,7 +159,7 @@ index eaf430ff2..a5d0c4b23 100644
        gradeClock: {
          localStart, sourceStart: reversed ? reverseFrameStart(clip, sourceWindow?.end ?? clip.sourceOut) : (sourceWindow?.start ?? clip.sourceIn),
          speed: freeze || still || opts.singleFrame ? 0 : reversed ? -speed : speed, ramp: rampSlices,
-@@ -1123,7 +1125,7 @@ async function writeFilterGraph(
+@@ -1138,7 +1140,7 @@ async function writeFilterGraph(
        // video track needs its actual visible window calculated below instead.
        const first = asset.previewClock?.videoStart ?? (await verifiedProbe(asset))?.videoStart;
        if (first !== 0 || clip.sourceIn < 0) return false;
@@ -168,7 +168,7 @@ index eaf430ff2..a5d0c4b23 100644
        if (needed === undefined) return true;
        const win = mediaSourceWindow(clip, p.local0, p.vis);
        const proxy = await previewCopy(opts.pictureSource, asset, win.start, win.start + win.duration, needed, false);
-@@ -1263,7 +1265,8 @@ async function writeFilterGraph(
+@@ -1278,7 +1280,8 @@ async function writeFilterGraph(
          }
          let proxy: { file: string; start: number } | undefined;
          if (!hdrOutput && opts.pictureSource && !still && !(freeze && opts.singleFrame) && !reversed && !ramped) {
@@ -178,7 +178,7 @@ index eaf430ff2..a5d0c4b23 100644
            // A moving preview may stretch a copy a little; a still is read at the size it's shown.
            if (needed !== undefined) proxy = selected.has(clip) ? selected.get(clip)
              : await previewCopy(opts.pictureSource, asset, pictureSeek, pictureSeek + pictureDuration, needed, !!opts.singleFrame);
-@@ -1272,6 +1275,15 @@ async function writeFilterGraph(
+@@ -1287,6 +1290,15 @@ async function writeFilterGraph(
            // A held picture needs the recording's own time origin, not a partial copy's offset.
            if ((freeze || heldStatic) && proxy && proxy.start !== 0) proxy = undefined;
          }
@@ -194,7 +194,7 @@ index eaf430ff2..a5d0c4b23 100644
          // A file that promises a steady rate can stand still all the same. Its copy tells without opening the original.
          if (moving && steady && promisesRate(file) && !shared) {
            let probe = proxy && await probeMedia(proxy.file, { ffprobePath: opts.ffprobePath, signal: opts.signal }).catch(() => undefined);
-@@ -1474,6 +1486,7 @@ async function writeFilterGraph(
+@@ -1490,6 +1502,7 @@ async function writeFilterGraph(
            // A single frame has no frames to share a mask with. Audio, disabled, and opaque-preserving video effects keep alpha fixed.
            opaque: !opts.singleFrame && asset.hasAlpha === false && !hasAlphaVaryingEffect(pictureEffects, false),
            effects: pictureEffects,
@@ -223,7 +223,7 @@ index ebc719e51..e996e048a 100644
    for (const effects of [on("color"), on("lut"), on("vignette"), on("flip"), on("compressor"), on("blur", false), []]) {
      expect(proxyHeightForClip(clip, asset, 960, 540, effects)).toBe(540);
 diff --git a/packages/render/src/graphTransform.ts b/packages/render/src/graphTransform.ts
-index b095d1e3b..d1af06193 100644
+index 01e710917..ca1f3d7e6 100644
 --- a/packages/render/src/graphTransform.ts
 +++ b/packages/render/src/graphTransform.ts
 @@ -30,7 +30,7 @@ import type {
@@ -232,7 +232,7 @@ index b095d1e3b..d1af06193 100644
  import { repeatCoverageAlpha, roundedCornersFilter } from "./alpha.js";
 -import { hasPixelSizedEffect } from "./effects.js";
 +import { hasPixelSizedEffect, scalesWithPicture } from "./effects.js";
- import { even, ffmpegFilters, fnum } from "./exec.js";
+ import { even, fnum, hasFilter } from "./exec.js";
  import { segments } from "./grade.js";
  import { isMovingAsset, parseRate } from "./probe.js";
 @@ -96,12 +96,14 @@ export function videoClockStart(
@@ -384,10 +384,10 @@ index 000000000..efabad380
 +  });
 +});
 diff --git a/packages/render/src/segmentKey.ts b/packages/render/src/segmentKey.ts
-index 4b6ca92cd..93736e95f 100644
+index afacb9f72..2dd6a9f89 100644
 --- a/packages/render/src/segmentKey.ts
 +++ b/packages/render/src/segmentKey.ts
-@@ -288,7 +288,8 @@ function segmentClip(clip: Clip, range: TimeRange, media: Map<string, MediaAsset
+@@ -302,7 +302,8 @@ function segmentClip(clip: Clip, range: TimeRange, media: Map<string, MediaAsset
    const pictureLead = !previousSound && track.kind === "video" && !track.hidden ? fadeOutLead(rest.videoFadeOut, p.clipDur) : 0;
    const pictureFadeLead = pictureLead ? fnum(pictureLead) : undefined;
    // A track's blur, grain or sharpening was drawn on a preview's small copy of the footage, several times too strong.

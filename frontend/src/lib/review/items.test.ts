@@ -1,5 +1,6 @@
+import type { Task, WorkspaceEditItem } from '@scarlet/shared';
 import { describe, expect, it } from 'vitest';
-import { actionsFor, groupItems, itemKey, outcomeMessage } from './items.js';
+import { actionsFor, groupItems, itemKey, outcomeMessage, requestOf } from './items.js';
 import { item } from './itemFixture.js';
 
 describe('groupItems', () => {
@@ -88,5 +89,17 @@ describe('outcomeMessage', () => {
       'It overlaps a newer edit, so the assistant is redoing it. A newer edit moved it.'
     );
     expect(outcomeMessage('something_new')).toBe('Saved.');
+  });
+});
+
+describe('requestOf', () => {
+  it("quotes the person's message, and nobody for the second pass the engine queued for them", () => {
+    const row = { taskId: 'tsk_1' } as WorkspaceEditItem;
+    const asked = (context: Partial<Task['context']>) => {
+      const task = { id: 'tsk_1', instruction: 'Cut it', createdBy: { type: 'human' }, context };
+      return requestOf(row, { tasks: [task as Task], changes: [] });
+    };
+    expect(asked({})).toBe('Cut it');
+    expect(asked({ finalReview: true, message: 'Final check' })).toBeUndefined();
   });
 });

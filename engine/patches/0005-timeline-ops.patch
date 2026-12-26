@@ -1,10 +1,10 @@
-Scarlet fixes from lane timeline-ops (branch ocr/timeline-ops), merged into opencutroom/fixes at 1d71c86d2.
+Scarlet fixes from lane timeline-ops, merged into opencutroom/fixes-v0.1.1666 at d296b3d72.
 Commits:
-  e45822938 fix(web): count track level, pan and solo in the live master-loudness check (F3)
-  f3b5f9a8d feat(timeline): add opacity keyframes on media and colour clips (F8)
-  c8e2c98f8 feat(timeline): link clips so edits keep a picture and its sound together (F2)
-  bc0543c39 feat(timeline): add track lock, solo, level and pan (F3)
-  8059aab86 feat(timeline): add roll, slip, slide, ripple-trim, insert and overwrite ops (F1)
+  29ccf4369 fix(web): count track level, pan and solo in the live master-loudness check (F3)
+  1f71028f6 feat(timeline): add opacity keyframes on media and colour clips (F8)
+  4f1fc4092 feat(timeline): link clips so edits keep a picture and its sound together (F2)
+  7ee93baa3 feat(timeline): add track lock, solo, level and pan (F3)
+  b21a49eb3 feat(timeline): add roll, slip, slide, ripple-trim, insert and overwrite ops (F1)
 ---
 diff --git a/apps/web/src/lib/liveEditUpdate.test.ts b/apps/web/src/lib/liveEditUpdate.test.ts
 index 9ce0b2f04..e67812f34 100644
@@ -96,19 +96,19 @@ index 000000000..3d3b0f0c0
 +
 +- Scarlet can now roll a cut, slip or slide a clip, ripple-trim a clip's start or end, and insert or overwrite a clip at a point, each as one edit that still merges with other edits made at the same time.
 diff --git a/packages/mcp/src/timeline-validation.ts b/packages/mcp/src/timeline-validation.ts
-index 9db10ac9e..641427057 100644
+index 0fdc17736..a4dec4eda 100644
 --- a/packages/mcp/src/timeline-validation.ts
 +++ b/packages/mcp/src/timeline-validation.ts
-@@ -171,7 +171,7 @@ export function doubledSoundText(d: LouderDoubledSound, next: Timeline): string
+@@ -168,7 +168,7 @@ export function doubledSoundText(d: LouderDoubledSound, next: Timeline): string
  export const OPS_DOC = `Op types (times in seconds; timeline times are positions in the edit, source times positions in the media file):
- - addClip: {"op":"addClip","trackId":"v1","clip":{"id":"clip_x","kind":"media","mediaId":"m1","sourceIn":12.5,"sourceOut":20,"timelineIn":0}} — place a media clip (also kind "caption" {timelineOut,text} or "color" {timelineOut,color}). Clip duration on the timeline = (sourceOut-sourceIn)/speed.
+ - addClip: {"op":"addClip","trackId":"v1","clip":{"id":"clip_x","kind":"media","mediaId":"m1","sourceIn":12.5,"sourceOut":20,"timelineIn":0}} — place a media clip (also kind "caption" {timelineOut,text,style?} on a kind:"caption" track, with style.fontWeight as normal | medium | semibold | bold | black, never a CSS number; or "color" {timelineOut,color} on a video track). Clip duration on the timeline = (sourceOut-sourceIn)/speed.
  - removeClip: {"op":"removeClip","clipId":"clip_x"} — remove a clip, leaving a gap (rippleDelete closes gaps).
 -- updateClip: {"op":"updateClip","clipId":"clip_x","patch":{"audioFadeIn":0.066,"audioFadeOut":0.066}} — patch any clip fields (sourceIn/sourceOut, volume, speed, opacity, transform, mask, keyframes, label, enabled, effects, text/style; null clears transitionIn/splitEdit/mask/keyframes).
 +- updateClip: {"op":"updateClip","clipId":"clip_x","patch":{"audioFadeIn":0.066,"audioFadeOut":0.066}} — patch any clip fields (sourceIn/sourceOut, volume, speed, opacity, transform, mask, keyframes, label, enabled, effects, text/style; null clears transitionIn/splitEdit/mask/keyframes/opacityKeyframes).
  - moveClip: {"op":"moveClip","clipId":"clip_x","timelineIn":42.0,"trackId":"v2"} — move to a timeline position (and optionally another track).
  - atWord is a field of addClip and moveClip, not an op: {"op":"addClip","trackId":"v2","clip":{…},"atWord":{"mediaId":"m1","word":412,"offset":0}} — start the clip when that word of the recording that says it (#index in timeline_transcript) is heard, on the edit the ops before it leave, offset seconds later or, negative, earlier (0 if omitted; your skill says which). Still give timelineIn, where you expect it: a word heard more than once is taken nearest there. atWords returns each clip's time once saved. Only the clip moves: name it in timelineEdits with clipIds, and time any framing from atWords.
  - splitClip: {"op":"splitClip","clipId":"clip_x","at":30.0,"newClipId":"clip_y"} — split at a timeline time into two clips.
-@@ -179,10 +179,16 @@ export const OPS_DOC = `Op types (times in seconds; timeline times are positions
+@@ -176,10 +176,16 @@ export const OPS_DOC = `Op types (times in seconds; timeline times are positions
  - restoreCut: {"op":"restoreCut","at":30.0} — restore the cut at \`at\` (fromVersion) across synced tracks.
  - adjustCut: {"op":"adjustCut","at":30.0,"deltaStart":0.15,"deltaEnd":-0.1} — move cut edges at \`at\` (or sourceOut/sourceIn); +deltaStart/-deltaEnd restores.
  - rippleInsertGap: {"op":"rippleInsertGap","at":30.0,"duration":2.0} — push everything after \`at\` later.
@@ -118,7 +118,7 @@ index 9db10ac9e..641427057 100644
 +- rippleTrim: {"op":"rippleTrim","clipId":"clip_x","edge":"tail","delta":-1.5} — move a clip's "head" or "tail" delta seconds (+ later) and close up or open up everything after it on every track (or "trackIds", which must hold the clip). A head trim keeps the clip's start.
 +- insertClip: {"op":"insertClip","trackId":"v1","clip":{…}} — open a gap the clip's length at its timelineIn on every track (or "trackIds") and lay it there.
 +- overwriteClip: {"op":"overwriteClip","trackId":"v2","clip":{…}} — lay a clip over what plays on its track there, trimming or splitting it; nothing moves.
- - splitJoin: {"op":"splitJoin","leftClipId":"clip_a","rightClipId":"clip_b","leads":0.25} — J cut (sound leads picture; "trails": L cut; 0: straight). Picture and runtime stay; sound moves to the dialogue track. \`Split joins\` returns voiceIn/voiceOut and words gained/lost.
+ - splitJoin: {"op":"splitJoin","leftClipId":"clip_a","rightClipId":"clip_b","leads":0.25} — J cut (sound leads picture; "trails": L cut; 0: straight). Picture and runtime stay; sound moves to the dialogue track. With \`includeEvidence\`, \`Split joins\` returns voiceIn/voiceOut and words gained/lost.
  - addTrack: {"op":"addTrack","track":{"id":"v2","kind":"video","name":"B-roll","clips":[]}} — kinds: video | audio | caption.
  - removeTrack: {"op":"removeTrack","trackId":"v2"}
 -- updateTrack: {"op":"updateTrack","trackId":"a1","patch":{"muted":true,"effects":[...]}} — mute, hide, rename, or track effects.
@@ -126,19 +126,19 @@ index 9db10ac9e..641427057 100644
  - addMarker: {"op":"addMarker","marker":{"id":"mk1","time":12.0,"end":24.0,"kind":"todo","text":"Show the agent running a task."}} — timeline note (omit "end" for a point). Each "todo" waits on the editor: name it in \`timelineEdits\` over its span with a short title. Keep \`text\` one plain sentence (no timestamps, durations, tags, arrows or scripts).
  - removeMarker: {"op":"removeMarker","markerId":"mk1"}
  - updateMarker: {"op":"updateMarker","markerId":"mk1","patch":{"resolved":true}}
-@@ -191,8 +197,10 @@ export const OPS_DOC = `Op types (times in seconds; timeline times are positions
+@@ -188,8 +194,10 @@ export const OPS_DOC = `Op types (times in seconds; timeline times are positions
  
  Clip fields:
- - volume is linear gain (1 = unchanged, 0 = mute). Fades (audioFadeIn/Out, videoFadeIn/Out) are seconds. volumeKeyframes: [{time, db, ease}] move a media clip's level over time, db on top of volume, with time in seconds from the clip's start and ease as for keyframes; the level holds the first key's db before it and the last's after it.
+ - volume is linear gain (1 = unchanged, 0 = mute; clips have no muted field). Fades (audioFadeIn/Out, videoFadeIn/Out) are seconds. volumeKeyframes: [{time, db, ease}] move a media clip's level over time, db on top of volume, with time in seconds from the clip's start and ease as for keyframes; the level holds the first key's db before it and the last's after it.
 +- opacityKeyframes: [{time, opacity, ease}] move a media or colour clip's opacity over time (0–1, times its opacity), with time in seconds from the clip's start and ease as for keyframes; it holds the first key's before it and the last's after it. null clears them.
- - speed plays a video or audio clip faster/slower at pitch (keeps sourceIn/Out, clips after don't move); rendered motion graphics must stay at speed 1 (re-render with graphic_render at the target duration instead). speedKeyframes: [{time, speed (0.1–32), ease}] ramp smoothly; reverse: true plays backward; freezeFrame: true holds sourceIn silently. To speed up a stretch in sync: splitClip each track at both ends, set speed/speedKeyframes on the middle, then rippleDelete from start + new length to old end.
+ - speed plays a video or audio clip faster/slower at pitch (keeps sourceIn/Out, clips after don't move); a speed change on a rendered graphic can skip or repeat frames. speedKeyframes: [{time, speed (0.1–32), ease}] ramp smoothly; reverse: true plays backward; freezeFrame: true holds sourceIn silently. To speed up a stretch in sync: splitClip each track at both ends, set speed/speedKeyframes on the middle, then rippleDelete from start + new length to old end.
  - blendMode (media/color): normal | screen | multiply | overlay | add.
 +- link: an id shared by clips that are one shot on several tracks (a picture and its detached sound). moveClip, removeClip, splitClip, slipClip, slideClip, rollEdit and rippleTrim do the same to its linked clips, and a ripple naming trackIds takes their tracks along; updateClip changes one clip only, and link:null unlinks it.
  - transform: replaces whole transform. x/y canvas fractions from center, scale 1 fits cropped source, rotation deg CW, cropLeft/Right/Top/Bottom source fractions, cornerRadius 0–0.5, flipX/flipY mirror, borderWidth (0–40) + borderColor, shadow (true or {blur, offsetX, offsetY, opacity, color}). keyframes: [{time, transform?, mask?, ease}] animate x/y/scale/rotation/crops & mask (ease: linear | easeIn/Out/InOut | hold | cubicIn/Out/InOut | expoIn/Out/InOut | [x1,y1,x2,y2]). Animated crop trims edges in place; for full-frame zooms/pans use timeline_framing.
- - mask: alpha mask across stacked video tracks (mask:null removes). Shapes: linear {progress 0..1, angle deg}, circle {centerX, centerY, radius 0..2}, rect {x, y, width, height, cornerRadius 0..0.5}; plus feather 0..0.5, invert bool.
+ - mask: alpha mask across stacked video tracks (mask:null removes), keyed by \`shape\` (not \`type\`): {"shape":"linear", progress 0..1, angle deg}, {"shape":"circle", centerX, centerY, radius 0..2}, {"shape":"rect", x, y, width, height, cornerRadius 0..0.5}; plus feather 0..0.5, invert bool.
  - effects: [{type, params, enabled}] (replaces array). Video: spotBlur {left, top, right, bottom (0–1, or x/y/width/height), sigma, mode?, blockSize?, cornerRadius?}, pixelate {blockSize, box?, cornerRadius?}, flip {horizontal?, vertical?}, vignette {amount}, grain {amount}, videoDenoise {amount}, stabilize {radius 16, 32, 48 or 64 source pixels (default 16)} (steadies a shaky take), color {exposure (-3..3), brightness (-1..1), contrast/saturation (0..3), gamma (0.1..10), warmth/tint/shadows/highlights/blacks/whites (-1..1), kelvin (1000..40000)}, whiteBalance {warmth, tint, kelvin}, shadowsHighlights {shadows, highlights, blacks, whites}, exposure {exposure, black}, colorBalance {rs/gs/bs/rm/gm/bm/rh/gh/bh or shadows/midtones/highlights [r,g,b], preserveLightness}, grade {see color_analyze}, lut {file (.cube/.3dl), interp, look:true for creative LUTs after Log conversion; see lut_create}, fromLog {curve (S-Log3, S-Log2, S-Log, Apple Log, V-Log, C-Log3, C-Log2, C-Log, N-Log, F-Log2, F-Log, LogC, LogC4, D-Log), gamut (S-Gamut3.Cine, S-Gamut3, V-Gamut, Cinema Gamut, Rec.2020, Rec.709, ARRI Wide Gamut 3/4, D-Gamut; default the curve's usual one)} (converts Log before other effects, automatic for named curves; add for untagged Log, or {enabled:false} to keep flat), blur {sigma}, sharpen {amount}, chromaKey {color (#RRGGBB of the screen, default #00B140), similarity (0.01–1, default 0.12), blend (edge softness 0–1, default 0.06), spill (0–1, default 1)} (makes a green or blue screen see-through, so put the background on an earlier video track). Audio: denoise {amount dB (default 12), noiseFloor dBFS (~6–10 dB above roomToneDbfs)}, deesser {intensity, max, frequency: each 0–1, never Hz}, declick {window, overlap, threshold}, pan {value -1..1}, reverb {mix, decay, delay ms}, expander {thresholdDb, rangeDb (default -12), ratio, attack ms, release ms}, eq {highpass, lowpass, bands [{frequency, gain, width}]}, compressor {thresholdDb, ratio, attack ms (default 20), release ms (default 250), makeupDb}, limiter {limitDb, attack ms, release ms}, loudnorm {i LUFS (default -14), tp dBTP (default -1), lra}, voiceCleanup {mix 0–1 (default 0.67)} (speech-model noise/room separation; put voiceCleanup on only when the editor asked for it, in their words or in a skill of theirs; never on your own initiative). Left out, a value takes its default; your skill says which.
 diff --git a/packages/render/src/graph.ts b/packages/render/src/graph.ts
-index a65a7d345..23059fe6a 100644
+index 23c2ba602..ab052336c 100644
 --- a/packages/render/src/graph.ts
 +++ b/packages/render/src/graph.ts
 @@ -19,6 +19,7 @@ import fs from "node:fs/promises";
@@ -157,7 +157,7 @@ index a65a7d345..23059fe6a 100644
    ffColor,
    fillsFrames,
    holdsFrame,
-@@ -311,6 +313,8 @@ async function writeFilterGraph(
+@@ -313,6 +315,8 @@ async function writeFilterGraph(
    project: Project, timeline: Timeline, range: TimeRange, opts: GraphOptions,
    tmp: string, cleanup: () => Promise<void>,
  ): Promise<FilterGraph> {
@@ -166,7 +166,7 @@ index a65a7d345..23059fe6a 100644
    const settings = project.settings;
    const hdrOutput = opts.outputHdr;
    const overlayFormat = hdrOutput ? ":format=yuv420p10" : "";
-@@ -789,9 +793,7 @@ async function writeFilterGraph(
+@@ -791,9 +795,7 @@ async function writeFilterGraph(
        if (lead) chain.push(`setpts=PTS+round(${fnum(lead)}/TB)`, fade, `setpts=PTS-round(${fnum(lead)}/TB)`);
        else chain.push(fade);
      }
@@ -177,7 +177,7 @@ index a65a7d345..23059fe6a 100644
      if (hdrOutput) chain.push(...convertTransfer(sourceHdr ?? "sdr", hdrOutput, true));
      // Overlay shows a layer's last picture for one project frame, however long its source showed it, and of two
      // pictures that land on one frame it shows the first. Filled, the layer has one picture on every frame: each
-@@ -894,7 +896,9 @@ async function writeFilterGraph(
+@@ -896,7 +898,9 @@ async function writeFilterGraph(
      // A colour clip has no keyframes. Fit and mask it once, leaving any motion at its join
      // on the output clock. Shadows and time-varying track effects still need every frame.
      const effects = trackEffects?.length ? effectFilters(trackEffects, "video", effectCtx) : [];
@@ -188,7 +188,7 @@ index a65a7d345..23059fe6a 100644
      const once = !opts.singleFrame && p.vis * fps > 1 && (!identity || tf.mask || effects.length || convert) &&
        !tf.base.shadow && staticOnStill(trackEffects ?? []);
      // The overlay's window takes off what the extra frame is past the cut.
-@@ -909,6 +913,7 @@ async function writeFilterGraph(
+@@ -911,6 +915,7 @@ async function writeFilterGraph(
        ...(hdrOutput ? convertTransfer("sdr", hdrOutput, true) : []),
      ];
      if (once) chain.push(...repeatColor(length));
@@ -228,7 +228,7 @@ index 42193d8ce..6370ee85e 100644
      !clip.keyframes?.length && !clip.videoFadeIn && !clip.videoFadeOut && !clip.mask &&
      !clip.effects.some(e => e.enabled !== false && effectKind(e.type) !== "audio") &&
 diff --git a/packages/render/src/graphTransform.ts b/packages/render/src/graphTransform.ts
-index 49650f921..b095d1e3b 100644
+index 5e0bebc58..01e710917 100644
 --- a/packages/render/src/graphTransform.ts
 +++ b/packages/render/src/graphTransform.ts
 @@ -15,6 +15,7 @@ import {
@@ -412,7 +412,7 @@ index 456afaca4..d071e8512 100644
      .map(track => ({ ...track, clips: track.clips.filter(clip => isAudibleClip(clip, media)) })) };
  }
 diff --git a/packages/render/src/nativePlan.ts b/packages/render/src/nativePlan.ts
-index bc15968ee..07a9c07a3 100644
+index c73e6ac4a..1b91c0424 100644
 --- a/packages/render/src/nativePlan.ts
 +++ b/packages/render/src/nativePlan.ts
 @@ -1,5 +1,5 @@
@@ -422,7 +422,7 @@ index bc15968ee..07a9c07a3 100644
    type TimeRange, type Timeline, type TransformKeyframe, type TransitionMotion } from "@scarlet/timeline";
  import { resolveMediaFileAsync } from "./assetPath.js";
  import { hasVisibleCaptions } from "./captionCues.js";
-@@ -403,7 +403,7 @@ export function gradedCameraCut(project: Project, timeline: Timeline, range: { s
+@@ -404,7 +404,7 @@ export function gradedCameraCut(project: Project, timeline: Timeline, range: { s
      for (const clip of track.clips) {
        if (clip.enabled === false || !clipPlacement(clip, range, .5 / project.settings.sampleRate)) continue;
        if (clip.kind !== "media" || plan.motions.get(clip.id)?.length || clip.transform || clip.keyframes?.length ||
@@ -431,7 +431,7 @@ index bc15968ee..07a9c07a3 100644
            (clip.blendMode && clip.blendMode !== "normal")) return false;
        const asset = assets.get(clip.mediaId);
        const effects = [...clip.effects, ...track.effects ?? []].filter(changesPicture);
-@@ -487,6 +487,7 @@ export async function nativePlan(project: Project, timeline: Timeline, opts: Nat
+@@ -488,6 +488,7 @@ export async function nativePlan(project: Project, timeline: Timeline, opts: Nat
      const { r, g, b, alpha } = colorToRgba(clip.color, [-1, -1, -1]), opacity = alpha * clip.opacity;
      const tf = resolveTransform({ id: clip.id, transform: clip.transform, mask: clip.mask });
      if (opts.outputHdr || r < 0 || trackEffects?.some(changesPicture)) return "generated layer";
@@ -439,7 +439,7 @@ index bc15968ee..07a9c07a3 100644
      if (clip.blendMode && clip.blendMode !== "normal" && !nativeBlend(clip)) return "blend mode";
      // Its own transparency is there before the border and the shadow are drawn, not after.
      if (opacity < 1 && (tf.base.borderWidth || tf.base.shadow)) return "alpha styling";
-@@ -659,7 +660,7 @@ export async function nativePlan(project: Project, timeline: Timeline, opts: Nat
+@@ -663,7 +664,7 @@ export async function nativePlan(project: Project, timeline: Timeline, opts: Nat
          if (covered[i] || (shown && !given)) continue;
          const elapsed = given ? given.n / fps : Math.max(0, i - shift) / fps;
          const local = looped ? Math.max(0, start + i / fps - clip.timelineIn) : p.local0 + elapsed;
@@ -449,7 +449,7 @@ index bc15968ee..07a9c07a3 100644
          else {
            if (clip.videoFadeIn) opacity *= clamp(local / clip.videoFadeIn);
 diff --git a/packages/render/src/segmentKey.ts b/packages/render/src/segmentKey.ts
-index ba5899f65..4b6ca92cd 100644
+index 485b12344..afacb9f72 100644
 --- a/packages/render/src/segmentKey.ts
 +++ b/packages/render/src/segmentKey.ts
 @@ -4,7 +4,7 @@
@@ -461,7 +461,7 @@ index ba5899f65..4b6ca92cd 100644
  import type { Clip, MediaAsset, MediaClip, Project, Timeline, TimeRange, Track, TransitionPlan } from "@scarlet/timeline";
  import { audioEffectDelay, effectKind, hasColorBalance, hasPixelSizedEffect, hasRevisedRegion, hasRevisedSound, lutName } from "./effects.js";
  import { captionCues } from "./captionCues.js";
-@@ -232,7 +232,7 @@ function segmentClip(clip: Clip, range: TimeRange, media: Map<string, MediaAsset
+@@ -246,7 +246,7 @@ function segmentClip(clip: Clip, range: TimeRange, media: Map<string, MediaAsset
    const atCut = standing && endsAtCut(clip, tracks, settings.fps);
    const short = standing && (placements.some(at => stopsShort(at, settings.fps, atCut, clip.kind === "color")) || (format.assembled && atCut && offGrid((p.pos + p.vis) * settings.fps)));
    if (track.kind !== "audio" && !holdsFrame(p, settings.fps, (still || freeze) && !atCut) && !heard) return undefined;
@@ -470,7 +470,7 @@ index ba5899f65..4b6ca92cd 100644
    // The colour of a border or a shadow filled the picture around a full-size clip that got smaller. Only the sections with
    // such a clip are set apart from the ones cached then.
    const size = outputSize(settings, format.quality, format.height, format.height);
-@@ -401,6 +401,8 @@ export function segmentKey(
+@@ -415,6 +415,8 @@ export function segmentKey(
    media = new Map(project.media.map(asset => [asset.id, asset])),
    legacyTransitions = false,
  ): string {
@@ -911,7 +911,7 @@ index 000000000..81b39f23c
 +  });
 +});
 diff --git a/packages/timeline/src/ops.ts b/packages/timeline/src/ops.ts
-index 87a5fe6c4..cc3f8f5e9 100644
+index 70c3e407d..103a00e3a 100644
 --- a/packages/timeline/src/ops.ts
 +++ b/packages/timeline/src/ops.ts
 @@ -5,16 +5,19 @@
@@ -1104,7 +1104,7 @@ index 87a5fe6c4..cc3f8f5e9 100644
    }
  }
  
-@@ -581,7 +670,7 @@ export function straightenCrossfades(track: Track, start: number, end: number, r
+@@ -581,7 +670,7 @@ export function straightenCrossfades(track: Pick<Track, "clips">, start: number,
    }
  }
  
@@ -1257,7 +1257,7 @@ index a9b81dd18..75fdb77ef 100644
          // While every edit so far went in, the replay on `base` is the original sequence, and follows it below.
          if (selectedOnBase && selectedOnBase !== orig) selectedOnBase = replay(selectedOnBase, op, i)[0];
 diff --git a/packages/timeline/src/shots.ts b/packages/timeline/src/shots.ts
-index d0fb0a3c8..43afcbd03 100644
+index 4ec9cc8b5..1bfb001a6 100644
 --- a/packages/timeline/src/shots.ts
 +++ b/packages/timeline/src/shots.ts
 @@ -9,6 +9,7 @@
@@ -1266,7 +1266,7 @@ index d0fb0a3c8..43afcbd03 100644
  import { eased } from "./easing.js";
 +import { seeThrough } from "./keyedValues.js";
  import { newId } from "./ids.js";
- import { makeMediaClip, makeTrack } from "./builders.js";
+ import { ASPECT_PRESETS, makeMediaClip, makeTrack } from "./builders.js";
  import { applyOps, type TimelineOp } from "./ops.js";
 @@ -348,7 +349,7 @@ export function readShot(timeline: Timeline, media: readonly MediaAsset[], opts:
    };

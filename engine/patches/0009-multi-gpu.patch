@@ -1,6 +1,6 @@
-Scarlet fixes from lane multi-gpu (branch ocr/multi-gpu), merged into opencutroom/fixes at a81254ce2.
+Scarlet fixes from lane multi-gpu, merged into opencutroom/fixes-v0.1.1666 at 6adb545f8.
 Commits:
-  6189657b4 feat(render): spread NVIDIA decodes and encodes across every GPU
+  22a6d7b7b feat(render): spread NVIDIA decodes and encodes across every GPU
 ---
 diff --git a/changelog/2026-12-23-previews-on-every-nvidia-gpu.md b/changelog/2026-12-23-previews-on-every-nvidia-gpu.md
 new file mode 100644
@@ -12,7 +12,7 @@ index 000000000..1f46e9383
 +
 +- On a computer with more than one NVIDIA graphics card, previews, proxies and exports now share the work across all of them instead of waiting on the first.
 diff --git a/packages/render/src/chipWatch.test.ts b/packages/render/src/chipWatch.test.ts
-index f709a57b2..994421b81 100644
+index 6406c33b9..ec5fee9d2 100644
 --- a/packages/render/src/chipWatch.test.ts
 +++ b/packages/render/src/chipWatch.test.ts
 @@ -4,6 +4,7 @@ import { join } from "node:path";
@@ -30,7 +30,7 @@ index f709a57b2..994421b81 100644
 +const countCards = cudaDeviceCount.read;
  beforeAll(async () => {
    dir = await mkdtemp(join(tmpdir(), "scarlet-chip-"));
-   chipWatch.everyMs = 150;
+   chipWatch.everyMs = 300;
 +  // One card, as on most computers, whichever this one has; a test with more says so.
 +  forgetCudaDevices();
 +  cudaDeviceCount.read = async () => 1;
@@ -378,7 +378,7 @@ index 000000000..ff50d4464
 +  pool = undefined;
 +}
 diff --git a/packages/render/src/exec.ts b/packages/render/src/exec.ts
-index 7115915b0..79bfe75d1 100644
+index 9c40cc45a..8eb4894fe 100644
 --- a/packages/render/src/exec.ts
 +++ b/packages/render/src/exec.ts
 @@ -11,6 +11,7 @@ import { basename, delimiter, dirname, isAbsolute, join } from "node:path";
@@ -389,7 +389,7 @@ index 7115915b0..79bfe75d1 100644
  
  /** Quiet banner/stdin/error flags shared across ffmpeg invocations. */
  export const FFMPEG_BASE_ARGS = ["-hide_banner", "-nostdin", "-loglevel", "error"] as const;
-@@ -412,13 +413,28 @@ interface ManagedHooks<T> {
+@@ -433,13 +434,28 @@ interface ManagedHooks<T> {
    written?: () => unknown;
  }
  

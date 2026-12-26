@@ -5,8 +5,21 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Double-check** in the chat: switch it on before you send, and once the edit is saved the assistant goes over it
+  again, fixes clear mistakes and flags what needs your decision. It is off for each new request, as it takes more time
+  and tokens.
+- **Restore** in the transcript: choose words the video leaves out (struck through) and they return where they were cut,
+  in sync on every track, a whole cut or only some of its words.
+
 ### Changed
 
+- The editing engine is Scarlet v0.1.1666 (was v0.1.1538), with OpenCutRoom's 13 patches moved onto it. Among its own
+  fixes: the engine no longer freezes or closes itself on recordings of about two hours and up while it places a
+  transcript's last words, keeping or rejecting a change on a long video no longer stalls, and stills of iPhone HDR
+  footage match playback. The engine updates its library on the first start: make a backup before you update.
+- The engine no longer runs a final check of its own after a first cut or a large edit.
 - The texts for a new sound, a take and a filled gap say that it waits in **Review** instead of that it is in the cut.
   They open the Review tab, and a take that waits says so in place of **Use**. The assistant is told the same.
 - Setup refuses a password shorter than 12 characters, which the server would refuse.

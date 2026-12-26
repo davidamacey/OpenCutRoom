@@ -12,8 +12,9 @@ are recorded in [`00_plan.md`](00_plan.md) §10.
   - Docs at <https://davidamacey.github.io/OpenCutRoom/>.
 - **Checks:** every release-round tier passed on the 0.1.1 commits, and a fresh install from the published release
   passed. CI, the image workflow and the docs workflow are green on `main`.
-- **Engine:** Scarlet v0.1.1538 plus 13 patches (`engine/patches/0001`–`0013`), exported from the Scarlet branch
-  `opencutroom/fixes`. Each fix also keeps its own `ocr/<lane>` branch for a possible upstream pull request.
+- **Engine:** Scarlet v0.1.1666 plus 13 patches (`engine/patches/0001`–`0013`), exported from the Scarlet branch
+  `opencutroom/fixes-v0.1.1666`. Moved from v0.1.1538 on 2026-12-26; 0.1.1 shipped the old tag. The `ocr/<lane>` branches
+  stay on the old tag.
 - **Owner decisions:** all of release plan D1–D14 are settled, except D7 and D8 (below). Code signing waits (D9,
   D10).
 
@@ -88,15 +89,14 @@ once while effects render.
   one read.
 - **Native renderer:** `packages/render/src/nativePlan.ts` (macOS) does not yet draw blurs at preview size, as patch
   0013 does for FFmpeg previews.
-- **Flaky tests:** two Scarlet render tests fail only when the machine is busy, and pass alone.
-  - `chipWatch.test.ts`: "can be asked how much of a processor it had".
-  - `nativeFrames.test.ts`: "keeps the editor's last process for three minutes".
-  - Leave them, or ask the owner whether to propose a looser bound upstream.
+- **Scarlet's own tests:** v0.1.1666 loosened the timing of the two render tests that failed on a busy machine
+  (`chipWatch`, `nativeFrames`). With FFmpeg 9.1, `renders.test.ts` "serves concurrent seeks from one remux" fails by one
+  microsecond, on the plain tag too.
 
 ### 8. Upstream pull requests to Scarlet (owner's OK for each)
 
-The `ocr/<lane>` branches in the Scarlet checkout hold one fix each, in Scarlet's style with tests. **Nothing goes
-upstream without the owner's OK.** Ask first, one pull request at a time; `ocr/preview-blur` is the newest.
+The newest fixes branch in the Scarlet checkout holds one lane merge per fix, in Scarlet's style with tests. **Nothing
+goes upstream without the owner's OK.** Ask first, one pull request at a time.
 
 ### 9. Still open with the owner
 
@@ -111,9 +111,10 @@ upstream without the owner's OK.** Ask first, one pull request at a time; `ocr/p
 - Read the root `CLAUDE.md`, then this file.
 - Engine source: `engine/prepare.sh` once.
 - Engine fixes:
-  1. Work in a worktree of the Scarlet checkout on a new `ocr/<lane>` branch from `opencutroom/fixes`.
-  2. Merge it into `opencutroom/fixes` with the message `Merge ocr/<lane> into opencutroom/fixes`.
+  1. Work in a worktree of the Scarlet checkout on a new `ocr/<lane>` branch from `opencutroom/fixes-<tag>`.
+  2. Merge it into that branch with the message `Merge ocr/<lane> into opencutroom/fixes`.
   3. Run `engine/export_patches.sh` and commit the new patch.
+  - Moving the pin: `engine/scarlet_pin.md`, "Update".
 - Several coding agents: the `lane-waves` skill, with worktrees under `.claude/worktrees/`.
 - A release:
   1. `scripts/release/bump_version.sh X.Y.Z`, then commit.

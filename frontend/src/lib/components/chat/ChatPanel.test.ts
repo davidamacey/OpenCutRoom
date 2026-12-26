@@ -188,6 +188,41 @@ describe('ChatPanel', () => {
     expect(mocks.engine.createTask.mock.calls[0]).toMatchObject(['prj_1', { model: 'haiku' }]);
   });
 
+  it('sends one request with Double-check, then turns it off again', async () => {
+    const target = await open();
+    const toggle = () => target.querySelector<HTMLButtonElement>('[role="switch"]');
+    // The thread shown waits for an answer, which is not an edit of its own.
+    expect(toggle()).toBeNull();
+    button(target, 'New').click();
+    flushSync();
+    expect(toggle()!.getAttribute('aria-checked')).toBe('false');
+    toggle()!.click();
+    flushSync();
+    expect(toggle()!.getAttribute('aria-checked')).toBe('true');
+    const box = type(target, 'tighten it');
+    box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await vi.waitFor(() => expect(mocks.engine.createTask).toHaveBeenCalled());
+    expect(mocks.engine.createTask.mock.calls[0]).toMatchObject([
+      'prj_1',
+      { context: { doubleCheck: true } },
+    ]);
+    await vi.waitFor(() => expect(box.value).toBe(''));
+    expect(toggle()!.getAttribute('aria-checked')).toBe('false');
+  });
+
+  it('keeps Double-check on when the request could not be sent', async () => {
+    mocks.engine.createTask.mockRejectedValueOnce(new Error('offline'));
+    const target = await open();
+    button(target, 'New').click();
+    flushSync();
+    const toggle = target.querySelector<HTMLButtonElement>('[role="switch"]')!;
+    toggle.click();
+    const box = type(target, 'tighten it');
+    box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await vi.waitFor(() => expect(target.textContent).toContain('offline'));
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
+  });
+
   it('chooses no model itself when the default cannot be read', async () => {
     vi.stubGlobal(
       'fetch',
