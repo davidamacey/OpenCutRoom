@@ -41,7 +41,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::time::Duration;
 
-use tokio::sync::{Semaphore, watch};
+use tokio::sync::{Semaphore, oneshot, watch};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 use uuid::Uuid;
@@ -169,6 +169,22 @@ struct Inner {
     max_pending: usize,
 }
 
+/// One of the `max_pending` places, given back when dropped.
+struct Place(Arc<Inner>);
+
+impl Place {
+    fn take(inner: &Arc<Inner>) -> Option<Self> {
+        let place = Self(Arc::clone(inner));
+        (inner.pending.fetch_add(1, Ordering::AcqRel) < inner.max_pending).then_some(place)
+    }
+}
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        self.0.pending.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
 /// The job runner. Cheap to clone.
 #[derive(Clone)]
 pub struct Jobs {
@@ -239,32 +255,34 @@ impl Jobs {
         if self.inner.shutdown.is_cancelled() {
             return Err(Error::Busy("cutroom is stopping"));
         }
-        let taken = self.inner.pending.fetch_add(1, Ordering::AcqRel);
-        if taken >= self.inner.max_pending {
-            self.inner.pending.fetch_sub(1, Ordering::AcqRel);
-            return Err(Error::Busy("too many jobs are waiting"));
-        }
-        let (key, job) = match self.inner.store.insert_job(kind.to_owned(), project.clone(), input.clone()).await {
-            Ok(inserted) => inserted,
-            Err(e) => {
-                self.inner.pending.fetch_sub(1, Ordering::AcqRel);
-                return Err(e);
-            }
-        };
-        let job_token = self.inner.shutdown.child_token();
-        self.inner.running.lock().unwrap_or_else(PoisonError::into_inner).insert(job.id, job_token.clone());
-        let inner = Arc::clone(&self.inner);
-        let id = job.id;
+        let place = Place::take(&self.inner).ok_or(Error::Busy("too many jobs are waiting"))?;
+        let kind = kind.to_owned();
+        let (stored, answer) = oneshot::channel();
+        // The row and the run are one task: the caller may be dropped at its await (a client that disconnects), which
+        // must not leave a queued row that nothing runs.
         self.inner.tracker.spawn(async move {
+            let inner = Arc::clone(&place.0);
+            let (key, job) = match inner.store.insert_job(kind, project.clone(), input.clone()).await {
+                Ok(inserted) => inserted,
+                Err(e) => {
+                    drop(place);
+                    stored.send(Err(e)).ok();
+                    return;
+                }
+            };
+            let id = job.id;
+            let job_token = inner.shutdown.child_token();
+            inner.running.lock().unwrap_or_else(PoisonError::into_inner).insert(id, job_token.clone());
+            stored.send(Ok(job)).ok();
             let ctx_parts = (id, project, input);
             let outcome = execute(&inner, key, &lane, job_token, ctx_parts, body).await;
             if let Err(e) = inner.store.finish_job(key, outcome).await {
                 tracing::error!(error = %e, job = %id, "could not record how a job ended");
             }
             inner.running.lock().unwrap_or_else(PoisonError::into_inner).remove(&id);
-            inner.pending.fetch_sub(1, Ordering::AcqRel);
         });
-        Ok(job)
+        // The sender goes unused only when the runtime ends under the task.
+        answer.await.unwrap_or(Err(Error::Busy("cutroom is stopping")))
     }
 
     /// A job by public id.
@@ -518,6 +536,34 @@ mod tests {
         let held = jobs.get(held.id).await.unwrap();
         assert_eq!(held.state, JobState::Failed);
         assert_eq!(held.error.as_deref(), Some(STOPPED));
+    }
+
+    /// A client that disconnects during the submit makes axum drop the handler, and this future with it.
+    #[tokio::test]
+    async fn a_submit_dropped_part_way_still_runs_its_job_and_frees_its_place() {
+        let (jobs, _dir) = jobs(1).await;
+        let mut submit =
+            Box::pin(jobs.submit("k", None, serde_json::Value::Null, |_| async { Ok(serde_json::json!("ran")) }));
+        tokio::select! {
+            biased;
+            _ = &mut submit => panic!("the submit ended at its first poll"),
+            () = std::future::ready(()) => {}
+        }
+        drop(submit);
+        let next = tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                match jobs.submit("k", None, serde_json::Value::Null, |_| async { Ok(1.into()) }).await {
+                    Err(Error::Busy(_)) => tokio::time::sleep(Duration::from_millis(10)).await,
+                    other => break other.unwrap(),
+                }
+            }
+        })
+        .await
+        .expect("the dropped submit kept its place in the queue");
+        wait_finished(&jobs, next.id).await;
+        let rows = jobs.list(JobFilter::default(), PageRequest::first()).await.unwrap().items;
+        assert_eq!(rows.len(), 2);
+        assert!(rows.iter().all(|job| job.state == JobState::Succeeded), "{rows:?}");
     }
 
     #[tokio::test]
