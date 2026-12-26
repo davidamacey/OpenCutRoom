@@ -11,7 +11,7 @@
 
 ## Desktop app
 
-Linux x86_64, Windows x64 or macOS 13.5 or later. See [desktop](desktop.md).
+Linux x86_64, Windows x64 or macOS 13.5 or later. The Linux packages need glibc 2.39 or newer: Ubuntu 24.04, Debian 13 or later. They do not start on Ubuntu 22.04 or Debian 12. See [desktop](desktop.md).
 
 ## For the assistant
 

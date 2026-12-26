@@ -25,7 +25,7 @@ cd OpenCutRoom
 ./opencutroom.sh start
 ```
 
-Leave `--build` out to use the published image of the checkout's `VERSION` (from the first release).
+Leave `--build` out to use the published image of the checkout's `VERSION`.
 
 ## What setup does
 

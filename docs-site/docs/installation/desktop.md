@@ -8,7 +8,9 @@ The desktop app is the same editor in one window. The server runs inside the app
 | Windows x64 | installer |
 | macOS 13.5 or later | `.app`, dmg |
 
-No packages are published yet, so you build your own. The steps, the tools each system needs, and signing are in `apps/desktop/README.md` in the repository.
+Download the Linux packages from the [releases page](https://github.com/davidamacey/OpenCutRoom/releases). The Linux packages need glibc 2.39 or newer: Ubuntu 24.04, Debian 13 or later. They do not start on Ubuntu 22.04 or Debian 12.
+
+For Windows and macOS there is no download so far, so you build your own. The steps, the tools each system needs, and signing are in `apps/desktop/README.md` in the repository.
 
 ## Checking a download
 
@@ -36,7 +38,7 @@ A match shows the download is whole and is the listed file. It does not show who
 
 ## Signatures
 
-Whether the v0.1.0 packages are signed on Windows and macOS is not decided yet; its release notes say. Unless they say otherwise:
+The release notes say how a release's packages are signed. Unless they say otherwise:
 
 - **Linux:** the packages are not signed. Check the checksum.
 - **Windows:** the installer is not signed, so SmartScreen warns about it ("More info", "Run anyway"). Smart App Control on Windows 11 can block it.

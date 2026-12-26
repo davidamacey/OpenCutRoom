@@ -14,8 +14,6 @@ Use exactly one of these lines as the start of `COMPOSE_FILE`:
 | `docker-compose.yml:docker-compose.prod.yml` | `davidamacey/opencutroom` from Docker Hub, the tag in `VERSION` | `--prod` (the default for a new `.env`) |
 | `docker-compose.yml:docker-compose.override.yml` | built from this checkout, for development | `--dev` |
 
-No image is published yet. Until the v0.1.0 image is, a clone uses `./setup-opencutroom.sh --build`.
-
 `docker-compose.override.yml` turns on debug logging and serves the page from `frontend/build` and the skills from `skills/` in your checkout, read-only. Build the page once first (`cd frontend && npm run build`); after that, `./opencutroom.sh page` builds, restarts and checks it. Because Compose loads `docker-compose.override.yml` by itself when `COMPOSE_FILE` is unset, keep `COMPOSE_FILE` set.
 
 ## Optional additions

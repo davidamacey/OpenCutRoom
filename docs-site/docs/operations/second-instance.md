@@ -10,7 +10,7 @@ COMPOSE_PROJECT_NAME=opencutroom2 CUTROOM_DATA_DIR="$HOME/opencutroom2-data" CUT
 ./opencutroom.sh start
 ```
 
-Until the v0.1.0 image is published, a clone builds its image, hence `--build`. After that, leave it out to use the published image.
+`--build` builds the image from the clone. Leave it out to use the published image.
 
 - `COMPOSE_PROJECT_NAME` names the containers (the app is `<name>-app`), so the two do not replace each other.
 - Two instances cannot publish the same address and port. The example gives the second its own address: `127.0.0.2` is a second loopback address on Linux, reached at `http://127.0.0.2:5673`. On a home network, give each a different address of the machine.

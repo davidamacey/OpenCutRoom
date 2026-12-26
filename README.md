@@ -2,9 +2,9 @@
 
 A self-hosted video editor you can talk to. Describe an edit, review each change against the original, and finish by hand or hand off to Final Cut.
 
-Documentation: <https://davidamacey.github.io/OpenCutRoom/> once published (source in [`docs-site/`](docs-site/README.md)).
+Documentation: <https://davidamacey.github.io/OpenCutRoom/> (source in [`docs-site/`](docs-site/README.md)).
 
-**Status:** in development, with no release yet. The design is in [`docs/design/00_plan.md`](docs/design/00_plan.md).
+**Status:** in development, with [releases](https://github.com/davidamacey/OpenCutRoom/releases): a Docker image and Linux desktop packages. The design is in [`docs/design/00_plan.md`](docs/design/00_plan.md).
 
 ## What it does
 
@@ -133,9 +133,10 @@ captions inside the app. The server is reachable only from your own computer, so
 | Windows x64 | installer |
 | macOS 13.5 or later | `.app`, dmg |
 
-No packages are published yet, so you build your own. [`apps/desktop/README.md`](apps/desktop/README.md) has the steps,
-the tools each system needs and signing; [the desktop guide](docs-site/docs/installation/desktop.md) has how it differs
-from the web app. Claude Code is not bundled: install it, and the app finds it on your `PATH`.
+The Linux packages are on the [releases page](https://github.com/davidamacey/OpenCutRoom/releases) and need glibc 2.39
+or newer (Ubuntu 24.04, Debian 13). For Windows and macOS you build your own for now:
+[`apps/desktop/README.md`](apps/desktop/README.md) has the steps, the tools each system needs and signing.
+[The desktop guide](docs-site/docs/installation/desktop.md) has how it differs from the web app. Claude Code is not bundled: install it, and the app finds it on your `PATH`.
 
 ## Security
 

@@ -25,7 +25,7 @@ git checkout v<version>
 ./opencutroom.sh update
 ```
 
-Running setup again keeps `.env` and reports any setting there that the new `.env.example` no longer names. No image is published yet.
+Running setup again keeps `.env` and reports any setting there that the new `.env.example` no longer names.
 
 ## A clone that builds the image
 
