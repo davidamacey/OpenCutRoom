@@ -1,8 +1,10 @@
 # Plan: upstream Scarlet, AI media, every review fix, and the features still missing
 
-Version 3, 2026-12-26. The owner's instruction: implement **all** upstream Scarlet features and **all** bugs and fixes found in the review.
+Version 4, 2026-12-26. The owner's instruction: implement **all** upstream Scarlet features and **all** bugs and fixes found in the review.
 
-**New in version 3 (owner, same day):** D1 to D5 are decided (§2). All audio work goes to the **OpenTranscribe engine** and all picture and library work to **OpenProcessor**; §4 says what each offers today and who fills the gaps. **Build now: waves 0 to 4.** Waves 5 to 8 stay planned and wait for the owner's word.
+**New in version 4 (owner, same day):** AI masks are wanted and use OpenProcessor's segmentation, with a labelled prototype until that is released (wave 8). We may build and run our own OpenTranscribe engine container for tests (gate S). `op-write` moves to wave 3. Waves 5 to 8 are built too, after wave 4.
+
+**Version 3 (owner, same day):** D1 to D5 are decided (§2). All audio work goes to the **OpenTranscribe engine** and all picture and library work to **OpenProcessor**; §4 says what each offers today and who fills the gaps.
 
 Written from the code at `0e353ad` (0.1.1, Scarlet v0.1.1538 plus 13 patches), Scarlet at `v0.1.1666`, and six review reports in `.claude/work/review-2026-12-26/` (local, not committed): `setup.md`, `rust.md`, `web.md`, `upstream.md`, `features.md`, `ai-media.md`. The reports hold the evidence and line numbers; this file says who fixes what, in which order. No lane's design was built or run to write it.
 
@@ -10,9 +12,9 @@ Contents: §1 bottom line, §2 owner decisions, §3 waves, §4 the two services,
 
 ## 1. Bottom line
 
-- **44 lanes in 8 waves**, after the two lanes already running, plus an owner-attended desktop session. Each wave ships alone and ends with one test round. **Waves 1 to 4 are 29 lanes.**
-- **Sound is the part that waits for another project.** No released OpenTranscribe has the engine: v0.6.1 is the latest. Its v0.7.0 branch does transcripts and speakers; clean-up, separation, loudness and sound events are on a branch after it. Our lanes are written and tested against the contract, and the live check needs an engine image the owner agrees to run (gate S).
-- **Pictures wait for nobody.** Released OpenProcessor v0.7.0 already has every read route waves 1 to 4 use.
+- **46 lanes in 8 waves**, after the two lanes already running, plus an owner-attended desktop session. Each wave ships alone and ends with one test round. **Waves 1 to 4 are 30 lanes.**
+- **Sound is the part that waits for another project.** No released OpenTranscribe has the engine: v0.6.1 is the latest. Its v0.7.0 branch does transcripts and speakers; clean-up, separation, loudness and sound events are on a branch after it. Our lanes are written and tested against the contract, and gate S checks them live on an engine container of our own.
+- **Pictures wait for nobody**, except masks. Released OpenProcessor v0.7.0 already has every read route waves 1 to 4 use. It cuts out objects in single pictures; nothing there follows one through a video yet, so wave 8 is built and tested on a prototype first.
 - **Order:** finish the bugs (wave 1), measure the reels (gate E1), then connect the two services and give the assistant real knowledge of the footage (waves 2 and 3), the "Make a video" page (wave 4), the hand-editing tools (waves 3 to 5), and engine work last (waves 6 and 7).
 - **Most "missing" features already sit in Scarlet's engine.** Multicam, colour wheels, titles, beats, shot cuts, folders and style learning have engine routes or operations today. Those lanes are mostly page work.
 - `features.md` proposed new code for shot-cut detection and media folders. The engine already has both (`/media/:id/picture-cuts`, `/media/:id/organize`), so neither is built here.
@@ -20,7 +22,7 @@ Contents: §1 bottom line, §2 owner decisions, §3 waves, §4 the two services,
 
 ### Size
 
-Sizes are my judgement of the output an agent has to write: S about 30,000 tokens, M about 80,000, L about 200,000. All 44 lanes are 3 S, 28 M and 13 L, about **4.9 million output tokens**: about 10 hours at an agent's writing speed one after another, or about 3.5 hours with each wave's lanes side by side. **Waves 1 to 4** are 2 S, 18 M and 9 L, about **3.3 million**: about 6.5 hours one after another, or under 2 hours side by side. Add one round per wave (the last took 17 minutes with a warm image cache). Not included, because nothing measured gives a basis: Rust and engine compile time, fix rounds, waiting for a decision or another project, and the owner's own viewing.
+Sizes are my judgement of the output an agent has to write: S about 30,000 tokens, M about 80,000, L about 200,000. All 46 lanes are 3 S, 28 M and 15 L, about **5.3 million output tokens**: about 11 hours at an agent's writing speed one after another, or about 3.5 hours with each wave's lanes side by side. **Waves 1 to 4** are 2 S, 18 M and 10 L, about **3.5 million**: about 7 hours one after another, or under 2 hours side by side. Add one round per wave (the last took 17 minutes with a warm image cache). Not included, because nothing measured gives a basis: Rust and engine compile time, fix rounds, waiting for a decision or another project, and the owner's own viewing.
 
 ## 2. Owner decisions
 
@@ -29,16 +31,16 @@ Sizes are my judgement of the output an agent has to write: S about 30,000 token
 | # | Decision | Where |
 | --- | --- | --- |
 | D1 | **Hand colour grading: yes** (wheels, curves, qualifier, windows, scopes). Node compositing and plugins stay under "Never". The first commit of `color-panel` changes `00_plan.md` §1 and §6 | `color-panel`, `scopes` |
-| D2 | **Writing to OpenProcessor: yes**, with a key made only for this, and only when the editor presses the button. The key needs `library.write` and `curation.write`, plus `upload` if files are sent through the upload route. The read key keeps `library.read` and `curation.read` | `op-write` (wave 6) |
+| D2 | **Writing to OpenProcessor: yes**, with a key made only for this, and only when the editor presses the button. The key needs `library.write` and `curation.write`, plus `upload` if files are sent through the upload route. The read key keeps `library.read` and `curation.read` | `op-write` (wave 3), its buttons in `make-page` |
 | D3 | **One approval of the whole pick list is enough.** The list shows every item, and any can be removed first | `make-page` |
 | D4 | **Spend for the reel measurements: yes**, on sets the owner chooses. It also settles gates G1 and G2. The estimate is $1 to $1.50 a run (`ai-media.md` §4, not measured) | gates E1, E2 |
 | D5 | **All audio processing uses the OpenTranscribe engine.** This replaces the local hearing model: the assistant learns about sound from text facts the engine measured, so no model gets the sound itself. **Pictures and library knowledge come from OpenProcessor** | `audio-engine`, `sound-facts`, `library-facts`, `suite-setup` |
+| D6 | **AI masks: yes, through OpenProcessor's segmentation.** A prototype service is allowed for tests until theirs is released. No SAM weights are committed, put in an image or shipped by us | wave 8 |
 
 **Still open.** None blocks waves 1 to 4:
 
 | # | Question | Recommendation | Blocks |
 | --- | --- | --- | --- |
-| D6 | **AI masks.** SAM 3 has its own licence: copies must carry it, and some uses are barred | **Use it as a separate suite service, never ship the weights here.** OpenProcessor runs SAM 3 inside, but no route returns a mask, so one must be built there first | `ai-masks` |
 | D7 | **LTX-2 weights licence**, clause 20 (06 §9) | Leave as is: home use only, not promoted | nothing here |
 | D8 | **Unmerged upstream pull requests** (360° reframing, VA-API and Vulkan, five speed fixes): wait, or carry them as our own patches? | **Wait.** `pin-2` takes each one once merged. #1548 and #1645 conflict with Scarlet's own `main` | `pin-2` |
 | D9 | **macOS and Windows packages:** someone must install and drive each on its own system | One attended session after wave 4, unsigned, and say so | desktop session |
@@ -56,14 +58,15 @@ gate E1 baseline reels on the new engine (coordinator and owner, D4)
 wave 2  audio-engine  suite-setup*  library-facts  engine-media  quick-actions  timeline-beats
         transcript-edit
 gate S  both services live, set up from nothing (coordinator and owner)
-wave 3  sound-facts  overview  reel-music  local-models*  media-bin  color-panel  multicam
+wave 3  sound-facts  overview  reel-music  op-write  local-models*  media-bin  color-panel
+        multicam
 wave 4  make-page  reel-check  batch-export*  scopes  title-tool  ow-tools  gen-frames
 gate E2 the E1 sets again; the owner compares old and new blind
-------- build now up to here; the rest is planned only -------
 wave 5  keyframe-curves  trim-view  meters  music-fit  styles-page  direct-play
-wave 6  adjustment-clips  op-write*  fcpxml-import  desktop-slim  shortcuts
+wave 6  adjustment-clips  fcpxml-import  desktop-slim  shortcuts
 wave 7  compound-clips  smooth-motion*
-wave 8  ai-masks*(D6 and a suite service)
+wave 8  matte-engine  mask-service  ai-masks*
+gate M  masks end to end on the prototype; again on OpenProcessor when it has the route
 any gap pin-2 (alone, once the upstream pull requests merge)
 ```
 
@@ -89,15 +92,39 @@ any gap pin-2 (alone, once the upstream pull requests merge)
 
 ### Gate S: both services, live
 
-After wave 2 merges. The coordinator runs it; the owner agrees first which engine image runs, on which card, and makes the keys. It never uses another project's test stack (`otfresh-*`) or changes a running one. Every wait has a limit.
+After wave 2 merges. The coordinator runs it. The owner allowed (2026-12-26) building and running **our own** OpenTranscribe engine container for this, on GPU 0.
+
+**Before anything starts:**
+
+- **Book it over relay.** The host's coordination file gives GPU 0 to OpenProcessor and says cross-use is asked for by message. Tell OpenProcessor (card, memory, start, end) and OpenTranscribe (image, commit, build). OpenProcessor had no session online when this was written; if nobody answers, the owner's word stands, but check that no process of theirs is on the card and stop at once when they ask.
+- Read the load and the lock file. An image build is a heavy run: take the shared lock, `nice -n 19`, at most 8 build jobs, one line in the overlap file, removed afterwards.
+- The disk was at 84% with a clean-up limit of 85%. Check free space before a build or a model download, and stop at 85%.
+
+**The image, cheapest first:**
+
+1. `davidamacey/opentranscribe-engine:v0.7.0` is already on this host (commit `a62ca00c34`): enough for words and speakers.
+2. For clean-up, separation, loudness and sound facts, ask OpenTranscribe which local image matches which commit of `next/audio-engine`, and use it by image id. The test images there carry no commit label, so do not guess.
+3. Otherwise build it: `git archive` of the pinned commit into `.claude/tmp/gate-s/`, then `docker build -f engine/Dockerfile.prod` with `ENGINE_BUILD_JOBS=8`, `FFMPEG_MAKE_JOBS=8` and a target cache id of our own, tagged `opencutroom-test/ot-engine:<commit>`. Never build in their checkout, use their cache id or push the image.
+
+**The container** is `suite-setup`'s own `docker-compose.engine.yml`, so the gate tests what users get. Compose project `opencutroom-gate-s`, GPU 0 by its UUID, a memory limit, internal network, no published port, our own secret, scratch folder, model folder and volumes. Models: copy only the sets needed from OpenTranscribe's store after they agree (it is 74 GB; never mount it writable), or download them with the engine's own `models pull`. The owner accepts a gated licence (SAM Audio) before its download; without that, separation is reported as not tried.
+
+**Never:** start, stop, restart, retag or join a container, network or volume of another project, `otfresh-*` included; prune anything; reset a card.
+
+**The checks.** Every wait has a limit.
 
 1. **From nothing:** a fresh install in its own folder, project name and port. `./setup-opencutroom.sh` finds or starts each service, stores each secret without printing it, and `./opencutroom.sh health` names every ability as ready, or missing with the reason.
-2. **OpenProcessor:** search, one video's highlight and face tracks, a thumbnail and one pull, with a read key. A key without `library.read` is named as such.
-3. **Engine:** one short two-speaker recording gives words, word times and two speakers. On an engine from `next/audio-engine` also: loudness, noise, laughter, clean-up and separation, each with its model installed.
-4. **Absent:** stop our own engine container, and give a wrong address for OpenProcessor. The editor opens, cuts and exports; each feature that needs the service says why it is off; it comes back by itself within a minute of the service returning.
-5. Write the versions, times and memory used into `06_next_steps.md`. What could not be tried is listed there as not verified.
+2. **OpenProcessor:** search, one video's highlight and face tracks, a thumbnail and one pull, with a read key the owner makes. A key without `library.read` is named as such.
+3. **Engine:** a short two-speaker recording gives words, word times and two speakers. On the audio branch also: loudness, noise, laughter, clean-up and separation, each with its model installed. Use recordings made for the test, not family footage.
+4. **Busy:** two jobs at once and one cancel. The page stays usable, the engine drops the cancelled job, and no scratch file is left.
+5. **Absent:** stop our own engine container, and give a wrong address for OpenProcessor. The editor opens, cuts and exports; each feature that needs the service says why it is off; it comes back by itself within a minute of the service returning.
+6. **Clean up:** `docker compose -p opencutroom-gate-s down -v`, remove our image and `.claude/tmp/gate-s/`, tell both projects the card is free. Keep the copied models only if wave 3 follows at once.
+7. Write image, commit, versions, times and peak memory into `06_next_steps.md`. What could not be tried is listed there as not verified.
 
-If no engine image may run yet, do steps 1, 2 and 4, leave step 3 open in 06, and start wave 3. `sound-facts` is then built against recorded answers only, and says so.
+Run it again, steps 3 and 4 only, after wave 3 for `sound-facts`. If the card is not free, do steps 1, 2 and 5 and leave the rest open in 06; wave 3 does not wait.
+
+### Gate M: masks, end to end
+
+After wave 8 merges, on GPU 0, booked and cleaned up like gate S, compose project `opencutroom-gate-m`. On three clips (one person walking, two people crossing, an object leaving and coming back): click, get the mask, correct it with a second click, cut the person out over another clip, blur the background, follow the person in 9:16, export, and look at the edges frame by frame at two cuts. Record seconds per second of film and peak memory. Repeat it on OpenProcessor's own route when it exists; only then is the "prototype" label removed.
 
 ### Gates E1 and E2: are the reels good?
 
@@ -159,12 +186,26 @@ Settings shows a service as reachable for **any** HTTP answer, a 401 or 404 incl
 | Pictures for contact sheets | `images/{id}/thumbnail` (project route); `videos/{id}/storyboard.vtt` and its sheets | `overview` |
 | Memories, their song, spare candidates | `memories`, `memories/{id}/music/suggested`, `memories/{id}/candidates` | `reel-music`, `make-page` |
 | Music with mood, tempo, licence | `music`, `music/{id}/audio` | `reel-music` |
-| Memory from a sentence; footage sent in for analysis | `memories/from_prompt`, `videos/analyse`, `ingest/bulk` | `op-write` (wave 6, D2) |
-| Footage that is **not** in the library | no route takes a loose file without adding it. Until `op-write`, Scarlet's `picture-cuts` and `faces` and FFmpeg `blurdetect` give basic facts | `library-facts` |
-| Masks of people and objects | **gap:** OpenProcessor has to add a route | `ai-masks` (wave 8) |
+| Memory from a sentence; footage sent in for analysis | `memories/from_prompt`, `videos/analyse`, `ingest/bulk` | `op-write` (wave 3, D2) |
+| Footage that is **not** in the library | no route takes a loose file without adding it. With `op-write` the editor can send it in; until they do, Scarlet's `picture-cuts` and `faces` and FFmpeg `blurdetect` give basic facts | `library-facts` |
+| Masks of people and objects in a video | **gap, being built there:** single pictures only today (see "Segmentation" below) | wave 8: `ai-masks`, on `mask-service` until then |
 | Edited and generated pictures | not OpenProcessor's work: the engine renders, Hearth generates | exists |
 
 Two rules for its answers. A tile with boxes to blur, or whose boxes are pending (v0.8.0), is never sent to a model as a picture. A field that only v0.8.0 has is optional, so v0.7.0 keeps working.
+
+### Segmentation in OpenProcessor
+
+| Piece | State on 2026-12-26 |
+| --- | --- |
+| Segmenter service, v0.7.0 | released: SAM 3 on PyTorch, text prompts on one picture |
+| Segmenter service, `int/v080` | rewritten in Rust on the `sam3rs` library (0.4.0, Apache-2.0); needs a card with compute capability 8.0 or newer. `POST /segment` and `/segment/prompts`: one picture, text prompts, boxes and one outline each. Internal: no published route, no sign-in. Not running here today |
+| What the outline is | the **largest** outer contour, 256 points at most. Holes and separate parts are lost, so it is good enough to point at a thing, not to cut it out |
+| Public API | outlines only on labelling items, and from `open_vocab/test`, a settings check for one stored or sent picture. We do not build on that one |
+| Image engine, `int/engine-speed` | mask output for uploaded YOLO models: the reference is merged, its GPU kernel is written but not built, nothing is served |
+| Next contract, draft `op.vision.v1` | has `SegmentPrompt` (picture, text only) and `AnalyzeVideo` without a mask task; both belong to its third phase |
+| Following an object through a video | **not planned there in anything we found.** The library they already use can do it: clicks on one frame, then frame by frame, with constant memory |
+
+So OpenProcessor's present plans would not give us video masks by themselves. The contract we need is in wave 8, and asking for it is item 6 below.
 
 ### What another project must deliver, in order
 
@@ -172,7 +213,8 @@ Two rules for its answers. A tile with boxes to blur, or whose boxes are pending
 2. **OpenTranscribe:** release `next/audio-engine` with `engine.proto` as a published file. Clean-up, separation, loudness and all sound facts wait for this.
 3. **OpenTranscribe:** a named client `opencutroom` in its sharing flag, which today is wired for OpenAudio alone. Until then the client is added by hand, as its page describes, or we run our own engine container.
 4. **OpenTranscribe, later:** more named sound events than laughter.
-5. **OpenProcessor:** nothing blocks waves 1 to 4. Wanted later: the v0.8.0 tag, a state in its short people lists, a mask route.
+5. **OpenProcessor:** nothing blocks waves 1 to 4. Wanted later: the v0.8.0 tag and a state in its short people lists.
+6. **OpenProcessor, for masks to leave the prototype:** the job route of wave 8 ("The contract") under its own sign-in and scopes; clicks and boxes as prompts beside text; tracking through a time range; full masks per frame, not one outline; frame times that match the file; cancel and a queue limit; the ability listed in its answer about itself, so we can tell when it is off.
 
 Asking either project for this is the coordinator's or the owner's message to send. No lane edits their code.
 
@@ -349,6 +391,7 @@ Seam commit for this wave, beyond §5: the empty module `suite/audio/` with the 
   - **OpenProcessor:** joins the network its API is on (each version and project names it differently), or takes a URL. Asks for the read key without showing it, says which two scopes it needs, and stores it as a secret file with mode 0600.
   - **Engine, three choices.** *Shared:* join `ot-engine-shared` as the client `opencutroom`, with its own secret and scratch folder. When the client does not exist yet, print the stanza to add, from the engine's own page. The engine's internal secret is never copied from another project. *Own:* `docker-compose.engine.yml` runs the engine beside us, modelled on OpenAudio's: internal network, no published port, read-only root, no capabilities, uid 1000, our scratch folder mounted read-only, models in their own folder, the engine's own health check, a card or the CPU. *None:* sound features stay off.
   - The own engine is offered only when `ENGINE_IMAGE` names an image that exists. `./opencutroom.sh engine-models` lists sizes and licences, asks before each download and records the acceptance; nothing gated or non-commercial is installed by default. Setup states the disk and card memory needed first.
+  - The OpenProcessor **write key** is a second, optional setting and secret file, asked for separately and checked for `library.write` and `curation.write`. `op-write` uses it; without it nothing can write.
   - `./opencutroom.sh health` prints both services by ability. `backup` includes the secret files and leaves the models out.
 - **Changes, app:** the status answer gives per service: address reached, key accepted, scopes, version, each ability with its reason, scratch folder writable here and readable there, models installed. The **Test** button runs the same check. States are "ready", "partly ready" and "off", each with one sentence that says what to do. Checks are cached for a minute, limited to five seconds, and never hold up the page. A service that returns is picked up without a restart.
 - **Red first:** shell: found, not found, two found, test stack ignored, not interactive, key file mode, no secret in any output, every new Compose file in `STANDALONE_FILES`, `docker compose config` for each combination. Rust: 401, 403, 404 and a wrong service's answer are not "ready"; one missing feature is "partly ready". Web: each state shows its sentence.
@@ -432,6 +475,17 @@ Seam commit for this wave, beyond §5: the empty module `suite/audio/` with the 
 - **Red first:** a memory fixture gives an audio clip at the right place and level; a missing track gives a warning, not a failure; a `cc_by` track without attribution is refused.
 - **Docs:** `user-guide/music.md` (new). **Standards:** R, A, P, V.
 
+#### `op-write` (M, Opus)
+
+- **Goal:** the server side of D2: a memory made from a sentence, and project footage sent to the library so OpenProcessor can search and analyse it.
+- **Files:** `suite/op/write.rs`, `suite/memory_job.rs`, `server/wire/op_write.rs`. No page here: `make-page` adds the two buttons in wave 4, so this lane needs no generated type and leaves `openapi.json` to the coordinator.
+- **Changes:**
+  - `from_prompt` as a job that follows OpenProcessor's job and answers with the memory's id, for an instant first draft.
+  - Sending footage: a file already inside a folder OpenProcessor reads is named by its path there; any other goes through the films folder both can see, as finished films do today, then `ingest/bulk` and `videos/analyse`. Its upload route takes photos, so it is not used for video. The job reports what is analysed and what is still waiting, and links each media item to its library id, so `library-facts` picks up the facts.
+  - Only the write key is used, only for these calls. The assistant and Open WebUI get no tool for this.
+- **Red first:** off without the write key, and the read key is never used in its place; no request leaves before the call from the page; a retry makes one memory and one library item; cancel stops the wait and says what was already sent; a file outside the allowed folders is refused; no name or path of the project goes along.
+- **Docs:** lines for `integrations/suite.md` go to `overview`, which owns that page in this wave. **Standards:** R, A, P.
+
 #### `local-models` (M, Opus; contract owner)
 
 - **Goal:** AI media 4 and 13 (B1, B3, C4).
@@ -474,12 +528,12 @@ Seam commit for this wave, beyond §5: the empty module `suite/audio/` with the 
 - **Red first:** three mixes give three jobs; one failure leaves the others; a report with a fault shows as a warning.
 - **Docs:** `user-guide/exports.md`. **Standards:** R, A, S.
 
-#### `make-page` (M, Opus)
+#### `make-page` (L, Opus; merged last)
 
 - **Goal:** a "Make a video" box on the projects page: words, source (album, search, files), length, shape, music.
-- **Files:** `frontend/src/routes/+page.svelte`, `web/components/projects/MakeVideo.svelte`, `web/suite/make.ts`, `frontend/e2e/make-video.spec.ts`.
-- **Changes:** show the sentence's chips (route from `library-facts`), then a list of ranked picks the editor can prune; one approval creates the project, pulls, adds the song and starts `/prompt-reel`. Each step shows, can be cancelled, and can be resumed after a reload. No library: the box takes files, and says what the missing service would have added.
-- **Red first:** nothing is pulled before the approval; a failed pull keeps the project and says what is missing; the spec runs with a fake OpenProcessor.
+- **Files:** `frontend/src/routes/+page.svelte`, `web/components/projects/MakeVideo.svelte`, `web/suite/make.ts`, `web/components/suite/SendToLibrary.svelte`, `frontend/e2e/make-video.spec.ts`.
+- **Changes:** show the sentence's chips (route from `library-facts`), then a list of ranked picks the editor can prune; one approval creates the project, pulls, adds the song and starts `/prompt-reel`. Each step shows, can be cancelled, and can be resumed after a reload. No library: the box takes files, and says what the missing service would have added. With a write key, two buttons over `op-write`: "Draft it in the library" (a memory from the sentence) and "Send to the library" on project footage. Each says first what is sent and where.
+- **Red first:** nothing is pulled before the approval; a failed pull keeps the project and says what is missing; the two write buttons are absent without a write key, and one press sends one request; the spec runs with a fake OpenProcessor.
 - **Docs:** `user-guide/make-a-video.md` (new), `getting-started/first-project.md`. **Standards:** S, P, V.
 
 #### `reel-check` (M, Opus; merged before `make-page`)
@@ -521,7 +575,7 @@ Seam commit for this wave, beyond §5: the empty module `suite/audio/` with the 
 - **Changes:** a `last_frame` capability read from Hearth's status, used only when a model declares it. Hearth's gateway takes one `input_reference` today, so without it the prompt rewrite gets both neighbouring frames instead, on a model that takes pictures.
 - **Red first:** no second picture is sent to a model that does not declare it. **Docs:** `user-guide/generating.md`. **Standards:** R, P.
 
-### Wave 5: the editing desk (planned; waits for the owner's word, as do waves 6 to 8)
+### Wave 5: the editing desk
 
 | Lane | Size, model | Files | Changes | Red first | Docs | Std |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -532,12 +586,11 @@ Seam commit for this wave, beyond §5: the empty module `suite/audio/` with the 
 | `styles-page` | M, Sonnet | `frontend/src/routes/styles/`, `web/styles/`, `web/components/styles/` | Learn a style from reference videos (`learn*`, `styleGuides*` in the engine client), pick one per project, and list saved shots. Says that frames go to the chosen model | session states, failed video, delete with confirm | `user-guide/styles.md` (new) | S P |
 | `direct-play` | L, Opus, high | first its own plan file in `docs/design/`, then `web/player/{controller.svelte,stream,direct}.ts`, `frontend/e2e/playback.spec.ts` | 06 §6: play a stretch that is one untouched clip from its preview copy, and swap to the rendered section when ready. The plan names what counts as untouched, the hand-over at a cut and the sound path. **Coordinator approves the plan before code** | any effect, mask, speed or mix setting turns it off; no jump over a frame at the hand-over | `architecture/overview.md` | S |
 
-### Wave 6: engine clips, the library, the desktop
+### Wave 6: engine clips, import, the desktop
 
 | Lane | Size, model | Files | Changes | Red first | Docs | Std |
 | --- | --- | --- | --- | --- | --- | --- |
 | `adjustment-clips` | L, Opus, high; engine lane `ocr/adjustment-clips` | Scarlet `packages/timeline/src/{timelineSchema,ops}.ts`, `packages/render/src/{graph,segmentKey}.ts`, interchange notes; here `web/timeline/adjust.ts`, `web/components/timeline/AdjustClip.svelte` | A clip with effects and no picture, applied to what is below for its length. Exports to Final Cut and OTIO list it as left out | two tracks under one grade render as one; the section cache notices a change; old timelines still parse | `user-guide/timeline-and-transcript.md` | E S |
-| `op-write` (contract owner; D2 decided) | M, Opus | `suite/op/write.rs`, `suite/memory_job.rs`, `server/wire/op_write.rs`, `web/components/suite/SendToLibrary.svelte`, `web/components/projects/MakeVideo.svelte`, `openapi.json` | `from_prompt` as an instant first draft; send project footage to the library so it can be searched and analysed. The write key is its own setting and secret file, checked for `library.write` and `curation.write`; `suite-setup`'s status shows it | off without the write key; nothing is sent without the button; a retry makes one memory | `integrations/suite.md` | R A S P |
 | `fcpxml-import` | M, Opus | `web/media/fcpxml.ts` and tests, `web/components/media/FcpxmlImport.svelte`, `NOTICE` | Final Cut's XML back in, as a change to review, beside the OTIO import. Start from the logic of LTX-Desktop's `timeline-import.ts`, after checking its licence and crediting it; parse with the browser's `DOMParser` | round trip of our own export; a real Final Cut file; missing footage is named; a DTD or entity does nothing | `user-guide/exports.md` | S V |
 | `desktop-slim` | M, Opus | `scripts/build_desktop.{sh,ps1}`, `apps/desktop/`, `engine/prepare.sh`, Scarlet `ocr/shared-node` if needed | 06 §4: run the engine's built JavaScript on the shared Node and make `whisper-cuda` an optional download with a checksum. Measure before and after | the package check finds one Node; filler detection still finds its runtime | `installation/desktop.md` | H R E |
 | `shortcuts` | S, Sonnet | `web/keys.ts`, `web/timeline/{keyboard,shortcutGroups}.ts`, `web/components/timeline/ShortcutsSheet.svelte` | Change shortcuts, presets for Final Cut and Resolve keys, conflicts shown, reset. Kept in the browser | a conflict is refused; typing in a field fires nothing | a paragraph for `timeline-and-transcript.md`, reported to `adjustment-clips` | S |
@@ -551,11 +604,50 @@ Seam commit for this wave, beyond §5: the empty module `suite/audio/` with the 
 
 ### Wave 8: AI masks
 
-**`ai-masks`** (L, Opus, high; contract owner; waits for D6 **and** a suite service that returns masks). OpenProcessor uses SAM 3 inside for single pictures, but its API has no route that returns a mask, and nothing there follows a mask through a video.
+Click a person or a thing, get a mask that follows it, and use it: cut it out, blur or grade only it (or everything else), keep it in frame. OpenProcessor does the segmentation (D6). Its video route does not exist yet (§4), so the three lanes are built against the contract below, tested with a fixture, and tried live on a prototype.
 
-- **Files:** `suite/masks.rs`, `server/wire/masks.rs`, `web/components/inspector/MaskGroup.svelte`, `openapi.json` and generated types.
-- **Changes:** the page sends a click or a word and a time range; a job gets the mask, imports it as video with alpha, and proposes it. The same track drives reframing on a subject.
-- **Red first:** wiremock job, cancel, hidden people refused. **Docs:** `user-guide/masks.md` (new). **Standards:** R, A, S, P, V.
+#### The contract
+
+The coordinator commits it as `docs/design/08_mask_contract.md` with JSON examples in the seam commit, and sends it to OpenProcessor. Theirs decides: when they answer with another shape, only our adapter changes.
+
+- **Start:** `POST /curation/projects/{project}/library/videos/{image_id}/masks` with `start_ms`, `end_ms` and up to 4 objects. Each object has prompts at a time: clicks (`x`, `y` from 0 to 1, keep or leave out), a box, or a word. Answers with a job id. Repeating it with the same request id gives the same job.
+- **Follow, cancel:** the job routes OpenProcessor already has.
+- **Result, per object:** a score; a **track**, one box per frame with its time and whether the object is visible; a **matte**, one grey video, lossless, white where the object is, with the size and the frame times of the source range. An outline is not enough: it has no holes, no parts and no soft edge.
+- **Correct:** the same call with more clicks at any time in the range.
+- **Limits:** 60 seconds and 4 objects a job; busy answers 429 with `Retry-After`; an item the library does not show answers 404.
+- **Not in the library:** the editor presses "Send to the library" first (`op-write`). The prototype takes a file from the shared folder instead.
+
+#### `matte-engine` (L, Opus, high; engine lane `ocr/matte`)
+
+- **Goal:** Scarlet can use a moving mask. Today a clip mask is a line, circle or rectangle on the canvas, and a grade mask is a keyframed box or ellipse; neither takes a picture as a mask. A baked see-through video is no way round it: previews of see-through **video** files lose the transparency (only graphics keep it).
+- **Files in Scarlet:** `packages/timeline/src/{timelineSchema,ops}.ts`, `packages/render/src/{graph,effects,graphOptimize,segmentKey}.ts`, media kinds and clean-up in `apps/server`, interchange notes. After `adjustment-clips` and `compound-clips`, which change the same files.
+- **Changes:** an optional `matte` on a video clip: the matte's media id, its start in source seconds, `use` (`cutout`, or `effects` to limit the clip's picture effects to it), `invert`, `feather` and `grow`. It is tied to the **source**, so trims, speed, freeze and reverse keep it in place, and it is applied before the clip's own framing. FFmpeg's `alphamerge` does the cut-out and `maskedmerge` the effects, both already used in this renderer. The matte file is project media with a role that keeps it out of the bin and safe from clean-up. The section cache key holds its stamp. A clip that plays past its matte shows a warning, not a wrong picture. Final Cut and OTIO exports list it as left out.
+- **Red first:** a moving white square as the matte shows exactly those pixels at five times, also when trimmed, at double speed, reversed and on a preview copy; `effects` with blur leaves the inside untouched; a new matte file changes the section key; timelines without one render byte for byte as before; a variable frame rate source stays within one frame.
+- **Docs:** none of its own. **Standards:** E.
+
+#### `mask-service` (M, Opus; the prototype)
+
+- **Goal:** a stand-in that speaks the contract, so everything can be tried before OpenProcessor releases its route. **It is a prototype and says so everywhere.**
+- **Files:** `prototypes/mask-service/` (its own Cargo workspace and lock file, `README.md`, `Dockerfile`, `docker-compose.yml`), `scripts/test/fixtures/masks/`.
+- **Two parts:**
+  - *Fixture, no card and no model:* `--fake` answers every job with a moving ellipse, its track and matte, made with FFmpeg. The end-to-end suite and the page's tests use this. It also has a "slow", a "fails half way" and a "busy" mode.
+  - *Real:* the Rust library `sam3rs` 0.4.0 from crates.io (Apache-2.0, the version OpenProcessor pins), which takes clicks on one frame and follows the object forwards. Backwards is a second run over the frames in reverse. A word goes through its text prompt first, then a click inside the best mask. FFmpeg reads the frames and writes the matte. One job at a time, queue of 4.
+- **Why here:** it is small, it is Rust (this repo has no Python), and it is versioned with the contract. It is **not** a member of our workspace, not in the app image, not in setup, not in `STANDALONE_FILES`, never published, and off unless `CUTROOM_MASKS_PROTOTYPE_URL` is set.
+- **Weights:** never committed, copied into an image, or downloaded by our scripts. The README says how the owner gets the three files after accepting Meta's SAM licence, with OpenProcessor's pinned revision and hashes, and mounts the folder read-only. The licence bars some uses; the README links to it.
+- **Removed** in the change that turns on OpenProcessor's own route. Its code is offered to them as a reference before that.
+- **Red first:** the contract's JSON examples round-trip; the fake's matte has the frame count and times of its source, with a variable rate too; busy is 429 with `Retry-After`; cancel stops within a second and leaves no file; a path outside the shared folder is refused. The real path runs only in gate M.
+- **Docs:** its README, and one line in `developer-guide/testing.md`. **Standards:** R, A, H, P.
+
+#### `ai-masks` (L, Opus, high; contract owner)
+
+- **Goal:** the feature: ask for a mask, see it, correct it, use it.
+- **Files:** `suite/masks/` (`mod.rs`, `openprocessor.rs`, `prototype.rs`), `server/wire/masks.rs`, `web/masks/`, `web/components/masks/`, `web/components/inspector/MaskGroup.svelte`, `cutroom-mcp/src/maskTools.ts`, `skills/follow-subject/`, `openapi.json` and generated types.
+- **Changes, server:** one provider trait with two adapters. OpenProcessor's is used when it lists the ability; else the prototype when its address is set; else the feature is off with the reason. A job checks the range, sends the prompts, follows progress, checks that size, length and frame count of the matte fit the source, imports it through the engine and **proposes** the change. Masks are kept by source, range and prompts, so asking again costs nothing.
+- **Changes, page:** "Mask" on a selected clip: click or shift-click on the paused picture to keep or leave out, draw a box, or type a word; choose the range (the clip as used, by default). The mask shows as a tint over the player and as black and white. Then: *Cut out*, *Blur or grade this*, *Blur or grade the rest*, *Follow in frame*; edge softness and size. "Fix from here" adds clicks at the playhead. Every action works from the keyboard, and each state (asking, waiting, failed, off, prototype) has its sentence. Results of the prototype carry the label **Prototype** in Settings, on the job and in the clip's inspector.
+- **Follow in frame:** the track becomes a few smoothed position keys on the clip, inside the picture's edges, never one per frame. Needs no matte, so it works before `matte-engine` merges.
+- **Assistant:** `mask_subject` starts the job for a word and a clip and proposes the result; it never sends the picture anywhere but to the chosen provider.
+- **Red first:** wiremock for both adapters: job, progress, cancel, busy, a matte of the wrong length refused, a hidden item's 404 shown as "not available"; the same request twice makes one job; no `autoApprove`; the track of an object that leaves the picture holds instead of jumping; vitest for clicks mapped through crop, rotation and a phone-shaped canvas. Playwright on the fixture: click, mask, cut out, undo, export, and the exported frame has the hole where the ellipse was.
+- **Docs:** `user-guide/masks.md` (new), with what a mask is not good at (hair, motion blur, glass); a section in `integrations/suite.md`. **Standards:** R, A, S, P, V.
 
 ### Any gap between waves: `pin-2` (M, Opus)
 
@@ -714,7 +806,7 @@ Runs **alone**, when at least #1908 and #1909 have merged upstream. Repeat the `
 | N7d | two flaky Scarlet tests | `test-stack` confirms: upstream loosened both |
 | N8 | upstream pull requests of our fixes | excluded until the owner says yes to each (D10) |
 | N9a | LTX-2 licence | D7 |
-| N9b | OpenProcessor write access | decided yes (D2); `op-write`, wave 6 |
+| N9b | OpenProcessor write access | decided yes (D2); `op-write` in wave 3, its buttons in `make-page` |
 | N9c | confirmed people | video: `library-facts`, from the face tracks' state. Names in OpenProcessor's short people lists carry no state, so they count as unconfirmed |
 
 ### 7.6 Upstream: merged since our pin
@@ -784,7 +876,7 @@ All arrive with `pin`. The last column says what is still ours to do.
 | Silence, filler and retake removal | already there |
 | Clips from a long video; chapters | `quick-actions` |
 | Shot-change detection | `timeline-beats`, on the engine's route |
-| Auto reframe | faces and speakers already there; other subjects in `ai-masks` |
+| Auto reframe | faces and speakers already there; any subject by "Follow in frame" in `ai-masks` |
 | Multicam by speaker; viewer | `quick-actions`; `multicam` |
 | B-roll, voice-over, generated picture and video | already there |
 | Laughter and tone cues without linking by hand | `sound-facts` |
@@ -802,7 +894,7 @@ All arrive with `pin`. The last column says what is still ours to do.
 | Wheels, curves, qualifier, windows; copy a grade, stills | `color-panel` |
 | Scopes | `scopes` |
 | Shot match | already there |
-| AI masks of people and objects | `ai-masks` (D6) |
+| AI masks of people and objects: cut out, blur or grade inside or outside | `matte-engine`, `ai-masks`; on the prototype `mask-service` until OpenProcessor has the route (D6) |
 | Object removal, relight, depth, face tools | excluded: no suite service, low value |
 | Node graph, OpenFX, tracking panels | excluded: plan §6 "Never" |
 | Smooth slow motion | `smooth-motion` |
@@ -822,7 +914,7 @@ All arrive with `pin`. The last column says what is still ours to do.
 ## 8. Excluded, in one place
 
 - **Waiting for upstream:** #1548, #1645, #1772 and #1771. Re-check at each pin move. (#1894, #1908, #1909, #1910 and #1911 are not excluded: they are `pin-2`.)
-- **Waiting for another project or for hardware:** named sound events beyond laughter (OpenTranscribe), a state in the short people lists (OpenProcessor), the macOS renderer, a run on macOS, WSL or arm64. `ai-masks` is planned, but cannot start before a mask service exists.
+- **Waiting for another project or for hardware:** named sound events beyond laughter (OpenTranscribe), a state in the short people lists (OpenProcessor), the macOS renderer, a run on macOS, WSL or arm64. Masks without the prototype label wait for OpenProcessor's video route.
 - **Plan §6 "Never":** YouTube and Drive uploads, Google Photos, linked computers, node compositing, plugins.
 - **Not ours:** #1883, #1906, #1382, Scarlet's updater and Settings screens.
 - **We already have another way:** Immich (OpenProcessor), Codex images (Hearth).
@@ -845,7 +937,7 @@ Read on 2026-12-26 for this plan:
 - FFmpeg `waveform`, `vectorscope`, `histogram`, `minterpolate`: options from `ffmpeg -h filter=<name>` on the development host. The manual is <https://ffmpeg.org/ffmpeg-filters.html>; each lane reads its filter's section, and those of `tile`, `blurdetect` and `ebur128`, before starting.
 - Scarlet `v0.1.1666` source and open pull requests; Hearth's gateway route.
 - OpenTranscribe: tags and releases; `release/v0.7.0` (`engine/`); `next/audio-engine` at `5f3b43b2dd` (`engine.proto`, the sound models, `docs-site/docs/operations/engine-shared.md`). OpenAudio `next/engine`: how it runs an engine of its own.
-- OpenProcessor: `contracts/openapi/curation.json` on `main` (v0.7.0) and `int/v080`, and the scope rules in `src/routers/_access.py`.
+- OpenProcessor: `contracts/openapi/curation.json` on `main` (v0.7.0) and `int/v080`, the scope rules in `src/routers/_access.py`, `docker/segmenter/README.md`, plans 34, 35 and 37 on `int/engine-speed`, and the local checkout of `sam3rs` (0.4.0: README, `src/cuda/video.rs`).
 - Our own calls to both: `crates/cutroom-suite`, `crates/cutroom-engine/src/transcribe.rs`, the Compose files, the setup script. `docker ps` and network listings for what runs.
 
 Not verified:
@@ -854,6 +946,7 @@ Not verified:
 - Neither end-to-end cause is proven. The code allows both explanations of TE2, and the trace was not opened. For TE1 the kernel log fits in time, but other tests passed while interfaces changed too.
 - The FFmpeg in our image and in the desktop packages was not checked for these filters.
 - Neither service was called with a key. What a route returns is from its contract, not from an answer. The running OpenProcessor's music library was not checked.
+- No mask was made. `sam3rs` publishes 29 frames a second for one object at 720p on an RTX 5090; the A6000 was not measured, and SAM 3's weights need the owner's acceptance first. That the matte design renders at a useful speed is a judgement from the code.
 - The engine was not run, on a card or without. Whether its v0.7.0 images are on a registry was not checked there; the copies on this host show no registry digest.
 - Laughter is experimental by OpenTranscribe's own account: neither model alone reached the precision it asks for.
 - Whether Scarlet's own speaker analysis runs in our image is unknown. It downloads two models from Hugging Face on first use.
