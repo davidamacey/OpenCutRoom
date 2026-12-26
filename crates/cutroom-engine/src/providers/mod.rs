@@ -315,9 +315,10 @@ impl Providers {
             let mut bytes = serde_json::to_vec_pretty(&next).unwrap_or_default();
             bytes.push(b'\n');
             let target = file.clone();
+            // First what can fail for the file's own content; a start writes it again from the saved settings.
+            self.write_agent_json_for(next.clone()).await?;
             blocking(&file, move || files::write(&target, &bytes)).await?;
-            *self.0.config.lock().unwrap_or_else(PoisonError::into_inner) = next.clone();
-            self.write_agent_json_for(next).await?;
+            *self.0.config.lock().unwrap_or_else(PoisonError::into_inner) = next;
             self.bump();
         }
         drop(turn);
@@ -618,6 +619,26 @@ mod tests {
         let providers = open(dir.path(), Mode::Web).await;
         assert!(providers.write_agent_json().await.is_err());
         assert_eq!(std::fs::read_to_string(dir.path().join("agent/agent.json")).unwrap(), "[1]");
+    }
+
+    /// What cannot reach the assistant host is not kept either, so saving the same values again does the work again.
+    #[tokio::test]
+    async fn a_save_that_could_not_reach_the_host_is_done_when_it_is_saved_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let agent_json = dir.path().join("agent/agent.json");
+        std::fs::create_dir_all(dir.path().join("agent")).unwrap();
+        std::fs::write(&agent_json, "[1]").unwrap();
+        let providers = open(dir.path(), Mode::Web).await;
+        let mut changes = providers.subscribe();
+        let patch: AssistantPatch = serde_json::from_value(json!({"openrouter": {"key": "sk-or-new"}})).unwrap();
+        providers.update(patch.clone()).await.unwrap_err();
+
+        std::fs::write(&agent_json, "{}").unwrap();
+        providers.update(patch).await.unwrap();
+        let agent: Value = serde_json::from_slice(&std::fs::read(&agent_json).unwrap()).unwrap();
+        assert_eq!(agent["providers"]["openrouter"]["apiKey"], "sk-or-new");
+        assert!(changes.has_changed().unwrap(), "the assistant host was not told to restart");
+        changes.borrow_and_update();
     }
 
     /// Settings saved without a key, then `ANTHROPIC_API_KEY` added and the app restarted (the live stack).
