@@ -192,6 +192,18 @@ describe('dragging', () => {
   });
 });
 
+describe('a drag while the zoom changes', () => {
+  it('keeps the clip under the pointer', async () => {
+    const { controller, saved } = setup();
+    // Pressed at 5 s, and still at 5 s of the timeline once zoomed in twice.
+    controller.startDrag('b', 'body', 500, 'v1');
+    controller.pps = 200;
+    controller.moveDrag(1200, 'v1');
+    await controller.endDrag();
+    expect(saved().ops).toEqual([{ op: 'moveClip', clipId: 'b', timelineIn: 5 }]);
+  });
+});
+
 describe('importSrt', () => {
   it('adds the cues as captions', async () => {
     const { controller, saved } = setup();

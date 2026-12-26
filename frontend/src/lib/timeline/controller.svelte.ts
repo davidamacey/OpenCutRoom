@@ -94,7 +94,8 @@ interface Pending {
 
 interface Drag {
   gesture: Gesture;
-  x: number;
+  /** The timeline time pressed. */
+  from: number;
   laneId: string;
   moved: boolean;
   result: DragResult;
@@ -573,6 +574,7 @@ export class TimelineController {
     }, head);
   }
 
+  /** Press a clip `x` pixels from the timeline's zero, as `moveDrag` counts too: scrolling and zooming move neither. */
   startDrag(
     clipId: string,
     zone: Zone,
@@ -592,7 +594,7 @@ export class TimelineController {
     }
     this.#drag = {
       gesture: { tool: this.tool, zone, clipId, ids: [...this.session.selectedClipIds] },
-      x,
+      from: x / this.pps,
       laneId,
       moved: false,
       result: { ops: [], snapLine: null, label: '' },
@@ -623,7 +625,7 @@ export class TimelineController {
     if (!drag || !base) return;
     if (
       !drag.moved &&
-      Math.abs(x - drag.x) < DRAG_SLOP_PX &&
+      Math.abs(x - drag.from * this.pps) < DRAG_SLOP_PX &&
       (laneId ?? drag.laneId) === drag.laneId
     ) {
       return;
@@ -638,7 +640,7 @@ export class TimelineController {
     drag.result = dragOps(
       this.#context(base),
       drag.gesture,
-      { delta: (x - drag.x) / this.pps, target: this.#target(drag, laneId) },
+      { delta: x / this.pps - drag.from, target: this.#target(drag, laneId) },
       snapping
     );
     drag.on = base;

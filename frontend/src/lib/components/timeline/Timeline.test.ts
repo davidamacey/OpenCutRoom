@@ -173,6 +173,45 @@ describe('clicking in the timeline, as in Final Cut', () => {
     expect(fake.session.seek).not.toHaveBeenCalled();
   });
 
+  /** The view scrolled `px` to the right: everything in the content moves left on screen. */
+  const scrolled = (el: HTMLElement, px: number) => {
+    const at = (left: number) => () => ({ left, top: 0, bottom: 0 }) as DOMRect;
+    el.querySelector<HTMLElement>('.select-none')!.getBoundingClientRect = at(-px);
+    el.querySelector<HTMLElement>('[data-clip="b"]')!.getBoundingClientRect = at(250 - px);
+  };
+
+  it('moves a dragged clip with the content when the view scrolls under a still pointer', async () => {
+    const el = mountUi(Timeline as never);
+    scrolled(el, 0);
+    const clip = el.querySelector('[data-clip="b"]')!;
+    down(clip, 300);
+    move(350);
+    scrolled(el, 200);
+    const view = el.querySelector<HTMLElement>('.select-none')!.parentElement!;
+    view.dispatchEvent(new Event('scroll'));
+    clip.dispatchEvent(at('pointerup', 350));
+    flushSync();
+    await vi.waitFor(() => expect(fake.engine.proposeChangeSummary).toHaveBeenCalled());
+    // 50 px of pointer and 200 px of scroll, at 50 px a second.
+    expect(fake.engine.proposeChangeSummary.mock.calls[0][1].ops).toMatchObject([
+      { op: 'moveClip', clipId: 'b', timelineIn: 10 },
+    ]);
+    expect(fake.session.seek).not.toHaveBeenCalled();
+  });
+
+  it('drags from where the clip was pressed when the view was scrolled already', async () => {
+    const el = mountUi(Timeline as never);
+    scrolled(el, 200);
+    const clip = el.querySelector('[data-clip="b"]')!;
+    down(clip, 60);
+    move(110);
+    up(110);
+    await vi.waitFor(() => expect(fake.engine.proposeChangeSummary).toHaveBeenCalled());
+    expect(fake.engine.proposeChangeSummary.mock.calls[0][1].ops).toMatchObject([
+      { op: 'moveClip', clipId: 'b', timelineIn: 6 },
+    ]);
+  });
+
   it('follows the mouse with the playhead while skimming is on, not otherwise', () => {
     const el = mountUi(Timeline as never);
     const lane = laneNamed(el, 'A1');

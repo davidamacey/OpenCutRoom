@@ -194,12 +194,24 @@
     };
   }
 
-  function onpointermove(e: PointerEvent) {
-    if (e.buttons & 1) drawBox(e);
-    if (!controller.dragging) return;
+  /** Where the pointer last was during a clip's drag: a scroll moves the timeline under it. */
+  let dragAt: PointerEvent | null = null;
+
+  function dragTo(e: PointerEvent) {
+    dragAt = e;
     const over = document.elementFromPoint?.(e.clientX, e.clientY);
     const lane = over?.closest<HTMLElement>('[data-lane]')?.dataset.lane;
-    controller.moveDrag(e.clientX, lane ?? null);
+    controller.moveDrag(timelineX(e), lane ?? null);
+  }
+
+  function onpointermove(e: PointerEvent) {
+    if (e.buttons & 1) drawBox(e);
+    if (controller.dragging) dragTo(e);
+  }
+
+  function onscroll(e: UIEvent & { currentTarget: HTMLElement }) {
+    controller.scrollLeft = e.currentTarget.scrollLeft;
+    if (controller.dragging && dragAt) dragTo(dragAt);
   }
 </script>
 
@@ -208,11 +220,13 @@
   {onpointermove}
   onpointerup={() => {
     release();
+    dragAt = null;
     void controller.endDrag();
   }}
   onpointercancel={() => {
     press = null;
     box = null;
+    dragAt = null;
     controller.cancelDrag();
   }}
 />
@@ -242,7 +256,7 @@
         class="min-w-0 flex-1 overflow-x-auto"
         bind:this={scroller}
         bind:clientWidth={controller.viewWidth}
-        onscroll={(e) => (controller.scrollLeft = e.currentTarget.scrollLeft)}
+        {onscroll}
         {@attach zoomWheel}
       >
         <div

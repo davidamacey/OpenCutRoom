@@ -25,7 +25,7 @@ The mouse works as in Final Cut:
 A click on a gap selects the gap, and a click on a clip selects it and puts the playhead where you clicked. Dragging
 a clip or its edge leaves the playhead where it was.
 
-The preview shows the result as you drag. Split, delete, snap, skim and zoom from the toolbar; **Fit** (**Shift+Z**)
+The preview shows the result as you drag, and the clip stays under the pointer when the timeline scrolls. Split, delete, snap, skim and zoom from the toolbar; **Fit** (**Shift+Z**)
 shows the whole cut. Undo and redo step through the project's version history.
 
 **Up** and **Down** move the playhead to the previous and next edit point, where a picture or sound clip starts or
