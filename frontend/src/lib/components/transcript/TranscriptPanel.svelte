@@ -1,6 +1,6 @@
 <!--
   What is said in the cut, or in the recording shown in the source monitor: click a word to go there, search,
-  and choose words to cut them out. A recording's words the video leaves out are struck through.
+  and choose words to cut them out. A recording's words the video leaves out are struck through, and can be put back.
 -->
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
@@ -15,6 +15,7 @@
   import { queueCut } from '#lib/transcript/cut.js';
   import { groupByTrack } from '#lib/transcript/heard.js';
   import { paragraphs } from '#lib/transcript/paragraphs.js';
+  import { queueRestore } from '#lib/transcript/restore.js';
   import { findMatches, type WordSpan } from '#lib/transcript/search.js';
   import {
     cutWords,
@@ -82,6 +83,14 @@
   const chosen = $derived(selection ? Math.abs(selection.to - selection.from) + 1 : 0);
   const cuts = $derived(
     selection ? selectionCuts(words, selection.from, selection.to, source ? 'source' : 'cut') : []
+  );
+
+  /** Whether the video leaves out any chosen word. Only a recording's own words show those. */
+  const canRestore = $derived(
+    !!selection &&
+      words
+        .slice(Math.min(selection.from, selection.to), Math.max(selection.from, selection.to) + 1)
+        .some((w) => w.cut)
   );
 
   $effect(() => {
@@ -177,6 +186,15 @@
       recording ? 'source' : 'cut'
     );
     if (!queued) return;
+    selection = null;
+    session.range = null;
+  }
+
+  function restore() {
+    const shown = controller.base;
+    if (!selection || !shown) return;
+    error = queueRestore(controller, media, words, shown, selection);
+    if (error) return;
     selection = null;
     session.range = null;
   }
@@ -316,6 +334,11 @@
         <Icon name="scissors" size={14} />
         Cut
       </button>
+      {#if canRestore}
+        <button type="button" class="btn-sm" onclick={restore}>
+          <Icon name="undo-2" size={14} /> Restore
+        </button>
+      {/if}
       <button type="button" class="btn-sm" disabled={!cuts.length} onclick={markRange}>
         <Icon name="crosshair" size={14} /> Mark range
       </button>

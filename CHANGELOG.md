@@ -5,6 +5,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Restore** in the transcript: choose words the video leaves out (struck through) and they return where they were cut,
+  in sync on every track, a whole cut or only some of its words.
+
 ### Changed
 
 - The editing engine is Scarlet v0.1.1666 (was v0.1.1538), with OpenCutRoom's 13 patches moved onto it. Among its own
