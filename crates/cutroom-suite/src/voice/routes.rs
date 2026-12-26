@@ -168,6 +168,8 @@ struct CleanBody {
     clip_id: String,
     /// 0 to 1; all of it when absent.
     strength: Option<f32>,
+    /// The mix to change; the one open in the editor when absent.
+    branch: Option<String>,
 }
 
 /// Takes the noise out of a clip's sound; starts a job.
@@ -178,8 +180,8 @@ async fn clean<S: VoiceState>(
     Path(project_id): Path<String>,
     parsed: Body<CleanBody>,
 ) -> Accepted {
-    let CleanBody { clip_id, strength } = body(parsed)?;
-    submit(&state, VoiceJob::Clean { project_id, clip_id, strength }).await
+    let CleanBody { clip_id, strength, branch } = body(parsed)?;
+    submit(&state, VoiceJob::Clean { project_id, clip_id, strength, branch }).await
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -192,6 +194,8 @@ struct SeparateBody {
     /// Which part replaces the clip's sound.
     #[serde(default)]
     keep: Keep,
+    /// The mix to change; the one open in the editor when absent.
+    branch: Option<String>,
 }
 
 /// Keeps or takes out one described sound of a clip; starts a job.
@@ -202,8 +206,8 @@ async fn separate<S: VoiceState>(
     Path(project_id): Path<String>,
     parsed: Body<SeparateBody>,
 ) -> Accepted {
-    let SeparateBody { clip_id, prompt, keep } = body(parsed)?;
-    submit(&state, VoiceJob::Separate { project_id, clip_id, prompt, keep }).await
+    let SeparateBody { clip_id, prompt, keep, branch } = body(parsed)?;
+    submit(&state, VoiceJob::Separate { project_id, clip_id, prompt, keep, branch }).await
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -212,6 +216,8 @@ struct NarrateBody {
     words: Words,
     /// Timeline seconds where it starts.
     at: f64,
+    /// The mix to change; the one open in the editor when absent.
+    branch: Option<String>,
 }
 
 /// Speaks a text onto the timeline; starts a job.
@@ -222,8 +228,8 @@ async fn narrate<S: VoiceState>(
     Path(project_id): Path<String>,
     parsed: Body<NarrateBody>,
 ) -> Accepted {
-    let NarrateBody { words, at } = body(parsed)?;
-    submit(&state, VoiceJob::Narrate { project_id, words, at }).await
+    let NarrateBody { words, at, branch } = body(parsed)?;
+    submit(&state, VoiceJob::Narrate { project_id, words, at, branch }).await
 }
 
 #[cfg(test)]

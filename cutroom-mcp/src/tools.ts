@@ -16,6 +16,8 @@ export interface ToolDeps {
   api: CutroomApi;
   /** The project this run works on. Without one, the generation tools ask for `project_id`. */
   projectId?: string;
+  /** The mix of this run's request. Without one, a change goes to the mix open in the editor. */
+  branch?: string;
   waiting?: Waiting;
 }
 

@@ -29,6 +29,7 @@ const form = (over: Partial<GenForm> = {}): GenForm => ({
   frameTime: null,
   version: 'v7',
   enhance: false,
+  branch: '9:16',
   target: { type: 'file' },
   ...over,
 });
@@ -75,7 +76,14 @@ describe('buildRequest', () => {
   it('sends words, model, size and length', () => {
     expect(buildRequest(form())).toEqual({
       video: true,
-      params: { prompt: 'a dog', model: 'ltx', size: '960x544', enhance: false, seconds: 4 },
+      params: {
+        prompt: 'a dog',
+        model: 'ltx',
+        size: '960x544',
+        enhance: false,
+        seconds: 4,
+        branch: '9:16',
+      },
     });
   });
 

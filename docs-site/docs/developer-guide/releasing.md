@@ -4,8 +4,7 @@ description: The release round, then the version, the tag and image, the desktop
 
 # Releasing
 
-There is no release yet. A release is one commit that passed the release round, then these steps in this order, as for
-the sibling apps. The round never tags or pushes; nothing is published until it passes.
+A release is one commit that passed the release round, then these steps in this order, as for the sibling apps. The round never tags or pushes; nothing is published until it passes.
 
 ## 1. The release round
 

@@ -2,6 +2,8 @@
 
 `docker-compose.yml` is the app. The other files add to it. `COMPOSE_FILE` in `.env` names the ones in use, separated by `:`, and both `./opencutroom.sh` and a plain `docker compose` read it. `./setup-opencutroom.sh` writes it.
 
+Start the app with `./opencutroom.sh`: it also gives Compose the image's tag, which is the `VERSION` file's. A plain `docker compose up` asks for the tag `dev`, which is not published, so put the tag in front of it: `VERSION="$(cat VERSION)" docker compose up -d`.
+
 ## Where the image comes from
 
 Use exactly one of these lines as the start of `COMPOSE_FILE`:
@@ -11,8 +13,6 @@ Use exactly one of these lines as the start of `COMPOSE_FILE`:
 | `docker-compose.yml` | built from this checkout | `--build` |
 | `docker-compose.yml:docker-compose.prod.yml` | `davidamacey/opencutroom` from Docker Hub, the tag in `VERSION` | `--prod` (the default for a new `.env`) |
 | `docker-compose.yml:docker-compose.override.yml` | built from this checkout, for development | `--dev` |
-
-No image is published yet. Until the v0.1.0 image is, a clone uses `./setup-opencutroom.sh --build`.
 
 `docker-compose.override.yml` turns on debug logging and serves the page from `frontend/build` and the skills from `skills/` in your checkout, read-only. Build the page once first (`cd frontend && npm run build`); after that, `./opencutroom.sh page` builds, restarts and checks it. Because Compose loads `docker-compose.override.yml` by itself when `COMPOSE_FILE` is unset, keep `COMPOSE_FILE` set.
 

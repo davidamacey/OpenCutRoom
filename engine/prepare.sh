@@ -8,6 +8,7 @@
 #   engine/prepare.sh --local      build with this machine's Node 24 (the image build and CI, where there is no Docker)
 #   engine/prepare.sh --prune      after a build: keep only the production dependencies of the three packages
 # Source: $SCARLET_REPO (a local clone) if set, else the pinned commit's GitHub archive.
+# The build container uses at most 8 CPUs; PREPARE_CPUS sets another number.
 # pnpm is the version Scarlet's package.json names (`packageManager`), run through npx, so it moves with the pin.
 set -euo pipefail
 
@@ -125,8 +126,11 @@ case "$mode" in
         }
         docker build -q --target engine-builder -t opencutroom-engine-builder -f "$repo/Dockerfile" "$repo" > /dev/null
         mkdir -p "$store" "$here/.home"
+        # Docker refuses more CPUs than it has (on a Mac, its virtual machine's).
+        cpus="$(docker info --format '{{.NCPU}}')"
+        ((cpus <= 8)) || cpus=8
         # Same absolute path inside and out, so pnpm's links work from the host; files stay owned by this user.
-        docker run --rm --cpus "${PREPARE_CPUS:-8}" --user "$(id -u):$(id -g)" -e HOME="$here/.home" -e PM="$pm" \
+        docker run --rm --cpus "${PREPARE_CPUS:-$cpus}" --user "$(id -u):$(id -g)" -e HOME="$here/.home" -e PM="$pm" \
             -e STORE="$store" -v "$here:$here" -v "$store:$store" -w "$tree" opencutroom-engine-builder bash -euo pipefail -c "$build"
         echo "Scarlet $tag built in $tree"
         ;;

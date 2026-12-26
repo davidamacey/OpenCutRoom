@@ -105,6 +105,29 @@ if "$repo/engine/prepare.sh" --nonsense > /dev/null 2>&1; then
     fail "an unknown option was accepted"
 fi
 
+# 7. The build container asks for no more CPUs than Docker has, which Docker refuses. A fake docker with 2 records them.
+printf '{ "packageManager": "pnpm@1.2.3" }\n' > "$repo/engine/.scarlet/package.json"
+mkdir -p "$work/bin"
+cat > "$work/bin/docker" << 'END'
+#!/bin/bash
+case "$1" in
+    info) echo "$NCPU" ;;
+    run) [[ "$*" =~ --cpus\ ([^ ]+) ]] && echo "${BASH_REMATCH[1]}" > "$CPUS_FILE" ;;
+esac
+END
+chmod +x "$work/bin/docker"
+# cpus WANT NCPU [VAR=VALUE...]
+cpus() {
+    local want="$1" ncpu="$2"
+    shift 2
+    env SCARLET_REPO="$upstream" PATH="$work/bin:$PATH" NCPU="$ncpu" CPUS_FILE="$work/cpus" "$@" \
+        "$repo/engine/prepare.sh" > "$work/out" 2>&1 || fail "prepare.sh failed with $ncpu CPUs: $(cat "$work/out")"
+    [[ "$(cat "$work/cpus")" == "$want" ]] || fail "$ncpu CPUs, $*: asked for $(cat "$work/cpus"), not $want"
+}
+cpus 2 2
+cpus 8 64
+cpus 3 64 PREPARE_CPUS=3
+
 if [[ $failures -gt 0 ]]; then
     echo "prepare_test: $failures failure(s)" >&2
     exit 1

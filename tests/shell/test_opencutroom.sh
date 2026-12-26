@@ -3,10 +3,15 @@
 set -euo pipefail
 # shellcheck source=tests/shell/lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+# shellcheck source=scripts/common.sh
+source "$ROOT/scripts/common.sh"
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 export DOCKER_LOG="$tmp/docker.log"
+# No Claude Code from this computer: the tests that want one put a fake on PATH.
+PATH="$(tr ':' '\n' <<< "$PATH" | while read -r dir; do [[ -x "$dir/claude" ]] || printf '%s:' "$dir"; done)"
+PATH="${PATH%:}"
 fake_docker "$tmp/bin"
 # With FAKE_DATA set, `compose run` runs the container's command here, with that folder wherever it says /data, so a
 # restore is checked by what is in the folder afterwards. INTERRUPT then signals the script that called docker.
@@ -55,7 +60,7 @@ chmod +x "$FAKE_CONTAINER_BIN/mv" "$FAKE_CONTAINER_BIN/tar"
 project="$tmp/project"
 project_copy "$project"
 unset COMPOSE_FILE COMPOSE_PROJECT_NAME CUTROOM_DATA_DIR CUTROOM_BIND_ADDR CUTROOM_PORT DOCKER_PS DOCKER_RUN_OUT DOCKER_RUN_IN \
-    DOCKER_RUN_FAIL
+    DOCKER_RUN_FAIL CLAUDE_CODE_HOST_BIN
 
 # run [VAR=VALUE...] -- ARGS...: sets $status, $output and $calls (the docker calls, one a line).
 run() {
@@ -124,6 +129,31 @@ check "a starting app is not healthy" 1 "$status"
 check_contains "and says its state" "running starting" "$output"
 run DOCKER_PS="" -- health
 check "a missing app is not healthy" 1 "$status"
+
+# The mounted Claude Code updates itself and drops old versions, and Compose refuses a missing file. The path is
+# repaired before anything is stopped; without a claude on PATH the command says so and leaves the app alone.
+cp "$project/.env" "$tmp/env.before"
+set_env_value COMPOSE_FILE docker-compose.yml:docker-compose.claude.yml "$project/.env"
+set_env_value CLAUDE_CODE_HOST_BIN "$tmp/claude/versions/1" "$project/.env"
+mkdir -p "$tmp/claude/versions" "$tmp/claude/bin"
+printf '#!/bin/sh\n' > "$tmp/claude/versions/2"
+chmod +x "$tmp/claude/versions/2"
+ln -s ../versions/2 "$tmp/claude/bin/claude"
+for command in start restart update backup; do
+    set_env_value CLAUDE_CODE_HOST_BIN "$tmp/claude/versions/1" "$project/.env"
+    run PATH="$tmp/claude/bin:$PATH" DOCKER_PS="app running healthy" -- "$command"
+    check "$command finds a Claude Code that moved" "0 $tmp/claude/versions/2" \
+        "$status $(get_env_value CLAUDE_CODE_HOST_BIN "$project/.env")"
+    set_env_value CLAUDE_CODE_HOST_BIN "$tmp/claude/versions/1" "$project/.env"
+    run DOCKER_PS="app running healthy" -- "$command"
+    check "$command without any Claude Code fails" 1 "$status"
+    check_contains "and says what to do ($command)" "docker-compose.claude.yml" "$output"
+    check "before the app is stopped ($command)" "" "$(grep -E 'down|stop|up' <<< "$calls" || true)"
+done
+run DOCKER_PS="app running healthy" -- stop
+check "stop does not need it" 0 "$status"
+mv "$tmp/env.before" "$project/.env"
+rm -rf "$project/backups"
 
 run -- update
 check "update rebuilds a checkout" \

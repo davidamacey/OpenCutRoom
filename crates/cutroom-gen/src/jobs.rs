@@ -7,6 +7,7 @@ use std::{
     time::Duration,
 };
 
+use cutroom_core::id::mix_name;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
@@ -63,6 +64,8 @@ pub struct GenParams {
     pub clip_id: Option<String>,
     /// Lay the result into this gap, as a change to review.
     pub gap: Option<Gap>,
+    /// The mix `clip_id`, `gap` and a frame of the cut belong to; the one open in the editor when absent.
+    pub branch: Option<String>,
 }
 
 /// One generation to run. It is the stored input of the job.
@@ -109,6 +112,9 @@ impl GenJob {
         }
         if p.clip_id.is_some() && p.gap.is_some() {
             return invalid("Choose a clip to add a take to, or a gap to fill, not both.");
+        }
+        if p.branch.as_deref().is_some_and(|mix| !mix_name(mix)) {
+            return invalid("That is not the name of a mix.");
         }
         if let Some(clip) = &p.clip_id {
             safe_id(clip, "clip")?;
@@ -260,15 +266,18 @@ pub async fn run<T: TakesStore>(job: &GenJob, deps: &JobDeps<T>, control: &JobCo
 /// Check the target and, for a gap, take the start frame and length from the timeline.
 async fn place<T: TakesStore>(job: &GenJob, deps: &JobDeps<T>, params: &mut GenParams) -> Result<Placement, GenError> {
     let project = &job.project_id;
+    let mix = params.branch.as_deref();
     if let Some(clip_id) = &params.clip_id {
-        let timeline = deps.engine.timeline(project).await?;
+        let head = deps.engine.header(project, mix).await?.head;
+        let timeline = deps.engine.timeline(project, &head).await?;
         let clip = timeline.clip(clip_id).filter(|c| c.media_id.is_some());
         let clip = clip.ok_or_else(|| GenError::NotFound("That clip is not on the timeline.".into()))?;
         return Ok(Placement::Take { clip: clip.clone() });
     }
     let Some(gap) = params.gap.clone() else { return Ok(Placement::Library) };
-    let header = deps.engine.header(project).await?;
-    let timeline = deps.engine.timeline(project).await?;
+    let header = deps.engine.header(project, mix).await?;
+    // The version the first frame comes from, so both read one state of the cut.
+    let timeline = deps.engine.timeline(project, &header.head).await?;
     let around = gap.neighbours(&timeline)?;
     if job.video {
         params.seconds.get_or_insert(gap.length());
@@ -282,11 +291,16 @@ async fn place<T: TakesStore>(job: &GenJob, deps: &JobDeps<T>, params: &mut GenP
 }
 
 /// The first frame, from a source file or from the edited video.
-async fn first_frame(engine: &HttpEngine, project: &str, from: &FromFrame) -> Result<Picture, GenError> {
+async fn first_frame(
+    engine: &HttpEngine,
+    project: &str,
+    mix: Option<&str>,
+    from: &FromFrame,
+) -> Result<Picture, GenError> {
     if let Some(media) = &from.media_id {
         return engine.media_frame(project, media, from.time).await;
     }
-    let header = engine.header(project).await?;
+    let header = engine.header(project, mix).await?;
     let version = from.version.as_deref().unwrap_or(&header.head);
     engine.timeline_frame(project, version, frame_at(from.time, header.fps)).await
 }
@@ -311,7 +325,7 @@ async fn make<T: TakesStore>(
         return Ok(file);
     }
     let first_frame = match &params.from_frame {
-        Some(from) => Some(first_frame(&deps.engine, &job.project_id, from).await?),
+        Some(from) => Some(first_frame(&deps.engine, &job.project_id, params.branch.as_deref(), from).await?),
         None => None,
     };
     let longest = model.max_seconds.unwrap_or(f64::MAX);
@@ -400,7 +414,8 @@ async fn record<T: TakesStore>(
             let clip_id = format!("clip_{}", Uuid::new_v4().simple());
             let ops = gap_ops(&gap, &clip_id, &output.media_id, duration);
             let description = format!("Fill the gap at {:.1} s with a generated clip", gap.start);
-            output.change_id = Some(deps.engine.propose(&job.project_id, ops, &description).await?);
+            output.change_id =
+                Some(deps.engine.propose(&job.project_id, job.params.branch.as_deref(), ops, &description).await?);
             (clip_id, None)
         }
     };

@@ -104,6 +104,25 @@ rm -f "$env_file"
 setup NO_GPU=1 CUTROOM_PASSWORD=given-password-123 -- --env-only
 check "a password from the environment is kept" given-password-123 "$(get_env_value CUTROOM_PASSWORD "$env_file")"
 check "and not printed" "" "$(grep -F given-password-123 <<< "$output" || true)"
+# The server refuses a shorter one, in a container that then restarts for ever.
+check "setup asks for the server's shortest password" \
+    "$(sed -n 's/^const MIN_PASSWORD: usize = \(.*\);$/\1/p' "$ROOT/crates/cutroom-core/src/config.rs")" \
+    "$(sed -n 's/^MIN_PASSWORD=//p' "$ROOT/setup-opencutroom.sh")"
+rm -f "$env_file"
+setup NO_GPU=1 CUTROOM_PASSWORD=eleven-char -- --env-only
+check "a password the server refuses fails setup" 1 "$status"
+check_contains "and says the length" "12 characters" "$output"
+check "and is not printed" "" "$(grep -F eleven-char <<< "$output" || true)"
+setup NO_GPU=1 -- --env-only
+check "as does one .env already holds" 1 "$status"
+setup NO_GPU=1 -- --env-only --new-password
+check "--new-password replaces it" 0 "$status"
+rm -f "$env_file"
+setup NO_GPU=1 CUTROOM_PASSWORD=twelve-chars -- --env-only
+check "twelve characters are enough" 0 "$status"
+rm -f "$env_file"
+setup NO_GPU=1 CUTROOM_PASSWORD=short CUTROOM_PASSWORD_FILE=/data/secrets/password -- --env-only
+check "a password file wins over the value, so its length is not checked" 0 "$status"
 
 # What comes from the shell is written so that it is read back as given (Compose would interpolate a $ and drop
 # what follows " #" in a bare value), and is named.
@@ -143,6 +162,41 @@ rm -rf "$env_file" "${project:?}/media"
 setup NO_GPU=1 CUTROOM_MEDIA_DIR=./media -- --env-only
 check "the default folder, also written ./media, is made" yes \
     "$([[ "$status" == 0 && -d "$project/media" ]] && echo yes)"
+
+# Typed answers: `read` does not expand ~, and a footage folder that is not there is asked for again, also when .env
+# already names it. script(1) gives setup the terminal it asks on.
+# typed ANSWERS: setup with ANSWERS typed, HOME in $tmp/home; sets $status and $output.
+typed() {
+    status=0
+    output="$(printf '%b' "$1" | HOME="$tmp/home" NO_GPU=1 script -qec "bash '$project/setup-opencutroom.sh' --env-only" \
+        /dev/null 2>&1)" || status=$?
+}
+folders() {
+    printf '%s %s' "$(get_env_value CUTROOM_DATA_DIR "$env_file")" "$(get_env_value CUTROOM_MEDIA_DIR "$env_file")"
+}
+mkdir -p "$tmp/home/Videos"
+tilde="~"
+rm -f "$env_file"
+typed "$tilde/cutroom\n$tilde/Videos\n"
+check "a typed ~ is the home folder" "$tmp/home/cutroom $tmp/home/Videos" "$(folders)"
+check "no folder named ~ is made" no "$([[ -e "$project/~" ]] && echo yes || echo no)"
+rm -f "$env_file"
+typed "$tilde/cutroom\n$tilde/Vidoes\n$tilde/Videos\n"
+check "a missing footage folder is asked for again" "$tmp/home/cutroom $tmp/home/Videos" "$(folders)"
+check_contains "and named" "$tmp/home/Vidoes" "$output"
+set_env_value CUTROOM_MEDIA_DIR "$tmp/home/gone" "$env_file"
+typed "$tilde/Videos\n"
+check "so is one that .env names" "$tmp/home/cutroom $tmp/home/Videos" "$(folders)"
+set_env_value CUTROOM_MEDIA_DIR "$tmp/home/unmounted" "$env_file"
+typed '\n'
+check "Enter keeps it, and setup stops" "1 $tmp/home/unmounted" "$status $(get_env_value CUTROOM_MEDIA_DIR "$env_file")"
+rm -f "$env_file"
+setup NO_GPU=1 HOME="$tmp/home" CUTROOM_DATA_DIR='~/cutroom' CUTROOM_MEDIA_DIR='~/Videos' -- --env-only
+check "a quoted ~ from the environment is the home folder too" "$tmp/home/cutroom $tmp/home/Videos" "$(folders)"
+rm -f "$env_file"
+setup NO_GPU=1 CUTROOM_DATA_DIR='~someone/data' -- --env-only
+check "another user's ~ is refused" 1 "$status"
+rm -f "$env_file"
 
 # The modes.
 setup NO_GPU=1 -- --env-only --dev
@@ -186,6 +240,16 @@ check "with the program's real file" "$tmp/claude/versions/2.1.356" "$(get_env_v
 setup NO_GPU=1 -- --prod
 check "a second run keeps it, without a claude on PATH" \
     docker-compose.yml:docker-compose.prod.yml:docker-compose.claude.yml "$(files)"
+# Claude Code updates itself and drops old versions: a stored file that is gone is replaced by the one on PATH.
+mv "$tmp/claude/versions/2.1.356" "$tmp/claude/versions/2.1.357"
+ln -sfn ../versions/2.1.357 "$tmp/claude/bin/claude"
+setup NO_GPU=1 PATH="$tmp/claude/bin:$PATH" -- --prod
+check "a Claude Code that moved is found again" "$tmp/claude/versions/2.1.357" \
+    "$(get_env_value CLAUDE_CODE_HOST_BIN "$env_file")"
+set_env_value CLAUDE_CODE_HOST_BIN "$tmp/claude/versions/gone" "$env_file"
+setup NO_GPU=1 -- --prod
+check "one that is gone for good fails setup" 1 "$status"
+check_contains "and names the missing file" "$tmp/claude/versions/gone" "$output"
 set_env_value COMPOSE_FILE docker-compose.yml:docker-compose.prod.yml "$env_file"
 setup NO_GPU=1 -- --prod
 check_contains "without Claude Code, setup says how to get one" "No Claude Code on this computer" "$output"
@@ -288,6 +352,19 @@ check "and leaves .env as it was" docker-compose.yml:docker-compose.prod.yml \
 piped "$tmp/cwd" -- --yes --env-only
 check "without OPENCUTROOM_DIR it installs into ./opencutroom" yes \
     "$([[ -f "$tmp/cwd/opencutroom/.env" ]] && echo yes)"
+# Inside an install, the one-liner updates it: a second one below it would take over its containers with empty data.
+echo old > "$tmp/install/VERSION"
+piped "$tmp/install" -- --yes --env-only
+check "inside an install it updates that one" "0 $version" "$status $(cat "$tmp/install/VERSION")"
+check "and makes no second one below it" no "$([[ -e "$tmp/install/opencutroom" ]] && echo yes || echo no)"
+check "and keeps its password" "$installed_password" "$(get_env_value CUTROOM_PASSWORD "$tmp/install/.env")"
+# A clone's files are git's to change.
+cp "$tmp/install/.env" "$env_file"
+piped "$project" -- --yes --env-only
+check "inside a clone that is set up it is refused" 1 "$status"
+check_contains "and says to update the clone" "git" "$output"
+check "and nothing is installed there" no "$([[ -e "$project/opencutroom" ]] && echo yes || echo no)"
+rm -f "$env_file"
 piped "$tmp/cwd" OPENCUTROOM_DIR="$tmp/in\$tall" -- --yes --env-only
 check "a folder with a dollar in its name is quoted" "CUTROOM_DATA_DIR='$tmp/in\$tall/data'" \
     "$(grep '^CUTROOM_DATA_DIR=' "$tmp/in\$tall/.env" 2> /dev/null)"

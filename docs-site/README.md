@@ -1,6 +1,6 @@
 # OpenCutRoom documentation site
 
-[Docusaurus](https://docusaurus.io/) site, meant for <https://davidamacey.github.io/OpenCutRoom/>. It is not published yet.
+[Docusaurus](https://docusaurus.io/) site, published at <https://davidamacey.github.io/OpenCutRoom/>.
 
 ```bash
 npm install

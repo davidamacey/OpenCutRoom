@@ -33,6 +33,8 @@ export class EditorSession {
   selectedClipIds = $state<string[]>([]);
   /** A marked range on the timeline (in and out points), if any. */
   range = $state<TimeRange | null>(null);
+  /** The side panel's open tab: chat, transcript, quick, clip or review. */
+  panel = $state('chat');
   /** The media shown in the source monitor, if any. */
   sourceMediaId = $state<string | null>(null);
   /** The source monitor is beside the programme, not over it (a wide window). The player sets it. */

@@ -50,4 +50,9 @@ check "the desktop lock lists workspace crates" yes "$( ((${#locked[@]} > 0)) &&
 for crate in opencutroom-desktop "${locked[@]}"; do
     check "$desktop/Cargo.lock: $crate" "$version" "$(locked_version "$desktop/Cargo.lock" "$crate")"
 done
+
+# Releases are out (0.1.0 was the first): a page that says otherwise sends people to a source build or away.
+check "no page says that nothing is released" "" "$(cd "$ROOT" \
+    && grep -rnsiE 'no release yet|once published|not published yet|(image|packages) (is|are) published yet|not decided yet|until the v[0-9.]+ image' \
+        README.md docs-site/README.md docs-site/docs apps/desktop/README.md || true)"
 finish

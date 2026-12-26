@@ -11,6 +11,7 @@ cd opencutroom
 The line downloads `setup-opencutroom.sh` of one release and runs it. It needs `curl`, and it downloads the release's compose files and scripts into `./opencutroom`, then runs the steps below and pulls the published image. To build the image yourself instead, [install from a clone](#from-a-clone).
 
 - Options go after `bash -s --`, for example `| bash -s -- --yes`.
+- Run inside an existing install, it updates that one.
 - `OPENCUTROOM_DIR` names another install folder. Put it before `bash`: `curl -fsSL … | OPENCUTROOM_DIR=/srv/opencutroom-app bash`.
 - `OPENCUTROOM_RAW_BASE` names where the files are downloaded from, for a mirror or a test. The default is the release tag of the installer.
 - `--build` and `--dev` are refused: an install without a clone has no source to build from.
@@ -24,7 +25,7 @@ cd OpenCutRoom
 ./opencutroom.sh start
 ```
 
-Leave `--build` out to use the published image of the checkout's `VERSION` (from the first release).
+Leave `--build` out to use the published image of the checkout's `VERSION`.
 
 ## What setup does
 
@@ -32,8 +33,8 @@ Leave `--build` out to use the published image of the checkout's `VERSION` (from
 
 1. creates `.env` from `.env.example` (readable only by you), or keeps the one that is there;
 2. writes any setting of `.env.example` that you give in the environment, for example `CUTROOM_DATA_DIR=/srv/opencutroom ./setup-opencutroom.sh`;
-3. generates `CUTROOM_PASSWORD` when it is empty and no `CUTROOM_PASSWORD_FILE` is set. It is never printed: read it in `.env`;
-4. asks for the data folder (default `./data`) and the footage folder (default `./media`), and creates them; a footage folder other than `./media` must already exist. The data folder is made private (mode 700). The app runs as user 1000, so if your user has another id it prints the command that gives the folder to user 1000;
+3. generates `CUTROOM_PASSWORD` when it is empty and no `CUTROOM_PASSWORD_FILE` is set, and stops if the one you gave has fewer than 12 characters. It is never printed: read it in `.env`;
+4. asks for the data folder (default `./data`) and the footage folder (default `./media`), and creates them; a leading `~` is your home folder. A footage folder other than `./media` must already exist: setup asks again for one that does not. The data folder is made private (mode 700). The app runs as user 1000, so if your user has another id it prints the command that gives the folder to user 1000;
 5. checks free disk space where the data folder is, and warns under 20 GB;
 6. checks Docker and the compose plugin;
 7. offers `docker-compose.gpu.yml` when Docker can use an NVIDIA GPU, and `docker-compose.suite.yml` when the suite network (`CUTROOM_SUITE_NETWORK`, default `open-suite`) exists;

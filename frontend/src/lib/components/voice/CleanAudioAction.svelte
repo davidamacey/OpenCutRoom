@@ -15,12 +15,17 @@
 
   let {
     session = editorSession(),
-  }: { session?: Pick<EditorSession, 'projectId' | 'timeline' | 'selectedClipIds'> } = $props();
+  }: {
+    session?: Pick<
+      EditorSession,
+      'projectId' | 'project' | 'timeline' | 'selectedClipIds' | 'panel'
+    >;
+  } = $props();
 
   let can = $state<Capabilities | null>(null);
   let loadError = $state<string | null>(null);
   let prompt = $state('');
-  let done = $state<string | null>(null);
+  let done = $state(false);
   const run = new JobFollower();
 
   const clip = $derived(selectedMediaClip(session.timeline, session.selectedClipIds));
@@ -38,14 +43,14 @@
   onDestroy(() => run.stop());
 
   async function propose(begin: Parameters<JobFollower['run']>[0]) {
-    done = null;
-    if (await run.run(begin))
-      done = 'The new sound is on the timeline. Review the change to keep it.';
+    done = false;
+    if (await run.run(begin)) done = true;
   }
 
-  const clean = () => propose(() => startClean(session.projectId, clip!));
+  const mix = $derived(session.project?.branch);
+  const clean = () => propose(() => startClean(session.projectId, clip!, mix));
   const separate = (keep: 'sound' | 'rest') =>
-    propose(() => startSeparate(session.projectId, clip!, prompt.trim(), keep));
+    propose(() => startSeparate(session.projectId, clip!, prompt.trim(), keep, mix));
 </script>
 
 <section class="flex flex-col gap-2" aria-label="Sound tools">
@@ -93,7 +98,12 @@
 
     <JobProgress {run} />
     {#if done}
-      <p class="text-body" role="status">{done}</p>
+      <div class="flex flex-wrap items-center gap-2" role="status">
+        <p class="text-body">The new sound waits in Review. Keep it to put it in the cut.</p>
+        <button type="button" class="btn-sm" onclick={() => (session.panel = 'review')}>
+          Open Review
+        </button>
+      </div>
     {/if}
   {/if}
 </section>

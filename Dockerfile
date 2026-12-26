@@ -151,6 +151,8 @@ COPY --from=rust /cutroom /usr/local/bin/cutroom
 COPY skills /app/skills
 COPY --from=licenses /app/licenses /app/licenses
 COPY docker/entrypoint.sh /usr/local/bin/cutroom-entrypoint
+# What the assistant's Claude Code may not read, also one mounted from the host (docker/README.md).
+COPY docker/claude-managed-settings.json /etc/claude-code/managed-settings.json
 USER 1000
 # Everything that grows lives under /data: HOME (an agent program's ~/.cache and ~/.local, yt-dlp), TMPDIR (Scarlet's render
 # scratch and Chrome profiles; Scarlet sweeps its own leftovers there at start) and Scarlet's device-transfer videos.

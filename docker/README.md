@@ -9,6 +9,7 @@ Files the web app's image and compose files use.
 | `seccomp.json` | Docker's default seccomp profile plus `clone`, `unshare` and `setns`, so Chrome's sandbox can make a user namespace |
 | `seccomp-sandbox.json` | That plus `mount`, `umount2` and `pivot_root` for bubblewrap; only `docker-compose.sandbox.yml` uses it |
 | `apparmor/opencutroom-sandbox` | Docker's default AppArmor profile with mounts allowed, for bubblewrap; only `docker-compose.sandbox.yml` uses it |
+| `claude-managed-settings.json` | What the assistant's Claude Code may not read ([below](#what-the-assistant-may-not-read)) |
 | `make_seccomp.sh` | Writes both seccomp files from a pinned, checksummed copy of [moby/profiles](https://github.com/moby/profiles) |
 
 ## The data folder
@@ -29,17 +30,33 @@ Scarlet's assistant runs Claude Code with its bubblewrap sandbox required. Docke
 profiles refuse the mounts bubblewrap makes, so in the default setup the assistant runs **without shell tools**. That
 is the safe state, and it stays the default.
 
-`docker-compose.sandbox.yml` turns the sandbox on. At start cutroom writes Claude Code read-deny settings for its
-databases (which hold the suite keys), its key files, the engine's access token, the Claude sign-in and
-`/proc/*/environ` (`crates/cutroom-engine/src/providers/guard.rs`, build review B12). If the log says
-`could not write the assistant read guard`, do not use the sandbox. It also needs the AppArmor profile loaded on the
-host once:
+`docker-compose.sandbox.yml` turns the sandbox on. **Do not use it yet** with footage or transcripts you did not make:
+words in them can steer the assistant, its shell reaches the whole web, and no real run has shown that the deny rules
+below hold. It also needs the AppArmor profile loaded on the host once:
 
 ```bash
 sudo apparmor_parser -r -W docker/apparmor/opencutroom-sandbox
 ```
 
-To check it in the running container: `docker compose exec app bwrap --ro-bind / / true`.
+To check in the running container that bubblewrap works: `docker compose exec app bwrap --ro-bind / / true`.
+
+### What the assistant may not read
+
+Claude Code's sandbox closes the home and mount folders, not `/data`, `/run/secrets` or `/proc`. The image therefore has
+`claude-managed-settings.json` as `/etc/claude-code/managed-settings.json`, with deny rules for cutroom's databases
+(which hold the suite keys), its key files, the engine's access token, the Claude sign-in and `/proc/*/environ`. Scarlet
+starts Claude Code with `--restricted`, which
+[loads only managed settings and `--settings`](https://code.claude.com/docs/en/cli-reference), so rules in its
+`settings.json` under `/data` would be ignored.
+
+- A `*_FILE` secret is covered only in `/data/secrets` or `/run/secrets`.
+- Settings that an organization sends from claude.ai
+  [take the file's place](https://code.claude.com/docs/en/managed-settings#how-claude-code-combines-managed-sources).
+- Claude Code's sign-in files are named one by one: a rule for its whole folder would also close the long tool results it
+  saves there and reads again.
+- A test in `crates/cutroom-server/src/lib.rs` keeps the file in step with cutroom's paths. Whether Claude Code obeys it
+  takes a real run: with the sandbox on, ask the assistant to run `cat /data/library/access-token` and to open that file.
+  Both must be refused.
 
 ## Updating the profiles
 

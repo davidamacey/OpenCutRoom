@@ -189,6 +189,10 @@ export type ClaudeView = {
 
 export type CleanBody = {
   /**
+   * The mix to change; the one open in the editor when absent.
+   */
+  branch?: string | null;
+  /**
    * The clip.
    */
   clip_id: string;
@@ -609,6 +613,10 @@ export type GenModel = {
  */
 export type GenParams = {
   /**
+   * The mix `clip_id`, `gap` and a frame of the cut belong to; the one open in the editor when absent.
+   */
+  branch?: string | null;
+  /**
    * Add the result as a take of this clip.
    */
   clip_id?: string | null;
@@ -984,6 +992,10 @@ export type NarrateBody = Words & {
    * Timeline seconds where it starts.
    */
   at: number;
+  /**
+   * The mix to change; the one open in the editor when absent.
+   */
+  branch?: string | null;
 };
 
 /**
@@ -1523,6 +1535,10 @@ export type Quality = 'compressed' | 'high' | 'original';
 export type Scope = 'read' | 'read+run';
 
 export type SeparateBody = {
+  /**
+   * The mix to change; the one open in the editor when absent.
+   */
+  branch?: string | null;
   /**
    * The clip.
    */

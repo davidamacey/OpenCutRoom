@@ -26,7 +26,6 @@ mod compose;
 mod config;
 mod detect;
 mod files;
-mod guard;
 mod login;
 mod privacy;
 mod proxy;
@@ -44,7 +43,6 @@ pub use check::MAX_MODELS;
 pub use compose::HOST_ENV_REMOVE;
 pub use config::{AgentId, ClaudeAuth, ModelChoice, ModelInput, Seed};
 pub use detect::{CliId, SignInKind};
-pub use guard::{Guarded, deny_settings};
 pub use login::{LoginAction, LoginState, LoginView};
 pub use privacy::DefaultReason;
 pub use proxy::model_proxy;
@@ -317,9 +315,10 @@ impl Providers {
             let mut bytes = serde_json::to_vec_pretty(&next).unwrap_or_default();
             bytes.push(b'\n');
             let target = file.clone();
+            // First what can fail for the file's own content; a start writes it again from the saved settings.
+            self.write_agent_json_for(next.clone()).await?;
             blocking(&file, move || files::write(&target, &bytes)).await?;
-            *self.0.config.lock().unwrap_or_else(PoisonError::into_inner) = next.clone();
-            self.write_agent_json_for(next).await?;
+            *self.0.config.lock().unwrap_or_else(PoisonError::into_inner) = next;
             self.bump();
         }
         drop(turn);
@@ -481,39 +480,6 @@ impl Providers {
             }
         }
     }
-
-    /// Claude Code's config folder when cutroom owns it (the web build's `<dir>/claude`); `None` on the desktop,
-    /// where it is the owner's own `~/.claude`.
-    #[must_use]
-    pub fn claude_config_dir(&self) -> Option<&Path> {
-        match self.claude_home() {
-            ClaudeHome::Data(dir) => Some(dir),
-            ClaudeHome::Own => None,
-        }
-    }
-
-    /// Writes the deny rules for `guarded` into Claude Code's `settings.json` in [`Self::claude_config_dir`], keeping
-    /// what else it holds (review B12). Returns the file written; `None` on the desktop, where cutroom does not change
-    /// the owner's own Claude settings.
-    ///
-    /// # Errors
-    /// [`ProviderError::Io`] when the file can't be read, isn't JSON, or can't be written.
-    pub async fn write_claude_guard(&self, guarded: Guarded) -> Result<Option<PathBuf>, ProviderError> {
-        let Some(dir) = self.claude_config_dir() else { return Ok(None) };
-        let path = dir.join("settings.json");
-        let target = path.clone();
-        blocking(&path, move || {
-            let existing = match files::read(&target)? {
-                Some(bytes) => parse::<Value>(&target, &bytes)?,
-                None => Value::Null,
-            };
-            let mut text = serde_json::to_vec_pretty(&deny_settings(existing, &guarded)).unwrap_or_default();
-            text.push(b'\n');
-            files::write(&target, &text)
-        })
-        .await?;
-        Ok(Some(path))
-    }
 }
 
 #[cfg(all(test, unix))]
@@ -655,25 +621,24 @@ mod tests {
         assert_eq!(std::fs::read_to_string(dir.path().join("agent/agent.json")).unwrap(), "[1]");
     }
 
+    /// What cannot reach the assistant host is not kept either, so saving the same values again does the work again.
     #[tokio::test]
-    async fn the_web_build_writes_the_deny_list_into_claudes_settings() {
+    async fn a_save_that_could_not_reach_the_host_is_done_when_it_is_saved_again() {
         let dir = tempfile::tempdir().unwrap();
-        let web = open(dir.path(), Mode::Web).await;
-        let data = dir.path().join("data");
-        let guarded = Guarded {
-            files: vec![data.join("cutroom.sqlite"), data.join("tool_keys.sqlite")],
-            folders: vec![dir.path().join("ai")],
-        };
-        let written = web.write_claude_guard(guarded.clone()).await.unwrap().unwrap();
-        assert_eq!(written, dir.path().join("ai/claude/settings.json"));
-        assert_eq!(std::fs::metadata(&written).unwrap().permissions().mode() & 0o777, 0o600);
-        let file: Value = serde_json::from_slice(&std::fs::read(&written).unwrap()).unwrap();
-        let deny = file["permissions"]["deny"].to_string();
-        for path in guarded.files.iter().chain(&guarded.folders) {
-            assert!(deny.contains(&format!("/{}", path.display())), "{path:?} not in {deny}");
-        }
-        let desktop = open(dir.path(), Mode::Desktop).await;
-        assert_eq!(desktop.write_claude_guard(guarded).await.unwrap(), None);
+        let agent_json = dir.path().join("agent/agent.json");
+        std::fs::create_dir_all(dir.path().join("agent")).unwrap();
+        std::fs::write(&agent_json, "[1]").unwrap();
+        let providers = open(dir.path(), Mode::Web).await;
+        let mut changes = providers.subscribe();
+        let patch: AssistantPatch = serde_json::from_value(json!({"openrouter": {"key": "sk-or-new"}})).unwrap();
+        providers.update(patch.clone()).await.unwrap_err();
+
+        std::fs::write(&agent_json, "{}").unwrap();
+        providers.update(patch).await.unwrap();
+        let agent: Value = serde_json::from_slice(&std::fs::read(&agent_json).unwrap()).unwrap();
+        assert_eq!(agent["providers"]["openrouter"]["apiKey"], "sk-or-new");
+        assert!(changes.has_changed().unwrap(), "the assistant host was not told to restart");
+        changes.borrow_and_update();
     }
 
     /// Settings saved without a key, then `ANTHROPIC_API_KEY` added and the app restarted (the live stack).

@@ -36,7 +36,7 @@ Needed on every system: Rust, Node with npm and cmake, plus:
 
 ## Signing
 
-Nothing is signed unless the builder supplies the means. Whether the v0.1.0 packages are signed on Windows and macOS is not decided yet; the release notes say what was done.
+Nothing is signed unless the builder supplies the means. The release notes say what was done for a release.
 
 | System | As the scripts build it | What a user sees with a downloaded copy |
 | --- | --- | --- |

@@ -88,12 +88,25 @@ impl ProjectEngine {
             .timeout(timeout)
     }
 
-    /// The head timeline.
+    /// The head version of one mix. The engine's timeline route reads only the open mix or a version by its id.
+    async fn mix_head(&self, project: &str, mix: &str) -> Result<String, VoiceError> {
+        let path = format!("/projects/{}/branches", safe_id(project)?);
+        let value: Value = http::json(SERVICE, self.request(Method::GET, &path, http::REQUEST)).await?;
+        let found = value["branches"].as_array().ok_or_else(unreadable)?.iter().find(|b| b["name"] == mix);
+        let head = found.and_then(|b| b["head"].as_str());
+        head.map(str::to_owned).ok_or_else(|| VoiceError::NotFound("That mix is no longer in the project.".into()))
+    }
+
+    /// The newest timeline of `mix`, or of the mix open in the editor.
     ///
     /// # Errors
-    /// [`VoiceError`] when the engine does not answer with it.
-    pub async fn timeline(&self, project: &str) -> Result<Value, VoiceError> {
-        let path = format!("/projects/{}/timeline?version=head", safe_id(project)?);
+    /// [`VoiceError`] when the engine does not answer with it, or the project has no such mix.
+    pub async fn timeline(&self, project: &str, mix: Option<&str>) -> Result<Value, VoiceError> {
+        let head = match mix {
+            Some(mix) => self.mix_head(project, mix).await?,
+            None => "head".to_owned(),
+        };
+        let path = format!("/projects/{}/timeline?version={}", safe_id(project)?, safe_id(&head)?);
         let mut value: Value = http::json(SERVICE, self.request(Method::GET, &path, http::REQUEST)).await?;
         let timeline = value["timeline"].take();
         if timeline["tracks"].is_array() { Ok(timeline) } else { Err(unreadable()) }
@@ -161,13 +174,22 @@ impl ProjectEngine {
         }
     }
 
-    /// Proposes `ops` as a change to review; returns the change id.
+    /// Proposes `ops` as a change to review in `mix`, or in the one open in the editor; returns the change id.
     ///
     /// # Errors
     /// [`VoiceError`], also when the engine could not apply them.
-    pub async fn propose(&self, project: &str, ops: &[Value], description: &str) -> Result<String, VoiceError> {
+    pub async fn propose(
+        &self,
+        project: &str,
+        mix: Option<&str>,
+        ops: &[Value],
+        description: &str,
+    ) -> Result<String, VoiceError> {
         let path = format!("/projects/{}/changes?summary=true", safe_id(project)?);
-        let body = json!({ "ops": ops, "description": description });
+        let mut body = json!({ "ops": ops, "description": description });
+        if let Some(mix) = mix {
+            body["branch"] = mix.into();
+        }
         let request = self.request(Method::POST, &path, http::TRANSFER).json(&body);
         let value: Value = http::json(SERVICE, request).await?;
         if let Some(reason) = value["notApplied"]["reason"].as_str() {

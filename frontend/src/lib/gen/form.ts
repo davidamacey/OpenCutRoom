@@ -63,6 +63,8 @@ export interface GenForm {
   frameTime: number | null;
   version: string;
   enhance: boolean;
+  /** The mix on screen. */
+  branch?: string;
   target: Target;
 }
 
@@ -75,6 +77,7 @@ export function buildRequest(form: GenForm): GenRequest {
       model: form.model.id,
       size: form.size,
       enhance: form.enhance,
+      branch: form.branch,
     },
   };
   if (video) {

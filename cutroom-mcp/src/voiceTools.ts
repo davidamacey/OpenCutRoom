@@ -5,7 +5,6 @@ import type { ToolDeps } from "./tools.js";
 
 export const VOICE_TOOL_NAMES = ["clean_audio", "separate_audio", "list_voices", "narrate"] as const;
 
-
 const id = (what: string) =>
   z
     .string()
@@ -41,7 +40,7 @@ async function voiceJob(
       if (!project) throw new ApiError("Give project_id: no project is selected.");
       const missing = required.filter((key) => body[key] === undefined);
       if (missing.length) throw new ApiError(`Give ${missing.join(", ")}, or a job_id to wait for.`);
-      started = readJob(await api.post(`/api/projects/${encodeURIComponent(project)}/audio/${path}`, body, signal));
+      started = readJob(await api.post(`/api/projects/${encodeURIComponent(project)}/audio/${path}`, { ...body, branch: deps.branch }, signal));
     }
     const job = await wait(started, signal);
     if (jobFailed(job)) throw new ApiError(jobErrorText(job));
@@ -61,7 +60,7 @@ async function voiceJob(
         status: "done",
         mediaId: result.media_id,
         changeId: result.change_id,
-        next: "The change is already on the timeline and waits for the editor's review. Do not place the file again.",
+        next: "The change is proposed and waits for the editor's review. It is not on the timeline until they keep it, so do not plan other edits around it. Do not place the file yourself and do not start this again.",
       }),
     );
   } catch (err) {

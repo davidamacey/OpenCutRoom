@@ -50,7 +50,6 @@
     { id: 'clip', label: 'Clip' },
     { id: 'review', label: 'Review', ...(waiting && { count: waiting, attention: true }) },
   ]);
-  let side = $state('chat');
   /** The timeline's share of the height below the header, in percent. */
   let timelineShare = $state(45);
   let panels = $state<HTMLElement>();
@@ -129,23 +128,23 @@
       >
         <Tabs
           items={sideTabs}
-          value={side}
+          value={session.panel}
           label="Side panel"
           idPrefix="side"
-          onselect={(id) => (side = id)}
+          onselect={(id) => (session.panel = id)}
         />
         <div
           id="side-panel"
           role="tabpanel"
-          aria-labelledby="side-tab-{side}"
+          aria-labelledby="side-tab-{session.panel}"
           class="min-h-0 flex-1 overflow-y-auto"
         >
           <!-- All stay mounted so a half-written message and a search survive a tab change. -->
-          <div class="h-full" hidden={side !== 'chat'}><ChatPanel /></div>
-          <div class="h-full" hidden={side !== 'transcript'}><TranscriptPanel /></div>
-          <div class="h-full" hidden={side !== 'quick'}><QuickActions /></div>
-          <div class="h-full" hidden={side !== 'clip'}><ClipInspector /></div>
-          <div class="h-full" hidden={side !== 'review'}><ReviewList /></div>
+          <div class="h-full" hidden={session.panel !== 'chat'}><ChatPanel /></div>
+          <div class="h-full" hidden={session.panel !== 'transcript'}><TranscriptPanel /></div>
+          <div class="h-full" hidden={session.panel !== 'quick'}><QuickActions /></div>
+          <div class="h-full" hidden={session.panel !== 'clip'}><ClipInspector /></div>
+          <div class="h-full" hidden={session.panel !== 'review'}><ReviewList /></div>
         </div>
       </div>
       <div class="hidden border-t border-line lg:col-span-3 lg:block">

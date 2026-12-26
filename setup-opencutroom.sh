@@ -31,6 +31,8 @@ STANDALONE_FILES=(
 
 # The containers run as this user.
 APP_UID=1000
+# The server's shortest password (MIN_PASSWORD in crates/cutroom-core/src/config.rs).
+MIN_PASSWORD=12
 # Below this many free gigabytes where the data folder is, setup warns: renders and generated takes grow there.
 MIN_FREE_GB="${MIN_FREE_GB:-20}"
 PLACEHOLDER=/path/to/
@@ -57,8 +59,9 @@ Without a mode a new .env uses the published image of VERSION, and an existing .
 Any setting of .env.example that is set in the environment is written to .env, for example:
   CUTROOM_DATA_DIR=/srv/opencutroom CUTROOM_MEDIA_DIR=/srv/footage ./setup-opencutroom.sh --yes
 
-The one-line installer also reads OPENCUTROOM_DIR (the install folder, default ./opencutroom) and
-OPENCUTROOM_RAW_BASE (where the files are fetched from; default the release tag of this installer).
+The one-line installer also reads OPENCUTROOM_DIR (the install folder, default ./opencutroom, or the
+present folder when that is an install) and OPENCUTROOM_RAW_BASE (where the files are fetched from; default the
+release tag of this installer).
 MIN_FREE_GB (default 20) is the free space below which setup warns.
 
 .env is created once. Running setup again keeps it and only fills what is still missing. The password is never
@@ -125,6 +128,15 @@ download_files() {
         echo "curl is required" >&2
         exit 1
     }
+    # A second install inside this one would have its container names and an empty data folder.
+    if [[ -z "${OPENCUTROOM_DIR:-}" && -f .env && -f docker-compose.yml && -f opencutroom.sh ]]; then
+        if has_source; then
+            echo "This is a clone that is already set up: update it with git and ./opencutroom.sh update," \
+                "or name another install folder in OPENCUTROOM_DIR." >&2
+            exit 1
+        fi
+        target=.
+    fi
     mkdir -p "$target"
     cd "$target"
     echo "Downloading OpenCutRoom into $PWD" >&2
@@ -157,20 +169,6 @@ locate_project() {
 # Every setting .env.example names, also the commented-out optional ones.
 example_keys() {
     sed -n 's/^\(# \)\{0,1\}\([A-Z][A-Z0-9_]*\)=.*/\2/p' .env.example
-}
-
-# write_setting KEY VALUE: into .env so that Compose and get_env_value both read VALUE back. In a bare value Compose
-# would interpolate a $, drop what follows " #" or spaces at an end, and take a quote at the start as a quoted value;
-# a single-quoted value is literal, with \' for a quote
-# (https://docs.docker.com/compose/how-tos/environment-variables/variable-interpolation/#env-file-syntax).
-write_setting() {
-    local key="$1" value="$2" quote="'" escaped="\\'"
-    if [[ "$value" == *'$'* || "$value" =~ [[:space:]]# || "$value" == [[:space:]\"\']* || "$value" == *[[:space:]] ]]; then
-        [[ "$value" != *\\ && "$value" != *"$escaped"* ]] \
-            || die "$key: this value cannot be quoted safely; write it into .env by hand"
-        value="$quote${value//$quote/$escaped}$quote"
-    fi
-    set_env_value "$key" "$value"
 }
 
 # Settings of .env.example given in the environment win over the file. They are named, so that a key that happens to be
@@ -224,10 +222,17 @@ apply_mode() {
 }
 
 fill_password() {
+    local password
     if [[ "$NEW_PASSWORD" != true ]]; then
-        [[ -z "$(get_env_value CUTROOM_PASSWORD)" ]] || return 0
+        password="$(get_env_value CUTROOM_PASSWORD)"
         if [[ -n "$(get_env_value CUTROOM_PASSWORD_FILE)" ]]; then
             log_info "The password comes from CUTROOM_PASSWORD_FILE"
+            return 0
+        fi
+        if [[ -n "$password" ]]; then
+            # The server refuses a shorter one, in a container that then restarts for ever.
+            ((${#password} >= MIN_PASSWORD)) || die "CUTROOM_PASSWORD has fewer than $MIN_PASSWORD characters: \
+change it in .env, or run ./setup-opencutroom.sh --new-password"
             return 0
         fi
     fi
@@ -235,16 +240,40 @@ fill_password() {
     log_success "Generated CUTROOM_PASSWORD: sign in with the value in $PWD/.env"
 }
 
+# home_path KEY VALUE: set $folder to VALUE with a leading ~ made the home folder. Neither `read` nor .env expands it, and
+# a folder named ~ is one careless rm away from the real one.
+home_path() {
+    folder="$2"
+    case "${folder%%/*}" in
+        \~) folder="$HOME${folder#\~}" ;;
+        \~*) die "$1: write $folder as a full path" ;;
+    esac
+}
+
 # ask_folder KEY DEFAULT WHAT: while KEY is unset or still the .env.example placeholder, ask for it (DEFAULT when
-# nobody answers) and write it as an absolute path.
+# nobody answers) and write it as an absolute path. Footage is mounted, never made, so for CUTROOM_MEDIA_DIR a folder
+# that is not there is asked for again, also when .env names it; Enter then keeps it, for a drive to be mounted.
 ask_folder() {
-    local key="$1" default="$2" what="$3" value
+    local key="$1" default="$2" what="$3" value folder
     value="$(get_env_value "$key")"
-    [[ -z "$value" || "$value" == "$PLACEHOLDER"* ]] || return 0
-    value="$(prompt_user "$what [$default]: " "$default")"
-    [[ "$value" == /* ]] || value="$PWD/${value#./}"
-    write_setting "$key" "$value"
-    log_success "$key=$value"
+    if [[ -n "$value" && "$value" != "$PLACEHOLDER"* ]]; then
+        home_path "$key" "$value"
+        [[ "$folder" == "$value" ]] || write_setting "$key" "$folder"
+        if [[ "$key" != CUTROOM_MEDIA_DIR || -d "$folder" ]] || ! is_interactive; then
+            return 0
+        fi
+        default="$folder"
+        log_warn "$folder does not exist"
+    fi
+    while true; do
+        value="$(prompt_user "$what [$default]: " "$default")"
+        home_path "$key" "$value"
+        [[ "$folder" == /* ]] || folder="$PWD/${folder#./}"
+        [[ "$key" == CUTROOM_MEDIA_DIR && "$value" != "$default" && ! -d "$folder" ]] || break
+        log_warn "$folder does not exist: footage is only read, so name a folder that is there"
+    done
+    write_setting "$key" "$folder"
+    log_success "$key=$folder"
 }
 
 report_unused() {
@@ -337,6 +366,7 @@ check_gpu() {
 # The published image holds no agent program; a Claude Code installed here can be mounted (docker-compose.claude.yml).
 check_claude() {
     if has_overlay docker-compose.claude.yml; then
+        repair_claude_path
         log_success "Assistant: your Claude Code ($(get_env_value CLAUDE_CODE_HOST_BIN))"
         return 0
     fi

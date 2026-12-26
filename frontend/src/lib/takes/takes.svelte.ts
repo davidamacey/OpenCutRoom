@@ -1,12 +1,17 @@
-// The takes of one clip, newest first, and putting one on the timeline.
+// The takes of one clip, newest first, and proposing one for the cut.
+import { SvelteMap } from 'svelte/reactivity';
 import { errorMessage } from '#lib/api/http.js';
 import { engineEvents } from '#lib/engine/events.svelte.js';
 import { listTakes, useTake } from '#lib/gen/api.js';
 import type { TakeView } from '#lib/gen/types.js';
+import type { ReviewState } from '#lib/review/review.svelte.js';
 import { toast } from '#lib/stores/toast.svelte.js';
 
 /** A job records its take just after the engine announces the imported file. */
 const SETTLE_MS = 1500;
+
+/** The change each take was proposed in, by take id. Kept while the page is open, whichever clip is selected. */
+const proposed = new SvelteMap<string, string>();
 
 export class ClipTakes {
   items = $state.raw<TakeView[]>([]);
@@ -17,7 +22,9 @@ export class ClipTakes {
 
   constructor(
     readonly projectId: string,
-    readonly clipId: string
+    readonly clipId: string,
+    readonly review: Pick<ReviewState, 'items' | 'refresh'>,
+    readonly openReview: () => void
   ) {}
 
   /** Load and follow the project; returns the stop function. */
@@ -57,12 +64,28 @@ export class ClipTakes {
     }
   }
 
+  /** The take was proposed and nobody has kept or rejected it yet. */
+  waits(takeId: string): boolean {
+    const change = proposed.get(takeId);
+    return (
+      change !== undefined &&
+      this.review.items.some((i) => i.itemType === 'pending_change' && i.changeId === change)
+    );
+  }
+
   async use(takeId: string): Promise<void> {
     this.busy = takeId;
     try {
       const { change_id } = await useTake(this.projectId, takeId);
-      if (change_id) toast.success('Take put in the cut; review the change.');
-      await this.refresh();
+      if (change_id) {
+        proposed.set(takeId, change_id);
+        toast.success('The take waits in Review. Keep it to put it in the cut.', {
+          label: 'Open Review',
+          run: this.openReview,
+        });
+      }
+      // The change's row must be here before Use is offered again.
+      await Promise.all([this.refresh(), this.review.refresh()]);
     } catch (e) {
       toast.error(errorMessage(e));
     }

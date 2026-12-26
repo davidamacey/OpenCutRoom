@@ -24,8 +24,11 @@ Narration and the sound tools need different services.
    OpenSpeakers. Each model has its own limit on the length of the text, 4096 characters at most.
 4. Set the speed (0.5 to 2) if you want to.
 5. **Preview** speaks the first 200 characters so you can hear the voice.
-6. **Add at** the playhead's time makes the narration and lays it on a **Narration** audio track. A new track is made
-   when that one has no room there.
+6. **Add at** the playhead's time makes the narration and proposes it on a **Narration** audio track. A new track is
+   made when that one has no room there.
+
+The narration then waits in the **Review** tab. **Keep** puts it in the cut; until then the timeline does not change.
+The same holds for the two tools below.
 
 Keep each narration to a few sentences: short lines are easier to time against the picture.
 
@@ -46,14 +49,16 @@ In the same place, describe the sound in English (for example `wind` or `a dog b
   with the clip's timing, speed, level, fades and effects.
 - A clip that cannot be heard is refused: one that is switched off, has its volume at zero, holds a freeze frame or
   sits on a muted track.
+- The change goes to the mix you started it from, even when another mix is open by the time the sound is ready. The
+  assistant's go to the mix of its request.
 - If you trim, replace or delete the clip while the sound is being made, no change is proposed. The new sound stays in the media bin.
 
 A progress bar shows while the work runs, with **Cancel**. One job of each kind runs at a time.
 
 ## The assistant
 
-The assistant has the same tools: `list_voices`, `narrate`, `clean_audio` and `separate_audio`. What it makes is also
-a change for you to review.
+The assistant has the same tools: `list_voices`, `narrate`, `clean_audio` and `separate_audio`. What it makes also
+waits in **Review**, and it is told not to plan other edits around it before you keep it.
 
 ## API
 

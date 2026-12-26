@@ -3,6 +3,8 @@
 
 /// The longest id any caller takes.
 pub const MAX_LEN: usize = 128;
+/// The longest name of a mix, in characters.
+const MAX_MIX_NAME: usize = 200;
 
 /// Whether `value` is one plain path segment: 1 to [`MAX_LEN`] ASCII letters, digits, `-` or `_`.
 #[must_use]
@@ -15,6 +17,12 @@ pub fn safe_segment(value: &str) -> bool {
 #[must_use]
 pub fn safe_dotted_segment(value: &str) -> bool {
     bounded(value) && !value.starts_with('.') && value.bytes().all(|b| plain(b) || b == b'.')
+}
+
+/// Whether `value` can be a mix's name. People write these, so it is any text and never goes into a path.
+#[must_use]
+pub fn mix_name(value: &str) -> bool {
+    !value.trim().is_empty() && value.chars().count() <= MAX_MIX_NAME && !value.chars().any(char::is_control)
 }
 
 fn bounded(value: &str) -> bool {
@@ -36,6 +44,14 @@ mod tests {
         }
         for bad in ["", ".", "..", "a/b", "a\\b", "a?b", "a#b", "a%2f", "a b", "a\n", "é", &"x".repeat(MAX_LEN + 1)] {
             assert!(!safe_segment(bad) && !safe_dotted_segment(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_mix_is_named_in_any_words() {
+        assert!(mix_name("Promo 9:16") && mix_name("Été"));
+        for bad in ["", "  ", "a\nb", &"x".repeat(MAX_MIX_NAME + 1)] {
+            assert!(!mix_name(bad), "{bad}");
         }
     }
 

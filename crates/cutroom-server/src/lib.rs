@@ -31,12 +31,11 @@ pub mod wire;
 
 use std::future::Future;
 use std::net::SocketAddr;
-use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
 use cutroom_core::{Config, Jobs, Secret, Settings, Store};
-use cutroom_engine::providers::{Guarded, Mode, Providers, ProvidersOptions, Seed, model_proxy};
+use cutroom_engine::providers::{Mode, Providers, ProvidersOptions, Seed, model_proxy};
 use cutroom_engine::{AgentHandle, EngineClient, launch, skills};
 use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
@@ -46,8 +45,8 @@ pub use state::AppState;
 
 /// Most jobs queued or running at once.
 const MAX_PENDING_JOBS: usize = 256;
-/// How long jobs get to record how they ended at shutdown.
-const JOB_GRACE: Duration = Duration::from_secs(10);
+/// How long open requests get to finish at shutdown, and jobs to record how they ended.
+const DRAIN_GRACE: Duration = Duration::from_secs(10);
 
 /// Why the server could not start or stopped with an error.
 #[derive(Debug, thiserror::Error)]
@@ -127,33 +126,9 @@ fn mode(config: &Config) -> Mode {
     if config.access_token.is_some() && config.password.is_none() { Mode::Desktop } else { Mode::Web }
 }
 
-/// The files and folders the assistant's tools must never read (review B12).
-fn guarded(config: &Config, gate_file: Option<&Path>) -> Guarded {
-    let data = &config.data_dir;
-    let library = config.engine_data_dir();
-    let mut files = Vec::new();
-    for db in ["cutroom.sqlite", "tool_keys.sqlite"] {
-        for suffix in ["", "-wal", "-shm"] {
-            files.push(data.join(format!("{db}{suffix}")));
-        }
-    }
-    files.push(library.join("access-token"));
-    files.push(library.join("desktop-session.json"));
-    files.push(config.agent_home.join("cutroom-mcp.json"));
-    files.push(config.agent_home.join("agent.json"));
-    for name in cutroom_core::config::SECRET_VARS {
-        if let Some(path) = std::env::var_os(format!("{name}_FILE")) {
-            files.push(path.into());
-        }
-    }
-    files.extend(gate_file.map(Path::to_path_buf));
-    Guarded { files, folders: vec![data.join("ai")] }
-}
-
 /// Opens the providers, with the modalities proxy listening on loopback in front of the local model.
 async fn providers(
     config: &Config,
-    gate_file: Option<&Path>,
     http: &reqwest::Client,
     tasks: &TaskTracker,
     stop: &CancellationToken,
@@ -188,16 +163,45 @@ async fn providers(
     if let Err(e) = providers.write_agent_json().await {
         tracing::warn!(error = %e, "could not write the assistant host's settings");
     }
-    match providers.write_claude_guard(guarded(config, gate_file)).await {
-        Ok(Some(path)) => tracing::info!(path = %path.display(), "assistant read guard written"),
-        Ok(None) => {}
-        Err(e) => tracing::error!(error = %e, "could not write the assistant read guard"),
-    }
     Ok(providers)
 }
 
+/// Serves `app` until `shutdown` resolves, then gives the open requests and the jobs `grace` to end.
+async fn serve_until(
+    listener: TcpListener,
+    app: axum::Router,
+    jobs: &Jobs,
+    shutdown: impl Future<Output = ()> + Send + 'static,
+    grace: Duration,
+) -> std::io::Result<()> {
+    let stop = CancellationToken::new();
+    // The peer's address, for the gate's log line.
+    let http = axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>())
+        .with_graceful_shutdown(stop.clone().cancelled_owned())
+        .into_future();
+    tokio::pin!(http);
+    let ended = tokio::select! {
+        served = &mut http => Some(served),
+        () = shutdown => None,
+    };
+    tracing::info!("shutting down");
+    stop.cancel();
+    let drain = async {
+        match ended {
+            Some(served) => served,
+            None => tokio::time::timeout(grace, http).await.unwrap_or_else(|_| {
+                tracing::warn!("some requests were still open and are cut off");
+                Ok(())
+            }),
+        }
+    };
+    let (served, ()) = tokio::join!(drain, jobs.shutdown(grace));
+    served
+}
+
 /// Runs `cutroom` on `listener` until `shutdown` resolves: the store and jobs, the engine and the assistant host, and
-/// the HTTP server. Then stops in order: stop accepting, jobs (up to 10 s), assistant host, engine.
+/// the HTTP server. Then stops in order: open requests and jobs (together, up to 10 s), assistant host,
+/// engine.
 ///
 /// The web build calls it from `main` with the configured address; the desktop build calls it in-process on a
 /// loopback listener with `CUTROOM_ACCESS_TOKEN` set in `config`.
@@ -228,17 +232,18 @@ pub async fn serve_behind_gate(
     wire::register_jobs(&jobs);
     let (http, engine_http) = clients()?;
     let stop = CancellationToken::new();
+    let engine_stop = CancellationToken::new();
     let tasks = TaskTracker::new();
 
     let api_token = Secret::new(auth::new_token().map_err(|e| ServeError::Random(e.to_string()))?);
     let api_url = format!("http://127.0.0.1:{}", listener.local_addr()?.port());
     let settings = Settings::load(&store, &config).await?;
     write_mcp_config(&config, &api_url, &api_token).await;
-    let providers = providers(&config, gate.as_ref().map(auth::Gate::file), &engine_http, &tasks, &stop).await?;
+    let providers = providers(&config, &engine_http, &tasks, &stop).await?;
     let tools = cutroom_tools::Tools::open(&config.data_dir, cutroom_tools::public_url_from_env()).await?;
 
     let seed = skills_seed(&config).await;
-    let (engine, engine_task) = cutroom_engine::supervisor::spawn(launch::engine(&config, seed), stop.child_token());
+    let (engine, engine_task) = cutroom_engine::supervisor::spawn(launch::engine(&config, seed), engine_stop.clone());
 
     let mut state = AppState {
         config: Arc::clone(&config),
@@ -280,41 +285,107 @@ pub async fn serve_behind_gate(
     tasks.spawn(background::follow_transcription(state.clone(), stop.child_token()));
     tasks.spawn(background::purge_sessions(state.clone(), stop.child_token()));
 
-    let app = app::build(state);
-    let stopping = stop.clone();
-    // The peer's address, for the gate's log line.
-    let served = axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>())
-        .with_graceful_shutdown(async move {
-            tokio::select! {
-                () = shutdown => {}
-                () = stopping.cancelled() => {}
-            }
-            tracing::info!("shutting down");
-        })
-        .await;
+    let served = serve_until(listener, app::build(state), &jobs, shutdown, DRAIN_GRACE).await;
     stop.cancel();
-    jobs.shutdown(JOB_GRACE).await;
-    tasks.close();
-    tasks.wait().await;
     if let Some(task) = agent_task
         && let Err(e) = task.await
     {
         tracing::warn!(error = %e, "assistant host supervisor ended badly");
     }
+    // The assistant host talks to the engine until its last moment.
+    engine_stop.cancel();
     if let Err(e) = engine_task.await {
         tracing::warn!(error = %e, "engine supervisor ended badly");
     }
+    tasks.close();
+    tasks.wait().await;
     Ok(served?)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use cutroom_core::jobs::{JobContext, JobKind};
+    use serde_json::json;
+    use std::path::Path;
 
+    /// A preview render or a large download can keep a request open for as long as it likes.
+    #[tokio::test]
+    async fn a_request_that_stays_open_does_not_hold_up_the_stop() {
+        let dir = tempfile::tempdir().unwrap();
+        let jobs = Jobs::start(Store::open(&dir.path().join("t.sqlite")).await.unwrap(), 4).await.unwrap();
+        jobs.register(JobKind { name: "k", concurrency: 1, timeout: Duration::from_secs(60) });
+        let (started, running) = tokio::sync::oneshot::channel();
+        let (told, stopped) = tokio::sync::oneshot::channel();
+        let body = |ctx: JobContext| async move {
+            started.send(()).ok();
+            ctx.cancel.cancelled().await;
+            told.send(()).ok();
+            Ok(serde_json::Value::Null)
+        };
+        jobs.submit("k", None, serde_json::Value::Null, body).await.unwrap();
+        running.await.unwrap();
+
+        let (entered, mut inside) = tokio::sync::mpsc::channel::<()>(1);
+        let hang = axum::routing::get(move || async move {
+            entered.send(()).await.ok();
+            std::future::pending::<()>().await;
+        });
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let stop = CancellationToken::new();
+        let (stopping, runner) = (stop.clone().cancelled_owned(), jobs.clone());
+        let mut server = tokio::spawn(async move {
+            let app = axum::Router::new().route("/hang", hang);
+            serve_until(listener, app, &runner, stopping, Duration::from_secs(2)).await
+        });
+        let request = tokio::spawn(reqwest::get(format!("http://{address}/hang")));
+        inside.recv().await.unwrap();
+
+        stop.cancel();
+        let wait = Duration::from_secs(1);
+        tokio::time::timeout(wait, stopped).await.expect("the job was not told while the request was open").unwrap();
+        assert!(!server.is_finished(), "the open request got no time to finish");
+        tokio::time::timeout(Duration::from_secs(10), &mut server).await.expect("still serving").unwrap().unwrap();
+        request.abort();
+    }
+
+    /// The rules the image gives Claude Code (docker/README.md) are a fixed file, so a store, token or key that moves or is
+    /// added has to be named there too.
     #[test]
-    fn the_assistant_may_not_read_the_gate_secret() {
-        let config = Config::from_lookup(|k| (k == "CUTROOM_ACCESS_TOKEN").then(|| "t".into()));
-        let file = Path::new("/run/secrets/cutroom_gate_secret");
-        assert!(guarded(&config.unwrap(), Some(file)).files.iter().any(|f| f == file));
+    fn the_images_claude_rules_deny_every_secret_of_the_web_build() {
+        let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docker/claude-managed-settings.json");
+        let settings: serde_json::Value = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
+        // CUTROOM_DATA as the Dockerfile sets it.
+        let set = [("CUTROOM_PASSWORD", "a-long-password"), ("CUTROOM_DATA", "/data")];
+        let config =
+            Config::from_lookup(|k| set.iter().find(|(name, _)| *name == k).map(|(_, v)| (*v).into())).unwrap();
+        let mut files = vec![
+            config.engine_data_dir().join("access-token"),
+            config.engine_data_dir().join("desktop-session.json"),
+            config.agent_home.join("cutroom-mcp.json"),
+            config.agent_home.join("agent.json"),
+            config.data_dir.join("ai/providers.json"),
+            config.data_dir.join("ai/claude/.credentials.json"),
+        ];
+        for db in [config.database_path(), config.data_dir.join("tool_keys.sqlite")] {
+            files.extend(["", "-wal", "-shm"].map(|suffix| format!("{}{suffix}", db.display()).into()));
+        }
+        let deny = settings["permissions"]["deny"].as_array().unwrap();
+        let credentials = &settings["sandbox"]["credentials"];
+        let denied = |path: &str| json!({"path": path, "mode": "deny"});
+        for path in files.iter().map(|p| p.to_str().unwrap()) {
+            assert!(deny.contains(&json!(format!("Read(/{path})"))), "the file tools can read {path}");
+            assert!(credentials["files"].as_array().unwrap().contains(&denied(path)), "the shell can read {path}");
+        }
+        // Where the gate's secret is mounted, and where .env.example puts the *_FILE secrets.
+        for folder in ["/run/secrets", "/data/secrets"] {
+            assert!(deny.contains(&json!(format!("Read(/{folder}/**)"))), "the file tools can read {folder}");
+            assert!(credentials["files"].as_array().unwrap().contains(&denied(folder)), "the shell can read {folder}");
+        }
+        for name in cutroom_core::config::SECRET_VARS.iter().chain(&["CUTROOM_API_TOKEN"]) {
+            let var = json!({"name": name, "mode": "deny"});
+            assert!(credentials["envVars"].as_array().unwrap().contains(&var), "the shell can read {name}");
+        }
     }
 }

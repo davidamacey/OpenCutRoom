@@ -227,7 +227,12 @@ fn command(launch: &AgentLaunch, server: &str, env: &[(String, String)], watch: 
     cmd
 }
 
-async fn connect(launch: &AgentLaunch, server: &str, env: &[(String, String)]) -> Result<(), String> {
+async fn connect(
+    launch: &AgentLaunch,
+    server: &str,
+    env: &[(String, String)],
+    shutdown: &CancellationToken,
+) -> Result<(), String> {
     tokio::fs::create_dir_all(&launch.home).await.map_err(|e| format!("{}: {e}", launch.home.display()))?;
     let mut cmd = command(launch, server, env, Watch::None);
     cmd.args(["connect", "--server", server, "--token-file"]).arg(&launch.token_file).args(["--name", "server"]);
@@ -238,15 +243,17 @@ async fn connect(launch: &AgentLaunch, server: &str, env: &[(String, String)]) -
     if let Some(err) = child.stderr.take() {
         process::log_lines(err, "agent-connect");
     }
-    match tokio::time::timeout(CONNECT_TIMEOUT, child.wait()).await {
-        Ok(Ok(status)) if status.success() => Ok(()),
-        Ok(Ok(status)) => Err(format!("agent connect failed ({status})")),
-        Ok(Err(e)) => Err(format!("agent connect failed: {e}")),
-        Err(_) => {
-            process::stop(&mut child, None, STOP_GRACE, "agent-connect").await;
-            Err("agent connect did not finish in time".into())
-        }
-    }
+    let unfinished = tokio::select! {
+        ended = child.wait() => return match ended {
+            Ok(status) if status.success() => Ok(()),
+            Ok(status) => Err(format!("agent connect failed ({status})")),
+            Err(e) => Err(format!("agent connect failed: {e}")),
+        },
+        () = tokio::time::sleep(CONNECT_TIMEOUT) => "agent connect did not finish in time",
+        () = shutdown.cancelled() => "cutroom stopped while the assistant host connected",
+    };
+    process::stop(&mut child, None, STOP_GRACE, "agent-connect").await;
+    Err(unfinished.into())
 }
 
 async fn run_once(
@@ -259,7 +266,7 @@ async fn run_once(
     shutdown: &CancellationToken,
 ) -> RunEnd {
     let never_up = |reason| RunEnd::Failed { reason, ran: Duration::ZERO };
-    if let Err(reason) = connect(launch, server, env).await {
+    if let Err(reason) = connect(launch, server, env, shutdown).await {
         return never_up(reason);
     }
     let mut cmd = command(launch, server, env, Watch::Stdin);
@@ -385,6 +392,20 @@ exit 0
             env_remove: Vec::new(),
             exit_on_eof: None,
         }
+    }
+
+    #[tokio::test]
+    async fn a_stop_is_seen_while_the_host_connects() {
+        const HANGING_CONNECT: &str =
+            "#!/bin/sh\nmkdir -p \"$SCARLET_HOME\"; echo x > \"$SCARLET_HOME/calls\"; exec sleep 30\n";
+        let dir = tempfile::tempdir().unwrap();
+        let (_engine_tx, engine_rx) = watch::channel(ready(4000));
+        let shutdown = CancellationToken::new();
+        let engine = EngineHandle::from_receiver(engine_rx);
+        let (_agent, task) = spawn(launch(dir.path(), HANGING_CONNECT), engine, Vec::new(), shutdown.clone());
+        assert_eq!(calls(&dir.path().join("home"), 1).await.len(), 1);
+        shutdown.cancel();
+        tokio::time::timeout(Duration::from_secs(5), task).await.expect("still connecting").unwrap();
     }
 
     /// `start` leaves a process of its own behind (Claude Code, a browser), then dies.

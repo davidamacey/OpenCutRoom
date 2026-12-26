@@ -139,6 +139,20 @@ set_env_value() {
     mv "$tmp" "$file"
 }
 
+# write_setting KEY VALUE: into .env so that Compose and get_env_value both read VALUE back. In a bare value Compose
+# would interpolate a $, drop what follows " #" or spaces at an end, and take a quote at the start as a quoted value;
+# a single-quoted value is literal, with \' for a quote
+# (https://docs.docker.com/compose/how-tos/environment-variables/variable-interpolation/#env-file-syntax).
+write_setting() {
+    local key="$1" value="$2" quote="'" escaped="\\'"
+    if [[ "$value" == *'$'* || "$value" =~ [[:space:]]# || "$value" == [[:space:]\"\']* || "$value" == *[[:space:]] ]]; then
+        [[ "$value" != *\\ && "$value" != *"$escaped"* ]] \
+            || die "$key: this value cannot be quoted safely; write it into .env by hand"
+        value="$quote${value//$quote/$escaped}$quote"
+    fi
+    set_env_value "$key" "$value"
+}
+
 require_docker() {
     command -v docker > /dev/null 2>&1 || die "docker is not installed: https://docs.docker.com/get-docker/"
     docker info > /dev/null 2>&1 || die "the Docker daemon is not reachable; start it and try again"
@@ -163,4 +177,21 @@ project_name() {
 # COMPOSE_FILE names the overlay of published images; otherwise the image is built from the checkout.
 uses_published_images() {
     [[ "${COMPOSE_FILE:-$(get_env_value COMPOSE_FILE)}" == *docker-compose.prod.yml* ]]
+}
+
+# repair_claude_path: with docker-compose.claude.yml in use, make CLAUDE_CODE_HOST_BIN name a file that exists. Claude
+# Code updates itself and deletes old versions, and Compose refuses to start on a missing file. Call it before anything
+# is stopped.
+repair_claude_path() {
+    local program found
+    [[ "${COMPOSE_FILE:-$(get_env_value COMPOSE_FILE)}" == *docker-compose.claude.yml* ]] || return 0
+    program="${CLAUDE_CODE_HOST_BIN:-$(get_env_value CLAUDE_CODE_HOST_BIN)}"
+    [[ ! -f "$program" ]] || return 0
+    found="$(readlink -f "$(command -v claude 2> /dev/null)" 2> /dev/null || true)"
+    [[ -f "$found" ]] || die "Claude Code is not at ${program:-(unset)} (CLAUDE_CODE_HOST_BIN in .env) and there is no \
+claude on PATH. Install it, or take docker-compose.claude.yml out of COMPOSE_FILE in .env"
+    write_setting CLAUDE_CODE_HOST_BIN "$found"
+    # The shell's value would win over .env's in Compose.
+    unset CLAUDE_CODE_HOST_BIN
+    log_info "Claude Code moved: CLAUDE_CODE_HOST_BIN=$found"
 }

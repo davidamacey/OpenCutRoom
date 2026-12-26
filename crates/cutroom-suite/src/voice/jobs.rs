@@ -4,6 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
+use cutroom_core::id::mix_name;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -93,6 +94,9 @@ pub enum VoiceJob {
         /// 0 to 1; all of it when absent.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         strength: Option<f32>,
+        /// The mix it was asked for; the one open in the editor when absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        branch: Option<String>,
     },
     /// Keep, or take out, one sound of a clip.
     Separate {
@@ -105,6 +109,9 @@ pub enum VoiceJob {
         /// Which part to keep.
         #[serde(default)]
         keep: Keep,
+        /// The mix it was asked for; the one open in the editor when absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        branch: Option<String>,
     },
     /// Speak a text onto an audio track.
     Narrate {
@@ -114,6 +121,9 @@ pub enum VoiceJob {
         words: Words,
         /// Timeline seconds where it starts.
         at: f64,
+        /// The mix it was asked for; the one open in the editor when absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        branch: Option<String>,
     },
     /// Speak a short text to hear a voice.
     Preview {
@@ -148,6 +158,17 @@ impl VoiceJob {
         }
     }
 
+    /// The mix it was asked for, when it was named.
+    #[must_use]
+    pub fn mix(&self) -> Option<&str> {
+        match self {
+            Self::Clean { branch, .. } | Self::Separate { branch, .. } | Self::Narrate { branch, .. } => {
+                branch.as_deref()
+            }
+            Self::Preview { .. } => None,
+        }
+    }
+
     /// Checks ids and bounds.
     ///
     /// # Errors
@@ -156,6 +177,9 @@ impl VoiceJob {
         let bad = |m: &str| Err(VoiceError::BadRequest(m.into()));
         if let Some(project) = self.project() {
             safe_id(project)?;
+        }
+        if self.mix().is_some_and(|mix| !mix_name(mix)) {
+            return bad("That is not the name of a mix.");
         }
         match self {
             Self::Clean { clip_id, strength, .. } => {
@@ -214,15 +238,15 @@ pub async fn run_with<P: AudioProvider>(
     progress: Progress<'_>,
 ) -> Result<Value, VoiceError> {
     job.validate()?;
-    let run = Run { provider, config, cancel, progress };
+    let run = Run { provider, config, mix: job.mix(), cancel, progress };
     match job {
-        VoiceJob::Clean { project_id, clip_id, strength } => {
+        VoiceJob::Clean { project_id, clip_id, strength, .. } => {
             run.clip_sound(project_id, clip_id, &Tool::Clean(*strength)).await
         }
-        VoiceJob::Separate { project_id, clip_id, prompt, keep } => {
+        VoiceJob::Separate { project_id, clip_id, prompt, keep, .. } => {
             run.clip_sound(project_id, clip_id, &Tool::Separate(prompt.trim(), *keep)).await
         }
-        VoiceJob::Narrate { project_id, words, at } => run.narrate(project_id, words, *at).await,
+        VoiceJob::Narrate { project_id, words, at, .. } => run.narrate(project_id, words, *at).await,
         VoiceJob::Preview { words } => run.preview(words).await,
     }
 }
@@ -235,6 +259,8 @@ enum Tool<'a> {
 struct Run<'a, P> {
     provider: &'a P,
     config: &'a VoiceConfig,
+    /// The mix to read and change; the open one when `None`.
+    mix: Option<&'a str>,
     cancel: &'a CancellationToken,
     progress: Progress<'a>,
 }
@@ -262,7 +288,7 @@ impl<P: AudioProvider> Run<'_, P> {
         let editor = self.editor()?;
         let work = self.work().await?;
         (self.progress)(0.02, "Reading the clip");
-        let clip = edit::find_clip(&editor.timeline(project).await?, clip_id)?;
+        let clip = edit::find_clip(&editor.timeline(project, self.mix).await?, clip_id)?;
         let media = editor.media(project, &clip.media_id).await?;
         if !media.has_sound() {
             return Err(VoiceError::BadRequest("This clip's file has no sound.".into()));
@@ -303,13 +329,13 @@ impl<P: AudioProvider> Run<'_, P> {
         let length = added.duration.map_or(clip.window(), |d| d.min(clip.window()));
 
         // Read again: the edit may have changed while the sound was made.
-        let timeline = editor.timeline(project).await?;
+        let timeline = editor.timeline(project, self.mix).await?;
         let now = edit::find_clip(&timeline, clip_id).ok().filter(|now| now.same_source(&clip)).ok_or_else(|| {
             VoiceError::BadRequest("The clip changed in the meantime. The new sound is in the media bin.".into())
         })?;
         let ops = edit::replace_sound(&timeline, &now, &media_id, length, track);
         self.check_cancel()?;
-        let change = editor.propose(project, &ops, &format!("{verb} {}", media.name)).await?;
+        let change = editor.propose(project, self.mix, &ops, &format!("{verb} {}", media.name)).await?;
         Ok(json!({ "media_id": media_id, "change_id": change }))
     }
 
@@ -329,9 +355,9 @@ impl<P: AudioProvider> Run<'_, P> {
             .duration
             .filter(|d| *d > 0.0)
             .ok_or_else(|| VoiceError::upstream(EDITOR, "the narration has no length."))?;
-        let ops = edit::place_sound(&editor.timeline(project).await?, &media_id, at, length, "Narration");
+        let ops = edit::place_sound(&editor.timeline(project, self.mix).await?, &media_id, at, length, "Narration");
         self.check_cancel()?;
-        let change = editor.propose(project, &ops, &format!("Add narration: {excerpt}")).await?;
+        let change = editor.propose(project, self.mix, &ops, &format!("Add narration: {excerpt}")).await?;
         Ok(json!({ "media_id": media_id, "change_id": change }))
     }
 
