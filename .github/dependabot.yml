@@ -33,6 +33,11 @@ updates:
       # TypeScript 7 is outside the peer ranges of svelte-check and typescript-eslint.
       - dependency-name: "typescript"
         versions: [">=7.0.0"]
+      # Must equal the version Scarlet pins: with two copies, tsc runs out of memory comparing their types.
+      - dependency-name: "zod"
+      # Node's major follows the engine (engine/scarlet_pin.md), and its types follow Node.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
     groups:
       web:
         applies-to: version-updates
