@@ -5,7 +5,10 @@ import AppSidebar from './AppSidebar.svelte';
 
 const fake = vi.hoisted(() => ({
   logout: vi.fn(),
+  errorMessage: (e: unknown) => String(e),
 }));
+const events = vi.hoisted(() => ({ pause: vi.fn(), resume: vi.fn() }));
+vi.mock('#lib/engine/events.svelte.js', () => ({ engineEvents: events }));
 vi.mock('$app/state', () => ({ page: { url: new URL('http://cutroom/settings') } }));
 vi.mock('#lib/api/http.js', () => fake);
 
@@ -14,6 +17,8 @@ const signOut = (el: HTMLElement) =>
 
 beforeEach(() => {
   fake.logout.mockReset().mockResolvedValue(undefined);
+  events.pause.mockReset();
+  events.resume.mockReset();
 });
 
 describe('AppSidebar', () => {
@@ -21,6 +26,22 @@ describe('AppSidebar', () => {
     const el = mountUi(AppSidebar as never, { session: { signed_in: true, mode: 'password' } });
     signOut(el)!.click();
     expect(fake.logout).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes the event socket before it signs out, and opens it again only when that fails', async () => {
+    const el = mountUi(AppSidebar as never, { session: { signed_in: true, mode: 'password' } });
+    signOut(el)!.click();
+    await vi.waitFor(() => expect(fake.logout).toHaveBeenCalledTimes(1));
+    expect(events.pause.mock.invocationCallOrder[0]).toBeLessThan(
+      fake.logout.mock.invocationCallOrder[0]!
+    );
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(events.resume).not.toHaveBeenCalled();
+
+    fake.logout.mockRejectedValue(new Error('Try again.'));
+    const again = mountUi(AppSidebar as never, { session: { signed_in: true, mode: 'password' } });
+    signOut(again)!.click();
+    await vi.waitFor(() => expect(events.resume).toHaveBeenCalledTimes(1));
   });
 
   it('offers no sign out in the desktop app, which opens signed in', () => {

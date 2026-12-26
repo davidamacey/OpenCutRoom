@@ -21,6 +21,7 @@ class EngineEvents {
   #projects = new Map<string, number>();
   #attempt = 0;
   #timer: ReturnType<typeof setTimeout> | undefined;
+  #paused = false;
 
   /** Listen to every event; returns the unsubscribe function. */
   on(listener: Listener): () => void {
@@ -43,8 +44,21 @@ class EngineEvents {
     };
   }
 
+  /** Closes the socket and keeps it closed, for a sign-out: the server refuses it from then on. */
+  pause() {
+    this.#paused = true;
+    clearTimeout(this.#timer);
+    this.#socket?.close();
+  }
+
+  /** Connects again after `pause`, when the sign-out failed. */
+  resume() {
+    this.#paused = false;
+    if (this.#listeners.size || this.#projects.size) this.#ensure();
+  }
+
   #ensure() {
-    if (this.#socket || typeof WebSocket === 'undefined') return;
+    if (this.#paused || this.#socket || typeof WebSocket === 'undefined') return;
     const socket = new WebSocket(`${ENGINE_BASE.replace(/^http/, 'ws')}/ws`);
     this.#socket = socket;
     socket.onopen = () => {
@@ -65,6 +79,7 @@ class EngineEvents {
       this.connected = false;
       this.#socket = null;
       clearTimeout(this.#timer);
+      if (this.#paused) return;
       const wait = RETRY_MS[Math.min(this.#attempt++, RETRY_MS.length - 1)];
       this.#timer = setTimeout(() => this.#ensure(), wait);
       if (this.#attempt >= PROBE_AFTER) void this.#probe();
