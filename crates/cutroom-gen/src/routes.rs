@@ -23,6 +23,8 @@ use crate::{
     takes::{Take, TakesStore, chosen, use_patch},
 };
 
+/// The newest version of the mix open in the editor.
+const HEAD: &str = "head";
 const DEFAULT_LIMIT: u32 = 50;
 const MAX_LIMIT: u32 = 200;
 
@@ -201,7 +203,7 @@ async fn takes<S: GenState>(
         return Err(GenError::Invalid("limit must be from 1 to 200.".into()));
     }
     let page = state.takes().list(project.clone(), query.clip.clone(), query.cursor, limit).await?;
-    let shown = match state.engine().timeline(&project).await {
+    let shown = match state.engine().timeline(&project, HEAD).await {
         Ok(timeline) => timeline.clip(&query.clip).and_then(|c| c.media_id.clone()),
         // The last one used is still worth showing when the engine is down.
         Err(error) => {
@@ -238,7 +240,7 @@ async fn use_take<S: GenState>(
     }
     let clip_id = found.clip.as_deref().ok_or_else(missing)?;
     let engine = state.engine();
-    let timeline = engine.timeline(&project).await?;
+    let timeline = engine.timeline(&project, HEAD).await?;
     let clip =
         timeline.clip(clip_id).ok_or_else(|| GenError::NotFound("That clip is no longer on the timeline.".into()))?;
     let change_id = if clip.media_id.as_deref() == Some(found.media_id.as_str()) {
@@ -247,7 +249,7 @@ async fn use_take<S: GenState>(
         let duration = engine.media(&project, &found.media_id).await?.duration;
         let patch = use_patch(clip, &found.media_id, duration);
         let ops = json!([{ "op": "updateClip", "clipId": clip_id, "patch": patch }]);
-        Some(engine.propose(&project, ops, "Use another take").await?)
+        Some(engine.propose(&project, None, ops, "Use another take").await?)
     };
     let take = state.takes().mark_used(take).await?;
     Ok(Json(UseResponse { take, change_id }))

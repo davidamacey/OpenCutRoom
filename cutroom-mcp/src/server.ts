@@ -62,7 +62,7 @@ export async function createCutroomServer(opts: CliOptions, env: NodeJS.ProcessE
   // A check that may only read evidence gets nothing of ours: generation spends GPU time.
   if (!task.context.evidenceOnly) {
     registerCutroomTools(server, { api, projectId: opts.project });
-    registerVoiceTools(server, { api, projectId: opts.project });
+    registerVoiceTools(server, { api, projectId: opts.project, branch: task.context.branch });
   }
   // Cues only read: a check that may only read evidence gets them too.
   registerCueTools(server, { api, projectId: opts.project });

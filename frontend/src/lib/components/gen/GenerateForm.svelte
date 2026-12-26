@@ -95,6 +95,7 @@
         frameTime: canStartFromFrame && useFrame ? frameTime : null,
         version: session.timeline.version,
         enhance: enhance && !!answer?.chat_model,
+        branch: session.project?.branch,
         target,
       })
     );

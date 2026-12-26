@@ -45,6 +45,8 @@ export interface GenParams {
   enhance?: boolean;
   clip_id?: string;
   gap?: Gap;
+  /** The mix the clip, the gap and a frame of the cut belong to. */
+  branch?: string;
 }
 
 export interface GenRequest {

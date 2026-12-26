@@ -82,6 +82,23 @@ async fn a_gap_fill_starts_from_the_frame_before_and_is_proposed() {
 }
 
 #[tokio::test]
+async fn a_gap_is_filled_in_the_mix_it_was_asked_for() {
+    let rig = rig().await;
+    let on = |branch: &str| {
+        let gap = json!({ "track_id": "V1", "start": 4.0, "end": 7.0 });
+        job(true, serde_json::from_value(json!({ "prompt": "x", "gap": gap, "branch": branch })).unwrap())
+    };
+    run(&on("9:16"), &rig.deps, &quiet()).await.unwrap();
+    assert!(sent(&rig.log, "/timeline?version=v9").is_some());
+    // That mix runs at 50 fps, so the last frame before 4 s is 199.
+    assert!(sent(&rig.log, "/versions/v9/frame?frame=199&view=monitor").is_some());
+    assert_eq!(body(&rig.log, "/changes?summary=true")["branch"], "9:16");
+    assert!(sent(&rig.log, "version=head").is_none());
+
+    assert_eq!(run(&on("gone"), &rig.deps, &quiet()).await.unwrap_err().code(), "not_found");
+}
+
+#[tokio::test]
 async fn a_gap_is_filled_from_words_by_a_model_that_takes_no_picture() {
     let rig = rig().await;
     let gap = Gap { track_id: "V1".into(), start: 4.0, end: 7.0 };

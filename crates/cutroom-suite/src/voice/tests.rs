@@ -309,7 +309,7 @@ async fn cleaning_a_clip_imports_the_new_sound_and_proposes_it_for_review() {
         .await;
     let data = tempfile::tempdir().unwrap();
     let fake = Fake::default();
-    let job = VoiceJob::Clean { project_id: "p1".into(), clip_id: "c1".into(), strength: Some(0.5) };
+    let job = VoiceJob::Clean { project_id: "p1".into(), clip_id: "c1".into(), strength: Some(0.5), branch: None };
     let result = run_with(&fake, &config(data.path(), &server), &job, &CancellationToken::new(), silent()).await;
     assert_eq!(result.unwrap(), json!({ "media_id": "m2", "change_id": "ch1" }));
     assert_eq!(*fake.0.lock().unwrap(), ["clean window Some(0.5)"]);
@@ -331,10 +331,47 @@ async fn a_change_the_engine_could_not_apply_fails_the_job() {
         clip_id: "c1".into(),
         prompt: "wind".into(),
         keep: super::Keep::Rest,
+        branch: None,
     };
     let result =
         run_with(&Fake::default(), &config(data.path(), &server), &job, &CancellationToken::new(), silent()).await;
     assert_eq!(result.unwrap_err().to_string(), "The editing engine: The clip is gone.");
+}
+
+#[tokio::test]
+async fn a_job_reads_and_changes_the_mix_it_was_asked_for() {
+    let server = engine_with_clip().await;
+    // The clip is only on the 9:16 mix; the project's open mix has moved on to another cut.
+    let elsewhere = json!({ "timeline": { "tracks": [] } });
+    Mock::given(method("GET"))
+        .and(path("/api/projects/p1/timeline"))
+        .and(query_param("version", "head"))
+        .respond_with(ok(elsewhere))
+        .with_priority(1)
+        .mount(&server)
+        .await;
+    let mixes = json!({ "branches": [{ "name": "main", "head": "v1" }, { "name": "Promo 9:16", "head": "v9" }] });
+    get(&server, "/api/projects/p1/branches", mixes).await;
+    Mock::given(method("POST"))
+        .and(path("/api/projects/p1/changes"))
+        .and(body_partial_json(json!({ "branch": "Promo 9:16" })))
+        .respond_with(ResponseTemplate::new(201).set_body_json(json!({ "change": { "id": "ch1" } })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let data = tempfile::tempdir().unwrap();
+    let run = async |branch: &str| {
+        let stored = json!({ "operation": "clean", "project_id": "p1", "clip_id": "c1", "branch": branch });
+        let job: VoiceJob = serde_json::from_value(stored).unwrap();
+        let config = config(data.path(), &server);
+        run_with(&Fake::default(), &config, &job, &CancellationToken::new(), silent()).await
+    };
+    assert_eq!(run("Promo 9:16").await.unwrap()["change_id"], "ch1");
+    let read = server.received_requests().await.unwrap();
+    assert!(read.iter().any(|r| r.url.path().ends_with("/timeline") && r.url.query() == Some("version=v9")));
+
+    let gone = run("Deleted").await.unwrap_err();
+    assert!(matches!(&gone, VoiceError::NotFound(m) if m.contains("mix")), "{gone:?}");
 }
 
 #[test]
@@ -346,18 +383,18 @@ fn jobs_are_bounded_and_keep_their_shape_as_stored_input() {
         language: None,
         speed: None,
     };
-    let job = VoiceJob::Narrate { project_id: "p1".into(), words: words("Hi"), at: 1.5 };
+    let job = VoiceJob::Narrate { project_id: "p1".into(), words: words("Hi"), at: 1.5, branch: None };
     let stored = serde_json::to_value(&job).unwrap();
     assert_eq!(stored["operation"], "narrate");
     assert_eq!(serde_json::from_value::<VoiceJob>(stored).unwrap(), job);
     assert!(job.validate().is_ok());
     let long = "x".repeat(201);
     for bad in [
-        VoiceJob::Narrate { project_id: "p1".into(), words: words("  "), at: 0.0 },
-        VoiceJob::Narrate { project_id: "../p".into(), words: words("Hi"), at: 0.0 },
-        VoiceJob::Narrate { project_id: "p1".into(), words: words("Hi"), at: -1.0 },
+        VoiceJob::Narrate { project_id: "p1".into(), words: words("  "), at: 0.0, branch: None },
+        VoiceJob::Narrate { project_id: "../p".into(), words: words("Hi"), at: 0.0, branch: None },
+        VoiceJob::Narrate { project_id: "p1".into(), words: words("Hi"), at: -1.0, branch: None },
         VoiceJob::Preview { words: words(&long) },
-        VoiceJob::Clean { project_id: "p1".into(), clip_id: "c".into(), strength: Some(2.0) },
+        VoiceJob::Clean { project_id: "p1".into(), clip_id: "c".into(), strength: Some(2.0), branch: None },
     ] {
         assert!(bad.validate().is_err(), "{bad:?}");
     }

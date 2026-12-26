@@ -23,8 +23,10 @@
   let {
     onclose,
     session = editorSession(),
-  }: { onclose: () => void; session?: Pick<EditorSession, 'projectId' | 'playhead' | 'panel'> } =
-    $props();
+  }: {
+    onclose: () => void;
+    session?: Pick<EditorSession, 'projectId' | 'project' | 'playhead' | 'panel'>;
+  } = $props();
 
   let voices = $state<Voice[] | null>(null);
   let loadError = $state<string | null>(null);
@@ -72,7 +74,10 @@
   async function add() {
     added = null;
     const at = session.playhead;
-    const result = await run.run(() => startNarration(session.projectId, words(text.trim()), at));
+    const mix = session.project?.branch;
+    const result = await run.run(() =>
+      startNarration(session.projectId, words(text.trim()), at, mix)
+    );
     if (result)
       added = `The narration for ${clock(at)} waits in Review. Keep it to put it in the cut.`;
   }

@@ -40,7 +40,7 @@ async function voiceJob(
       if (!project) throw new ApiError("Give project_id: no project is selected.");
       const missing = required.filter((key) => body[key] === undefined);
       if (missing.length) throw new ApiError(`Give ${missing.join(", ")}, or a job_id to wait for.`);
-      started = readJob(await api.post(`/api/projects/${encodeURIComponent(project)}/audio/${path}`, body, signal));
+      started = readJob(await api.post(`/api/projects/${encodeURIComponent(project)}/audio/${path}`, { ...body, branch: deps.branch }, signal));
     }
     const job = await wait(started, signal);
     if (jobFailed(job)) throw new ApiError(jobErrorText(job));

@@ -15,8 +15,12 @@
 
   let {
     session = editorSession(),
-  }: { session?: Pick<EditorSession, 'projectId' | 'timeline' | 'selectedClipIds' | 'panel'> } =
-    $props();
+  }: {
+    session?: Pick<
+      EditorSession,
+      'projectId' | 'project' | 'timeline' | 'selectedClipIds' | 'panel'
+    >;
+  } = $props();
 
   let can = $state<Capabilities | null>(null);
   let loadError = $state<string | null>(null);
@@ -43,9 +47,10 @@
     if (await run.run(begin)) done = true;
   }
 
-  const clean = () => propose(() => startClean(session.projectId, clip!));
+  const mix = $derived(session.project?.branch);
+  const clean = () => propose(() => startClean(session.projectId, clip!, mix));
   const separate = (keep: 'sound' | 'rest') =>
-    propose(() => startSeparate(session.projectId, clip!, prompt.trim(), keep));
+    propose(() => startSeparate(session.projectId, clip!, prompt.trim(), keep, mix));
 </script>
 
 <section class="flex flex-col gap-2" aria-label="Sound tools">

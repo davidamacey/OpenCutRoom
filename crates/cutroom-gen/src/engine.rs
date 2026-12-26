@@ -115,24 +115,34 @@ impl HttpEngine {
         Ok(Picture { bytes: read(response, MAX_FRAME).await?, content_type })
     }
 
-    /// The head version and frame rate of a project.
+    /// The head version and frame rate of `mix`, or of the mix open in the editor.
     ///
     /// # Errors
-    /// [`GenError::Engine`] when the engine does not answer with them.
-    pub async fn header(&self, project: &str) -> Result<Header, GenError> {
-        let path = format!("/projects/{}?view=header", safe_id(project, "project")?);
-        let value = Self::json(self.request(Method::GET, &path, READ)?).await?;
-        let head = value["project"]["head"].as_str().ok_or_else(unreadable)?.to_string();
-        let fps = value["project"]["settings"]["fps"].as_f64().filter(|f| *f > 0.0).ok_or_else(unreadable)?;
+    /// [`GenError::NotFound`] when the project has no such mix, else [`GenError::Engine`].
+    pub async fn header(&self, project: &str, mix: Option<&str>) -> Result<Header, GenError> {
+        let project = safe_id(project, "project")?;
+        let of = if let Some(mix) = mix {
+            let path = format!("/projects/{project}/branches");
+            let mut value = Self::json(self.request(Method::GET, &path, READ)?).await?;
+            let mixes = value["branches"].as_array_mut().ok_or_else(unreadable)?;
+            let found = mixes.iter_mut().find(|b| b["name"] == mix).map(Value::take);
+            found.ok_or_else(|| GenError::NotFound("That mix is no longer in the project.".into()))?
+        } else {
+            let path = format!("/projects/{project}?view=header");
+            Self::json(self.request(Method::GET, &path, READ)?).await?["project"].take()
+        };
+        let head = of["head"].as_str().ok_or_else(unreadable)?.to_string();
+        let fps = of["settings"]["fps"].as_f64().filter(|f| *f > 0.0).ok_or_else(unreadable)?;
         Ok(Header { head, fps })
     }
 
-    /// The head timeline, reduced to what generation reads.
+    /// The timeline at `version` (`head` is the newest of the open mix), reduced to what generation reads.
     ///
     /// # Errors
     /// [`GenError::Engine`].
-    pub async fn timeline(&self, project: &str) -> Result<TimelineView, GenError> {
-        let path = format!("/projects/{}/timeline?version=head", safe_id(project, "project")?);
+    pub async fn timeline(&self, project: &str, version: &str) -> Result<TimelineView, GenError> {
+        let path =
+            format!("/projects/{}/timeline?version={}", safe_id(project, "project")?, safe_id(version, "version")?);
         let mut value = Self::json(self.request(Method::GET, &path, READ)?).await?;
         serde_json::from_value(value["timeline"].take()).map_err(|_| unreadable())
     }
@@ -185,13 +195,22 @@ impl HttpEngine {
         Self::picture(self.request(Method::GET, &path, FRAME)?).await
     }
 
-    /// Propose timeline ops as a change to review; returns the change id.
+    /// Propose timeline ops as a change to review in `mix`, or in the one open in the editor; returns the change id.
     ///
     /// # Errors
     /// [`GenError::Engine`], also when the engine could not apply the ops.
-    pub async fn propose(&self, project: &str, ops: Value, description: &str) -> Result<String, GenError> {
+    pub async fn propose(
+        &self,
+        project: &str,
+        mix: Option<&str>,
+        ops: Value,
+        description: &str,
+    ) -> Result<String, GenError> {
         let path = format!("/projects/{}/changes?summary=true", safe_id(project, "project")?);
-        let body = json!({ "ops": ops, "description": description });
+        let mut body = json!({ "ops": ops, "description": description });
+        if let Some(mix) = mix {
+            body["branch"] = mix.into();
+        }
         let value = Self::json(self.request(Method::POST, &path, IMPORT)?.json(&body)).await?;
         if let Some(reason) = value["notApplied"]["reason"].as_str() {
             return Err(GenError::Engine(reason.chars().take(300).collect()));

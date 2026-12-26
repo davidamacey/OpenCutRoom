@@ -2337,6 +2337,13 @@
           "clip_id"
         ],
         "properties": {
+          "branch": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The mix to change; the one open in the editor when absent."
+          },
           "clip_id": {
             "type": "string",
             "description": "The clip."
@@ -2997,6 +3004,13 @@
           "prompt"
         ],
         "properties": {
+          "branch": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The mix `clip_id`, `gap` and a frame of the cut belong to; the one open in the editor when absent."
+          },
           "clip_id": {
             "type": [
               "string",
@@ -3638,6 +3652,13 @@
                 "type": "number",
                 "format": "double",
                 "description": "Timeline seconds where it starts."
+              },
+              "branch": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The mix to change; the one open in the editor when absent."
               }
             }
           }
@@ -4505,6 +4526,13 @@
           "prompt"
         ],
         "properties": {
+          "branch": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The mix to change; the one open in the editor when absent."
+          },
           "clip_id": {
             "type": "string",
             "description": "The clip."

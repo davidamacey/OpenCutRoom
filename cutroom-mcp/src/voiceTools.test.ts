@@ -14,7 +14,7 @@ afterEach(async () => {
   await Promise.all(open.splice(0).map((c) => c.close()));
 });
 
-async function connect(answers: (call: Call, clock: { now: number }) => unknown, projectId?: string) {
+async function connect(answers: (call: Call, clock: { now: number }) => unknown, projectId?: string, branch?: string) {
   const calls: Call[] = [];
   const clock = { now: 0 };
   const api: CutroomApi = {
@@ -25,6 +25,7 @@ async function connect(answers: (call: Call, clock: { now: number }) => unknown,
   registerVoiceTools(server, {
     api,
     projectId,
+    branch,
     waiting: { now: () => clock.now, sleep: async (ms) => void (clock.now += ms), pollMs: 10, waitMs: 30 },
   });
   const [local, remote] = InMemoryTransport.createLinkedPair();
@@ -69,6 +70,12 @@ describe("voice tools", () => {
     // Only proposed: the run must not build on a cut that lacks it, nor place the file itself.
     expect(JSON.parse(result.text).next).toMatch(/not on the timeline/i);
     expect(JSON.parse(result.text).next).toMatch(/do not place the file/i);
+  });
+
+  it("works on the mix of its request, whichever mix is open", async () => {
+    const { calls, call } = await connect(finished, "p1", "9:16");
+    await call("clean_audio", { clip_id: "c1" });
+    expect(calls[0]).toEqual(["POST", "/api/projects/p1/audio/clean", { clip_id: "c1", branch: "9:16" }]);
   });
 
   it("does not start a job that lacks its arguments", async () => {
@@ -132,24 +139,36 @@ describe("voice tools", () => {
 });
 
 describe("the cutroom server", () => {
-  async function namesFor(context: Record<string, unknown>) {
+  const posted: [string, unknown][] = [];
+
+  async function serve(context: Record<string, unknown>) {
     const startedAt = "2026-12-22T00:00:00.000Z";
     const task = { id: "k1", projectId: "p1", state: "running", startedAt, kind: "conversation", context };
-    vi.stubGlobal("fetch", async (input: string | URL) => {
-      const body = String(input).includes("/tasks/") ? { task, checksTaskAttempts: true } : {};
+    vi.stubGlobal("fetch", async (input: string | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("/audio/")) posted.push([url, JSON.parse(String(init?.body))]);
+      const body = url.includes("/tasks/") ? { task, checksTaskAttempts: true } : {};
       return new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
     });
     const server = await createCutroomServer(
       { server: "http://127.0.0.1:1", token: "t", project: "p1", task: "k1" },
-      {},
+      { CUTROOM_API_URL: "http://127.0.0.1:1", CUTROOM_API_TOKEN: "t" },
     );
     const [local, remote] = InMemoryTransport.createLinkedPair();
     const client = new Client({ name: "test", version: "1" });
     await server.connect(remote);
     await client.connect(local);
     open.push(client);
-    return (await client.listTools()).tools.map((t) => t.name);
+    return client;
   }
+  const namesFor = async (context: Record<string, unknown>) =>
+    (await (await serve(context)).listTools()).tools.map((t) => t.name);
+
+  it("gives the voice tools the mix its task belongs to", async () => {
+    const client = await serve({ branch: "9:16" });
+    await client.callTool({ name: "clean_audio", arguments: { clip_id: "c1" } });
+    expect(posted.at(-1)![1]).toEqual({ clip_id: "c1", branch: "9:16" });
+  });
 
   it("offers the voice tools to a task, but not to a check that only reads evidence", async () => {
     expect(await namesFor({})).toEqual(expect.arrayContaining([...VOICE_TOOL_NAMES]));

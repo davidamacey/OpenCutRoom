@@ -234,6 +234,10 @@ pub(crate) async fn engine() -> (HttpEngine, Log) {
         let path = seen.path.as_str();
         if path.ends_with("?view=header") {
             r#"{"project":{"id":"p1","head":"v7","settings":{"fps":25}}}"#.into_response()
+        } else if path.ends_with("/branches") {
+            r#"{"branches":[{"name":"main","head":"v7","settings":{"fps":25}},
+                {"name":"9:16","head":"v9","settings":{"fps":50}}]}"#
+                .into_response()
         } else if path.contains("/timeline?") {
             json!({ "timeline": { "tracks": [{ "id": "V1", "kind": "video", "clips": [
                 { "id": "a", "kind": "media", "timelineIn": 0, "sourceIn": 0, "sourceOut": 4, "mediaId": "m1" },

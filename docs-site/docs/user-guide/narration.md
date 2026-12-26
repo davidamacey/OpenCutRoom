@@ -49,6 +49,8 @@ In the same place, describe the sound in English (for example `wind` or `a dog b
   with the clip's timing, speed, level, fades and effects.
 - A clip that cannot be heard is refused: one that is switched off, has its volume at zero, holds a freeze frame or
   sits on a muted track.
+- The change goes to the mix you started it from, even when another mix is open by the time the sound is ready. The
+  assistant's go to the mix of its request.
 - If you trim, replace or delete the clip while the sound is being made, no change is proposed. The new sound stays in the media bin.
 
 A progress bar shows while the work runs, with **Cancel**. One job of each kind runs at a time.

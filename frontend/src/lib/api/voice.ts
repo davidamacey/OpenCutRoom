@@ -58,13 +58,16 @@ export async function listVoices(): Promise<Voice[]> {
 
 export const startPreview = (words: Words) => start('/voice/previews', words);
 export const previewUrl = (id: string) => `${API_BASE}/voice/previews/${encodeURIComponent(id)}`;
-export const startNarration = (projectId: string, words: Words, at: number) =>
-  start(`${project(projectId)}/narrate`, { ...words, at });
-export const startClean = (projectId: string, clipId: string) =>
-  start(`${project(projectId)}/clean`, { clip_id: clipId });
+
+// `branch` is the mix on screen. The job outlives it: another mix can be open when the sound is ready.
+export const startNarration = (projectId: string, words: Words, at: number, branch?: string) =>
+  start(`${project(projectId)}/narrate`, { ...words, at, branch });
+export const startClean = (projectId: string, clipId: string, branch?: string) =>
+  start(`${project(projectId)}/clean`, { clip_id: clipId, branch });
 export const startSeparate = (
   projectId: string,
   clipId: string,
   prompt: string,
-  keep: 'sound' | 'rest'
-) => start(`${project(projectId)}/separate`, { clip_id: clipId, prompt, keep });
+  keep: 'sound' | 'rest',
+  branch?: string
+) => start(`${project(projectId)}/separate`, { clip_id: clipId, prompt, keep, branch });
