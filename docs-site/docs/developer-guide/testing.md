@@ -5,7 +5,7 @@ Every test file belongs to a tier in `scripts/guards/tiers.toml`; a hook fails w
 | Tier | Runs | Needs |
 | --- | --- | --- |
 | unit | `cargo test --workspace --locked`, `npx vitest run` in `frontend/` and `cutroom-mcp/`, `engine/prepare_test.sh`, `docker/entrypoint_test.sh`, `tests/shell/test_*.sh` | nothing running, no network |
-| e2e | Playwright in `frontend/e2e/`, run by `scripts/e2e.sh` on its own stack ([how](development.md#end-to-end-tests)) | Docker, Playwright's Chromium |
+| e2e | Playwright in `frontend/e2e/`, run by `scripts/e2e.sh` on its own stack ([how](development.md#end-to-end-tests)) | Docker, `engine/prepare.sh` run once, `npm install` in `frontend/` |
 | perf | the editor's perf run in `frontend/e2e/perf/`, by hand ([below](#perf-run)) | a running stack, a production build, Playwright's Chromium, ffmpeg |
 | release | `scripts/test/round.sh --expect-head <sha>`: [the release round](#release-round) | Docker, Trivy, `engine/prepare.sh` run once, `.venv`, ports 5673, 5674 and 6673 |
 
@@ -35,7 +35,13 @@ for t in tests/shell/test_*.sh; do "$t"; done
 
 ## Browser tests
 
-`scripts/e2e.sh` runs them on a throwaway stack ([how](development.md#end-to-end-tests)). To run them against your own
+`scripts/e2e.sh` runs them on a throwaway stack ([how](development.md#end-to-end-tests)):
+
+- The browser runs in Playwright's own image, with `ffprobe` added, and shares the app container's network. On the host, Chromium fails the requests in flight with `ERR_NETWORK_CHANGED` whenever a network interface comes or goes, which happens each time any container starts or stops.
+- The engine runs with `SCARLET_BACKGROUND_PREP=0`, so it makes no proxies and reads no pictures ahead. What a test sees is what the page asked for.
+- Nothing is retried. A test that passes only sometimes has a cause to find; its trace is in `.claude/tmp/e2e/results/`.
+
+To run them against your own
 stack, put the files of `frontend/e2e/fixtures/` in its media folder and give the tests its password
 (`CUTROOM_PASSWORD` in `.env`) as `E2E_PASSWORD`:
 
@@ -44,7 +50,7 @@ stack, put the files of `frontend/e2e/fixtures/` in its media folder and give th
 cd frontend && BASE_URL=http://localhost:5673 E2E_PASSWORD=... E2E_CHANNEL=chrome npx playwright test
 ```
 
-`E2E_CHANNEL=chrome` uses an installed Chrome; without it, Playwright's Chromium is used.
+`E2E_CHANNEL=chrome` uses an installed Chrome; without it, Playwright's Chromium is used (`npx playwright install chromium`). With `ffprobe` installed, the export test also measures the length of the MP4 it downloads.
 
 The AI tests run only with `E2E_ASSISTANT=1` on that command. They need an Anthropic API key: add `docker-compose.test.yml` to `COMPOSE_FILE` and put the key in `.env` as `ANTHROPIC_API_KEY` (see [compose files](../configuration/compose-files.md)). The generation tests run only with `E2E_HEARTH=1`, on a stack with Hearth set up.
 
