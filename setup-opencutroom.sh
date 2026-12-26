@@ -221,16 +221,40 @@ fill_password() {
     log_success "Generated CUTROOM_PASSWORD: sign in with the value in $PWD/.env"
 }
 
+# home_path KEY VALUE: set $folder to VALUE with a leading ~ made the home folder. Neither `read` nor .env expands it, and
+# a folder named ~ is one careless rm away from the real one.
+home_path() {
+    folder="$2"
+    case "${folder%%/*}" in
+        \~) folder="$HOME${folder#\~}" ;;
+        \~*) die "$1: write $folder as a full path" ;;
+    esac
+}
+
 # ask_folder KEY DEFAULT WHAT: while KEY is unset or still the .env.example placeholder, ask for it (DEFAULT when
-# nobody answers) and write it as an absolute path.
+# nobody answers) and write it as an absolute path. Footage is mounted, never made, so for CUTROOM_MEDIA_DIR a folder
+# that is not there is asked for again, also when .env names it; Enter then keeps it, for a drive to be mounted.
 ask_folder() {
-    local key="$1" default="$2" what="$3" value
+    local key="$1" default="$2" what="$3" value folder
     value="$(get_env_value "$key")"
-    [[ -z "$value" || "$value" == "$PLACEHOLDER"* ]] || return 0
-    value="$(prompt_user "$what [$default]: " "$default")"
-    [[ "$value" == /* ]] || value="$PWD/${value#./}"
-    write_setting "$key" "$value"
-    log_success "$key=$value"
+    if [[ -n "$value" && "$value" != "$PLACEHOLDER"* ]]; then
+        home_path "$key" "$value"
+        [[ "$folder" == "$value" ]] || write_setting "$key" "$folder"
+        if [[ "$key" != CUTROOM_MEDIA_DIR || -d "$folder" ]] || ! is_interactive; then
+            return 0
+        fi
+        default="$folder"
+        log_warn "$folder does not exist"
+    fi
+    while true; do
+        value="$(prompt_user "$what [$default]: " "$default")"
+        home_path "$key" "$value"
+        [[ "$folder" == /* ]] || folder="$PWD/${folder#./}"
+        [[ "$key" == CUTROOM_MEDIA_DIR && "$value" != "$default" && ! -d "$folder" ]] || break
+        log_warn "$folder does not exist: footage is only read, so name a folder that is there"
+    done
+    write_setting "$key" "$folder"
+    log_success "$key=$folder"
 }
 
 report_unused() {

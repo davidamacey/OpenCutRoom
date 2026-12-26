@@ -144,6 +144,41 @@ setup NO_GPU=1 CUTROOM_MEDIA_DIR=./media -- --env-only
 check "the default folder, also written ./media, is made" yes \
     "$([[ "$status" == 0 && -d "$project/media" ]] && echo yes)"
 
+# Typed answers: `read` does not expand ~, and a footage folder that is not there is asked for again, also when .env
+# already names it. script(1) gives setup the terminal it asks on.
+# typed ANSWERS: setup with ANSWERS typed, HOME in $tmp/home; sets $status and $output.
+typed() {
+    status=0
+    output="$(printf '%b' "$1" | HOME="$tmp/home" NO_GPU=1 script -qec "bash '$project/setup-opencutroom.sh' --env-only" \
+        /dev/null 2>&1)" || status=$?
+}
+folders() {
+    printf '%s %s' "$(get_env_value CUTROOM_DATA_DIR "$env_file")" "$(get_env_value CUTROOM_MEDIA_DIR "$env_file")"
+}
+mkdir -p "$tmp/home/Videos"
+tilde="~"
+rm -f "$env_file"
+typed "$tilde/cutroom\n$tilde/Videos\n"
+check "a typed ~ is the home folder" "$tmp/home/cutroom $tmp/home/Videos" "$(folders)"
+check "no folder named ~ is made" no "$([[ -e "$project/~" ]] && echo yes || echo no)"
+rm -f "$env_file"
+typed "$tilde/cutroom\n$tilde/Vidoes\n$tilde/Videos\n"
+check "a missing footage folder is asked for again" "$tmp/home/cutroom $tmp/home/Videos" "$(folders)"
+check_contains "and named" "$tmp/home/Vidoes" "$output"
+set_env_value CUTROOM_MEDIA_DIR "$tmp/home/gone" "$env_file"
+typed "$tilde/Videos\n"
+check "so is one that .env names" "$tmp/home/cutroom $tmp/home/Videos" "$(folders)"
+set_env_value CUTROOM_MEDIA_DIR "$tmp/home/unmounted" "$env_file"
+typed '\n'
+check "Enter keeps it, and setup stops" "1 $tmp/home/unmounted" "$status $(get_env_value CUTROOM_MEDIA_DIR "$env_file")"
+rm -f "$env_file"
+setup NO_GPU=1 HOME="$tmp/home" CUTROOM_DATA_DIR='~/cutroom' CUTROOM_MEDIA_DIR='~/Videos' -- --env-only
+check "a quoted ~ from the environment is the home folder too" "$tmp/home/cutroom $tmp/home/Videos" "$(folders)"
+rm -f "$env_file"
+setup NO_GPU=1 CUTROOM_DATA_DIR='~someone/data' -- --env-only
+check "another user's ~ is refused" 1 "$status"
+rm -f "$env_file"
+
 # The modes.
 setup NO_GPU=1 -- --env-only --dev
 check "--dev chooses the development overlay" docker-compose.yml:docker-compose.override.yml "$(files)"
