@@ -81,7 +81,8 @@ export function registerCueTools(server: Pick<McpServer, "registerTool">, deps: 
         const notes = list.slots
           .filter((slot) => slot.state !== "done")
           .map((slot) => `${slot.slot}: ${slot.state}${slot.reason ? ` (${slot.reason})` : ""}`);
-        return untrusted(NOTICE, { cues, notes, emotion: list.emotion, truncated: list.truncated }, "ask for a shorter from-to range");
+        const fit = { limit: deps.resultChars, hint: "ask for a shorter from-to range" };
+        return untrusted(NOTICE, { cues, notes, emotion: list.emotion, truncated: list.truncated }, fit);
       } catch (err) {
         return failure(err);
       }

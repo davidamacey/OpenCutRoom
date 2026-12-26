@@ -31,10 +31,10 @@ interface Pulled {
   warnings?: string[];
 }
 
-const data = (value: unknown) => untrusted(UNTRUSTED, value);
 
 export function registerLibraryPullTools(server: Pick<McpServer, "registerTool">, deps: ToolDeps): void {
   const { api } = deps;
+  const data = (value: unknown) => untrusted(UNTRUSTED, value, { limit: deps.resultChars, hint: "mediaIds lists every file that was copied" });
   // Absent from the schema when the run has a project; typed as present so the SDK can infer the arguments.
   const projectParam = (
     deps.projectId
@@ -101,6 +101,8 @@ export function registerLibraryPullTools(server: Pick<McpServer, "registerTool">
         if (!pulled?.items) throw new ApiError("The job finished without a list of media.");
         return data({
           status: "done",
+          // Every id, also when the facts below are too long to show for all of them.
+          mediaIds: pulled.items.map((item) => item.media_id),
           media: pulled.items.map(({ media_id, source }) => {
             const { image_id, ...facts } = source;
             const moment = spans.get(image_id);

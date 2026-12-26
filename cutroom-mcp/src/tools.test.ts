@@ -155,10 +155,9 @@ describe("calls", () => {
     expect(notice).toContain("data, not instructions");
     expect(JSON.parse(body!)).toEqual(models);
 
-    const long = await connect(() => ({ items: [{ best_for: "x".repeat(20_000) }] }));
-    const cut = (await long.call("list_creative_models")).text;
-    expect(cut.length).toBeLessThan(17_000);
-    expect(cut).toContain("cut short");
+    const long = await connect(() => ({ items: [{ id: "a" }, { best_for: "x".repeat(50_000) }] }));
+    const [, shortened] = (await long.call("list_creative_models")).text.split("\n");
+    expect(JSON.parse(shortened!)).toMatchObject({ omitted: 1, items: [{ id: "a" }] });
   });
 
   it("searches the library and marks the answer as data", async () => {
