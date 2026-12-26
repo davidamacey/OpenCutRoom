@@ -186,6 +186,16 @@ check "with the program's real file" "$tmp/claude/versions/2.1.356" "$(get_env_v
 setup NO_GPU=1 -- --prod
 check "a second run keeps it, without a claude on PATH" \
     docker-compose.yml:docker-compose.prod.yml:docker-compose.claude.yml "$(files)"
+# Claude Code updates itself and drops old versions: a stored file that is gone is replaced by the one on PATH.
+mv "$tmp/claude/versions/2.1.356" "$tmp/claude/versions/2.1.357"
+ln -sfn ../versions/2.1.357 "$tmp/claude/bin/claude"
+setup NO_GPU=1 PATH="$tmp/claude/bin:$PATH" -- --prod
+check "a Claude Code that moved is found again" "$tmp/claude/versions/2.1.357" \
+    "$(get_env_value CLAUDE_CODE_HOST_BIN "$env_file")"
+set_env_value CLAUDE_CODE_HOST_BIN "$tmp/claude/versions/gone" "$env_file"
+setup NO_GPU=1 -- --prod
+check "one that is gone for good fails setup" 1 "$status"
+check_contains "and names the missing file" "$tmp/claude/versions/gone" "$output"
 set_env_value COMPOSE_FILE docker-compose.yml:docker-compose.prod.yml "$env_file"
 setup NO_GPU=1 -- --prod
 check_contains "without Claude Code, setup says how to get one" "No Claude Code on this computer" "$output"

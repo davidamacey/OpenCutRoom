@@ -5,7 +5,8 @@
 # native installer's ~/.local/bin/claude is a link into ~/.local/share/claude/versions/, and a mounted link would point
 # nowhere inside the container. The Linux x86-64 build runs in the image (Debian, glibc). Its sign-in lives in the data
 # folder (CLAUDE_CONFIG_DIR=/data/claude), as with Claude Code built into the image. A missing file stops the start
-# instead of mounting an empty folder.
+# instead of mounting an empty folder: Claude Code updates itself and deletes old versions, so ./opencutroom.sh looks
+# for it again before it starts the app. A plain docker compose, or Docker after a reboot, does not.
 services:
   app:
     environment:

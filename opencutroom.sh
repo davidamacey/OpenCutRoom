@@ -51,6 +51,12 @@ require_env() {
     [[ -f .env ]] || die "no .env here; run ./setup-opencutroom.sh first"
 }
 
+# For the commands that make a container: also what the container mounts must be there.
+require_start() {
+    require_env
+    repair_claude_path
+}
+
 access_info() {
     local bind port
     bind="$(get_env_value CUTROOM_BIND_ADDR)"
@@ -68,7 +74,7 @@ access_info() {
 }
 
 start() {
-    require_env
+    require_start
     local args=(up -d --wait --wait-timeout 300)
     case "${1:-}" in
         "") ;;
@@ -105,7 +111,7 @@ health() {
 # page: the development loop for the Svelte page (docker-compose.override.yml serves frontend/build). The server reads
 # the page's inline-script hashes when it starts, so a new build needs a restart, and /healthz answers without a page.
 page() {
-    require_env
+    require_start
     [[ -f frontend/package.json ]] || die "no frontend/ here; page is for a clone with the development overlay"
     (cd frontend && npm run build) || die "the page did not build"
     stop
@@ -118,7 +124,7 @@ page() {
 }
 
 update() {
-    require_env
+    require_start
     if uses_published_images; then
         # VERSION names one release, the one of this checkout: this fetches its image again.
         log_info "Image of release $VERSION (the VERSION file). For a newer release, check out its tag first."
@@ -169,7 +175,7 @@ in_container() {
 }
 
 backup() {
-    require_env
+    require_start
     data_dir > /dev/null
     local file
     mkdir -p backups
@@ -238,7 +244,7 @@ replace_data() {
 }
 
 restore() {
-    require_env
+    require_start
     local file="${1:-}" dir listing status=0
     [[ -f "$file" ]] || die "usage: ./opencutroom.sh restore FILE (a .tar.gz made by backup)"
     # The whole archive is read before anything is touched: a cut-off file fails here, like any other wrong file.
@@ -287,6 +293,7 @@ main() {
         start | up) start "$@" ;;
         stop | down) stop ;;
         restart)
+            require_start
             stop
             start
             ;;

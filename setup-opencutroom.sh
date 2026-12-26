@@ -159,20 +159,6 @@ example_keys() {
     sed -n 's/^\(# \)\{0,1\}\([A-Z][A-Z0-9_]*\)=.*/\2/p' .env.example
 }
 
-# write_setting KEY VALUE: into .env so that Compose and get_env_value both read VALUE back. In a bare value Compose
-# would interpolate a $, drop what follows " #" or spaces at an end, and take a quote at the start as a quoted value;
-# a single-quoted value is literal, with \' for a quote
-# (https://docs.docker.com/compose/how-tos/environment-variables/variable-interpolation/#env-file-syntax).
-write_setting() {
-    local key="$1" value="$2" quote="'" escaped="\\'"
-    if [[ "$value" == *'$'* || "$value" =~ [[:space:]]# || "$value" == [[:space:]\"\']* || "$value" == *[[:space:]] ]]; then
-        [[ "$value" != *\\ && "$value" != *"$escaped"* ]] \
-            || die "$key: this value cannot be quoted safely; write it into .env by hand"
-        value="$quote${value//$quote/$escaped}$quote"
-    fi
-    set_env_value "$key" "$value"
-}
-
 # Settings of .env.example given in the environment win over the file. They are named, so that a key that happens to be
 # exported is not stored unnoticed.
 apply_environment() {
@@ -337,6 +323,7 @@ check_gpu() {
 # The published image holds no agent program; a Claude Code installed here can be mounted (docker-compose.claude.yml).
 check_claude() {
     if has_overlay docker-compose.claude.yml; then
+        repair_claude_path
         log_success "Assistant: your Claude Code ($(get_env_value CLAUDE_CODE_HOST_BIN))"
         return 0
     fi
