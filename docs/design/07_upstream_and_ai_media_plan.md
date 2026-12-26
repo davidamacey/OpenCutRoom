@@ -1,39 +1,50 @@
 # Plan: upstream Scarlet, AI media, every review fix, and the features still missing
 
-Version 2, 2026-12-26. Replaces the short draft of the same day. The owner's instruction: implement **all** upstream Scarlet features and **all** bugs and fixes found in the review.
+Version 3, 2026-12-26. The owner's instruction: implement **all** upstream Scarlet features and **all** bugs and fixes found in the review.
+
+**New in version 3 (owner, same day):** D1 to D5 are decided (§2). All audio work goes to the **OpenTranscribe engine** and all picture and library work to **OpenProcessor**; §4 says what each offers today and who fills the gaps. **Build now: waves 0 to 4.** Waves 5 to 8 stay planned and wait for the owner's word.
 
 Written from the code at `0e353ad` (0.1.1, Scarlet v0.1.1538 plus 13 patches), Scarlet at `v0.1.1666`, and six review reports in `.claude/work/review-2026-12-26/` (local, not committed): `setup.md`, `rust.md`, `web.md`, `upstream.md`, `features.md`, `ai-media.md`. The reports hold the evidence and line numbers; this file says who fixes what, in which order. No lane's design was built or run to write it.
 
-Contents: §1 bottom line, §2 owner decisions, §3 waves, §4 rules for every lane, §5 lane cards, §6 ledger, §7 what is excluded, §8 sources and what is not verified.
+Contents: §1 bottom line, §2 owner decisions, §3 waves, §4 the two services, §5 rules for every lane, §6 lane cards, §7 ledger, §8 what is excluded, §9 sources and what is not verified.
 
 ## 1. Bottom line
 
-- **43 lanes in 8 waves**, after the two lanes already running, plus an owner-attended desktop session. Each wave ships alone and ends with one test round.
-- **Order:** finish the bugs (wave 1), measure the reels (gate E1), then give the assistant real knowledge of the footage (waves 2 and 3), the "Make a video" page (wave 4), the hand-editing tools (waves 3 to 5), and engine work last (waves 6 and 7).
+- **44 lanes in 8 waves**, after the two lanes already running, plus an owner-attended desktop session. Each wave ships alone and ends with one test round. **Waves 1 to 4 are 29 lanes.**
+- **Sound is the part that waits for another project.** No released OpenTranscribe has the engine: v0.6.1 is the latest. Its v0.7.0 branch does transcripts and speakers; clean-up, separation, loudness and sound events are on a branch after it. Our lanes are written and tested against the contract, and the live check needs an engine image the owner agrees to run (gate S).
+- **Pictures wait for nobody.** Released OpenProcessor v0.7.0 already has every read route waves 1 to 4 use.
+- **Order:** finish the bugs (wave 1), measure the reels (gate E1), then connect the two services and give the assistant real knowledge of the footage (waves 2 and 3), the "Make a video" page (wave 4), the hand-editing tools (waves 3 to 5), and engine work last (waves 6 and 7).
 - **Most "missing" features already sit in Scarlet's engine.** Multicam, colour wheels, titles, beats, shot cuts, folders and style learning have engine routes or operations today. Those lanes are mostly page work.
 - `features.md` proposed new code for shot-cut detection and media folders. The engine already has both (`/media/:id/picture-cuts`, `/media/:id/organize`), so neither is built here.
 - **The end-to-end suite is flaky at `0e353ad`.** Two runs, 51 of 52 each, a different test each time, both failing only in the console and network monitor. Lane `e2e-flaky` finds and fixes the causes first, because every later wave is judged by that suite. The published 0.1.1 passed its fresh install, with and without a GPU.
 
 ### Size
 
-Sizes are my judgement of the output an agent has to write: S about 30,000 tokens, M about 80,000, L about 200,000. That gives 3 S, 29 M and 11 L, about **4.6 million output tokens**. At an agent's writing speed that is about 9 hours one after another, or about 3.5 hours with each wave's lanes side by side. Add one round per wave (the last took 17 minutes with a warm image cache). Not included, because nothing measured gives a basis: Rust and engine compile time, fix rounds, waiting for a decision, and the owner's own viewing.
+Sizes are my judgement of the output an agent has to write: S about 30,000 tokens, M about 80,000, L about 200,000. All 44 lanes are 3 S, 28 M and 13 L, about **4.9 million output tokens**: about 10 hours at an agent's writing speed one after another, or about 3.5 hours with each wave's lanes side by side. **Waves 1 to 4** are 2 S, 18 M and 9 L, about **3.3 million**: about 6.5 hours one after another, or under 2 hours side by side. Add one round per wave (the last took 17 minutes with a warm image cache). Not included, because nothing measured gives a basis: Rust and engine compile time, fix rounds, waiting for a decision or another project, and the owner's own viewing.
 
 ## 2. Owner decisions
 
+**Decided on 2026-12-26:**
+
+| # | Decision | Where |
+| --- | --- | --- |
+| D1 | **Hand colour grading: yes** (wheels, curves, qualifier, windows, scopes). Node compositing and plugins stay under "Never". The first commit of `color-panel` changes `00_plan.md` §1 and §6 | `color-panel`, `scopes` |
+| D2 | **Writing to OpenProcessor: yes**, with a key made only for this, and only when the editor presses the button. The key needs `library.write` and `curation.write`, plus `upload` if files are sent through the upload route. The read key keeps `library.read` and `curation.read` | `op-write` (wave 6) |
+| D3 | **One approval of the whole pick list is enough.** The list shows every item, and any can be removed first | `make-page` |
+| D4 | **Spend for the reel measurements: yes**, on sets the owner chooses. It also settles gates G1 and G2. The estimate is $1 to $1.50 a run (`ai-media.md` §4, not measured) | gates E1, E2 |
+| D5 | **All audio processing uses the OpenTranscribe engine.** This replaces the local hearing model: the assistant learns about sound from text facts the engine measured, so no model gets the sound itself. **Pictures and library knowledge come from OpenProcessor** | `audio-engine`, `sound-facts`, `library-facts`, `suite-setup` |
+
+**Still open.** None blocks waves 1 to 4:
+
 | # | Question | Recommendation | Blocks |
 | --- | --- | --- | --- |
-| D1 | `00_plan.md` §6 lists **colour grading under "Never"** and §1 says "not Final Cut or Resolve". Allow hand grading (wheels, curves, qualifier, windows, scopes)? | **Yes.** The engine already does it for the assistant. Keep node compositing and plugins under "Never". The first commit of `color-panel` changes both sections | `color-panel`, `scopes` |
-| D2 | May OpenCutRoom **write to OpenProcessor** (open item D8 of 06): a memory made from a prompt, and project footage sent in for analysis? | **Yes**, with a person's key made only for this, and only when the editor presses the button | `op-write` |
-| D3 | "Make a video": is **one approval of the whole pick list** enough? | **Yes.** The list shows every item, and any can be removed first | `make-page` |
-| D4 | Spend API credit and send footage frames to Claude for the **before and after measurement** (three sets, three runs each)? | **Yes**, on sets you choose. It also settles gates G1 and G2. The estimate is $1 to $1.50 a run (`ai-media.md` §4, not measured) | gate E1 |
-| D5 | **Hearing.** Nothing in the web build can listen to sound. Use a local model that hears through Hearth, or a second cloud assistant? | **Local**, so family sound stays at home | `hearing` |
-| D6 | **AI masks.** SAM 3 has its own licence: copies must carry it, and some uses are barred | **Use it as a separate suite service, never ship the weights here.** The suite has no mask route yet, so one must be built there first | `ai-masks` |
+| D6 | **AI masks.** SAM 3 has its own licence: copies must carry it, and some uses are barred | **Use it as a separate suite service, never ship the weights here.** OpenProcessor runs SAM 3 inside, but no route returns a mask, so one must be built there first | `ai-masks` |
 | D7 | **LTX-2 weights licence**, clause 20 (06 §9) | Leave as is: home use only, not promoted | nothing here |
 | D8 | **Unmerged upstream pull requests** (360° reframing, VA-API and Vulkan, five speed fixes): wait, or carry them as our own patches? | **Wait.** `pin-2` takes each one once merged. #1548 and #1645 conflict with Scarlet's own `main` | `pin-2` |
 | D9 | **macOS and Windows packages:** someone must install and drive each on its own system | One attended session after wave 4, unsigned, and say so | desktop session |
 | D10 | **Offer our Scarlet fixes upstream?** | One at a time, asked each time. Start with `ocr/preview-blur`, then the portrait contact sheet | nothing here |
 
-One more needs OpenProcessor rather than the owner: it sends no "confirmed" flag for a person, so "only confirmed people" cannot be enforced (06 §9, audit U-2). Lanes use named people only and say so.
+**Confirmed people** (06 §9, audit U-2) no longer waits for OpenProcessor when the item is a video: `videos/{id}/face_tracks` gives each track a state, `confirmed` among them. `library-facts` uses it. The short people lists of a video and of a photo still carry no state, so a name from there counts as unconfirmed.
 
 ## 3. Waves
 
@@ -42,18 +53,21 @@ wave 0  pin, fixes                                                              
 wave 1  e2e-flaky (merged first)  setup-rest  rust-jobs*  rust-engine  web-timeline  web-player
         skills-results  test-stack
 gate E1 baseline reels on the new engine (coordinator and owner, D4)
-wave 2  library-facts  engine-media  quick-actions  timeline-beats  transcript-edit  batch-export*
-wave 3  overview  reel-music  local-models*  media-bin  color-panel(D1)  multicam
-wave 4  make-page(D3)  reel-check  scopes*(D1)  title-tool  ow-tools  gen-frames
+wave 2  audio-engine  suite-setup*  library-facts  engine-media  quick-actions  timeline-beats
+        transcript-edit
+gate S  both services live, set up from nothing (coordinator and owner)
+wave 3  sound-facts  overview  reel-music  local-models*  media-bin  color-panel  multicam
+wave 4  make-page  reel-check  batch-export*  scopes  title-tool  ow-tools  gen-frames
 gate E2 the E1 sets again; the owner compares old and new blind
-wave 5  keyframe-curves  trim-view  meters  cues-send*  music-fit  styles-page  direct-play
-wave 6  adjustment-clips  op-write*(D2)  fcpxml-import  desktop-slim  shortcuts
-wave 7  compound-clips  smooth-motion*  hearing(D5)
+------- build now up to here; the rest is planned only -------
+wave 5  keyframe-curves  trim-view  meters  music-fit  styles-page  direct-play
+wave 6  adjustment-clips  op-write*  fcpxml-import  desktop-slim  shortcuts
+wave 7  compound-clips  smooth-motion*
 wave 8  ai-masks*(D6 and a suite service)
 any gap pin-2 (alone, once the upstream pull requests merge)
 ```
 
-`*` marks the wave's **contract owner** (§4). A lane that waits for a decision is dropped from its wave, not the wave from the plan; it joins a later wave whose files it does not touch.
+`*` marks the wave's **contract owner** (§5). A lane that waits for a decision is dropped from its wave, not the wave from the plan; it joins a later wave whose files it does not touch.
 
 ### Closing a wave (coordinator)
 
@@ -73,15 +87,96 @@ any gap pin-2 (alone, once the upstream pull requests merge)
 - back up engine data before the first start, because upstream adds tables and going back was not checked;
 - by hand: a recording over two hours, an iPhone HDR clip (still and playback match), a multi-GPU preview, a "Before" preview, Keep and Reject on a long video, one reel from a prompt with Double-check on.
 
+### Gate S: both services, live
+
+After wave 2 merges. The coordinator runs it; the owner agrees first which engine image runs, on which card, and makes the keys. It never uses another project's test stack (`otfresh-*`) or changes a running one. Every wait has a limit.
+
+1. **From nothing:** a fresh install in its own folder, project name and port. `./setup-opencutroom.sh` finds or starts each service, stores each secret without printing it, and `./opencutroom.sh health` names every ability as ready, or missing with the reason.
+2. **OpenProcessor:** search, one video's highlight and face tracks, a thumbnail and one pull, with a read key. A key without `library.read` is named as such.
+3. **Engine:** one short two-speaker recording gives words, word times and two speakers. On an engine from `next/audio-engine` also: loudness, noise, laughter, clean-up and separation, each with its model installed.
+4. **Absent:** stop our own engine container, and give a wrong address for OpenProcessor. The editor opens, cuts and exports; each feature that needs the service says why it is off; it comes back by itself within a minute of the service returning.
+5. Write the versions, times and memory used into `06_next_steps.md`. What could not be tried is listed there as not verified.
+
+If no engine image may run yet, do steps 1, 2 and 4, leave step 3 open in 06, and start wave 3. `sound-facts` is then built against recorded answers only, and says so.
+
 ### Gates E1 and E2: are the reels good?
 
 Not a coding lane. Three sets the owner picks (a trip, a party, a talking video), one fixed prompt each, same model and effort, three runs. Record tokens per step from Scarlet's run log, minutes, cost, calls before the first proposal, and the owner's keep or reject with a reason. Results go in `.claude/work/`, because they describe private footage. E2 repeats E1 after wave 4; the target is about 25% less context at the end, a first look in two calls or fewer, and the owner preferring the new reel.
 
 ### Measurement for 06 §3 (the final join)
 
-During the wave 1 round, on the new pin: render a two-hour 4K timeline on the CPU and time the step from 0.97 to done. Upstream #1835, #1850, #1885, #1895 and #1901 change this path, so an older number would not count. Under 10 minutes: close the item with the number in 06. Otherwise `batch-export` gives the join its own window in `film.rs`.
+During the wave 1 round, on the new pin: render a two-hour 4K timeline on the CPU and time the step from 0.97 to done. Upstream #1835, #1850, #1885, #1895 and #1901 change this path, so an older number would not count. Under 10 minutes: close the item with the number in 06. Otherwise `batch-export` (wave 4) gives the join its own window in `film.rs`.
 
-## 4. Rules for every lane
+## 4. The two services: what they offer today, and who does what
+
+Read from the code and contracts on 2026-12-26. Nothing was called with a key.
+
+### State
+
+| | OpenTranscribe engine | OpenProcessor |
+| --- | --- | --- |
+| Released | v0.6.1, **without the engine** | **v0.7.0**, images published |
+| Next | `release/v0.7.0`: transcripts, word times, speakers, word alignment. Not tagged; this host has local images only | v0.8.0 on `int/v080`, not tagged. Keeps every route we use; adds stills, a smile filter, and boxes for faces or plates to blur |
+| After that | `next/audio-engine`, planned as v0.8.0: clean-up, separation, loudness, sound events, noise, delivery, named clients | |
+| Running on this host | none for us. The main stack has no engine container; the only engine belongs to a test stack | a 0.8.0 example stack, on a network our live app is on |
+| How we talk to it (0.1.1) | words: `POST /v1/audio/transcriptions`, one call per window of sound; clean-up and separation: gRPC with hand-written messages, whose field numbers match the branch | `/curation/projects/{project}/library/*` with an `op_` key, reading only, and `ingest/bulk` for a finished film |
+| What our setup does | offers to join one network named `open-suite`, which does not exist here. It finds no service, stores no key and tests nothing | the same |
+
+Settings shows a service as reachable for **any** HTTP answer, a 401 or 404 included. So today a wrong key, a missing model and a missing folder all look fine until the feature fails. `suite-setup` replaces that.
+
+### Every audio path
+
+"0.7" and "0.8" are the engine branches above. All go through one client (`audio-engine`).
+
+| Need | Who does it | In our lanes |
+| --- | --- | --- |
+| Transcript, word times | engine 0.7: the HTTP route with the internal secret. As a named client: `JobsService.Submit`, 0.8, because named clients may not use the HTTP routes | works in code today; `audio-engine` adds `Submit` |
+| Better word times (English) | engine: `jobs.align`, or `MediaService.Align` for a span | `audio-engine`, asked for when offered |
+| Speakers | engine: one job for the **whole** recording. An empty external transcript makes it a speakers-only job, so nothing is transcribed twice. Labels from windowed calls do not agree with each other and are never used | `audio-engine`, with a Scarlet route from `engine-media` |
+| Clean-up | engine 0.8: `MediaService.Denoise` | written; `audio-engine` moves it to the shared client |
+| Isolate or remove a sound | engine 0.8: `MediaService.Separate` (SAM Audio: the owner accepts its licence before the download) | the same |
+| Loudness of a file | engine 0.8: `MediaService.Loudness` | `sound-facts` |
+| Loudness of the finished mix | Scarlet `mix_loudness`: only Scarlet has the mix | exists |
+| Silence and pauses | Scarlet's silence tools, from the engine's word times. The engine has no silence list; its noise and delivery facts add to it | exists; `sound-facts` |
+| Filler words, retakes | Scarlet, from the same words | exists |
+| Laughter | engine 0.8: `analysis.events`, experimental | `sound-facts` |
+| Applause, cheering, other named sounds | **gap in `events`:** the engine names only laughter today, though its model scores more. `analysis.sound_spans` finds up to 16 sounds given in words, when that model is installed. OpenTranscribe has to measure and name more events | `sound-facts` uses `sound_spans` |
+| Loud moments, noise level, pace, emphasis | engine 0.8: `analysis.noise` and `analysis.delivery`, plain measurement without a model | `sound-facts` |
+| Emotion | engine 0.8: `analysis.affect`, experimental. **Off** unless the owner switches it on | `sound-facts` |
+| Beats and tempo | **gap in the engine, nobody has to fill it:** Scarlet's `music-beats` does it, and OpenProcessor gives a library track's tempo | `timeline-beats`, `reel-music`, `reel-check` |
+| Live level meters | the browser's Web Audio | `meters` (wave 5) |
+| Narration | OpenSpeakers | exists |
+
+### Every picture path
+
+| Need | OpenProcessor route (under `library/` unless said) | In our lanes |
+| --- | --- | --- |
+| Best stretch of a video, objects, captions | `videos/{id}` | `library-facts` |
+| Where something happens | `videos/{id}/moments?q=` and `search` | `library-facts` |
+| Who is where, confirmed or not | `videos/{id}/people`, `videos/{id}/face_tracks` | `library-facts` |
+| Filters: person, place, date, object, quality, picks | `search`; a sentence to filters: `search/understand` | `library-facts`, `make-page` |
+| Near copies | `stacks` | `library-facts`, `reel-check` |
+| Pictures for contact sheets | `images/{id}/thumbnail` (project route); `videos/{id}/storyboard.vtt` and its sheets | `overview` |
+| Memories, their song, spare candidates | `memories`, `memories/{id}/music/suggested`, `memories/{id}/candidates` | `reel-music`, `make-page` |
+| Music with mood, tempo, licence | `music`, `music/{id}/audio` | `reel-music` |
+| Memory from a sentence; footage sent in for analysis | `memories/from_prompt`, `videos/analyse`, `ingest/bulk` | `op-write` (wave 6, D2) |
+| Footage that is **not** in the library | no route takes a loose file without adding it. Until `op-write`, Scarlet's `picture-cuts` and `faces` and FFmpeg `blurdetect` give basic facts | `library-facts` |
+| Masks of people and objects | **gap:** OpenProcessor has to add a route | `ai-masks` (wave 8) |
+| Edited and generated pictures | not OpenProcessor's work: the engine renders, Hearth generates | exists |
+
+Two rules for its answers. A tile with boxes to blur, or whose boxes are pending (v0.8.0), is never sent to a model as a picture. A field that only v0.8.0 has is optional, so v0.7.0 keeps working.
+
+### What another project must deliver, in order
+
+1. **OpenTranscribe:** tag v0.7.0 and publish the engine image. Without it nobody outside this host can get transcripts from the engine, and the web image has no other local transcriber.
+2. **OpenTranscribe:** release `next/audio-engine` with `engine.proto` as a published file. Clean-up, separation, loudness and all sound facts wait for this.
+3. **OpenTranscribe:** a named client `opencutroom` in its sharing flag, which today is wired for OpenAudio alone. Until then the client is added by hand, as its page describes, or we run our own engine container.
+4. **OpenTranscribe, later:** more named sound events than laughter.
+5. **OpenProcessor:** nothing blocks waves 1 to 4. Wanted later: the v0.8.0 tag, a state in its short people lists, a mask route.
+
+Asking either project for this is the coordinator's or the owner's message to send. No lane edits their code.
+
+## 5. Rules for every lane
 
 Read first: `CLAUDE.md`, this section, your card, then the ledger rows with your lane's name and their evidence in the report. The common lane rules of `02_build_plan.md` §4 apply, with the tag now that of `engine/scarlet.pin`.
 
@@ -90,7 +185,10 @@ Read first: `CLAUDE.md`, this section, your card, then the ledger rows with your
 - Worktree `.claude/worktrees/<lane>`, branch `lane/<lane>`. Only the files your card names. Anything else goes in the hand-back.
 - **Seam commit.** Before a wave starts the coordinator commits its shared lines, so no two lanes edit one file: `mod` lines in `lib.rs`, router merges in `app.rs` and `wire/mod.rs`, `register…` calls in `cutroom-mcp/src/server.ts`, mounts in `Editor.svelte`, `Player.svelte` and `ClipInspector.svelte`, sidebar entries in `docs-site/sidebars.ts`, each pointing at an empty module, component or page the lane then fills.
 - **Contract owner.** Only the starred lane commits `openapi.json` and the generated types. Another lane may add Rust routes when no page of its own uses them in that wave; the coordinator regenerates at merge. The contract test runs at pre-push, so such a lane commits normally and reports it.
-- `Cargo.toml` and lock files: only the lane whose card says so. `CHANGELOG.md`, `scripts/guards/tiers.toml`, `06_next_steps.md` and this file: the coordinator.
+- `Cargo.toml` and lock files: only the lane whose card says so (`rust-engine` in wave 1, `audio-engine` in wave 2).
+- **Migrations:** one lane per wave (`library-facts` in wave 2, `sound-facts` in wave 3).
+- **The services are optional.** A lane that uses one tests three answers: present, absent, and present without the feature. The feature is then off with a reason; nothing waits, and the editor still opens, cuts and exports.
+- `CHANGELOG.md`, `scripts/guards/tiers.toml`, `06_next_steps.md` and this file: the coordinator.
 - **Engine lanes** work in the Scarlet checkout, in a worktree on `ocr/<lane>` cut from the fixes branch, in Scarlet's style, with its tests. They hand back the branch. Nothing is pushed upstream.
 
 ### Checks, standards and models
@@ -106,7 +204,7 @@ Read first: `CLAUDE.md`, this section, your card, then the ledger rows with your
 | D | `rules/database.md` on SQLite: SQL only in `cutroom-core/src/store/`, keyset paging, new migration at the end, index per query | query-plan test, migration test |
 | S | `rules/svelte.md`: runes, `#lib`, tokens, no second copy of something in `ui/` | svelte-check, eslint, design-rule scan, vitest |
 | H | shell and Docker rules | shellcheck, shfmt, `tests/shell/`, compose-config hook |
-| P | privacy: place names not coordinates, named people, library and service text marked untrusted, footage leaves only when picked | unit tests named in the card |
+| P | privacy: place names not coordinates, confirmed people (a name without a state counts as unconfirmed and says so), library and service text marked untrusted, footage leaves only when picked | unit tests named in the card |
 | V | every assistant change to the timeline is a proposal the editor keeps, revises or rejects; never `autoApprove` from Rust or MCP | a test that the request body has no `autoApprove` |
 | E | Scarlet's own rules and tests, a header saying why the patch exists | Scarlet's tests, `export_patches.sh`, `check_copies.sh` |
 
@@ -114,7 +212,7 @@ Every lane also updates its `docs-site/docs/` pages in the same change, reports 
 
 **Models:** Sonnet for implementation, Opus where a mistake is expensive or the design is open. Effort `medium` unless the card says otherwise.
 
-## 5. Lane cards
+## 6. Lane cards
 
 Short paths: `core`, `engine`, `suite`, `gen`, `server`, `tools` are `crates/cutroom-<name>/src`; `web` is `frontend/src/lib`; `docs` is `docs-site/docs`.
 
@@ -180,7 +278,7 @@ What they leave out is in wave 1. If either hands back something unfinished, add
   - Proxies and R19: one `core::net` client builder. It honours the standard variables (reqwest's default), except that loopback, private addresses and single-label Docker names always go direct, so a key for a home service never reaches a proxy in clear. Read `reqwest::NoProxy` at 0.13.5 first. The two tests that now demand "no proxy ever" change with the owner's decision in 06 §2; say so in the commit.
   - R10: the desktop uses the user's own `~/.claude` sign-in, as the contract says; the guard goes where `fixes` proved Claude Code reads it (that lane is moving it out of `providers/guard.rs`).
   - R13: guard `sources`, refuse `/devices/*` in the proxy, and trace the bodies the review did not (luts, kits, project backups, media preferences), each with a test.
-  - R14: data folder 0700 and databases 0600, on existing installs too. R15: retry OpenTranscribe with backoff while an address is set. R16: pick a new port after a failed start when the configured port was 0. R17: `select!` against shutdown. R18: log a failed "last used" and go on.
+  - R14: data folder 0700 and databases 0600, on existing installs too. R15: retry OpenTranscribe with backoff while an address is set (`audio-engine` builds on this in wave 2, so keep the check in one function). R16: pick a new port after a failed start when the configured port was 0. R17: `select!` against shutdown. R18: log a failed "last used" and go on.
 - **Red first:** one per item; for the proxy, a public address uses the proxy and `127.0.0.1`, a private address and `opentranscribe` do not; for gap 12, the connection over the WebSocket limit is refused.
 - **Docs:** `integrations/suite.md`, `configuration/environment-variables.md`, `ai-providers/overview.md`, `apps/desktop/README.md`. **Standards:** R, A, P.
 
@@ -211,7 +309,7 @@ What they leave out is in wave 1. If either hands back something unfinished, add
 - **Files:** `skills/`, `cutroom-mcp/src/{results,tools,server}.ts` and tests, `cutroom-mcp/package.json` and lock.
 - **Changes:**
   - Results drop whole items, never characters; `next_cursor` comes first; the size limit follows the harness (Gemini's lower limit, Claude Code's 50,000 characters).
-  - Our copy of `highlight-reel` starts from the **rewritten** upstream one (#1898, #1902) and replaces it by folder name (`engine/skills.rs`), with a header that names the source and tag. All our skills: sentence transcripts first and words only near a cut, batch sheets, 640 px checks, `find_moments`, `cues_get` and `music_beats` where they help, "listen" only when the model can.
+  - Our copy of `highlight-reel` starts from the **rewritten** upstream one (#1898, #1902) and replaces it by folder name (`engine/skills.rs`), with a header that names the source and tag. All our skills: sentence transcripts first and words only near a cut, batch sheets, 640 px checks, `find_moments`, `cues_get` and `music_beats` where they help, never "listen": no model hears the sound, and `sound-facts` adds the text facts in wave 3.
   - `family-film` and `find_moments` say that `pull_moments` brings a library item in.
   - Take `@modelcontextprotocol/sdk` 1.32.3 if it type-checks against `@scarlet/mcp`; otherwise hold it in `dependabot.yml` with the reason.
 - **Red first:** every result over the limit parses as JSON and keeps `next_cursor`; the skill lint finds only tool names that exist at the new pin.
@@ -224,7 +322,38 @@ What they leave out is in wave 1. If either hands back something unfinished, add
 - **Changes:** `SCARLET_BACKGROUND_PREP=0` in the test stack. Fresh install also runs an update from inside the install folder, and a plain `docker compose` command. Confirm that Scarlet's two flaky tests (`chipWatch`, `nativeFrames`) are quiet at the new pin; if not, report which.
 - **Red first:** the fresh-install cases fail on 0.1.1's scripts. **Docs:** none; report lines for `developer-guide/testing.md` to `e2e-flaky`. **Standards:** H.
 
-### Wave 2: know the footage, and show what the engine has
+### Wave 2: connect the services, know the footage, show what the engine has
+
+Seam commit for this wave, beyond §5: the empty module `suite/audio/` with the type of a service's state (each ability: ready, or missing with a reason in words) and a stub that answers "not checked", so `suite-setup` can show what `audio-engine` fills in; and the settings fields for the engine's client name and secret file.
+
+#### `audio-engine` (L, Opus, high; owns `Cargo.toml` and the Cargo lock files)
+
+- **Goal:** one client for the OpenTranscribe engine, used by every audio feature; speakers that hold for the whole recording (A5).
+- **Files:** `Cargo.toml`, both lock files, `suite/audio/` (new), `crates/cutroom-suite/{Cargo.toml,build.rs,proto/}`, `suite/voice/{audio_engine,proto,provider}.rs`, `engine/{transcribe,launch}.rs`, `server/transcription.rs`.
+- **Changes:**
+  - Copy `engine.proto` unchanged, with its source commit and licence noted, and generate the messages at build time with `tonic-prost-build` and `protox` (parses in pure Rust, so no `protoc`), at the versions the engine itself uses. Delete the hand-written `voice/proto.rs`. A check compares the copy with the pinned commit, as `check_copies.sh` does for Scarlet.
+  - On connect read `AdminService.Capacity` and keep each feature with its reason. Clean-up, separation, loudness, alignment and jobs are each offered only when listed. Fall back to `/healthz` for an older engine.
+  - Jobs: `Submit` with our own id, so a retry finds the same job, then `Get` and `Collect`. A busy answer waits as long as the engine says; cancel in the page cancels in the engine; every wait has a limit. Sound goes through the shared scratch folder and is removed afterwards.
+  - Words: `cutroom transcribe` keeps the HTTP route when it has an address and the engine's own secret. With a named client it submits each window as a job, because named clients have no HTTP.
+  - Speakers: when a recording's transcript is complete, one speakers-only job over the whole file, then the turns go to Scarlet through `engine-media`'s route. No engine, or a failed job, tells Scarlet to run its own analysis. On an engine reached over HTTP alone, one `diarize=true` call for the whole file does it.
+- **Red first:** against a fake tonic server and wiremock: a missing feature is reported with its reason and never called; a busy answer is retried after the given time; a job id is reused on retry; cancel reaches the engine; the scratch file is gone after success, failure and cancel; speakers come from one call for a file that was transcribed in three windows; no engine means Scarlet's own analysis runs.
+- **Not here:** a real engine. That is gate S.
+- **Docs:** report lines for `integrations/suite.md` to `suite-setup`. `NOTICE` gets the proto's credit. **Standards:** R, A, P.
+
+#### `suite-setup` (L, Opus, high; contract owner)
+
+- **Goal:** both services work after setup without editing a file, and the app says plainly what is ready and what is not.
+- **Files:** `setup-opencutroom.sh`, `opencutroom.sh`, `scripts/{common,suite}.sh`, `docker-compose.{suite,audio}.yml`, `docker-compose.{openprocessor,engine}.yml` (new), `.env.example`, `core/settings.rs`, `server/suite_check.rs`, `server/api/{status,settings}.rs`, `web/components/settings/`, `openapi.json` and generated types, `tests/shell/`.
+- **Changes, setup:**
+  - `scripts/suite.sh` looks for running services by Compose service label and image name, leaves out test stacks (`otfresh-*`), and shows what it found. It asks before it joins anything; not interactive, it needs `--openprocessor` or `--audio-engine`. It never starts, stops or changes another project's containers.
+  - **OpenProcessor:** joins the network its API is on (each version and project names it differently), or takes a URL. Asks for the read key without showing it, says which two scopes it needs, and stores it as a secret file with mode 0600.
+  - **Engine, three choices.** *Shared:* join `ot-engine-shared` as the client `opencutroom`, with its own secret and scratch folder. When the client does not exist yet, print the stanza to add, from the engine's own page. The engine's internal secret is never copied from another project. *Own:* `docker-compose.engine.yml` runs the engine beside us, modelled on OpenAudio's: internal network, no published port, read-only root, no capabilities, uid 1000, our scratch folder mounted read-only, models in their own folder, the engine's own health check, a card or the CPU. *None:* sound features stay off.
+  - The own engine is offered only when `ENGINE_IMAGE` names an image that exists. `./opencutroom.sh engine-models` lists sizes and licences, asks before each download and records the acceptance; nothing gated or non-commercial is installed by default. Setup states the disk and card memory needed first.
+  - `./opencutroom.sh health` prints both services by ability. `backup` includes the secret files and leaves the models out.
+- **Changes, app:** the status answer gives per service: address reached, key accepted, scopes, version, each ability with its reason, scratch folder writable here and readable there, models installed. The **Test** button runs the same check. States are "ready", "partly ready" and "off", each with one sentence that says what to do. Checks are cached for a minute, limited to five seconds, and never hold up the page. A service that returns is picked up without a restart.
+- **Red first:** shell: found, not found, two found, test stack ignored, not interactive, key file mode, no secret in any output, every new Compose file in `STANDALONE_FILES`, `docker compose config` for each combination. Rust: 401, 403, 404 and a wrong service's answer are not "ready"; one missing feature is "partly ready". Web: each state shows its sentence.
+- **Live step:** gate S (§3), run by the coordinator. The lane writes its checklist as `scripts/test/suite_live.sh`, which reads only and prints no secret.
+- **Docs:** `integrations/suite.md` (one page per choice, what works without each service, a table of abilities), `installation/install.md`, `configuration/{compose-files,environment-variables}.md`, `operations/troubleshooting.md`. It says that the web image cannot transcribe by itself. **Standards:** H, R, A, S, P.
 
 #### `library-facts` (L, Opus, high)
 
@@ -232,19 +361,19 @@ What they leave out is in wave 1. If either hands back something unfinished, add
 - **Files:** `core/store/{migrations,suite_links}.rs`, `suite/op/{read,wire}.rs`, `suite/{privacy,pull,http,facts,shots,measure}.rs`, `server/wire/suite.rs`, `cutroom-mcp/src/{tools,libraryPullTools,factTools}.ts`, `skills/{family-film,highlight-reel,broll-from-library}/`.
 - **Changes:**
   - Migration at the end of the list: caption, named people, place, date, original name and a 0 to 5 rating with keywords per media item. Items pulled before are filled in by a bounded job on first use.
-  - Read OpenProcessor's `videos/{id}` (`highlight`, `objects`, trim), `/people`, `/moments` and stacks. Serve `GET /api/projects/{pid}/media-facts` (paged) and `GET /api/projects/{pid}/shots` (ranked spans with score, reasons, people, objects, words; one per stack).
-  - Files not in the library: a job measures them with FFmpeg `blurdetect` and `ebur128` and the engine's `picture-cuts` and `faces` routes. A clip with no analysis says so.
+  - Read OpenProcessor's `videos/{id}` (`highlight`, `objects`, trim, speech captions), `/people`, `/face_tracks`, `/moments` and stacks. A person is confirmed only when a face track says so. Write against the released v0.7.0 contract; a field only v0.8.0 has is optional. Serve `GET /api/projects/{pid}/media-facts` (paged) and `GET /api/projects/{pid}/shots` (ranked spans with score, reasons, people, objects, words; one per stack).
+  - Files not in the library: a job measures them with FFmpeg `blurdetect` and Scarlet's `picture-cuts` and `faces` routes. Sound is left to `sound-facts`, so nothing measures loudness here. A clip with no analysis says so.
   - `/api/op/moments` and `find_moments` accept people, dates, place, favourite, quality and object class. A route over the library's `search/understand` returns a sentence's chips, for `make-page`. Tools `media_facts` and `shot_candidates`; the three skills call `media_facts` first.
   - `PUT` for rating and keywords; the page comes in `media-bin`.
-- **Red first:** wiremock fixtures from the committed contract; coordinates and hidden people never pass; each filter reaches the server; a stack gives one candidate; query-plan tests; the migration keeps old rows.
-- **Docs:** `integrations/suite.md`, `api-reference/routes.md`. **Standards:** R, A, D, P.
+- **Red first:** wiremock fixtures from the committed contract; coordinates and hidden people never pass; a suggested or merely assigned face is not called confirmed; the v0.7.0 and v0.8.0 answers both parse; each filter reaches the server; a stack gives one candidate; query-plan tests; the migration keeps old rows.
+- **Docs:** `api-reference/routes.md`; lines for `integrations/suite.md` go to `suite-setup`. **Standards:** R, A, D, P.
 
 #### `engine-media` (M, Opus; engine lane)
 
 - **Goal:** AI media 10, 11, 7 and the per-provider half of 4 and 13; `/changes` paging (06 §7).
-- **Branch:** `ocr/ai-media`. **Files in Scarlet:** `packages/render/src/inspection.ts`, `packages/shared/src/{capabilities,client}.ts`, `packages/mcp/src/analysis.ts`, `apps/server/src/transcribe/whispercpp.ts`, `apps/server/src/routes/changes.ts`, `apps/agent/src/providers.ts`. **Here:** `engine/transcribe.rs`.
-- **Changes:** six narrow columns when most frames are portrait (both code paths that cap at three); `HELPER_TOOLS` takes more read-only names from the MCP server, so `find_moments`, `media_facts` and `cues_get` reach helpers; the project summary shows a media fact line when one is given; `whispercpp.ts` accepts a `speaker` per segment (it reads none today) and `transcribe.rs` passes OpenTranscribe's on; context and compaction size per provider; keyset paging for `/changes`.
-- **Red first:** a 12-frame portrait sheet is about 622x410 and under 400 tokens by the published formula; a two-speaker answer keeps both labels; page two of changes has no repeat.
+- **Branch:** `ocr/ai-media`. **Files in Scarlet:** `packages/render/src/inspection.ts`, `packages/shared/src/{capabilities,client}.ts`, `packages/mcp/src/analysis.ts`, `apps/server/src/services/recordingSpeakers.ts`, `apps/server/src/routes/{media,changes}.ts`, `apps/agent/src/providers.ts`. **Here:** nothing; `audio-engine` calls the new route.
+- **Changes:** six narrow columns when most frames are portrait (both code paths that cap at three); `HELPER_TOOLS` takes more read-only names from the MCP server, so `find_moments`, `media_facts` and `cues_get` reach helpers; the project summary shows a media fact line when one is given; **speakers from outside:** `PUT /projects/:id/media/:mediaId/speaker-turns` takes the turns of a whole recording (`start`, `end`, `speaker` number, as `SpeakerTurn` has them), saves them where Scarlet's own analysis saves its result, under the same key, and labels the transcript again; `null` means "none are coming". With `SCARLET_SPEAKERS=external` Scarlet waits for that call, with a time limit, before it starts its own analysis. A speaker per transcript segment would be wrong: long recordings are read in windows, and each window numbers its speakers afresh; context and compaction size per provider; keyset paging for `/changes`.
+- **Red first:** a 12-frame portrait sheet is about 622x410 and under 400 tokens by the published formula; saved turns label the transcript and Scarlet's own analysis does not run; `null` and the time limit both start it; turns for a file that has since changed are refused; page two of changes has no repeat.
 - **Docs:** none of its own. **Standards:** E, R, P.
 
 #### `quick-actions` (M, Sonnet)
@@ -271,30 +400,35 @@ What they leave out is in wave 1. If either hands back something unfinished, add
 - **Red first:** picture and sound stay in sync after a move; linked clips and captions follow; undo gives back the same timeline.
 - **Docs:** `user-guide/editing-by-transcript.md` (new). **Standards:** S.
 
-#### `batch-export` (M, Sonnet; contract owner)
+### Wave 3: sound facts, first look, music, colour, cameras
 
-- **Goal:** #1705, several mixes in one go with a quality report each; social presets; the join window if the measurement asks for it.
-- **Files:** `engine/exports/`, `server/wire/exports.rs`, `web/components/export/`, `frontend/src/routes/p/[id]/export/`, `openapi.json` and generated types.
-- **Changes:** the film request takes up to 20 mixes; each is its own job with its own cancel. When a file is done, read the engine's `export-reports` route and store the report in the job's result. Presets for YouTube, Shorts, Reels and TikTok set shape, size and loudness from one table that cites each platform's page. The engine's `headless-export` route does several mixes too, but holds one request open for all of them; the job queue gives progress and cancel, so keep ours and say why in the code.
-- **Red first:** three mixes give three jobs; one failure leaves the others; a report with a fault shows as a warning.
-- **Docs:** `user-guide/exports.md`. **Standards:** R, A, S.
+#### `sound-facts` (M, Opus)
 
-### Wave 3: first look, music, colour, cameras
+- **Goal:** the assistant knows what a recording sounds like, as text (AI media 9, D5), and laughter cues need no second upload.
+- **Files:** `core/store/{migrations,sound_facts}.rs`, `suite/audio/facts.rs`, `suite/cues/`, `server/wire/sound.rs`, `cutroom-mcp/src/soundTools.ts`.
+- **Changes:**
+  - One job per recording through `audio-engine`: `events`, `noise` and `delivery` in the **same** job as the speakers, plus the file's loudness. Only what the engine lists is asked for. Results are kept by file, engine version and model, so a recording is analysed once.
+  - `GET /api/projects/{pid}/sound-facts?media=&kind=&cursor=` and the tool `sound_facts`: a one-line summary per file (loudness, noise, who speaks how long), then ranked moments with start, end, kind and score: laughter, loud moments, long pauses, a voice that gets louder or faster. Small by default; detail is paged. A caveat goes with experimental kinds.
+  - `sound_facts` with a phrase ("applause", "a dog barking") asks for `sound_spans` on the chosen files, at most 16 phrases, when the engine has that model.
+  - The cues panel reads these facts first and OpenTranscribe's library only for files linked by hand. This replaces `cues-send` and §2.1 of `04_editing_cues_plan.md`.
+  - Emotion is asked for only when `cues_emotion` is on. It stays off by default.
+- **Red first:** recorded engine answers: a skipped part gives its reason and the rest still arrives; a second request sends no job; the summary of 40 files stays under 4,000 characters; an unknown kind is a 422; cues appear without a backend token; emotion is absent by default; query-plan test for the paging.
+- **Docs:** `user-guide/editing-cues.md`; skill lines go to `overview`, which owns the skill files in this wave. **Standards:** R, A, D, P.
 
 #### `overview` (M, Opus)
 
 - **Goal:** AI media 1 and 6 (A3, A4): see all footage in one or two calls, and see search results before pulling them.
 - **Files:** `suite/{sheet,overview}.rs`, `server/wire/overview.rs`, `cutroom-mcp/src/{overviewTools,tools}.ts`, `skills/{highlight-reel,family-film}/`.
-- **Changes:** sheets of 12 cells mixing files, two or three frames each, taken from the best shot in `shots` or else at 20%, 50% and 80%. Rust fetches frames from the engine's frame route (4 at once) and tiles them with FFmpeg `tile` as JPEG. Labels (media id, name, time) go in a text block before each picture, as the vision guide advises, not only into the pixels. Portrait files get their own narrow sheet. Both sides stay under 2,576 px, which also keeps them under the 3,000 px limit for requests of more than 20 pictures. `find_moments` adds one sheet of library thumbnails when the model takes pictures; a text-only model gets the facts instead.
+- **Changes:** sheets of 12 cells mixing files, two or three frames each, taken from the best shot in `shots` or else at 20%, 50% and 80%. Rust fetches frames from Scarlet's frame route (4 at once) and tiles them with FFmpeg `tile` as JPEG. A library video that is not pulled yet uses OpenProcessor's own storyboard sheets and thumbnails, so nothing is downloaded or decoded twice. A tile with boxes to blur, or whose boxes are pending, is left out of what a model sees and named in words. Labels (media id, name, time) go in a text block before each picture, as the vision guide advises, not only into the pixels. Portrait files get their own narrow sheet. Both sides stay under 2,576 px, which also keeps them under the 3,000 px limit for requests of more than 20 pictures. `find_moments` adds one sheet of library thumbnails when the model takes pictures; a text-only model gets the facts instead. The two skills gain `sound_facts` lines from `sound-facts`.
 - **Why sheets, not single pictures:** at 320x180 a cell costs about the same either way (84 tokens alone, 86 to 88 in a sheet). Sheets keep the picture count far under the 100 or 600 a request allows.
-- **Red first:** 40 clips give 10 sheets or fewer; order and labels match; a text-only provider gets no picture; the answer pages.
+- **Red first:** 40 clips give 10 sheets or fewer; order and labels match; a text-only provider gets no picture; a tile that must be blurred is not in the sheet; the answer pages.
 - **Docs:** `integrations/suite.md`, `user-guide/editing-with-the-assistant.md`. **Standards:** R, A, P.
 
 #### `reel-music` (M, Sonnet)
 
 - **Goal:** music for a reel without asking, and a memory that keeps its song.
 - **Files:** `suite/{music,timeline}.rs`, `suite/op/{read,wire}.rs`, `server/wire/music.rs`, `cutroom-mcp/src/musicTools.ts`.
-- **Changes:** list the library's tracks with tempo, mood and licence; a job copies one into the project, with licence and attribution kept with the media. `from_memory` lays the track at `start_s` with `gain_db` and fades. Tools `list_music` and `add_music`. An attribution licence puts a line in the closing card suggestion.
+- **Changes:** list OpenProcessor's tracks (`music`) with tempo, mood and licence, starting with the memory's own suggestions (`music/suggested`); beats come from Scarlet once the track is in the project; a job copies one into the project, with licence and attribution kept with the media. `from_memory` lays the track at `start_s` with `gain_db` and fades. Tools `list_music` and `add_music`. An attribution licence puts a line in the closing card suggestion.
 - **Red first:** a memory fixture gives an audio clip at the right place and level; a missing track gives a warning, not a failure; a `cc_by` track without attribution is refused.
 - **Docs:** `user-guide/music.md` (new). **Standards:** R, A, P, V.
 
@@ -314,7 +448,7 @@ What they leave out is in wave 1. If either hands back something unfinished, add
 - **Red first:** picking in an open project sends `pull` and makes no project; filters combine; restore brings back the same row.
 - **Docs:** `user-guide/media.md` (new). **Standards:** S, P.
 
-#### `color-panel` (L, Opus; waits for D1)
+#### `color-panel` (L, Opus)
 
 - **Goal:** wheels, curves, hue bands, qualifier, window with tracking, matte view, copy and paste a grade, a stills gallery.
 - **Files:** `docs/design/00_plan.md` §1 and §6 (first commit), `web/inspector/grade.ts` and its helpers, `web/components/inspector/grade/`, `LookGroup.svelte`.
@@ -332,11 +466,19 @@ What they leave out is in wave 1. If either hands back something unfinished, add
 
 ### Wave 4: one sentence to a video
 
-#### `make-page` (M, Opus; waits for D3)
+#### `batch-export` (M, Sonnet; contract owner)
+
+- **Goal:** #1705, several mixes in one go with a quality report each; social presets; the join window if the measurement asks for it.
+- **Files:** `engine/exports/`, `server/wire/exports.rs`, `web/components/export/`, `frontend/src/routes/p/[id]/export/`, `openapi.json` and generated types.
+- **Changes:** the film request takes up to 20 mixes; each is its own job with its own cancel. When a file is done, read the engine's `export-reports` route and store the report in the job's result. Presets for YouTube, Shorts, Reels and TikTok set shape, size and loudness from one table that cites each platform's page. The engine's `headless-export` route does several mixes too, but holds one request open for all of them; the job queue gives progress and cancel, so keep ours and say why in the code.
+- **Red first:** three mixes give three jobs; one failure leaves the others; a report with a fault shows as a warning.
+- **Docs:** `user-guide/exports.md`. **Standards:** R, A, S.
+
+#### `make-page` (M, Opus)
 
 - **Goal:** a "Make a video" box on the projects page: words, source (album, search, files), length, shape, music.
 - **Files:** `frontend/src/routes/+page.svelte`, `web/components/projects/MakeVideo.svelte`, `web/suite/make.ts`, `frontend/e2e/make-video.spec.ts`.
-- **Changes:** show the sentence's chips (route from `library-facts`), then a list of ranked picks the editor can prune; one approval creates the project, pulls, adds the song and starts `/prompt-reel`. Each step shows, can be cancelled, and can be resumed after a reload. No library: the box takes files.
+- **Changes:** show the sentence's chips (route from `library-facts`), then a list of ranked picks the editor can prune; one approval creates the project, pulls, adds the song and starts `/prompt-reel`. Each step shows, can be cancelled, and can be resumed after a reload. No library: the box takes files, and says what the missing service would have added.
 - **Red first:** nothing is pulled before the approval; a failed pull keeps the project and says what is missing; the spec runs with a fake OpenProcessor.
 - **Docs:** `user-guide/make-a-video.md` (new), `getting-started/first-project.md`. **Standards:** S, P, V.
 
@@ -344,15 +486,15 @@ What they leave out is in wave 1. If either hands back something unfinished, add
 
 - **Goal:** a measured check of a finished cut, and the `/prompt-reel` skill that uses it.
 - **Files:** `engine/reel_check.rs`, `server/wire/reel.rs`, `cutroom-mcp/src/reelTools.ts`, `skills/prompt-reel/`.
-- **Changes:** from the proposed timeline and the engine's beats: each cut's distance from a beat, gaps, repeated or overlapping source spans, near-duplicates from the same stack, length against the target, shots too short to read. The skill order is facts, overview, shots, music, assemble, check, Double-check. The check reports; it changes nothing.
+- **Changes:** from the proposed timeline and the engine's beats: each cut's distance from a beat, gaps, repeated or overlapping source spans, near-duplicates from the same stack, cuts inside a word (from the transcript), a laugh cut short and source sound much louder or noisier than its neighbours (from the sound facts), length against the target, shots too short to read. A check whose facts are missing is listed as not done, never as passed. The skill order is facts, sound facts, overview, shots, music, assemble, check, Double-check. The check reports; it changes nothing.
 - **Red first:** hand-made timelines, one per fault, and one clean.
 - **Docs:** the skill table in `user-guide/editing-with-the-assistant.md`; a paragraph for `make-a-video.md` goes to `make-page`. **Standards:** R, A, V.
 
-#### `scopes` (M, Sonnet; contract owner; waits for D1)
+#### `scopes` (M, Sonnet)
 
 - **Goal:** waveform, RGB parade, vectorscope and histogram beside the player.
-- **Files:** `server/scopes.rs`, `web/components/scopes/`, `openapi.json` and generated types.
-- **Changes:** `GET /api/projects/{pid}/scopes?version=&t=&kind=` takes the engine's frame and runs FFmpeg's own `waveform`, `vectorscope` and `histogram` filters, off the async threads, at most two at once, five seconds at most. The page asks when paused or 300 ms after a drag, and drops late answers.
+- **Files:** `server/scopes.rs`, `web/components/scopes/`.
+- **Changes:** `GET /api/projects/{pid}/scopes?version=&t=&kind=` takes the engine's frame and runs FFmpeg's own `waveform`, `vectorscope` and `histogram` filters, off the async threads, at most two at once, five seconds at most. The page asks when paused or 300 ms after a drag, and drops late answers. The answer is a picture shown by its address, so the page needs no generated type.
 - **Red first:** a grey ramp gives a straight diagonal; a bad kind is a 422; the third call at once waits and is bounded. Check first that the image's FFmpeg has the filters: only the development host's was checked.
 - **Docs:** `user-guide/colour.md`. **Standards:** R, A, S.
 
@@ -379,14 +521,13 @@ What they leave out is in wave 1. If either hands back something unfinished, add
 - **Changes:** a `last_frame` capability read from Hearth's status, used only when a model declares it. Hearth's gateway takes one `input_reference` today, so without it the prompt rewrite gets both neighbouring frames instead, on a model that takes pictures.
 - **Red first:** no second picture is sent to a model that does not declare it. **Docs:** `user-guide/generating.md`. **Standards:** R, P.
 
-### Wave 5: the editing desk
+### Wave 5: the editing desk (planned; waits for the owner's word, as do waves 6 to 8)
 
 | Lane | Size, model | Files | Changes | Red first | Docs | Std |
 | --- | --- | --- | --- | --- | --- | --- |
 | `keyframe-curves` | M, Sonnet | `web/inspector/keys*.ts`, `web/components/inspector/{KeyList,KeyedParam,CurveEditor}.svelte`, `MotionGroup.svelte` | Curve editor over the engine's easing, with its presets and cubic-bezier points. **#803:** check that keyed crop, rotation, masks and bezier each reach the page, and add what does not | a bezier made here equals the engine's at 20 points; keys survive a trim | `user-guide/keyframes.md` (new) | S |
 | `trim-view` | M, Sonnet | `web/timeline/trimView.ts`, `web/components/timeline/TrimView.svelte` | Two-up view while trimming: last frame out, first frame in, for ripple, roll, slip and slide. Frames from the engine's frame route, newest request wins | right frames for each tool; at most two requests waiting | `user-guide/timeline-and-transcript.md` | S |
 | `meters` | M, Sonnet | `web/player/meters.ts`, `web/components/player/Meters.svelte` | Peak and RMS from a Web Audio `AnalyserNode` on the player; integrated loudness from the engine's `mix-loudness`. One source node per media element, kept for its life | a -12 dB sine reads -12 dB; playback still sounds with meters off | `user-guide/sound.md` (new) | S |
-| `cues-send` (contract owner) | M, Sonnet | `suite/cues/`, `server/wire/cues.rs`, `web/cues/`, `web/components/cues/`, `openapi.json` | The job of `04_editing_cues_plan.md` §2.1: extract sound, upload, poll with backoff, link, offer to delete the remote copy. Only on the button | wiremock: upload, poll, link; cancel deletes the scratch file; a missing scope is named | `user-guide/editing-cues.md` | R A S P |
 | `music-fit` | M, Opus | `engine/music_fit.rs`, `server/wire/music_fit.rs`, `cutroom-mcp/src/musicFitTools.ts`, `skills/music-fit/` | Fit a song to a length by cutting whole bars from the engine's beats, keeping intro and ending, short crossfades at joins; proposed as a change. No time-stretching in the first version | joins fall on bars; the result is within half a bar of the target; too short a song says so | `user-guide/music.md` | R A V |
 | `styles-page` | M, Sonnet | `frontend/src/routes/styles/`, `web/styles/`, `web/components/styles/` | Learn a style from reference videos (`learn*`, `styleGuides*` in the engine client), pick one per project, and list saved shots. Says that frames go to the chosen model | session states, failed video, delete with confirm | `user-guide/styles.md` (new) | S P |
 | `direct-play` | L, Opus, high | first its own plan file in `docs/design/`, then `web/player/{controller.svelte,stream,direct}.ts`, `frontend/e2e/playback.spec.ts` | 06 §6: play a stretch that is one untouched clip from its preview copy, and swap to the rendered section when ready. The plan names what counts as untouched, the hand-over at a cut and the sound path. **Coordinator approves the plan before code** | any effect, mask, speed or mix setting turns it off; no jump over a frame at the hand-over | `architecture/overview.md` | S |
@@ -396,22 +537,21 @@ What they leave out is in wave 1. If either hands back something unfinished, add
 | Lane | Size, model | Files | Changes | Red first | Docs | Std |
 | --- | --- | --- | --- | --- | --- | --- |
 | `adjustment-clips` | L, Opus, high; engine lane `ocr/adjustment-clips` | Scarlet `packages/timeline/src/{timelineSchema,ops}.ts`, `packages/render/src/{graph,segmentKey}.ts`, interchange notes; here `web/timeline/adjust.ts`, `web/components/timeline/AdjustClip.svelte` | A clip with effects and no picture, applied to what is below for its length. Exports to Final Cut and OTIO list it as left out | two tracks under one grade render as one; the section cache notices a change; old timelines still parse | `user-guide/timeline-and-transcript.md` | E S |
-| `op-write` (contract owner, D2) | M, Opus | `suite/op/write.rs`, `suite/memory_job.rs`, `server/wire/op_write.rs`, `web/components/suite/SendToLibrary.svelte`, `web/components/projects/MakeVideo.svelte`, `openapi.json` | `from_prompt` as an instant first draft; send project footage to the library so it can be searched and analysed. Check the scope each route needs first | off without the write key; nothing is sent without the button; a retry makes one memory | `integrations/suite.md` | R A S P |
+| `op-write` (contract owner; D2 decided) | M, Opus | `suite/op/write.rs`, `suite/memory_job.rs`, `server/wire/op_write.rs`, `web/components/suite/SendToLibrary.svelte`, `web/components/projects/MakeVideo.svelte`, `openapi.json` | `from_prompt` as an instant first draft; send project footage to the library so it can be searched and analysed. The write key is its own setting and secret file, checked for `library.write` and `curation.write`; `suite-setup`'s status shows it | off without the write key; nothing is sent without the button; a retry makes one memory | `integrations/suite.md` | R A S P |
 | `fcpxml-import` | M, Opus | `web/media/fcpxml.ts` and tests, `web/components/media/FcpxmlImport.svelte`, `NOTICE` | Final Cut's XML back in, as a change to review, beside the OTIO import. Start from the logic of LTX-Desktop's `timeline-import.ts`, after checking its licence and crediting it; parse with the browser's `DOMParser` | round trip of our own export; a real Final Cut file; missing footage is named; a DTD or entity does nothing | `user-guide/exports.md` | S V |
 | `desktop-slim` | M, Opus | `scripts/build_desktop.{sh,ps1}`, `apps/desktop/`, `engine/prepare.sh`, Scarlet `ocr/shared-node` if needed | 06 §4: run the engine's built JavaScript on the shared Node and make `whisper-cuda` an optional download with a checksum. Measure before and after | the package check finds one Node; filler detection still finds its runtime | `installation/desktop.md` | H R E |
 | `shortcuts` | S, Sonnet | `web/keys.ts`, `web/timeline/{keyboard,shortcutGroups}.ts`, `web/components/timeline/ShortcutsSheet.svelte` | Change shortcuts, presets for Final Cut and Resolve keys, conflicts shown, reset. Kept in the browser | a conflict is refused; typing in a field fires nothing | a paragraph for `timeline-and-transcript.md`, reported to `adjustment-clips` | S |
 
-### Wave 7: nested timelines, slow motion, hearing
+### Wave 7: nested timelines, slow motion
 
 | Lane | Size, model | Files | Changes | Red first | Docs | Std |
 | --- | --- | --- | --- | --- | --- | --- |
 | `compound-clips` | L, Opus, high; engine lane `ocr/compound-clips` | Scarlet schema, ops, `graph.ts`, interchange; here `web/timeline/compound.ts`, `web/components/timeline/CompoundClip.svelte` | A clip that holds a small timeline: make, open, take apart. One level deep in the first version. A short design note is approved before code | take apart gives back the original; sound and picture stay in sync; exports flatten it | `user-guide/timeline-and-transcript.md` | E S |
 | `smooth-motion` (contract owner) | M, Sonnet | `suite/smooth.rs`, `server/wire/smooth.rs`, `web/components/inspector/SpeedGroup.svelte`, `openapi.json` | Smooth slow motion as a job: FFmpeg `minterpolate` makes an in-between copy of the used part only, then proposes the swap. Needs no Scarlet patch. RIFE is left out: its last push was January 2024 | 30 fps at quarter speed gives true in-between frames; 60 s at most per job; cancel cleans up | a paragraph reported to `compound-clips` | R A S V |
-| `hearing` (D5) | M, Opus; engine lane `ocr/hearing` | Scarlet `packages/shared/src/capabilities.ts`, `apps/agent/src/providers.ts`; here `engine/providers/config.rs` | AI media 9: a local model declared as hearing audio gets `listen`, so "watch and listen" becomes possible in the web build | sound goes only to the declared model; without one the skill says it cannot listen | `ai-providers/overview.md` | E R P |
 
 ### Wave 8: AI masks
 
-**`ai-masks`** (L, Opus, high; contract owner; waits for D6 **and** a suite service that returns masks). OpenProcessor uses SAM 3 inside, but its API has no route that returns a mask.
+**`ai-masks`** (L, Opus, high; contract owner; waits for D6 **and** a suite service that returns masks). OpenProcessor uses SAM 3 inside for single pictures, but its API has no route that returns a mask, and nothing there follows a mask through a video.
 
 - **Files:** `suite/masks.rs`, `server/wire/masks.rs`, `web/components/inspector/MaskGroup.svelte`, `openapi.json` and generated types.
 - **Changes:** the page sends a click or a word and a time range; a job gets the mask, imports it as video with alpha, and proposes it. The same track drives reframing on a subject.
@@ -425,11 +565,11 @@ Runs **alone**, when at least #1908 and #1909 have merged upstream. Repeat the `
 
 06 §5: `scripts/build_desktop.sh` on a Mac and `build_desktop.ps1` on a Windows machine, following `docs/release/desktop_checklist.md`. A person installs and drives each. No heavy model work runs on either machine. Best after `desktop-slim`; possible after wave 4.
 
-## 6. Ledger
+## 7. Ledger
 
-"Free" means it arrives with the engine and needs only the wave 0 check. "Excluded" always has its reason; §7 gathers them.
+"Free" means it arrives with the engine and needs only the wave 0 check. "Excluded" always has its reason; §8 gathers them.
 
-### 6.1 Setup
+### 7.1 Setup
 
 | ID | Finding | Lane |
 | --- | --- | --- |
@@ -461,7 +601,7 @@ Runs **alone**, when at least #1908 and #1909 have merged upstream. Repeat the `
 | TS2 | no test: plain `docker compose` (M2), run inside the install folder on a real stack | `test-stack` |
 | TS3 | nothing run on macOS, WSL or arm64 | excluded: needs the hardware; M4 refuses or warns |
 
-### 6.2 Rust
+### 7.2 Rust
 
 | ID | Finding | Lane |
 | --- | --- | --- |
@@ -500,7 +640,7 @@ Runs **alone**, when at least #1908 and #1909 have merged upstream. Repeat the `
 | NR1 | import guard not traced for luts, kits, backups, media preferences | `rust-engine` |
 | NR2 | files the review did not read closely (listed in `rust.md`) | the Opus review that closes wave 1 |
 
-### 6.3 Web, MCP, skills and end-to-end tests
+### 7.3 Web, MCP, skills and end-to-end tests
 
 | ID | Finding | Lane |
 | --- | --- | --- |
@@ -531,7 +671,7 @@ Runs **alone**, when at least #1908 and #1909 have merged upstream. Repeat the `
 | TE1 | e2e flaky: `export.spec.ts:24`, `ERR_NETWORK_CHANGED` on four reads; host network change, cause not proven | `e2e-flaky` |
 | TE2 | e2e flaky: `auth.spec.ts:12`, `POST /auth/logout` aborted; another request's redirect, or leaving before the answer ends | `e2e-flaky` |
 
-### 6.4 AI media
+### 7.4 AI media
 
 | ID | Change or finding | Lane |
 | --- | --- | --- |
@@ -541,17 +681,22 @@ Runs **alone**, when at least #1908 and #1909 have merged upstream. Repeat the `
 | AI4 | configure local models (B1) | `local-models`; per-provider value in `engine-media` |
 | AI5 | fix the skills (A6, C1, C2) | `skills-results`, then `overview` for the new tools |
 | AI6 | thumbnails in `find_moments` (A4) | `overview` |
-| AI7 | keep speaker names (A5) | `engine-media`; the engine's reader has no speaker field, so the patch is needed |
+| AI7 | keep speaker names (A5) | `audio-engine` (one job for the whole recording), `engine-media` (Scarlet takes the turns) |
 | AI8 | return whole items (B2) | `skills-results` |
-| AI9 | a way to hear | `hearing` (D5) |
+| AI9 | a way to hear | `sound-facts`: text facts from the OpenTranscribe engine (D5) |
 | AI10 | portrait-aware sheets (C3) | `engine-media` |
 | AI11 | helpers get our read-only tools | `engine-media` |
 | AI12 | neighbouring shots for generation | `gen-frames` |
 | AI13 | Haiku 5.5 compacts at 100,000 tokens (C4) | `local-models`; per-provider value in `engine-media` |
 | B3 | inputs apply to every model of a server | `local-models` |
 | AIm | measure before and after | gates E1 and E2 (D4) |
+| SV1 | setup finds no service, stores no key, tests nothing; the default network `open-suite` is one nobody creates | `suite-setup` |
+| SV2 | status counts any HTTP answer as reachable, a 401 or 404 included | `suite-setup` |
+| SV3 | clean-up messages written by hand, marked unverified (they match the branch today) | `audio-engine` |
+| SV4 | named clients of the engine cannot use the transcription route | `audio-engine` |
+| SV5 | nothing has run live against an engine | gate S |
 
-### 6.5 Next steps after 0.1.1 (`06_next_steps.md`)
+### 7.5 Next steps after 0.1.1 (`06_next_steps.md`)
 
 | ID | Item | Lane |
 | --- | --- | --- |
@@ -569,10 +714,10 @@ Runs **alone**, when at least #1908 and #1909 have merged upstream. Repeat the `
 | N7d | two flaky Scarlet tests | `test-stack` confirms: upstream loosened both |
 | N8 | upstream pull requests of our fixes | excluded until the owner says yes to each (D10) |
 | N9a | LTX-2 licence | D7 |
-| N9b | OpenProcessor write access | D2, `op-write` |
-| N9c | confirmed people | excluded: OpenProcessor must send the flag first |
+| N9b | OpenProcessor write access | decided yes (D2); `op-write`, wave 6 |
+| N9c | confirmed people | video: `library-facts`, from the face tracks' state. Names in OpenProcessor's short people lists carry no state, so they count as unconfirmed |
 
-### 6.6 Upstream: merged since our pin
+### 7.6 Upstream: merged since our pin
 
 All arrive with `pin`. The last column says what is still ours to do.
 
@@ -602,7 +747,7 @@ All arrive with `pin`. The last column says what is still ours to do.
 | #1824 | linked computers tightened | arrives with `pin`; feature excluded, plan §6 "Never" |
 | other merged PRs | updater, macOS-only speed, Settings screens, CI | arrive with `pin`; no page work, because we do not use those parts |
 
-### 6.7 Upstream: open or closed items
+### 7.7 Upstream: open or closed items
 
 | Item | What | Lane or reason |
 | --- | --- | --- |
@@ -624,15 +769,15 @@ All arrive with `pin`. The last column says what is still ours to do.
 | #1723 | free music, sound and clips online | `quick-actions` |
 | `learn_*`, style guides | learn a style from videos | `styles-page` |
 | #803 | keyed crop and rotation, animated masks, bezier | `keyframe-curves` |
-| video scopes | none on the page | `scopes` (D1) |
+| video scopes | none on the page | `scopes` |
 
-### 6.8 Features against Final Cut and Resolve
+### 7.8 Features against Final Cut and Resolve
 
 | Feature | Lane or reason |
 | --- | --- |
 | Highlight reel from a prompt | `make-page`, `reel-check`, with `library-facts`, `overview`, `reel-music` |
 | Ranked good moments; object and action search | `library-facts` |
-| Search in project media that is not in the library | `library-facts` measures it; full search through `op-write` (D2) |
+| Search in project media that is not in the library | `library-facts` measures it; full search through `op-write` |
 | Beat detection for the editor | `timeline-beats` |
 | Music chosen; music fitted to a length | `reel-music`; `music-fit` |
 | Rough cut from a script | `quick-actions` |
@@ -642,7 +787,8 @@ All arrive with `pin`. The last column says what is still ours to do.
 | Auto reframe | faces and speakers already there; other subjects in `ai-masks` |
 | Multicam by speaker; viewer | `quick-actions`; `multicam` |
 | B-roll, voice-over, generated picture and video | already there |
-| Laughter, applause, tone cues; linking by hand | `cues-send` |
+| Laughter and tone cues without linking by hand | `sound-facts` |
+| Applause and other named sounds | `sound-facts` by phrase; as ready-made events once OpenTranscribe names them |
 | Social presets; safe zones | `batch-export`; `title-tool` |
 | Upload to YouTube and others | excluded: plan §6 "Never" |
 | Add from the library to an open project | `media-bin` |
@@ -653,14 +799,14 @@ All arrive with `pin`. The last column says what is still ours to do.
 | Bins, ratings, keywords | `library-facts` (store), `media-bin` (page) |
 | Custom shortcuts | `shortcuts` |
 | Direct play of an untouched clip | `direct-play` |
-| Wheels, curves, qualifier, windows; copy a grade, stills | `color-panel` (D1) |
-| Scopes | `scopes` (D1) |
+| Wheels, curves, qualifier, windows; copy a grade, stills | `color-panel` |
+| Scopes | `scopes` |
 | Shot match | already there |
 | AI masks of people and objects | `ai-masks` (D6) |
 | Object removal, relight, depth, face tools | excluded: no suite service, low value |
 | Node graph, OpenFX, tracking panels | excluded: plan §6 "Never" |
 | Smooth slow motion | `smooth-motion` |
-| Noise clean-up, isolate a sound | already written; check live once OpenTranscribe releases its audio engine |
+| Noise clean-up, isolate a sound | written; `audio-engine` moves it to the shared client; live in gate S on an engine from `next/audio-engine` |
 | Meters; automatic mix | `meters`; `quick-actions` |
 | HDR mastering | excluded: large, low value |
 | Batch export of all mixes | `batch-export` |
@@ -670,19 +816,22 @@ All arrive with `pin`. The last column says what is still ours to do.
 | Two outdated texts (`family-film`, `find_moments`) | `skills-results` |
 | Text-only local models cannot pick shots | `library-facts` (facts and scores as text), `local-models` |
 | Projects and reels from Open WebUI | `ow-tools` |
+| Both services set up without editing files; a true status | `suite-setup` |
 | Reels never judged (G1, G2) | gates E1 and E2 |
 
-## 7. Excluded, in one place
+## 8. Excluded, in one place
 
 - **Waiting for upstream:** #1548, #1645, #1772 and #1771. Re-check at each pin move. (#1894, #1908, #1909, #1910 and #1911 are not excluded: they are `pin-2`.)
-- **Waiting for another project or for hardware:** confirmed people, the macOS renderer, a run on macOS, WSL or arm64. `ai-masks` is planned, but cannot start before a mask service exists.
+- **Waiting for another project or for hardware:** named sound events beyond laughter (OpenTranscribe), a state in the short people lists (OpenProcessor), the macOS renderer, a run on macOS, WSL or arm64. `ai-masks` is planned, but cannot start before a mask service exists.
 - **Plan §6 "Never":** YouTube and Drive uploads, Google Photos, linked computers, node compositing, plugins.
 - **Not ours:** #1883, #1906, #1382, Scarlet's updater and Settings screens.
 - **We already have another way:** Immich (OpenProcessor), Codex images (Hearth).
+- **Withdrawn in version 3:** `hearing` (a local model that listens) and `cues-send` (a second upload to OpenTranscribe). `sound-facts` does both jobs.
+- **Not built, because something has it:** beats, silence, retakes and mix loudness (Scarlet); near copies, highlights and music analysis (OpenProcessor).
 - **Large for little value here:** HDR mastering, collaboration, object removal, relight and face tools.
 - **Waiting for a yes:** upstream pull requests of our own fixes.
 
-## 8. Sources, and what is not verified
+## 9. Sources, and what is not verified
 
 Read on 2026-12-26 for this plan:
 
@@ -694,13 +843,20 @@ Read on 2026-12-26 for this plan:
 - Web Audio `AnalyserNode`, which leaves the sound unchanged: <https://developer.mozilla.org/en-US/docs/Web/API/AnalyserNode>
 - SAM licence: <https://github.com/facebookresearch/sam3/blob/main/LICENSE>
 - FFmpeg `waveform`, `vectorscope`, `histogram`, `minterpolate`: options from `ffmpeg -h filter=<name>` on the development host. The manual is <https://ffmpeg.org/ffmpeg-filters.html>; each lane reads its filter's section, and those of `tile`, `blurdetect` and `ebur128`, before starting.
-- Scarlet `v0.1.1666` source and open pull requests; OpenProcessor's committed `curation.json`; Hearth's gateway route.
+- Scarlet `v0.1.1666` source and open pull requests; Hearth's gateway route.
+- OpenTranscribe: tags and releases; `release/v0.7.0` (`engine/`); `next/audio-engine` at `5f3b43b2dd` (`engine.proto`, the sound models, `docs-site/docs/operations/engine-shared.md`). OpenAudio `next/engine`: how it runs an engine of its own.
+- OpenProcessor: `contracts/openapi/curation.json` on `main` (v0.7.0) and `int/v080`, and the scope rules in `src/routers/_access.py`.
+- Our own calls to both: `crates/cutroom-suite`, `crates/cutroom-engine/src/transcribe.rs`, the Compose files, the setup script. `docker ps` and network listings for what runs.
 
 Not verified:
 
 - No lane's design was tried. "The engine has it" means its route or operation is in the source.
 - Neither end-to-end cause is proven. The code allows both explanations of TE2, and the trace was not opened. For TE1 the kernel log fits in time, but other tests passed while interfaces changed too.
 - The FFmpeg in our image and in the desktop packages was not checked for these filters.
-- OpenProcessor's running server, its music library and the scope of its write routes were not checked.
+- Neither service was called with a key. What a route returns is from its contract, not from an answer. The running OpenProcessor's music library was not checked.
+- The engine was not run, on a card or without. Whether its v0.7.0 images are on a registry was not checked there; the copies on this host show no registry digest.
+- Laughter is experimental by OpenTranscribe's own account: neither model alone reached the precision it asks for.
+- Whether Scarlet's own speaker analysis runs in our image is unknown. It downloads two models from Hugging Face on first use.
+- The size of the engine's models and the memory it needs were not measured; `suite-setup` reads them from the engine.
 - Lanes in waves 5 to 8 name files as they are today. Check each card's file list against the tree when its wave starts.
 - Sizes are judgement, not measurement.
