@@ -54,6 +54,14 @@ const size = z
   .regex(/^\d{2,5}x\d{2,5}$/, "Use WIDTHxHEIGHT, such as 960x544.")
   .optional();
 const model = z.string().min(1).max(200).optional().describe("A model id from list_creative_models. Leave out for the default.");
+const frame = z
+  .object({
+    media_id: z.string().min(1).max(200).optional().describe("Take the frame from this media file."),
+    version: z.string().min(1).max(200).optional().describe("Or take it from the edit at this timeline version."),
+    time: z.number().finite().nonnegative().describe("Seconds: in the media file, or on the timeline."),
+  })
+  .refine((f) => (f.media_id === undefined) !== (f.version === undefined), "Give media_id or version, one of them.")
+  .optional();
 const jobId = z
   .string()
   .min(1)
@@ -156,15 +164,10 @@ export function registerCutroomTools(server: Pick<McpServer, "registerTool">, de
         seconds: z.number().positive().max(60).optional().describe("Length of the clip. The provider may shorten it (Hearth: 10 s at most). Required to start."),
         size: size.describe("WIDTHxHEIGHT, such as 960x544 (landscape) or 544x960 (portrait)."),
         model,
-        from_frame: z
-          .object({
-            media_id: z.string().min(1).max(200).optional().describe("Take the frame from this media file."),
-            version: z.string().min(1).max(200).optional().describe("Or take it from the edit at this timeline version."),
-            time: z.number().finite().nonnegative().describe("Seconds: in the media file, or on the timeline."),
-          })
-          .refine((f) => (f.media_id === undefined) !== (f.version === undefined), "Give media_id or version, one of them.")
-          .optional()
-          .describe("The first frame of the new clip (image to video)."),
+        from_frame: frame.describe("The first frame of the new clip (image to video)."),
+        to_frame: frame.describe(
+          "The frame the clip should end on, such as the first of the next shot. Only a model whose capabilities include last_frame is given it; with any other, look at that frame and write the prompt to lead into it.",
+        ),
         job_id: jobId,
         ...projectParam,
       },

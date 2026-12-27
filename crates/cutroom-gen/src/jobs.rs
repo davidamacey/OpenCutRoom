@@ -20,7 +20,7 @@ use crate::{
     gapfill::{ClipView, Gap, frame_at},
     prompt::rewrite_messages,
     provider::{
-        Capability, GenModel, GenerationProvider, ImageRequest, ModelKind, Picture, PollPolicy, VideoRequest,
+        Capability, GenModel, GenerationProvider, ImageRequest, ModelKind, Picture, PollPolicy, Shown, VideoRequest,
         VideoState, abortable, wait_for_video,
     },
     takes::{NewTake, ORIGINAL, TakesStore},
@@ -30,6 +30,8 @@ const IMAGE_KIND: &str = "gen_image";
 const VIDEO_KIND: &str = "gen_video";
 const PROMPT_CHARS: usize = 4000;
 const DAY: f64 = 86_400.0;
+/// How far a clip's length may be from its gap's and still meet the next shot.
+const LENGTH_SLACK: f64 = 0.05;
 /// How long the engine may take to read an imported file.
 const INGEST: Duration = Duration::from_secs(5 * 60);
 
@@ -57,6 +59,8 @@ pub struct GenParams {
     pub seconds: Option<f64>,
     /// First frame (video only).
     pub from_frame: Option<FromFrame>,
+    /// The picture to lead into (video only); used by a model that can end on it.
+    pub to_frame: Option<FromFrame>,
     /// Have the chat model rewrite the prompt first.
     #[serde(default)]
     pub enhance: bool,
@@ -107,8 +111,8 @@ impl GenJob {
         if p.seconds.is_some_and(|s| !(s.is_finite() && s > 0.0 && s <= 600.0)) {
             return invalid("The length must be a positive number of seconds.");
         }
-        if !self.video && (p.seconds.is_some() || p.from_frame.is_some()) {
-            return invalid("A picture has no length or first frame.");
+        if !self.video && (p.seconds.is_some() || p.from_frame.is_some() || p.to_frame.is_some()) {
+            return invalid("A picture has no length, first frame or last frame.");
         }
         if p.clip_id.is_some() && p.gap.is_some() {
             return invalid("Choose a clip to add a take to, or a gap to fill, not both.");
@@ -119,7 +123,7 @@ impl GenJob {
         if let Some(clip) = &p.clip_id {
             safe_id(clip, "clip")?;
         }
-        if let Some(frame) = &p.from_frame {
+        for frame in p.from_frame.iter().chain(&p.to_frame) {
             if !(frame.time >= 0.0 && frame.time <= DAY) {
                 return invalid("The frame time is outside the video.");
             }
@@ -215,6 +219,8 @@ pub async fn run<T: TakesStore>(job: &GenJob, deps: &JobDeps<T>, control: &JobCo
     control.step(0.02, "Checking")?;
     let mut params = job.params.clone();
     let placement = place(job, deps, &mut params).await?;
+    // Kept for the rewrite: a model that starts from no picture drops `from_frame` below.
+    let around = (params.from_frame.clone(), params.to_frame.clone());
     let catalog = deps.provider.catalog().await?;
     let mut need = match (job.video, params.from_frame.is_some()) {
         (false, _) => Capability::Image,
@@ -242,7 +248,15 @@ pub async fn run<T: TakesStore>(job: &GenJob, deps: &JobDeps<T>, control: &JobCo
             _ => None,
         };
         let (system, user) = rewrite_messages(kind, &params.prompt, context);
-        abortable(&control.cancel, deps.provider.rewrite(chat, system, &user)).await?
+        let ends = params.from_frame.is_some() && ends_on_it(deps, model, &params);
+        let pictures = match &around {
+            (before, Some(after)) if job.video && !ends => {
+                let mix = params.branch.as_deref();
+                neighbouring(&deps.engine, &job.project_id, mix, before.as_ref(), after).await?
+            }
+            _ => Vec::new(),
+        };
+        abortable(&control.cancel, deps.provider.rewrite(chat, system, &user, &pictures)).await?
     } else {
         params.prompt.trim().to_string()
     };
@@ -289,22 +303,46 @@ async fn place<T: TakesStore>(job: &GenJob, deps: &JobDeps<T>, params: &mut GenP
     let around = gap.neighbours(&timeline)?;
     if job.video {
         params.seconds.get_or_insert(gap.length());
-        if params.from_frame.is_none()
-            && let Some(time) = gap.start_frame_time(around, header.fps)
-        {
-            params.from_frame = Some(FromFrame { media_id: None, version: Some(header.head), time });
-        }
+        let cut = |time| FromFrame { media_id: None, version: Some(header.head.clone()), time };
+        params.from_frame = params.from_frame.take().or_else(|| gap.start_frame_time(around, header.fps).map(cut));
+        params.to_frame = params.to_frame.take().or_else(|| gap.end_frame_time(around).map(cut));
     }
     Ok(Placement::Gap { context: around.describe(), gap })
 }
 
-/// The first frame, from a source file or from the edited video.
-async fn first_frame(
+/// The frames on both sides of the clip, for a prompt writer whose video model cannot be given the second.
+async fn neighbouring(
     engine: &HttpEngine,
     project: &str,
     mix: Option<&str>,
-    from: &FromFrame,
-) -> Result<Picture, GenError> {
+    before: Option<&FromFrame>,
+    after: &FromFrame,
+) -> Result<Vec<Shown>, GenError> {
+    let mut shown = Vec::new();
+    if let Some(before) = before {
+        let picture = frame(engine, project, mix, before).await?;
+        shown.push(Shown { label: "The last frame of the shot before the clip:", picture });
+    }
+    let picture = frame(engine, project, mix, after).await?;
+    shown.push(Shown { label: "The first frame of the shot after it:", picture });
+    Ok(shown)
+}
+
+/// The clip length to ask for, within what the model makes.
+fn length(model: &GenModel, params: &GenParams) -> f64 {
+    params.seconds.or(model.default_seconds).unwrap_or(5.0).min(model.max_seconds.unwrap_or(f64::MAX))
+}
+
+/// Whether the model can end on a picture and the clip will still end there: one shorter or longer than its gap is
+/// placed short of the next shot, or cut before its last frame.
+fn ends_on_it<T: TakesStore>(deps: &JobDeps<T>, model: &GenModel, params: &GenParams) -> bool {
+    deps.provider.capabilities().contains(&Capability::LastFrame)
+        && model.capabilities.contains(&Capability::LastFrame)
+        && params.gap.as_ref().is_none_or(|gap| (length(model, params) - gap.length()).abs() <= LENGTH_SLACK)
+}
+
+/// A frame of a source file or of the edited video.
+async fn frame(engine: &HttpEngine, project: &str, mix: Option<&str>, from: &FromFrame) -> Result<Picture, GenError> {
     if let Some(media) = &from.media_id {
         return engine.media_frame(project, media, from.time).await;
     }
@@ -333,12 +371,18 @@ async fn make<T: TakesStore>(
         return Ok(file);
     }
     let first_frame = match &params.from_frame {
-        Some(from) => Some(first_frame(&deps.engine, &job.project_id, params.branch.as_deref(), from).await?),
+        Some(from) => Some(frame(&deps.engine, &job.project_id, params.branch.as_deref(), from).await?),
         None => None,
     };
-    let longest = model.max_seconds.unwrap_or(f64::MAX);
-    let seconds = params.seconds.or(model.default_seconds).unwrap_or(5.0).min(longest);
-    let request = VideoRequest { model: model.id.clone(), prompt: prompt.to_string(), seconds, size, first_frame };
+    let seconds = length(model, params);
+    let last_frame = match &params.to_frame {
+        Some(to) if first_frame.is_some() && ends_on_it(deps, model, params) => {
+            Some(frame(&deps.engine, &job.project_id, params.branch.as_deref(), to).await?)
+        }
+        _ => None,
+    };
+    let request =
+        VideoRequest { model: model.id.clone(), prompt: prompt.to_string(), seconds, size, first_frame, last_frame };
     let video = deps.provider.start_video(&request).await?;
     control.step(0.1, "Waiting for the video model")?;
     let on_state = |state: &VideoState| {

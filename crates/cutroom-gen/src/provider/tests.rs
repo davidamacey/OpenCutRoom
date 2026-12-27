@@ -26,7 +26,13 @@ impl GenerationProvider for Script {
     fn save_video<'a>(&'a self, _: &'a str, _: &'a Path) -> BoxFuture<'a, Result<(), GenError>> {
         Box::pin(async { Err(GenError::NotConfigured) })
     }
-    fn rewrite<'a>(&'a self, _: &'a str, _: &'a str, _: &'a str) -> BoxFuture<'a, Result<String, GenError>> {
+    fn rewrite<'a>(
+        &'a self,
+        _: &'a str,
+        _: &'a str,
+        _: &'a str,
+        _: &'a [Shown],
+    ) -> BoxFuture<'a, Result<String, GenError>> {
         Box::pin(async { Err(GenError::NotConfigured) })
     }
 }

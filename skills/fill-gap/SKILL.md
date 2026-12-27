@@ -21,6 +21,7 @@ category: Story and pacing
 ## Generate
 
 - Call `generate_video` with `from_frame` set to the edit's `version` and a `time` just before the gap starts, `seconds` no shorter than the gap, and `size` matching the edit's shape (960x544 landscape, 544x960 portrait).
+- When a shot follows the gap, also set `to_frame` to the same `version` and the time the gap ends, so a model that can end on a picture (see its capabilities in `list_creative_models`) leads into it; ask for `seconds` equal to the gap then, or the clip is cut before it gets there. Other models ignore it, so the prompt has to carry the way into the next shot.
 - If the answer says it is still running, call `generate_video` again with only `job_id`. Never start a second clip for the same gap while one is running.
 - `list_creative_models` shows what is available if the default model is not.
 - When there is no frame before the gap (the gap opens the edit), generate without `from_frame` from a description of the first shot after it.

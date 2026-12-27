@@ -20,8 +20,8 @@ use crate::{
     engine::{EngineConnection, HttpEngine},
     error::GenError,
     provider::{
-        BoxFuture, Capability, Catalog, GenModel, GenerationProvider, ImageRequest, ModelKind, Picture, VideoRequest,
-        VideoState,
+        BoxFuture, Capability, Catalog, GenModel, GenerationProvider, ImageRequest, ModelKind, Picture, Shown,
+        VideoRequest, VideoState,
     },
     takes::{NewTake, Take, TakePage, TakesStore},
 };
@@ -171,6 +171,8 @@ pub(crate) const PNG: &[u8] = b"\x89PNG\r\n\x1a\nrest";
 pub(crate) struct FakeProvider {
     pub videos: Mutex<Vec<VideoRequest>>,
     pub rewrites: Mutex<Vec<String>>,
+    /// The labels of the pictures each rewrite was shown.
+    pub shown: Mutex<Vec<Vec<&'static str>>>,
     /// Fired once a video has been saved, to cancel a job between the download and the import.
     pub cancel_on_save: Option<CancellationToken>,
 }
@@ -195,7 +197,7 @@ fn model(id: &str, kind: ModelKind, capabilities: &[Capability]) -> GenModel {
 
 impl GenerationProvider for FakeProvider {
     fn capabilities(&self) -> &'static [Capability] {
-        &[Capability::T2v, Capability::I2v, Capability::Image]
+        &[Capability::T2v, Capability::I2v, Capability::LastFrame, Capability::Image]
     }
 
     fn catalog(&self) -> BoxFuture<'_, Result<Catalog, GenError>> {
@@ -205,6 +207,7 @@ impl GenerationProvider for FakeProvider {
                     model("pic", ModelKind::Image, &[Capability::Image]),
                     model("vid", ModelKind::Video, &[Capability::T2v, Capability::I2v]),
                     model("words-only", ModelKind::Video, &[Capability::T2v]),
+                    model("bridge", ModelKind::Video, &[Capability::T2v, Capability::I2v, Capability::LastFrame]),
                 ],
                 chat_model: Some("chat".into()),
             })
@@ -234,7 +237,14 @@ impl GenerationProvider for FakeProvider {
         })
     }
 
-    fn rewrite<'a>(&'a self, _: &'a str, _: &'a str, user: &'a str) -> BoxFuture<'a, Result<String, GenError>> {
+    fn rewrite<'a>(
+        &'a self,
+        _: &'a str,
+        _: &'a str,
+        user: &'a str,
+        pictures: &'a [Shown],
+    ) -> BoxFuture<'a, Result<String, GenError>> {
+        self.shown.lock().unwrap().push(pictures.iter().map(|p| p.label).collect());
         self.rewrites.lock().unwrap().push(user.to_string());
         Box::pin(async { Ok("rewritten".into()) })
     }

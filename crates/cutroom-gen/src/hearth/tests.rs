@@ -60,6 +60,7 @@ async fn video_request_is_multipart_with_the_first_frame() {
         seconds: 4.5,
         size: "544x960".into(),
         first_frame: Some(Picture { bytes: PNG.to_vec(), content_type: "image/png".into() }),
+        last_frame: None,
     };
     assert_eq!(hearth.start_video(&request).await.unwrap(), "video-0123456789abcdef");
     let seen = log.lock().unwrap()[0].clone();
@@ -124,7 +125,7 @@ async fn an_over_long_video_id_never_reaches_the_url() {
 #[tokio::test]
 async fn rewrite_sends_no_key_to_the_chat_server() {
     let (hearth, log) = provider(hearth).await;
-    assert_eq!(hearth.rewrite("glimmer", "system", "user").await.unwrap(), "a better prompt");
+    assert_eq!(hearth.rewrite("glimmer", "system", "user", &[]).await.unwrap(), "a better prompt");
     let seen = log.lock().unwrap()[0].clone();
     assert_eq!((seen.path.as_str(), seen.authorization), ("/v1/chat/completions", None));
 }
@@ -138,8 +139,14 @@ async fn refusals_become_typed_errors_without_the_key() {
             .into_response()
     })
     .await;
-    let request =
-        VideoRequest { model: "m".into(), prompt: "p".into(), seconds: 5.0, size: "960x544".into(), first_frame: None };
+    let request = VideoRequest {
+        model: "m".into(),
+        prompt: "p".into(),
+        seconds: 5.0,
+        size: "960x544".into(),
+        first_frame: None,
+        last_frame: None,
+    };
     let error = full.start_video(&request).await.unwrap_err();
     assert!(matches!(error, GenError::Busy { retry_after_s: 60 }), "{error}");
     let (failed, _) =
@@ -165,4 +172,56 @@ fn hearths_own_addresses_bring_the_picture_and_chat_servers() {
 #[test]
 fn quoted_server_text_loses_its_control_characters() {
     assert_eq!(http::one_line("no\u{1b}[31m\r\nweights\u{0}."), "no [31m weights");
+}
+
+#[tokio::test]
+async fn the_last_frame_is_a_second_part_only_when_there_is_one() {
+    let (hearth, log) = provider(|_| r#"{"id":"video-1","status":"queued"}"#.into_response()).await;
+    let frame = Picture { bytes: PNG.to_vec(), content_type: "image/png".into() };
+    let mut request = VideoRequest {
+        model: "m".into(),
+        prompt: "p".into(),
+        seconds: 5.0,
+        size: "960x544".into(),
+        first_frame: Some(frame.clone()),
+        last_frame: None,
+    };
+    hearth.start_video(&request).await.unwrap();
+    request.last_frame = Some(frame);
+    hearth.start_video(&request).await.unwrap();
+    let sent: Vec<bool> =
+        log.lock().unwrap().iter().map(|s| s.body.contains("name=\"last_frame_reference\"")).collect();
+    assert_eq!(sent, [false, true]);
+}
+
+/// A chat server for a model that takes no pictures.
+fn text_only(seen: &Seen) -> axum::response::Response {
+    if seen.body.contains("image_url") {
+        (StatusCode::BAD_REQUEST, r#"{"error":{"message":"glimmer is not a multimodal model"}}"#).into_response()
+    } else {
+        r#"{"choices":[{"message":{"content":"a better prompt"}}]}"#.into_response()
+    }
+}
+
+fn shown() -> [Shown; 1] {
+    [Shown { label: "Before:", picture: Picture { bytes: PNG.to_vec(), content_type: "image/png".into() } }]
+}
+
+#[tokio::test]
+async fn pictures_go_to_the_chat_model_beside_the_words() {
+    let (hearth, log) = provider(hearth).await;
+    hearth.rewrite("glimmer", "system", "user", &shown()).await.unwrap();
+    let body: serde_json::Value = serde_json::from_str(&log.lock().unwrap()[0].body).unwrap();
+    let content = &body["messages"][1]["content"];
+    assert_eq!((content[0]["text"].as_str(), content[1]["text"].as_str()), (Some("user"), Some("Before:")));
+    let url = content[2]["image_url"]["url"].as_str().unwrap();
+    assert!(url.starts_with("data:image/png;base64,iVBOR"), "{url}");
+}
+
+#[tokio::test]
+async fn a_chat_model_that_takes_no_pictures_is_asked_again_with_words_only() {
+    let (hearth, log) = provider(text_only).await;
+    assert_eq!(hearth.rewrite("glimmer", "system", "user", &shown()).await.unwrap(), "a better prompt");
+    let bodies: Vec<bool> = log.lock().unwrap().iter().map(|s| s.body.contains("image_url")).collect();
+    assert_eq!(bodies, [true, false]);
 }

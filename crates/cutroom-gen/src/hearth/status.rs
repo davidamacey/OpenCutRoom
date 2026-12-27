@@ -59,11 +59,16 @@ fn model(entry: Entry, kind: ModelKind, config: &HearthConfig) -> GenModel {
     let capabilities = match kind {
         // An image model draws from words whatever else it lists; Hearth keeps its photo edits switched off.
         ModelKind::Image => vec![Capability::Image],
-        ModelKind::Video => [("text-to-video", Capability::T2v), ("image-to-video", Capability::I2v)]
-            .into_iter()
-            .filter(|(word, _)| has(word))
-            .map(|(_, capability)| capability)
-            .collect(),
+        // Hearth's vocabulary has no word for a last frame yet; `last-frame` follows its spelling.
+        ModelKind::Video => [
+            ("text-to-video", Capability::T2v),
+            ("image-to-video", Capability::I2v),
+            ("last-frame", Capability::LastFrame),
+        ]
+        .into_iter()
+        .filter(|(word, _)| has(word))
+        .map(|(_, capability)| capability)
+        .collect(),
     };
     let mut available = entry.usable();
     // The name and the reason end up in cutroom's error sentences.
@@ -150,6 +155,17 @@ mod tests {
         assert_eq!(catalog.models[1].max_seconds, Some(10.0));
         assert_eq!(catalog.models[0].max_seconds, None);
         assert_eq!(catalog.chat_model.as_deref(), Some("muse-glimmer-gptq"));
+    }
+
+    #[test]
+    fn a_video_model_ends_on_a_picture_only_when_it_says_so() {
+        let body = r#"{"models":[
+          {"id":"a","kind":"video","capabilities":["image-to-video","last-frame"]},
+          {"id":"b","kind":"video","capabilities":["image-to-video"]},
+          {"id":"c","kind":"image","capabilities":["last-frame"]}]}"#;
+        let catalog = parse(body.as_bytes(), &config()).unwrap();
+        let ends: Vec<bool> = catalog.models.iter().map(|m| m.capabilities.contains(&Capability::LastFrame)).collect();
+        assert_eq!(ends, [true, false, false]);
     }
 
     #[test]
