@@ -96,6 +96,10 @@ impl TakesStore for StoreTakes {
         let page = self.0.list_takes(project, Some(clip), page).await.map_err(store_error)?;
         Ok(TakePage { items: page.items.into_iter().map(take).collect(), next_cursor: page.next_cursor })
     }
+
+    async fn in_use(&self, project: String, clip: String, shown: Option<String>) -> Result<Option<Uuid>, GenError> {
+        self.0.take_in_use(project, clip, shown).await.map_err(store_error)
+    }
 }
 
 impl GenState for AppState {

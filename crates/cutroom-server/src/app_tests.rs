@@ -430,6 +430,37 @@ async fn jobs_routes_list_and_cancel() {
 }
 
 #[tokio::test]
+async fn a_full_queue_is_429_and_says_when_to_come_back() {
+    let h = harness(false).await;
+    let patch = serde_json::json!({ "openprocessor_url": "http://127.0.0.1:9", "hearth_url": "http://127.0.0.1:9" });
+    let auth = format!("Bearer {API_TOKEN}");
+    let send = |method: &str, path: &str, body: &serde_json::Value| {
+        let request = Request::builder().method(method).uri(path).header(header::AUTHORIZATION, &auth);
+        h.call(request.header(header::CONTENT_TYPE, "application/json").body(Body::from(body.to_string())).unwrap())
+    };
+    assert_eq!(send("PATCH", "/api/settings", &patch).await.status(), StatusCode::OK);
+    h.state.jobs.register(cutroom_core::JobKind { name: "t", concurrency: 1, timeout: Duration::from_secs(30) });
+    // The harness has room for eight.
+    for _ in 0..8 {
+        let held = |ctx: cutroom_core::JobContext| async move {
+            ctx.cancel.cancelled().await;
+            Ok(serde_json::Value::Null)
+        };
+        h.state.jobs.submit("t", None, serde_json::Value::Null, held).await.unwrap();
+    }
+    for (path, body) in [
+        ("/api/projects/p1/pull", serde_json::json!({ "item_ids": ["a"] })),
+        ("/api/projects/p1/audio/clean", serde_json::json!({ "clip_id": "a" })),
+        ("/api/projects/p1/gen/image", serde_json::json!({ "prompt": "a red barn" })),
+    ] {
+        let full = send("POST", path, &body).await;
+        assert_eq!(full.status(), StatusCode::TOO_MANY_REQUESTS, "{path}");
+        assert_eq!(full.headers().get(header::RETRY_AFTER).unwrap(), "30", "{path}");
+        assert!(json(full).await["error"]["code"].as_str().unwrap().ends_with("busy"), "{path}");
+    }
+}
+
+#[tokio::test]
 async fn settings_never_return_keys() {
     let h = harness(false).await;
     let auth = format!("Bearer {API_TOKEN}");

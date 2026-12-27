@@ -150,6 +150,18 @@ impl TakesStore for MemoryTakes {
         let next_cursor = more.then(|| items.last().map(|t| t.id.to_string())).flatten();
         ready(Ok(TakePage { items, next_cursor }))
     }
+
+    fn in_use(
+        &self,
+        project: String,
+        clip: String,
+        shown: Option<String>,
+    ) -> impl Future<Output = Result<Option<uuid::Uuid>, GenError>> + Send {
+        let takes: Vec<Take> = self.of(&clip).into_iter().filter(|t| t.project == project).collect();
+        let on_timeline = takes.iter().find(|t| Some(&t.media_id) == shown.as_ref());
+        let used = || takes.iter().filter(|t| t.used_at.is_some()).max_by_key(|t| t.used_at);
+        ready(Ok(on_timeline.or_else(used).map(|t| t.id)))
+    }
 }
 
 pub(crate) const PNG: &[u8] = b"\x89PNG\r\n\x1a\nrest";

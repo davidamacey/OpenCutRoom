@@ -256,7 +256,15 @@ pub async fn run<T: TakesStore>(job: &GenJob, deps: &JobDeps<T>, control: &JobCo
         return Err(cancelled);
     }
 
-    let media_id = import(job, deps, &file, &model.id, &prompt).await?;
+    let media_id = match import(job, deps, &file, &model.id, &prompt).await {
+        Ok(media_id) => media_id,
+        Err(refused @ GenError::Refused(_)) => {
+            discard(&file).await;
+            return Err(refused);
+        }
+        // Without a clear answer the file stays: the engine may link to it.
+        Err(unsure) => return Err(unsure),
+    };
     let mut output =
         GenOutput { media_id, prompt, model: model.id.clone(), clip_id: None, take_id: None, change_id: None };
     record(job, deps, control.job_id, placement, &mut output).await?;

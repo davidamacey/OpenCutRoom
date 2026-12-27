@@ -36,9 +36,12 @@ pub enum GenError {
     /// The work took longer than its limit.
     #[error("{0}")]
     TimedOut(String),
-    /// The engine refused or did not answer.
+    /// The engine failed or did not answer; it may still have done what was asked.
     #[error("{0}")]
     Engine(String),
+    /// The engine refused the request, so it did nothing.
+    #[error("{0}")]
+    Refused(String),
     /// The server's store failed.
     #[error("The database failed: {0}")]
     Store(String),
@@ -63,7 +66,7 @@ impl GenError {
             Self::Busy { .. } => "generation_busy",
             Self::Upstream(_) => "generation_failed",
             Self::TimedOut(_) => "timed_out",
-            Self::Engine(_) => "engine_failed",
+            Self::Engine(_) | Self::Refused(_) => "engine_failed",
             Self::Store(_) => "store_failed",
             Self::Io(_) => "io_failed",
             Self::Cancelled => "cancelled",
@@ -78,7 +81,7 @@ impl GenError {
             Self::NotFound(_) => StatusCode::NOT_FOUND,
             Self::NotConfigured | Self::Unavailable(_) | Self::Cancelled => StatusCode::CONFLICT,
             Self::Busy { .. } => StatusCode::TOO_MANY_REQUESTS,
-            Self::Unauthorized | Self::Upstream(_) | Self::Engine(_) => StatusCode::BAD_GATEWAY,
+            Self::Unauthorized | Self::Upstream(_) | Self::Engine(_) | Self::Refused(_) => StatusCode::BAD_GATEWAY,
             Self::TimedOut(_) => StatusCode::GATEWAY_TIMEOUT,
             Self::Store(_) | Self::Io(_) => StatusCode::INTERNAL_SERVER_ERROR,
         }

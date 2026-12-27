@@ -1,5 +1,10 @@
+use axum::{http::StatusCode, response::IntoResponse as _};
+
 use super::*;
-use crate::testing::{FakeProvider, Folder, Log, MemoryTakes, engine, sent};
+use crate::{
+    engine::EngineConnection,
+    testing::{FakeProvider, Folder, Log, MemoryTakes, engine, sent, serve},
+};
 
 struct Rig {
     deps: JobDeps<MemoryTakes>,
@@ -150,6 +155,37 @@ async fn a_cancelled_job_imports_nothing_and_leaves_no_file() {
     assert_eq!(error.code(), "cancelled");
     assert!(sent(&rig.log, "/media/import").is_none());
     assert_eq!(generated(&rig.folder), 0);
+}
+
+/// An engine that gives every request `status`, or hangs up on it when `None`.
+async fn engine_answering(status: Option<StatusCode>) -> HttpEngine {
+    let url = if let Some(status) = status {
+        serve(move |_| (status, r#"{"error":{"code":"x","message":"No."}}"#).into_response()).await.0
+    } else {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { while listener.accept().await.is_ok() {} });
+        url
+    };
+    let connection = EngineConnection { base_url: url, token: "editor".into() };
+    HttpEngine::new(Arc::new(move || Some(connection.clone()))).unwrap()
+}
+
+#[tokio::test]
+async fn a_file_the_engine_refuses_is_removed_and_one_it_may_have_taken_is_kept() {
+    let cases = [
+        (Some(StatusCode::BAD_REQUEST), 0),
+        // The engine may have linked the file before it failed or went quiet.
+        (Some(StatusCode::INTERNAL_SERVER_ERROR), 1),
+        (Some(StatusCode::CREATED), 1),
+        (None, 1),
+    ];
+    for (status, left) in cases {
+        let mut rig = rig().await;
+        rig.deps.engine = engine_answering(status).await;
+        let error = run(&job(false, asking("x")), &rig.deps, &quiet()).await.unwrap_err();
+        assert_eq!((error.code(), generated(&rig.folder)), ("engine_failed", left), "{status:?}");
+    }
 }
 
 #[tokio::test]

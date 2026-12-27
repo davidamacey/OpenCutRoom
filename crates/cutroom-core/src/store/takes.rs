@@ -63,22 +63,26 @@ macro_rules! select_takes {
 }
 pub(crate) const LIST: &str =
     select_takes!("WHERE t.project = ?1 AND t.clip IS ?2 AND t.id < ?3 ORDER BY t.id DESC LIMIT ?4");
+// A clip has few takes, so ordering them needs no index of its own beside the one that finds them.
+pub(crate) const IN_USE: &str = "SELECT public_id FROM takes WHERE project = ?1 AND clip = ?2 \
+     AND (media_id = ?3 OR used_at IS NOT NULL) ORDER BY media_id = ?3 DESC, used_at DESC, id DESC LIMIT 1";
 pub(crate) const BY_KEY: &str = select_takes!("WHERE t.id = ?1");
 pub(crate) const BY_PUBLIC_ID: &str = select_takes!("WHERE t.public_id = ?1");
 pub(crate) const MARK_USED: &str = "UPDATE takes SET used_at = ?2 WHERE public_id = ?1";
 pub(crate) const KEY_OF: &str = "SELECT id FROM takes WHERE public_id = ?1";
 
+fn uuid_at(column: usize, text: &str) -> rusqlite::Result<Uuid> {
+    Uuid::parse_str(text)
+        .map_err(|e| rusqlite::Error::FromSqlConversionFailure(column, rusqlite::types::Type::Text, Box::new(e)))
+}
+
 fn take_from_row(row: &Row<'_>) -> rusqlite::Result<Take> {
-    let uuid = |i: usize, text: String| {
-        Uuid::parse_str(&text)
-            .map_err(|e| rusqlite::Error::FromSqlConversionFailure(i, rusqlite::types::Type::Text, Box::new(e)))
-    };
     Ok(Take {
-        id: uuid(0, row.get(0)?)?,
+        id: uuid_at(0, &row.get::<_, String>(0)?)?,
         project: row.get(1)?,
         clip: row.get(2)?,
         media_id: row.get(3)?,
-        job: row.get::<_, Option<String>>(4)?.map(|t| uuid(4, t)).transpose()?,
+        job: row.get::<_, Option<String>>(4)?.map(|t| uuid_at(4, &t)).transpose()?,
         provider: row.get(5)?,
         model: row.get(6)?,
         prompt: row.get(7)?,
@@ -146,6 +150,20 @@ impl Store {
         self.take(id).await
     }
 
+    /// Which take of a clip is in use. The timeline is the truth: the take whose file it shows (`shown`). When the
+    /// clip shows none of them, or is gone, the one used last.
+    ///
+    /// # Errors
+    /// [`Error::Db`].
+    pub async fn take_in_use(&self, project: String, clip: String, shown: Option<String>) -> Result<Option<Uuid>> {
+        self.run(move |c| {
+            let id: Option<String> =
+                c.prepare_cached(IN_USE)?.query_row(params![project, clip, shown], |r| r.get(0)).optional()?;
+            Ok(id.map(|id| uuid_at(0, &id)).transpose()?)
+        })
+        .await
+    }
+
     /// Takes of one clip (or, with `clip = None`, those made for no clip), newest first.
     ///
     /// # Errors
@@ -178,9 +196,11 @@ mod tests {
     #[test]
     fn take_queries_use_their_index() {
         let conn = test_support::connection();
-        let plan = query_plan(&conn, LIST);
-        assert!(plan.iter().any(|l| l.contains("takes_project_clip_id")), "{plan:?}");
-        assert!(!plan.iter().any(|l| l.starts_with("SCAN")), "{plan:?}");
+        for sql in [LIST, IN_USE] {
+            let plan = query_plan(&conn, sql);
+            assert!(plan.iter().any(|l| l.contains("takes_project_clip_id (project=? AND clip=?")), "{plan:?}");
+            assert!(!plan.iter().any(|l| l.starts_with("SCAN")), "{plan:?}");
+        }
         assert!(query_plan(&conn, KEY_OF).iter().any(|l| l.contains("sqlite_autoindex_takes_1")));
         for (sql, index) in [
             (BY_KEY, "USING INTEGER PRIMARY KEY"),
@@ -191,6 +211,46 @@ mod tests {
             assert!(plan.iter().any(|l| l.contains(index)), "{sql}: {plan:?}");
             assert!(!plan.iter().any(|l| l.starts_with("SCAN")), "{sql}: {plan:?}");
         }
+    }
+
+    /// Takes `a`, `b`, `c` of clip `c1`, and one of another clip that was used last of all.
+    async fn three_takes() -> (Store, tempfile::TempDir, [Uuid; 3]) {
+        let (store, dir) = test_support::store().await;
+        let add = |clip: &str, media: &str| {
+            store.insert_take(NewTake {
+                project: "p".into(),
+                clip: Some(clip.into()),
+                media_id: media.into(),
+                job: None,
+                provider: "hearth".into(),
+                model: None,
+                prompt: String::new(),
+            })
+        };
+        let ids =
+            [add("c1", "a").await.unwrap().id, add("c1", "b").await.unwrap().id, add("c1", "c").await.unwrap().id];
+        let other = add("c2", "z").await.unwrap().id;
+        for (id, at) in [(ids[0], 8), (ids[1], 3), (other, 9)] {
+            store.run(move |c| Ok(c.execute(MARK_USED, params![id.to_string(), at])?)).await.unwrap();
+        }
+        (store, dir, ids)
+    }
+
+    #[tokio::test]
+    async fn the_file_on_the_timeline_is_the_chosen_take() {
+        let (store, _dir, [_, b, c]) = three_takes().await;
+        for (shown, take) in [("b", b), ("c", c)] {
+            assert_eq!(store.take_in_use("p".into(), "c1".into(), Some(shown.into())).await.unwrap(), Some(take));
+        }
+    }
+
+    #[tokio::test]
+    async fn without_a_match_the_take_used_last_is_chosen() {
+        let (store, _dir, [a, ..]) = three_takes().await;
+        for shown in [Some("z".to_owned()), None] {
+            assert_eq!(store.take_in_use("p".into(), "c1".into(), shown).await.unwrap(), Some(a));
+        }
+        assert_eq!(store.take_in_use("p".into(), "gone".into(), None).await.unwrap(), None);
     }
 
     #[tokio::test]

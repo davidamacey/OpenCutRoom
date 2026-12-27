@@ -20,11 +20,12 @@ pub mod page;
 pub mod paths;
 pub mod settings;
 pub mod store;
+pub mod sweep;
 mod time;
 
 pub use config::{Config, EngineProgram, Secret};
 pub use error::{Error, Result};
-pub use jobs::{FailedPolls, Job, JobContext, JobFailure, JobFilter, JobKind, JobState, Jobs, Progress};
+pub use jobs::{FailedPolls, Job, JobContext, JobFailure, JobFilter, JobKind, JobState, Jobs, Partial, Progress};
 pub use page::{Page, PageRequest};
 pub use settings::{Settings, SettingsPatch, SettingsView, SuiteConnection, SuiteService};
 pub use store::Store;

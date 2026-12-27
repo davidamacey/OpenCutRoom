@@ -138,7 +138,8 @@ async fn submit<S: VoiceState>(state: &S, job: VoiceJob) -> Accepted {
 
 /// Speaks a short text to hear a voice; starts a job.
 #[utoipa::path(post, path = "/api/voice/previews", tag = "voice", request_body = Words,
-    responses((status = 202, body = VoiceAccepted), (status = 400), (status = 409)))]
+    responses((status = 202, body = VoiceAccepted), (status = 400), (status = 409),
+        (status = 429, description = "The job queue is full; see Retry-After")))]
 async fn preview<S: VoiceState>(State(state): State<S>, parsed: Body<Words>) -> Accepted {
     submit(&state, VoiceJob::Preview { words: body(parsed)? }).await
 }
@@ -174,7 +175,8 @@ struct CleanBody {
 
 /// Takes the noise out of a clip's sound; starts a job.
 #[utoipa::path(post, path = "/api/projects/{pid}/audio/clean", tag = "voice", params(("pid" = String, Path)),
-    request_body = CleanBody, responses((status = 202, body = VoiceAccepted), (status = 400), (status = 409)))]
+    request_body = CleanBody, responses((status = 202, body = VoiceAccepted), (status = 400), (status = 409),
+        (status = 429, description = "The job queue is full; see Retry-After")))]
 async fn clean<S: VoiceState>(
     State(state): State<S>,
     Path(project_id): Path<String>,
@@ -200,7 +202,8 @@ struct SeparateBody {
 
 /// Keeps or takes out one described sound of a clip; starts a job.
 #[utoipa::path(post, path = "/api/projects/{pid}/audio/separate", tag = "voice", params(("pid" = String, Path)),
-    request_body = SeparateBody, responses((status = 202, body = VoiceAccepted), (status = 400), (status = 409)))]
+    request_body = SeparateBody, responses((status = 202, body = VoiceAccepted), (status = 400), (status = 409),
+        (status = 429, description = "The job queue is full; see Retry-After")))]
 async fn separate<S: VoiceState>(
     State(state): State<S>,
     Path(project_id): Path<String>,
@@ -222,7 +225,8 @@ struct NarrateBody {
 
 /// Speaks a text onto the timeline; starts a job.
 #[utoipa::path(post, path = "/api/projects/{pid}/audio/narrate", tag = "voice", params(("pid" = String, Path)),
-    request_body = NarrateBody, responses((status = 202, body = VoiceAccepted), (status = 400), (status = 409)))]
+    request_body = NarrateBody, responses((status = 202, body = VoiceAccepted), (status = 400), (status = 409),
+        (status = 429, description = "The job queue is full; see Retry-After")))]
 async fn narrate<S: VoiceState>(
     State(state): State<S>,
     Path(project_id): Path<String>,

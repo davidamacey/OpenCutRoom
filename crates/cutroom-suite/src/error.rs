@@ -1,8 +1,18 @@
 //! The crate's error type and how it looks on cutroom's API (`{"error":{"code","message"}}`).
 
 use axum::Json;
-use axum::http::StatusCode;
+use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
+
+/// When to ask again after the job queue was full.
+const BUSY_RETRY_AFTER_S: &str = "30";
+
+/// The 429 answer of a full job queue, with `Retry-After`.
+pub(crate) fn busy_response(message: &str) -> Response {
+    let body = serde_json::json!({ "error": { "code": "busy", "message": message } });
+    let retry_after = [(header::RETRY_AFTER, HeaderValue::from_static(BUSY_RETRY_AFTER_S))];
+    (StatusCode::TOO_MANY_REQUESTS, retry_after, Json(body)).into_response()
+}
 
 /// What can go wrong talking to the suite or handling a suite request.
 #[derive(Debug, thiserror::Error)]
@@ -47,6 +57,9 @@ pub enum SuiteError {
     /// The engine refused or did not answer.
     #[error("The editing engine: {0}")]
     Engine(String),
+    /// The job queue is full.
+    #[error("Busy: {0}. Try again shortly.")]
+    Busy(String),
     /// The server could not queue or read a job or record.
     #[error("{0}")]
     Internal(String),
@@ -78,6 +91,7 @@ impl SuiteError {
             Self::DiskFull => (StatusCode::INSUFFICIENT_STORAGE, "disk_full"),
             Self::Io(_) => (StatusCode::INTERNAL_SERVER_ERROR, "io"),
             Self::Engine(_) => (StatusCode::BAD_GATEWAY, "engine"),
+            Self::Busy(_) => (StatusCode::TOO_MANY_REQUESTS, "busy"),
             Self::Internal(_) => (StatusCode::INTERNAL_SERVER_ERROR, "internal"),
             Self::Cancelled => (StatusCode::CONFLICT, "cancelled"),
         }
@@ -96,6 +110,9 @@ impl SuiteError {
 
 impl IntoResponse for SuiteError {
     fn into_response(self) -> Response {
+        if matches!(self, Self::Busy(_)) {
+            return busy_response(&self.to_string());
+        }
         let (status, code) = self.status_and_code();
         if status.is_server_error() {
             tracing::warn!(error = ?self, "suite request failed");

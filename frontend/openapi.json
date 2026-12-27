@@ -901,7 +901,10 @@
             }
           },
           "400": {},
-          "409": {}
+          "409": {},
+          "429": {
+            "description": "The job queue is full; see Retry-After"
+          }
         }
       }
     },
@@ -943,7 +946,10 @@
             }
           },
           "400": {},
-          "409": {}
+          "409": {},
+          "429": {
+            "description": "The job queue is full; see Retry-After"
+          }
         }
       }
     },
@@ -985,7 +991,10 @@
             }
           },
           "400": {},
-          "409": {}
+          "409": {},
+          "429": {
+            "description": "The job queue is full; see Retry-After"
+          }
         }
       }
     },
@@ -1126,7 +1135,10 @@
             }
           },
           "400": {},
-          "409": {}
+          "409": {},
+          "429": {
+            "description": "The job queue is full; see Retry-After"
+          }
         }
       }
     },
@@ -1167,7 +1179,10 @@
             }
           },
           "400": {},
-          "409": {}
+          "409": {},
+          "429": {
+            "description": "The job queue is full; see Retry-After"
+          }
         }
       }
     },
@@ -1349,7 +1364,10 @@
             }
           },
           "400": {},
-          "409": {}
+          "409": {},
+          "429": {
+            "description": "The job queue is full; see Retry-After"
+          }
         }
       }
     },
@@ -1710,7 +1728,10 @@
             }
           },
           "400": {},
-          "409": {}
+          "409": {},
+          "429": {
+            "description": "The job queue is full; see Retry-After"
+          }
         }
       }
     },
@@ -3169,7 +3190,7 @@
             "description": "The engine project it belongs to, if any."
           },
           "result": {
-            "description": "The body's answer once succeeded."
+            "description": "The body's answer once succeeded. For a job that failed or was cancelled: what it had finished, if it says."
           },
           "state": {
             "$ref": "#/components/schemas/JobState",
@@ -4203,7 +4224,7 @@
             "type": "array",
             "items": {
               "type": "object",
-              "description": "Where one library item lives in cutroom, from the record a finished pull leaves.",
+              "description": "Where one library item lives in cutroom, from the record a pull leaves.",
               "required": [
                 "project_id",
                 "media_id",
@@ -4354,7 +4375,7 @@
       },
       "OpPullLink": {
         "type": "object",
-        "description": "Where one library item lives in cutroom, from the record a finished pull leaves.",
+        "description": "Where one library item lives in cutroom, from the record a pull leaves.",
         "required": [
           "project_id",
           "media_id",

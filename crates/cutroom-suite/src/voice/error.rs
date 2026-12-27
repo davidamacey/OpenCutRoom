@@ -45,6 +45,9 @@ pub enum VoiceError {
     /// The job was cancelled.
     #[error("Cancelled.")]
     Cancelled,
+    /// The job queue is full.
+    #[error("Busy: {0}. Try again shortly.")]
+    Busy(String),
     /// The server could not queue or read a job.
     #[error("{0}")]
     Internal(String),
@@ -79,6 +82,7 @@ impl VoiceError {
             Self::Io(_) => (StatusCode::INTERNAL_SERVER_ERROR, "io"),
             Self::Extract(_) => (StatusCode::INTERNAL_SERVER_ERROR, "extract"),
             Self::Cancelled => (StatusCode::CONFLICT, "cancelled"),
+            Self::Busy(_) => (StatusCode::TOO_MANY_REQUESTS, "busy"),
             Self::Internal(_) => (StatusCode::INTERNAL_SERVER_ERROR, "internal"),
         }
     }
@@ -86,6 +90,9 @@ impl VoiceError {
 
 impl IntoResponse for VoiceError {
     fn into_response(self) -> Response {
+        if matches!(self, Self::Busy(_)) {
+            return crate::error::busy_response(&self.to_string());
+        }
         let (status, code) = self.status_and_code();
         if status.is_server_error() {
             tracing::warn!(error = ?self, "voice request failed");

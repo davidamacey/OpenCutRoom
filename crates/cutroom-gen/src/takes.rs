@@ -80,16 +80,14 @@ pub trait TakesStore: Send + Sync + 'static {
         cursor: Option<String>,
         limit: u32,
     ) -> impl Future<Output = Result<TakePage, GenError>> + Send;
-}
-
-/// Which take is in use. The timeline is the truth: the take whose file the clip shows. When the clip shows none of
-/// them (or is gone), the one used last.
-#[must_use]
-pub fn chosen(takes: &[Take], shown: Option<&str>) -> Option<Uuid> {
-    shown
-        .and_then(|media| takes.iter().find(|t| t.media_id == media))
-        .or_else(|| takes.iter().filter(|t| t.used_at.is_some()).max_by_key(|t| t.used_at))
-        .map(|t| t.id)
+    /// Which take of a clip is in use, over all its pages: the one whose file the clip shows (`shown`), else the one
+    /// used last.
+    fn in_use(
+        &self,
+        project: String,
+        clip: String,
+        shown: Option<String>,
+    ) -> impl Future<Output = Result<Option<Uuid>, GenError>> + Send;
 }
 
 /// The `updateClip` patch that puts `media_id` in a clip: same length on the timeline, from the file's start, or the
@@ -104,35 +102,6 @@ pub fn use_patch(clip: &ClipView, media_id: &str, duration: Option<f64>) -> Valu
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn take(media: &str, used_at: Option<i64>) -> Take {
-        Take {
-            id: Uuid::new_v4(),
-            project: "p".into(),
-            clip: Some("c".into()),
-            media_id: media.into(),
-            job: None,
-            provider: "hearth".into(),
-            model: None,
-            prompt: String::new(),
-            used_at,
-            created_at: 0,
-        }
-    }
-
-    #[test]
-    fn the_file_on_the_timeline_is_the_chosen_take() {
-        let takes = [take("a", Some(9)), take("b", None)];
-        assert_eq!(chosen(&takes, Some("b")), Some(takes[1].id));
-    }
-
-    #[test]
-    fn without_a_match_the_take_used_last_is_chosen() {
-        let takes = [take("a", Some(3)), take("b", Some(8)), take("c", None)];
-        assert_eq!(chosen(&takes, Some("z")), Some(takes[1].id));
-        assert_eq!(chosen(&takes, None), Some(takes[1].id));
-        assert_eq!(chosen(&takes[2..], None), None);
-    }
 
     #[test]
     fn a_new_take_keeps_the_clip_length_unless_it_is_shorter() {
