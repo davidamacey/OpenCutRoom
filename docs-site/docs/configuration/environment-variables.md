@@ -38,7 +38,7 @@ All optional. They reach the app with any compose files; `./setup-opencutroom.sh
 | `CUTROOM_OPENPROCESSOR_WRITE_KEY_FILE` | the write key from a file |
 | `CUTROOM_OPENPROCESSOR_NETWORK` | the Docker network `docker-compose.openprocessor.yml` joins |
 | `CUTROOM_OP_PROJECT` | the library (its slug) finished films are added to |
-| `CUTROOM_OP_FILMS_DIR` | the films folder as OpenProcessor sees it; unset, films are left for the library's own scan |
+| `CUTROOM_OP_FILMS_DIR` | the films folder as OpenProcessor sees it; unset, films are left for the library's own scan and no footage can be sent to the library. Footage sent from a project is copied to `sent/` in the films folder, and the library reads it from there, so keep it |
 | `CUTROOM_HEARTH_URL`, `CUTROOM_HEARTH_KEY` | generation |
 | `CUTROOM_HEARTH_KEY_FILE` | the key from a file |
 | `CUTROOM_TRANSCRIBE_URL`, `CUTROOM_TRANSCRIBE_KEY` | transcription, with the engine's internal secret |

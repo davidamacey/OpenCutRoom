@@ -156,7 +156,7 @@ impl Harness {
         }));
     }
 
-    async fn login(&self) -> String {
+    pub(crate) async fn login(&self) -> String {
         let response = self
             .call(
                 Request::post("/auth/login")

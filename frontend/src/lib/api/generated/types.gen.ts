@@ -1156,6 +1156,33 @@ export type MediaFactsPage = {
 };
 
 /**
+ * How many pictures the memory gets.
+ */
+export type MemoryLength = 'short' | 'standard' | 'long';
+
+/**
+ * The body of `POST /api/op/memories/from_prompt`.
+ */
+export type MemoryRequest = {
+  /**
+   * How long.
+   */
+  length: MemoryLength;
+  /**
+   * The library to make it in.
+   */
+  op_project: string;
+  /**
+   * The editor's sentence, at most 500 characters.
+   */
+  prompt: string;
+  /**
+   * One id for each press of the button, sent again with a retry, so one press makes one memory.
+   */
+  request_id: string;
+};
+
+/**
  * A model: the agent that runs it and, when chosen, the model id (Scarlet's `ChatModel` without effort).
  */
 export type ModelChoice = {
@@ -2037,6 +2064,20 @@ export type Readiness = 'ready' | 'partly' | 'off';
  */
 export type Scope = 'read' | 'read+run';
 
+/**
+ * The body of `POST /api/projects/{pid}/library/send`.
+ */
+export type SendRequest = {
+  /**
+   * The project's media to send, at most 200.
+   */
+  media_ids: Array<string>;
+  /**
+   * The library to send to.
+   */
+  op_project: string;
+};
+
 export type SeparateBody = {
   /**
    * The mix to change; the one open in the editor when absent.
@@ -2822,6 +2863,16 @@ export type Words = {
   voice: string;
 };
 
+/**
+ * The answer to a press.
+ */
+export type WriteAccepted = {
+  /**
+   * The job, as `GET /api/jobs/{id}` shows it.
+   */
+  job: unknown;
+};
+
 export type GetData = {
   body?: never;
   path?: never;
@@ -3047,6 +3098,29 @@ export type LinksResponses = {
 };
 
 export type LinksResponse = LinksResponses[keyof LinksResponses];
+
+export type DraftData = {
+  body: MemoryRequest;
+  path?: never;
+  query?: never;
+  url: '/api/op/memories/from_prompt';
+};
+
+export type DraftErrors = {
+  400: unknown;
+  403: unknown;
+  409: unknown;
+  /**
+   * The job queue is full; see Retry-After
+   */
+  429: unknown;
+};
+
+export type DraftResponses = {
+  202: WriteAccepted;
+};
+
+export type DraftResponse = DraftResponses[keyof DraftResponses];
 
 export type MomentsData = {
   body?: never;
@@ -3511,6 +3585,31 @@ export type VideoResponses = {
 };
 
 export type VideoResponse = VideoResponses[keyof VideoResponses];
+
+export type SendData = {
+  body: SendRequest;
+  path: {
+    pid: string;
+  };
+  query?: never;
+  url: '/api/projects/{pid}/library/send';
+};
+
+export type SendErrors = {
+  400: unknown;
+  403: unknown;
+  409: unknown;
+  /**
+   * The job queue is full; see Retry-After
+   */
+  429: unknown;
+};
+
+export type SendResponses = {
+  202: WriteAccepted;
+};
+
+export type SendResponse = SendResponses[keyof SendResponses];
 
 export type List4Data = {
   body?: never;

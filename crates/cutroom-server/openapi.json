@@ -450,6 +450,42 @@
         }
       }
     },
+    "/api/op/memories/from_prompt": {
+      "post": {
+        "tags": [
+          "suite"
+        ],
+        "summary": "Asks the library for a memory of the editor's sentence; starts a job that answers with the memory's id.",
+        "operationId": "draft",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemoryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WriteAccepted"
+                }
+              }
+            }
+          },
+          "400": {},
+          "403": {},
+          "409": {},
+          "429": {
+            "description": "The job queue is full; see Retry-After"
+          }
+        }
+      }
+    },
     "/api/op/moments": {
       "get": {
         "tags": [
@@ -1375,6 +1411,52 @@
             }
           },
           "400": {},
+          "409": {},
+          "429": {
+            "description": "The job queue is full; see Retry-After"
+          }
+        }
+      }
+    },
+    "/api/projects/{pid}/library/send": {
+      "post": {
+        "tags": [
+          "suite"
+        ],
+        "summary": "Sends footage of a project to the library; starts a job that says what is analysed and what is waiting.",
+        "operationId": "send",
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WriteAccepted"
+                }
+              }
+            }
+          },
+          "400": {},
+          "403": {},
           "409": {},
           "429": {
             "description": "The job queue is full; see Retry-After"
@@ -4520,6 +4602,44 @@
           }
         }
       },
+      "MemoryLength": {
+        "type": "string",
+        "description": "How many pictures the memory gets.",
+        "enum": [
+          "short",
+          "standard",
+          "long"
+        ]
+      },
+      "MemoryRequest": {
+        "type": "object",
+        "description": "The body of `POST /api/op/memories/from_prompt`.",
+        "required": [
+          "op_project",
+          "prompt",
+          "length",
+          "request_id"
+        ],
+        "properties": {
+          "length": {
+            "$ref": "#/components/schemas/MemoryLength",
+            "description": "How long."
+          },
+          "op_project": {
+            "type": "string",
+            "description": "The library to make it in."
+          },
+          "prompt": {
+            "type": "string",
+            "description": "The editor's sentence, at most 500 characters."
+          },
+          "request_id": {
+            "type": "string",
+            "description": "One id for each press of the button, sent again with a retry, so one press makes one memory."
+          }
+        },
+        "additionalProperties": false
+      },
       "ModelChoice": {
         "type": "object",
         "description": "A model: the agent that runs it and, when chosen, the model id (Scarlet's `ChatModel` without effort).",
@@ -5921,6 +6041,28 @@
           "read+run"
         ]
       },
+      "SendRequest": {
+        "type": "object",
+        "description": "The body of `POST /api/projects/{pid}/library/send`.",
+        "required": [
+          "op_project",
+          "media_ids"
+        ],
+        "properties": {
+          "media_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The project's media to send, at most 200."
+          },
+          "op_project": {
+            "type": "string",
+            "description": "The library to send to."
+          }
+        },
+        "additionalProperties": false
+      },
       "SeparateBody": {
         "type": "object",
         "required": [
@@ -7147,6 +7289,18 @@
           "voice": {
             "type": "string",
             "description": "The voice."
+          }
+        }
+      },
+      "WriteAccepted": {
+        "type": "object",
+        "description": "The answer to a press.",
+        "required": [
+          "job"
+        ],
+        "properties": {
+          "job": {
+            "description": "The job, as `GET /api/jobs/{id}` shows it."
           }
         }
       }

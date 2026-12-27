@@ -5,6 +5,7 @@ pub mod cues;
 pub mod exports;
 pub mod generation;
 pub mod music;
+pub mod op_write;
 pub mod sound;
 pub mod suite;
 pub mod tools;
@@ -15,6 +16,7 @@ pub fn register_jobs(jobs: &cutroom_core::Jobs) {
     generation::register(jobs);
     suite::register(jobs);
     music::register(jobs);
+    op_write::register(jobs);
     exports::register(jobs);
     voice::register(jobs);
     sound::register(jobs);

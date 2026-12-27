@@ -13,7 +13,7 @@ mod pathmap;
 mod scarlet;
 
 pub use engine::{CutInfo, CutSource, ExportEngine, HandoffBundle, HandoffFile, Render, RenderSpec, RenderState};
-pub use film::{FilmInputs, FilmLibrary, FilmResult, IngestState, Quality, RENDER_CEILING, run_film};
+pub use film::{FilmInputs, FilmLibrary, FilmResult, IngestState, Quality, RENDER_CEILING, check_films_dir, run_film};
 pub use handoff::{HandoffInputs, HandoffResult, run_handoff};
 pub use http::{ExportRequest, ExportsState, router};
 pub use pathmap::PathMap;

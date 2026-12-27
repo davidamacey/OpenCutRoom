@@ -364,8 +364,7 @@ pub(crate) async fn session(
 /// Admits `/api` and `/engine` requests with a session or from the gate, and `/api` requests with the internal API
 /// token.
 pub async fn require_session(State(state): State<AppState>, req: Request, next: Next) -> Response {
-    let api_bearer = req.uri().path().starts_with("/api/")
-        && bearer(req.headers()).is_some_and(|t| same_secret(t, state.api_token.expose()));
+    let api_bearer = req.uri().path().starts_with("/api/") && is_internal_caller(&state, req.headers());
     if api_bearer {
         return next.run(req).await;
     }
@@ -378,6 +377,11 @@ pub async fn require_session(State(state): State<AppState>, req: Request, next: 
         Ok(false) => ApiError::unauthorized().into_response(),
         Err(e) => e.into_response(),
     }
+}
+
+/// Whether the request carries the token of the server's own programs (`cutroom-mcp`), not the editor's session.
+pub(crate) fn is_internal_caller(state: &AppState, headers: &HeaderMap) -> bool {
+    bearer(headers).is_some_and(|token| same_secret(token, state.api_token.expose()))
 }
 
 /// Whether the browser says another page made this request (`Sec-Fetch-Site`, Fetch Metadata): anything but
