@@ -282,6 +282,15 @@ fn is_about(
     asked.iter().all(|word| text.contains(word))
 }
 
+/// The best span of a video, when something about it stands out.
+pub(crate) fn best(known: &Known, library: bool, now: i64) -> Option<Span> {
+    let wanted = Wanted::new(&ShotQuery::default());
+    let source = known.source(library, now).source;
+    let best = of_media(known, source, &[], &[], 1, &wanted).into_iter().next()?;
+    let stands_out = best.score > BASE_PLAIN;
+    stands_out.then_some(Span { start_s: best.start_s?, end_s: best.end_s? })
+}
+
 /// What is in view or said during a span, and what that adds.
 fn scored(known: &Known, source: Source, found: &VideoAnalysis, start: Start) -> (Span, Shot) {
     let Start { span, base: mut score, mut reasons } = start;

@@ -190,13 +190,13 @@ impl OpClient {
     ///
     /// # Errors
     /// Transport, status and shape errors.
-    pub async fn search(
+    pub async fn search<T: DeserializeOwned>(
         &self,
         project: &str,
         q: &str,
         filter: &Filter,
         page: &Page,
-    ) -> Result<wire::Tiles, SuiteError> {
+    ) -> Result<T, SuiteError> {
         let path = format!("{}/search", library(project)?);
         let mut query = vec![("q", q)];
         query.extend(filter.query()?);
@@ -425,7 +425,7 @@ pub(super) fn segment(value: &str) -> Result<&str, SuiteError> {
     if safe_segment(value) { Ok(value) } else { Err(SuiteError::BadRequest("That is not an OpenProcessor id.".into())) }
 }
 
-fn video_path(project: &str, video: &str) -> Result<String, SuiteError> {
+pub(super) fn video_path(project: &str, video: &str) -> Result<String, SuiteError> {
     Ok(format!("{}/videos/{}", library(project)?, segment(video)?))
 }
 

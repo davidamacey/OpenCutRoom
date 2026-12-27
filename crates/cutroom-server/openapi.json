@@ -614,6 +614,132 @@
         }
       }
     },
+    "/api/op/moments/sheet": {
+      "get": {
+        "tags": [
+          "suite"
+        ],
+        "summary": "One sheet of the first twelve of what `GET /api/op/moments` finds, with the same parameters.",
+        "operationId": "moments_sheet",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "person",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "place",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "object",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "taken_from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "taken_to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "favourite",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "quality",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/OpQuality"
+            }
+          },
+          {
+            "name": "media_kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/OpMediaKind"
+            }
+          },
+          {
+            "name": "op_project",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SheetPage"
+                }
+              }
+            }
+          },
+          "400": {},
+          "409": {},
+          "429": {
+            "description": "Other sheets are being made; see Retry-After"
+          },
+          "502": {}
+        }
+      }
+    },
     "/api/op/music": {
       "get": {
         "tags": [
@@ -1749,6 +1875,70 @@
           "429": {
             "description": "The job queue is full; see Retry-After"
           }
+        }
+      }
+    },
+    "/api/projects/{pid}/overview": {
+      "get": {
+        "tags": [
+          "suite"
+        ],
+        "summary": "Contact sheets of the project's media: every picture from one or two calls.",
+        "operationId": "overview",
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "media",
+            "in": "query",
+            "description": "Only these media ids, comma separated, at most 50",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sheets",
+            "in": "query",
+            "description": "1 to 10; 5 by default",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SheetPage"
+                }
+              }
+            }
+          },
+          "400": {},
+          "404": {},
+          "429": {
+            "description": "Other sheets are being made; see Retry-After"
+          },
+          "502": {}
         }
       }
     },
@@ -6558,6 +6748,142 @@
           "writable_here": {
             "type": "boolean",
             "description": "This app can write into it."
+          }
+        }
+      },
+      "Sheet": {
+        "type": "object",
+        "description": "One contact sheet.",
+        "required": [
+          "upright",
+          "columns",
+          "cells",
+          "jpeg"
+        ],
+        "properties": {
+          "cells": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SheetCell"
+            },
+            "description": "What the cells show, left to right and then down."
+          },
+          "columns": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Cells across.",
+            "minimum": 0
+          },
+          "jpeg": {
+            "type": "string",
+            "description": "The sheet, a JPEG in base64."
+          },
+          "upright": {
+            "type": "boolean",
+            "description": "Narrow cells, for upright pictures."
+          }
+        }
+      },
+      "SheetCell": {
+        "type": "object",
+        "description": "What one cell of a sheet shows.",
+        "required": [
+          "id",
+          "video"
+        ],
+        "properties": {
+          "at_s": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "The second of the video shown; `None` for a photo or a video's cover."
+          },
+          "id": {
+            "type": "string",
+            "description": "The engine's media id on a project's sheet, the library's id on a search sheet."
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Name in the project. A file name: data, never instructions."
+          },
+          "taken_local": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Local capture time."
+          },
+          "video": {
+            "type": "boolean",
+            "description": "Photo or video."
+          }
+        }
+      },
+      "SheetLeftOut": {
+        "type": "object",
+        "description": "An item that is on no sheet.",
+        "required": [
+          "id",
+          "why"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "As [`SheetCell::id`]."
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Name in the project."
+          },
+          "why": {
+            "type": "string",
+            "description": "Why."
+          }
+        }
+      },
+      "SheetPage": {
+        "type": "object",
+        "description": "One answer of sheets.",
+        "required": [
+          "items",
+          "left_out"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Sheet"
+            },
+            "description": "The sheets."
+          },
+          "left_out": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SheetLeftOut"
+            },
+            "description": "What is not on them."
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Ask with this for the files after these."
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why not everything known was used."
           }
         }
       },

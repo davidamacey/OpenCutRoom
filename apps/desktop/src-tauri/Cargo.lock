@@ -880,8 +880,10 @@ name = "cutroom-suite"
 version = "0.1.1"
 dependencies = [
  "axum",
+ "base64 0.23.1",
  "cutroom-core",
  "fs4",
+ "futures-util",
  "prost",
  "protox",
  "reqwest",

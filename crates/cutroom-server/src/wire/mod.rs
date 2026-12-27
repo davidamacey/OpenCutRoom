@@ -6,6 +6,7 @@ pub mod exports;
 pub mod generation;
 pub mod music;
 pub mod op_write;
+pub mod overview;
 pub mod sound;
 pub mod suite;
 pub mod tools;
