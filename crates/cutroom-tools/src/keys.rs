@@ -268,6 +268,20 @@ mod tests {
         assert_eq!(caller.scope, Scope::Read);
     }
 
+    /// Other people on this computer cannot read the keys, those of an install from before this rule included.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn the_key_database_is_the_owners_alone() {
+        use std::os::unix::fs::PermissionsExt;
+        let (_keys, dir) = store().await;
+        let file = dir.path().join("keys.sqlite");
+        let mode = |file: &Path| std::fs::metadata(file).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&file), 0o600);
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).unwrap();
+        let _again = KeyStore::open(&file).await.unwrap();
+        assert_eq!(mode(&file), 0o600);
+    }
+
     #[tokio::test]
     async fn keys_page_by_cursor_and_are_bounded() {
         let (keys, _dir) = store().await;

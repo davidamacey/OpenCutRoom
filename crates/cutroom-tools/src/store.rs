@@ -7,6 +7,7 @@
 use std::path::Path;
 use std::time::Duration;
 
+use cutroom_core::paths::private_database;
 use deadpool_sqlite::{Pool, PoolError, Runtime};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use rusqlite_migration::{M, Migrations};
@@ -71,9 +72,7 @@ pub(crate) struct Db {
 
 impl Db {
     pub(crate) async fn open(path: &Path) -> Result<Self, ToolError> {
-        if let Some(dir) = path.parent() {
-            tokio::fs::create_dir_all(dir).await.map_err(|e| ToolError::store(&e))?;
-        }
+        private_database(path).await.map_err(|e| ToolError::store(&e))?;
         let Ok(builder) = deadpool_sqlite::Config::new(path).builder(Runtime::Tokio1);
         let pool = builder.max_size(2).wait_timeout(Some(POOL_WAIT)).build().map_err(|e| ToolError::store(&e))?;
         let db = Self { pool };
