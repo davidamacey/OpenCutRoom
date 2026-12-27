@@ -68,9 +68,7 @@
     video && target.type !== 'gap' && duration > 0 && !!model?.capabilities.includes('i2v')
   );
   const frameTime = $derived(Math.min(session.playhead, Math.max(0, duration - 0.05)));
-  const ready = $derived(
-    !!model && prompt.trim().length > 0 && !!session.timeline && !sending && answer?.available
-  );
+  const ready = $derived(!!model && prompt.trim().length > 0 && !sending && answer?.available);
 
   async function load() {
     loadError = null;
@@ -83,7 +81,7 @@
 
   async function send(event: SubmitEvent) {
     event.preventDefault();
-    if (!model || !session.timeline) return;
+    if (!model) return;
     sending = true;
     await queue.submit(
       buildRequest({
@@ -93,7 +91,8 @@
         size,
         seconds,
         frameTime: canStartFromFrame && useFrame ? frameTime : null,
-        version: session.timeline.version,
+        // Read only for a video that starts from a frame, which needs a timeline to take it from.
+        version: session.timeline?.version ?? '',
         enhance: enhance && !!answer?.chat_model,
         branch: session.project?.branch,
         target,

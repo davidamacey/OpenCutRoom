@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { flushSync } from 'svelte';
 import { describe, expect, it, vi } from 'vitest';
 import { mountUi } from '#lib/test/mountUi.js';
 import GenerateForm from './GenerateForm.svelte';
@@ -45,5 +46,37 @@ describe('generation that cannot be used', () => {
     expect(el.querySelector('[role="alert"]')!.textContent).toContain('Hearth did not answer.');
     expect(retry(el)).toBeDefined();
     expect(el.querySelector('a[href="/settings"]')).not.toBeNull();
+  });
+});
+
+describe('generation in a new project', () => {
+  it('makes a picture before the project has a timeline', async () => {
+    const picture = {
+      id: 'flux',
+      name: 'FLUX',
+      kind: 'image',
+      capabilities: ['image'],
+      available: true,
+      sizes: ['1024x1024'],
+      default_size: '1024x1024',
+      default_seconds: null,
+      max_seconds: null,
+    };
+    fake.genModels.mockResolvedValue({ ...off(true, ''), available: true, items: [picture] });
+    const submit = vi.fn();
+    const el = mountUi(GenerateForm as never, { queue: { submit } });
+    await vi.waitFor(() => expect(el.querySelector('form')).not.toBeNull());
+    [...el.querySelectorAll('button, [role="radio"]')]
+      .find((b) => b.textContent?.trim() === 'Picture')!
+      .dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    flushSync();
+    const prompt = el.querySelector('textarea')!;
+    prompt.value = 'A red bicycle';
+    prompt.dispatchEvent(new Event('input', { bubbles: true }));
+    flushSync();
+    const generate = el.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+    expect(generate.disabled).toBe(false);
+    generate.click();
+    await vi.waitFor(() => expect(submit).toHaveBeenCalled());
   });
 });
