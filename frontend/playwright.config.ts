@@ -31,6 +31,7 @@ export default defineConfig({
       testIgnore: [
         ...(stack.assistant ? [] : [/live-assistant\.spec\.ts/]),
         ...(stack.hearth ? [] : [/live-hearth\.spec\.ts/]),
+        ...(stack.library ? [] : [/live-library\.spec\.ts/]),
       ],
       use: {
         ...devices['Desktop Chrome'],

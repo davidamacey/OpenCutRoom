@@ -73,9 +73,9 @@ export class Project {
   }
 
   /** Wait until every file of the project has been read, and there are `count` of them. */
-  async waitForMedia(count: number): Promise<void> {
+  async waitForMedia(count: number, timeout = 90_000): Promise<void> {
     await expect
-      .poll(async () => (await this.media()).map((m) => m.status ?? 'ready'), { timeout: 90_000 })
+      .poll(async () => (await this.media()).map((m) => m.status ?? 'ready'), { timeout })
       .toEqual(Array(count).fill('ready'));
   }
 
