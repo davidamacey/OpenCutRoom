@@ -39,6 +39,19 @@ follows the subject through the shot and the result comes back as a change to
 tracked window back into a still one. Tracking needs an assistant to be set up
 ([AI providers](../ai-providers/overview.md)).
 
+## Scopes
+
+Press **Scopes** under the player to see the frame under the playhead as measurements:
+
+- **Waveform:** brightness, left to right as in the picture, black at the bottom and white at the top.
+- **Parade:** the same for red, green and blue side by side. Levels that differ on something neutral show a colour cast.
+- **Vectorscope:** which hues are in the frame and how strong they are. The centre is grey.
+- **Histogram:** how much of the frame has each level, for red, green and blue.
+
+A scope is drawn from the finished frame, with every grade, effect and caption, in the values of the picture you see.
+It is asked for a moment after the playhead or the cut stops changing, and never while the cut plays: the one on
+screen stays until you pause. At most two are drawn at once; if one cannot be drawn, press **Retry**.
+
 ## Copy, paste and stills
 
 - **Copy grade** takes all of a clip's corrections. **Paste grade** replaces the grade of every selected picture clip

@@ -22,6 +22,7 @@ pub mod licenses;
 pub mod login_slots;
 mod private_file;
 pub mod proxy;
+mod scopes;
 mod security;
 mod speakers;
 pub mod state;

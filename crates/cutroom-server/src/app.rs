@@ -54,6 +54,7 @@ fn api_routes() -> OpenApiRouter<AppState> {
         .merge(cutroom_suite::voice::router())
         .merge(cutroom_gen::routes::router())
         .merge(cutroom_engine::exports::router())
+        .merge(crate::scopes::router())
 }
 
 /// Routes behind the session that come as plain routers (their contract is merged in [`parts`] where one exists).
