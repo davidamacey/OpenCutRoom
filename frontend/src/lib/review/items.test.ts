@@ -1,6 +1,13 @@
 import type { Task, WorkspaceEditItem } from '@scarlet/shared';
 import { describe, expect, it } from 'vitest';
-import { actionsFor, groupItems, itemKey, outcomeMessage, requestOf } from './items.js';
+import {
+  actionsFor,
+  groupItems,
+  itemKey,
+  outcomeMessage,
+  requestOf,
+  shownStatus,
+} from './items.js';
 import { item } from './itemFixture.js';
 
 describe('groupItems', () => {
@@ -80,6 +87,17 @@ describe('actionsFor', () => {
       expect(actions.revise).toBe(false);
     }
   );
+});
+
+describe('shownStatus', () => {
+  it('shows an applied change the editor kept as kept, with Keep gone and Undo keep offered', () => {
+    // What the engine sends after a Keep on an ordinary change: still `applied`, now with `canUnkeep`.
+    const kept = item({ status: 'applied', canUnkeep: true });
+    expect(shownStatus(kept)).toBe('kept');
+    expect(actionsFor(kept).keep).toBeUndefined();
+    expect(actionsFor(kept).unkeep).toBe(true);
+    expect(actionsFor(item({ status: 'applied' })).keep).toBe('Keep');
+  });
 });
 
 describe('outcomeMessage', () => {

@@ -106,8 +106,14 @@ before you publish.
 
 ## Review every change
 
-Nothing the assistant does is final. Changes are listed in the **Review** tab on the right, which shows how many wait
-for you, under **Needs review**, **Working** and **Done**. Edits you make by hand are not listed there;
+Nothing the assistant does is final. Changes are listed in the **Review** tab on the right, under **Needs review**,
+**Working** and **Done**.
+
+- A change you asked for is made at once and listed under **Done**, marked **Applied**. **Reject** takes it back.
+- A change the assistant only suggests waits under **Needs review**, and the tab shows how many wait for you.
+- A change that alters nothing you see or hear, such as splitting a clip, is made without an entry.
+
+Edits you make by hand are not listed there;
 [undo](timeline-and-transcript.md#timeline) takes them back.
 
 - **Before** and **After** play the same stretch with and without the change.

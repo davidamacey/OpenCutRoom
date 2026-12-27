@@ -74,6 +74,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- **Keep** on a change the assistant had already made now shows it as kept. Before, the card did not change.
 - Settings shows your chosen default model before a test has listed it, and two media filters are no longer cut off.
 - The assistant works with your own Claude Code mounted into the container (`docker-compose.claude.yml`). Before,
   it said no assistant was connected.

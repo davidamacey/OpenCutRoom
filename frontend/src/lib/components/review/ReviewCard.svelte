@@ -8,7 +8,7 @@
   import { editorSession } from '#lib/editor/session.svelte.js';
   import { formatTime } from '#lib/format.js';
   import type { Side } from '#lib/review/compare.js';
-  import { actionsFor, itemKey, statusLabel } from '#lib/review/items.js';
+  import { actionsFor, itemKey, shownStatus, statusLabel } from '#lib/review/items.js';
   import { reviewState } from '#lib/review/review.svelte.js';
 
   let {
@@ -65,7 +65,7 @@
       {asked ? request : item.label}
     </h3>
     <span class="chip {item.section === 'needs_review' ? 'chip-warn' : ''}">
-      {statusLabel(item.status)}
+      {statusLabel(shownStatus(item))}
     </span>
   </div>
   <p class="mt-1 flex flex-wrap items-center gap-2 text-meta text-fg-2">

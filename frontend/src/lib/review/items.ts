@@ -69,7 +69,7 @@ export function actionsFor(item: WorkspaceEditItem): ItemActions {
     item.itemType !== 'todo_marker' &&
     (item.range !== undefined || item.removed !== undefined);
   const actions = { ...NONE, compare };
-  switch (item.status) {
+  switch (shownStatus(item)) {
     case 'needs_answer':
       return { ...actions, answer: true };
     case 'call_open':
@@ -110,6 +110,13 @@ const STATUS: Record<string, string> = {
 };
 
 export const statusLabel = (status: string): string => STATUS[status] ?? status;
+
+/**
+ * The engine records a Keep on an ordinary applied change but goes on calling the row `applied`; only `canUnkeep`,
+ * which it sets for a row kept by hand, tells the two apart.
+ */
+export const shownStatus = (item: Pick<WorkspaceEditItem, 'status' | 'canUnkeep'>): string =>
+  item.status === 'applied' && item.canUnkeep === true ? 'kept' : item.status;
 
 const OUTCOME: Record<string, string> = {
   applied: 'Kept.',
