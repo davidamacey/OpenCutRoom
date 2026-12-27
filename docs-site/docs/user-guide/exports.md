@@ -70,7 +70,25 @@ Each caption track downloads as SRT or VTT. With **From** or **To** set under [D
 
 **Import OTIO** (here, or in the editor under **Media**, **Add**) reads a timeline edited elsewhere. It arrives as a change under **Needs review**, so you see it before and after and then keep or reject it. The footage it names must already be in the project; if some is missing, the page lists it.
 
-OTIO carries reversed clips, a speed ramp at its average speed, and opacity keys (in its metadata: OpenCutRoom reads them back, other apps play the clip at one opacity). Importing Final Cut or Premiere XML is not supported.
+OTIO carries reversed clips, a speed ramp at its average speed, and opacity keys (in its metadata: OpenCutRoom reads them back, other apps play the clip at one opacity).
+
+### Import Final Cut XML
+
+**Import Final Cut XML** (in the same two places) reads a cut back from Final Cut Pro, or from another app that writes FCPXML. In Final Cut, select the project and choose **File**, **Export XML**. Newer versions save a package ending in `.fcpxmld`: on the Mac, right-click it, choose **Show Package Contents** and pick `Info.fcpxml` inside.
+
+The cut arrives as a change under **Needs review**, against the open mix. The footage must already be in the project, under the file name it has in Final Cut; if some is missing, the page lists it and nothing is changed. If the file holds several projects, the first is read.
+
+| Kept | Read as something simpler | Left out |
+| --- | --- | --- |
+| Where each clip sits, its trim and its track, connected clips and secondary storylines | Compound, multicam and synchronized clips become their own clips; an audition becomes its chosen clip | Titles and generators |
+| Speed, speed ramps, reverse and held frames | Final Cut's push, slide, wipe, fade to color and dissolve become the nearest one here; any other becomes a dissolve | Effects, color correction and audio effects |
+| Position, scale, rotation, crop and opacity, with their keyframes | Uneven scaling uses the width; a **Crop** is not enlarged to fill the frame | Ken Burns moves, distortion and stabilization |
+| Level, fades and level keyframes; split edits, with the sound on a track of its own | Easing between keys becomes ease in, ease out or both | Pan, muted stretches and separate levels for one clip's channels |
+| Captions (their text), markers, chapters and to-dos | Cuts move to the nearest frame when the frame rates differ | Keywords, ratings and roles |
+
+After an import that left out titles, effects or adjustments, the page lists them. Where a clip plays the same part of the same footage as one in the open mix, it keeps that clip's effects, mask and caption style, so a trip to Final Cut and back does not lose them.
+
+The older Final Cut Pro 7 XML, which Premiere writes, can't be imported. A file that declares XML entities of its own is refused without being read.
 
 ## Final Cut handoff
 

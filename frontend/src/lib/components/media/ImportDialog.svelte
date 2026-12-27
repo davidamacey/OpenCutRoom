@@ -12,6 +12,7 @@
   import { listFiles, type FileEntry } from '#lib/media/files.js';
   import type { MediaLibrary } from '#lib/media/library.svelte.js';
   import { toast } from '#lib/stores/toast.svelte.js';
+  import FcpxmlImport from './FcpxmlImport.svelte';
   import OtioImport from './OtioImport.svelte';
 
   let { library, onclose }: { library: MediaLibrary; onclose: () => void } = $props();
@@ -133,5 +134,8 @@
   </div>
 
   <h3 class="label mt-4">A timeline from another editor</h3>
-  <OtioImport projectId={library.projectId} onimported={onclose} />
+  <div class="flex flex-wrap items-start gap-2">
+    <OtioImport projectId={library.projectId} onimported={onclose} />
+    <FcpxmlImport projectId={library.projectId} onimported={onclose} />
+  </div>
 </Modal>

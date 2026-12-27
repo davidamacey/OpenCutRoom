@@ -160,7 +160,7 @@ test('OTIO import says why it refuses a file', async ({ page, cut, monitor }, te
   );
   await openExport(page, cut);
   const others = page.getByRole('region', { name: 'Other editors' });
-  const input = others.locator('input[type="file"]');
+  const input = others.locator('input[accept*=".otio"]');
   await input.setInputFiles({
     name: 'broken.otio',
     mimeType: 'application/json',

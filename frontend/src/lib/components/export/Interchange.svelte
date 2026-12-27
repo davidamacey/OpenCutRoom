@@ -1,5 +1,6 @@
 <!-- The cut for another editor, and a timeline back from one. -->
 <script lang="ts">
+  import FcpxmlImport from '#lib/components/media/FcpxmlImport.svelte';
   import OtioImport from '#lib/components/media/OtioImport.svelte';
   import Icon from '#lib/components/ui/Icon.svelte';
   import { engine } from '#lib/engine/client.js';
@@ -20,5 +21,8 @@
       <Icon name="download" /> OTIO
     </a>
   </div>
-  <OtioImport {projectId} />
+  <div class="flex flex-wrap items-start gap-2">
+    <OtioImport {projectId} />
+    <FcpxmlImport {projectId} />
+  </div>
 </section>
