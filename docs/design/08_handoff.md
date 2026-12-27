@@ -67,13 +67,17 @@ On 2026-12-27, against the running web app (`frontend/e2e/live-*.spec.ts`, run w
 It needs both keys to carry `curation.read`, and OpenProcessor's image engine running. Its built-in library (`core`)
 is never in its project list, so `cutroom` asks for it by name.
 
+Also tried: **OpenSpeakers** narration in a built-in voice (`live-narration.spec.ts`, `E2E_SPEAKERS=1`), free sound
+search and a local sound effect through **Hearth** (`live-hearth.spec.ts`), and the **OpenTranscribe audio engine**
+(build 0.8.0, contract 1.21): words with times, two speakers, loudness and clean-up (`live-engine.spec.ts`). Events,
+noise and pace ran but the test clip has nothing to find; separation needs the SAM Audio licence accepted in the
+engine.
+
 Still to try. Each needs a running service and, where it sends footage to a model, the owner's test key.
 
 | Check | How | Pass |
 | --- | --- | --- |
 | Draft from a sentence, send footage | with the write key and `CUTROOM_OP_FILMS_DIR` | one memory; the sent files are analysed |
-| OpenTranscribe audio engine | start the shared engine, then `scripts/test/suite_live.sh` | words with times and speakers; missing features say why |
-| Sound facts | same engine | laughter and pauses listed; clean-up and loudness wait for the engine's release |
 | A local model | choose one in Settings | the context limit is passed; answers are capped |
 | Last-frame gap fill | needs Hearth to offer capability `last-frame` | off until then |
 | Fit music, smooth slow motion, FCPXML | a real song, real footage, a file from Final Cut | usable results |
@@ -103,9 +107,8 @@ key (D8).
 
 | Item | What | Where |
 | --- | --- | --- |
-| Live narration check | run `frontend/e2e/live-narration.spec.ts` with `E2E_SPEAKERS=1` if not yet listed under "Tried" | `scripts/e2e.sh` does not pass the variable: use `npm run test:e2e` with `BASE_URL` and `E2E_PASSWORD` |
-| Release 0.2.1 | the steps in `06_next_steps.md`, "A release" | ready when wanted |
-| Audio engine contract 1.22 | new error reason 29 `DEVICE_MEMORY_REFUSED`, outcome `does_not_fit`, off reason `load_failed`; an unknown value must be a failure with a reason | `crates/cutroom-suite/proto` (`check.sh`); engine branch `next/audio-engine` of `transcribe-app`; its relay message 20261227-221115456-6933 |
+| Audio engine contract 1.23 | a reason on every refusal of a sound call, a what-to-do field (wait, counted retry, final), `SOURCE_REFUSED` final, a licence rename in `AnalysisModel`; then rerun `live-engine.spec.ts` on a 1.22+ image (the 1.22 values are proven only against the fake) | `crates/cutroom-suite/proto`; `opentranscribe` sends a note when it is merged |
+| Shared audio engine | `--audio-engine shared` is ready on our side | blocked until OpenTranscribe adds the client `opencutroom` |
 | OpenSpeakers sign-in | built on `lane/speech` in `open_speakers`, merges cleanly, integration tests not run. Order: (1) Hearth's `hearth_conversation.py` and `hearth_switchboard.py` must send the speech token, not Hearth's key, or its voice tools get 401; (2) merge and test the lane; (3) the owner puts one token in Hearth's `.env`, OpenCutRoom's Settings and OpenSpeakers' `.env`, in that order; (4) restart OpenSpeakers | narration works without it; until then its API is open on the home network |
 | Licence labels elsewhere | OpenSpeakers' `configs/models.yaml` labels F5 Spanish CC0 (publisher: CC BY-NC 4.0, so no warning shows), and Russian and Japanese CC BY-NC (publisher: BY-NC-SA). Hearth marks FLUX home use only, stricter than the publisher on outputs, and marks LTX not home use only | those repos |
 

@@ -10,6 +10,15 @@ All notable changes to this project are documented here. The format follows
 - The licence of every picture, video, sound and voice model is shown where you choose it, with warnings for
   non-commercial ones; Settings > About lists the AI models with licences and credits.
 - Setup finds and joins OpenSpeakers for narration (`--openspeakers`).
+- OpenTranscribe audio engine contract 1.22, a memory budget for the engine
+  (`OT_ENGINE__GPU__VRAM_BUDGET_MB`), and `engine-models` prepares the models for the card or the processor.
+
+### Fixed
+
+- Sound facts no longer fail for a file that has a transcript.
+- Audio clean-up is tried again when the graphics card is full part-way.
+- A failed listening job says why, and so does audio separation when the engine does not offer it.
+- Settings no longer has two sections called "AI models".
 
 ## [0.2.0] - 2026-12-27
 
