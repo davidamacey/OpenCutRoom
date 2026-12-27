@@ -7,6 +7,8 @@ export const stack = {
   assistant: process.env.E2E_ASSISTANT === '1',
   /** Hearth is set up, so generation works. */
   hearth: process.env.E2E_HEARTH === '1',
+  /** OpenProcessor is set up, with memories in its library. */
+  library: process.env.E2E_LIBRARY === '1',
 };
 
 /** The signed-in browser state every test starts from (auth.setup.ts writes it). */

@@ -10,4 +10,7 @@ setup('sign in once for every test', async ({ page }) => {
     console.log('not run: live-assistant.spec.ts needs a language model (E2E_ASSISTANT=1)');
   }
   if (!stack.hearth) console.log('not run: live-hearth.spec.ts needs Hearth (E2E_HEARTH=1)');
+  if (!stack.library) {
+    console.log('not run: live-library.spec.ts needs OpenProcessor (E2E_LIBRARY=1)');
+  }
 });
