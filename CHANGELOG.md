@@ -47,6 +47,22 @@ All notable changes to this project are documented here. The format follows
 - **OpenTranscribe engine:** one client for transcripts, speakers, clean-up, separation and loudness, over HTTP or as a
   named client of a shared engine. Speakers are found once over a whole recording, so a person keeps one name.
 - The assistant can be told each model's context and compaction size (`PATCH /api/assistant`).
+- Music and sound effects from the Generate page and the assistant, through Hearth (OpenSoundRoom), with the
+  cut's length and tempo filled in; listen, then add one for review. Model, version and licence stay with the
+  file.
+- Search Openverse and Freesound for free music and sound effects from the Media panel, hear them, and add one
+  with its licence and credit line. The assistant has `search_sounds` and `add_sound`, and `/find-music`
+  starts with these libraries.
+- Fit music: a song is cut on its bars to end with the video or at a length you give, from the inspector, the
+  assistant or `/music-fit`.
+- Smooth slow motion: a slowed clip gets true in-between pictures, up to 60 seconds as it plays.
+- Styles page: learn a style from reference videos, pick one per project, and see saved shots.
+- Level meters under the player, and a button that measures the finished mix's loudness.
+- Two frames side by side over the player while you ripple, roll, slip or slide.
+- Keyframe curve editor with cubic-bezier handles; keys for crop and mask.
+- Changeable keyboard shortcuts with Final Cut Pro and DaVinci Resolve presets.
+- Import a Final Cut Pro project (FCPXML) as a change to review, from Media > Add or the Export page; missing
+  footage is named, and what could not be carried over is listed.
 
 ### Changed
 
@@ -64,6 +80,9 @@ All notable changes to this project are documented here. The format follows
 - Setup offers the shared `open-suite` network only when `CUTROOM_SUITE_NETWORK` names it, no longer because it
   exists. An install that already uses `docker-compose.suite.yml` keeps it. Suite addresses and keys in `.env` now
   reach the app without that file.
+- A music file with an unclear tempo shows no beat grid.
+- Updated vite, @lucide/svelte, thiserror, dirs and the Rust build image; cutroom-mcp is now linted and
+  formatted.
 
 ### Security
 
@@ -106,6 +125,9 @@ All notable changes to this project are documented here. The format follows
 - A submitted job runs to its end when the page that asked for it goes away.
 - Stopping the server takes a bounded time when a request stays open.
 - Saving an AI provider keeps nothing when the assistant host could not be told.
+- A long film's final join is no longer stopped after 30 minutes; that step has 2 hours.
+- The inspector's position between partial keys now matches the render.
+- Sound jobs and sound files no longer show as pictures or broken frames; Settings names sound models.
 
 ## [0.1.1] - 2026-12-24
 
