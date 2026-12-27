@@ -74,6 +74,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Switching to a camera keeps the grade that camera has elsewhere on the video. Before, the new shot came in ungraded.
 - A film of a mix that is not open in the editor is drawn with that mix's own cut, size and frame rate. Before, it
   took the open mix's and was refused when the two differed.
 - The suite and generation clients use `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY`; home-network addresses always go direct.

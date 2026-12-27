@@ -2,6 +2,7 @@
 // plays one camera at a time and a hidden track `mc_1`, `mc_2`, ... holds each camera's synced footage. Dialogue cuts
 // cut all of them alike, so what a camera shows at a time of the video is read from its own track.
 import {
+  applyOps,
   clipEnd,
   cutSliverLimit,
   snapToFrame,
@@ -112,8 +113,35 @@ export function switchOps(
     Infinity;
   const to = covered >= end - frame ? end : covered;
 
-  return switchCameraOps(timeline, media, fps, [{ from, to, mediaId: angle.mediaId }], {
-    programTrackId: program.id,
-    canvas: settings,
-  }).ops;
+  const { ops, report } = switchCameraOps(
+    timeline,
+    media,
+    fps,
+    [{ from, to, mediaId: angle.mediaId }],
+    { programTrackId: program.id, canvas: settings }
+  );
+  return [...ops, ...regrade(timeline, ops, report.colorLeftOff ?? [])];
+}
+
+/**
+ * The grade a camera had on the video, put on the new shots of it: they are cut from its angle track, which does not
+ * carry it. Scarlet names those shots and the grade, and leaves the putting back to its caller.
+ */
+function regrade(
+  timeline: Timeline,
+  ops: TimelineOp[],
+  left: NonNullable<ReturnType<typeof switchCameraOps>['report']['colorLeftOff']>
+): TimelineOp[] {
+  if (!left.length) return [];
+  const clips = applyOps(timeline, ops).tracks.flatMap((t) => t.clips);
+  return left.flatMap(({ clipIds, effects }) => {
+    const types = new Set(effects.map((e) => e.type));
+    return clips
+      .filter((c): c is MediaClip => c.kind === 'media' && clipIds.includes(c.id))
+      .map((c): TimelineOp => ({
+        op: 'updateClip',
+        clipId: c.id,
+        patch: { effects: [...c.effects.filter((e) => !types.has(e.type)), ...effects] },
+      }));
+  });
 }

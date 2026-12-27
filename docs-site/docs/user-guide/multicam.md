@@ -21,7 +21,7 @@ Every camera shows its picture at the playhead, without sound, and the one on sc
 
 It works while the video plays, so you can cut live: press play, then press numbers. Each cut is an edit made by hand, saved at once and taken back with [undo](timeline-and-transcript.md#timeline). The number keys work while the **Cameras** tab is open and you are not typing in a field.
 
-A switched shot takes the colour and framing of its camera's track, not of the shot it replaces, so grade a shot after you have chosen its camera.
+A switched shot takes the framing of its camera's track, and the grade that camera has elsewhere on the video. It never takes the grade of the shot it replaces.
 
 ## What you see
 

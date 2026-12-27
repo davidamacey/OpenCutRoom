@@ -130,6 +130,36 @@ describe('switching', () => {
   });
 });
 
+describe('the grade of a camera', () => {
+  const grade = { type: 'exposure' as const, params: { stops: 0.5 } };
+  /** Host is on screen from 10 s and graded there; its angle track is not. */
+  const graded = () => {
+    const timeline = switched(synced(), 'host', 10);
+    const shot = timeline.tracks.find((t) => t.id === 'v1')!.clips[1]!;
+    return applyOps(timeline, [{ op: 'updateClip', clipId: shot.id, patch: { effects: [grade] } }]);
+  };
+  const grades = (timeline: Timeline) =>
+    (timeline.tracks.find((t) => t.id === 'v1')!.clips as MediaClip[]).map((c) => [
+      c.mediaId,
+      Number(c.timelineIn.toFixed(3)),
+      c.effects.map((e) => e.type),
+    ]);
+
+  it('goes with the camera when it is switched to again', () => {
+    const away = switched(graded(), 'wide', 30);
+    expect(grades(switched(away, 'host', 40))).toEqual([
+      ['wide', 0, []],
+      ['host', 10, ['exposure']],
+      ['wide', 30, []],
+      ['host', 40, ['exposure']],
+    ]);
+  });
+
+  it('is not put on another camera', () => {
+    expect(grades(switched(graded(), 'wide', 30)).at(-1)).toEqual(['wide', 30, []]);
+  });
+});
+
 describe('after a dialogue cut', () => {
   const dialogue = () => applyOps(synced(), [{ op: 'rippleDelete', start: 5, end: 10 }]);
 
