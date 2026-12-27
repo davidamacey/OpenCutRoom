@@ -228,6 +228,18 @@ describe("shipped skills", () => {
     expect(read(name)).toContain("`pull_moments`");
   });
 
+  // What is known costs a few thousand characters; every frame looked at costs more.
+  it.each(["family-film", "broll-from-library", "highlight-reel"])("%s reads what is known before it looks", (name) => {
+    const body = read(name);
+    const first = body.indexOf("`media_facts`");
+    expect(first).toBeGreaterThan(0);
+    for (const looking of ["frame_contact_sheet_batch", "media_frame", "music_beats", "timeline_transcript", "find_moments"]) {
+      const at = body.indexOf(`\`${looking}\``);
+      if (at >= 0) expect(at, looking).toBeGreaterThan(first);
+    }
+    expect(body).toContain("`shot_candidates`");
+  });
+
   it("replaces Scarlet's highlight-reel with a copy that says where it came from", () => {
     const pin = readFileSync(new URL("../../engine/scarlet.pin", import.meta.url), "utf8");
     const tag = /^tag=(.+)$/m.exec(pin)![1]!;
