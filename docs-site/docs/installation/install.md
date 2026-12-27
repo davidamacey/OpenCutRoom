@@ -32,7 +32,7 @@ Leave `--build` out to use the published image of the checkout's `VERSION`.
 `./setup-opencutroom.sh`:
 
 1. creates `.env` from `.env.example` (readable only by you), or keeps the one that is there;
-2. writes any setting of `.env.example` that you give in the environment, for example `CUTROOM_DATA_DIR=/srv/opencutroom ./setup-opencutroom.sh`;
+2. writes settings of `.env.example` that you give in the environment, for example `CUTROOM_DATA_DIR=/srv/opencutroom ./setup-opencutroom.sh`. It names them and asks first. With `--yes`, or with nobody to ask, it writes only `CUTROOM_*` settings and `COMPOSE_PROJECT_NAME`, and names what it left out, so that a key or a `COMPOSE_FILE` exported for other work is not stored;
 3. generates `CUTROOM_PASSWORD` when it is empty and no `CUTROOM_PASSWORD_FILE` is set, and stops if the one you gave has fewer than 12 characters. It is never printed: read it in `.env`;
 4. asks for the data folder (default `./data`) and the footage folder (default `./media`), and creates them; a leading `~` is your home folder. A footage folder other than `./media` must already exist: setup asks again for one that does not. The data folder is made private (mode 700). The app runs as user 1000, so if your user has another id it prints the command that gives the folder to user 1000;
 5. checks free disk space where the data folder is, and warns under 20 GB;
@@ -47,7 +47,7 @@ Leave `--build` out to use the published image of the checkout's `VERSION`.
 | `--dev` | development: debug logs, the page and skills from this checkout (needs a clone) |
 | `--yes` | answer yes to every question |
 | `--env-only` | write `.env` and the folders, then stop; Docker is not needed |
-| `--new-password` | replace `CUTROOM_PASSWORD` |
+| `--new-password` | replace `CUTROOM_PASSWORD` (refused when `CUTROOM_PASSWORD_FILE` is set) |
 | `--help` | list the options |
 
 Running it again keeps `.env` and only fills what is missing. It also names any setting in `.env` that `.env.example` does not, which nothing reads any more. The [compose files](../configuration/compose-files.md) page says what each mode and overlay does.

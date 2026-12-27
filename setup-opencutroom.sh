@@ -57,7 +57,8 @@ Without a mode a new .env uses the published image of VERSION, and an existing .
   --env-only       write .env and the folders, then stop (no Docker needed)
   --new-password   replace CUTROOM_PASSWORD
 
-Any setting of .env.example that is set in the environment is written to .env, for example:
+A setting of .env.example that is set in the environment is written to .env after asking. With --yes, or with nobody
+to ask, only CUTROOM_* settings and COMPOSE_PROJECT_NAME are. For example:
   CUTROOM_DATA_DIR=/srv/opencutroom CUTROOM_MEDIA_DIR=/srv/footage ./setup-opencutroom.sh --yes
 
 The one-line installer also reads OPENCUTROOM_DIR (the install folder, default ./opencutroom, or the
@@ -182,17 +183,39 @@ example_keys() {
     sed -n 's/^\(# \)\{0,1\}\([A-Z][A-Z0-9_]*\)=.*/\2/p' .env.example
 }
 
-# Settings of .env.example given in the environment win over the file. They are named, so that a key that happens to be
-# exported is not stored unnoticed.
+# Settings of .env.example given in the environment win over the file. They are named and asked for, so that a key that
+# happens to be exported is not stored unnoticed. With nobody to ask, only OpenCutRoom's own are stored. The
+# instance's name is always stored: without it a second instance would take over the first one's containers.
 apply_environment() {
-    local key taken=()
+    local key exported=() taken=() skipped=()
     while read -r key; do
-        if [[ -n "${!key:-}" ]]; then
-            write_setting "$key" "${!key}"
-            taken+=("$key")
-        fi
+        [[ -z "${!key:-}" || "$key" == COMPOSE_PROJECT_NAME ]] || exported+=("$key")
     done < <(example_keys)
-    ((${#taken[@]} == 0)) || log_info "Written to .env from your environment (values not shown): ${taken[*]}"
+    if ((${#exported[@]} > 0)); then
+        if is_interactive; then
+            if confirm "Write these from your environment into .env: ${exported[*]}?"; then
+                taken=("${exported[@]}")
+            else
+                skipped=("${exported[@]}")
+            fi
+        else
+            for key in "${exported[@]}"; do
+                if [[ "$key" == CUTROOM_* ]]; then taken+=("$key"); else skipped+=("$key"); fi
+            done
+        fi
+    fi
+    [[ -z "${COMPOSE_PROJECT_NAME:-}" ]] || taken+=(COMPOSE_PROJECT_NAME)
+    if ((${#taken[@]} > 0)); then
+        for key in "${taken[@]}"; do
+            write_setting "$key" "${!key}"
+        done
+        log_info "Written to .env from your environment (values not shown): ${taken[*]}"
+    fi
+    if ((${#skipped[@]} > 0)); then
+        log_warn "Not written to .env from your environment: ${skipped[*]}"
+        # Compose would let the shell's value win over .env's for the rest of this run.
+        [[ " ${skipped[*]} " != *" COMPOSE_FILE "* ]] || unset COMPOSE_FILE
+    fi
 }
 
 # compose_files: COMPOSE_FILE of .env, one file a line.
@@ -234,6 +257,10 @@ apply_mode() {
 
 fill_password() {
     local password
+    if [[ "$NEW_PASSWORD" == true && -n "$(get_env_value CUTROOM_PASSWORD_FILE)" ]]; then
+        die "the password comes from CUTROOM_PASSWORD_FILE, which wins over CUTROOM_PASSWORD: change that file, or \
+take the setting out of .env"
+    fi
     if [[ "$NEW_PASSWORD" != true ]]; then
         password="$(get_env_value CUTROOM_PASSWORD)"
         if [[ -n "$(get_env_value CUTROOM_PASSWORD_FILE)" ]]; then
@@ -297,6 +324,7 @@ report_unused() {
 }
 
 setup_env() {
+    local new=false
     log_header "Settings"
     if [[ ! -f .env ]]; then
         (
@@ -304,13 +332,14 @@ setup_env() {
             cp .env.example .env
         )
         log_success "Created .env"
-        # A new .env uses the published image, unless a mode or COMPOSE_FILE is given.
-        [[ -n "$MODE" || -n "${COMPOSE_FILE:-}" ]] || MODE=prod
+        new=true
     else
         log_info "Keeping the existing .env"
     fi
     chmod 600 .env
     apply_environment
+    # A new .env uses the published image, unless a mode or COMPOSE_FILE is given.
+    [[ "$new" != true || -n "$MODE" || -n "${COMPOSE_FILE:-}" ]] || MODE=prod
     apply_mode
     fill_password
     ask_folder CUTROOM_DATA_DIR ./data "Data folder (projects, renders, films)"

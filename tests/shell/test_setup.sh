@@ -40,7 +40,7 @@ version="$(cat "$ROOT/VERSION")"
 # Nothing of the developer's own settings reaches the runs.
 unset COMPOSE_FILE COMPOSE_PROJECT_NAME CUTROOM_PASSWORD CUTROOM_PASSWORD_FILE CUTROOM_DATA_DIR CUTROOM_MEDIA_DIR \
     CUTROOM_SUITE_NETWORK CUTROOM_GPU NO_GPU DOCKER_NETWORKS MIN_FREE_GB DOCKER_IMAGES DOCKER_PULL_FAIL VERSION \
-    OPENCUTROOM_DIR OPENCUTROOM_RAW_BASE CUTROOM_PORT CUTROOM_BIND_ADDR
+    OPENCUTROOM_DIR OPENCUTROOM_RAW_BASE CUTROOM_PORT CUTROOM_BIND_ADDR RUST_LOG ANTHROPIC_API_KEY
 
 # setup [VAR=VALUE...] -- [OPTIONS...]: a run with --yes; sets $status and $output (stdout and stderr).
 setup() {
@@ -124,6 +124,10 @@ check "twelve characters are enough" 0 "$status"
 rm -f "$env_file"
 setup NO_GPU=1 CUTROOM_PASSWORD=short CUTROOM_PASSWORD_FILE=/data/secrets/password -- --env-only
 check "a password file wins over the value, so its length is not checked" 0 "$status"
+setup NO_GPU=1 -- --env-only --new-password
+check "--new-password beside a password file is refused" 1 "$status"
+check_contains "which names the file setting" "CUTROOM_PASSWORD_FILE" "$output"
+check "and changes nothing" short "$(get_env_value CUTROOM_PASSWORD "$env_file")"
 
 # What comes from the shell is written so that it is read back as given (Compose would interpolate a $ and drop
 # what follows " #" in a bare value), and is named.
@@ -143,12 +147,34 @@ setup NO_GPU=1 CUTROOM_PASSWORD='ends-in-$-long-enough\' -- --env-only
 check "a value no quoting keeps is refused" 1 "$status"
 check_contains "and names the key" "CUTROOM_PASSWORD" "$output"
 rm -f "$env_file"
-setup NO_GPU=1 CUTROOM_PORT=6001 ANTHROPIC_API_KEY=not-a-real-key -- --env-only
-check_contains "the settings taken from the shell are named" "from your environment" "$output"
+# Without anyone to ask, only OpenCutRoom's own settings and the instance's name are stored: a key or a COMPOSE_FILE
+# exported for other work stays in the shell.
+setup NO_GPU=1 CUTROOM_PORT=6001 COMPOSE_PROJECT_NAME=second ANTHROPIC_API_KEY=not-a-real-key RUST_LOG=trace \
+    COMPOSE_FILE=other.yml -- --env-only
+check "a run with exported variables succeeds" 0 "$status"
 named="$(grep 'from your environment' <<< "$output" || true)"
-check_contains "the set one" "CUTROOM_PORT" "$named"
-check_contains "and the commented-out one" "ANTHROPIC_API_KEY" "$named"
-check "without their values" "" "$(grep -E 'not-a-real-key|6001' <<< "$named" || true)"
+check_contains "the stored ones are named" "CUTROOM_PORT" "$named"
+check_contains "the instance's name among them" "COMPOSE_PROJECT_NAME" "$named"
+skipped="$(grep 'Not written' <<< "$output" || true)"
+check_contains "and those left out" "ANTHROPIC_API_KEY" "$skipped"
+check_contains "also one .env.example does not comment out" "COMPOSE_FILE" "$skipped"
+check "the key is not stored" "" "$(get_env_value ANTHROPIC_API_KEY "$env_file")"
+check "nor the log level" "" "$(get_env_value RUST_LOG "$env_file")"
+check "and COMPOSE_FILE is the default's" docker-compose.yml:docker-compose.prod.yml "$(files)"
+check "without their values" "" "$(grep -E 'not-a-real-key|6001|other.yml' <<< "$output" || true)"
+# With a terminal they are named and asked for; Enter means no.
+asked() {
+    rm -f "$env_file"
+    mkdir -p "$tmp/asked/data" "$tmp/asked/media"
+    status=0
+    output="$(printf '%b' "$1" | NO_GPU=1 CUTROOM_DATA_DIR="$tmp/asked/data" CUTROOM_MEDIA_DIR="$tmp/asked/media" \
+        RUST_LOG=trace script -qec "bash '$project/setup-opencutroom.sh' --env-only" /dev/null 2>&1)" || status=$?
+}
+asked 'y\n'
+check_contains "exported variables are asked about" "RUST_LOG" "$output"
+check "yes stores them" trace "$(get_env_value RUST_LOG "$env_file")"
+asked '\n\n\n'
+check "Enter does not" "" "$(get_env_value RUST_LOG "$env_file")"
 
 # A footage folder the user names must exist: making it would hide an unmounted drive behind an empty folder.
 rm -f "$env_file"
@@ -263,8 +289,11 @@ check "the suite network's name comes from .env" docker-compose.yml:docker-compo
 
 # A new .env takes COMPOSE_FILE from the environment, and --build, over the published default.
 rm -f "$env_file"
-setup NO_GPU=1 COMPOSE_FILE=docker-compose.yml:docker-compose.gpu.yml -- --env-only
-check "COMPOSE_FILE from the environment is not replaced" docker-compose.yml:docker-compose.gpu.yml "$(files)"
+typed_file="$(printf 'y\n' | NO_GPU=1 COMPOSE_FILE=docker-compose.yml:docker-compose.gpu.yml \
+    CUTROOM_DATA_DIR="$tmp/asked/data" CUTROOM_MEDIA_DIR="$tmp/asked/media" \
+    script -qec "bash '$project/setup-opencutroom.sh' --env-only" /dev/null > /dev/null 2>&1 && files)"
+check "COMPOSE_FILE from the environment, when agreed to, is not replaced" \
+    docker-compose.yml:docker-compose.gpu.yml "$typed_file"
 rm -f "$env_file"
 setup NO_GPU=1 -- --env-only --build
 check "a new .env with --build builds from the checkout" docker-compose.yml "$(files)"

@@ -10,6 +10,8 @@ COMPOSE_PROJECT_NAME=opencutroom2 CUTROOM_DATA_DIR="$HOME/opencutroom2-data" CUT
 ./opencutroom.sh start
 ```
 
+Setup names the `CUTROOM_*` variables it found in your environment and asks before writing them: answer `y`. `COMPOSE_PROJECT_NAME` is always written.
+
 `--build` builds the image from the clone. Leave it out to use the published image.
 
 - `COMPOSE_PROJECT_NAME` names the containers (the app is `<name>-app`), so the two do not replace each other.
