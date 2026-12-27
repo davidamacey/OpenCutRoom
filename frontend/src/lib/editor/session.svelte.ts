@@ -30,10 +30,12 @@ export class EditorSession {
   /** Timeline seconds. The player writes it; others call `seek`. */
   playhead = $state(0);
   playing = $state(false);
+  /** The player's shuttle speed, below zero in reverse. The player writes it. */
+  shuttleRate = $state(1);
   selectedClipIds = $state<string[]>([]);
   /** A marked range on the timeline (in and out points), if any. */
   range = $state<TimeRange | null>(null);
-  /** The side panel's open tab: chat, transcript, quick, clip or review. */
+  /** The side panel's open tab: chat, transcript, quick, clip, cameras or review. */
   panel = $state('chat');
   /** The media shown in the source monitor, if any. */
   sourceMediaId = $state<string | null>(null);

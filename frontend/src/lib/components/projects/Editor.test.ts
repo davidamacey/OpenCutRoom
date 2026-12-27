@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
-import { applyOps, emptyTimeline, makeMediaClip } from '@scarlet/timeline';
+import { applyOps, buildMulticamTimeline, emptyTimeline, makeMediaClip } from '@scarlet/timeline';
 import { engine } from '#lib/engine/client.js';
 import { openVersionStream } from '#lib/player/stream.js';
 import { item } from '#lib/review/itemFixture.js';
@@ -292,5 +292,28 @@ describe('Editor', () => {
     source.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
     flushSync();
     expect(source.getAttribute('data-active')).toBe('true');
+  });
+
+  it('offers the camera viewer for synced cameras, and tells it the shuttle speed', async () => {
+    const root = mountUi(Editor as never, { projectId: 'p' });
+    await vi.waitFor(() => expect(held.timeline?.base?.version).toBe('v2'));
+    const { session } = held.timeline!;
+    // One video file and no synced cameras: nothing to switch between.
+    expect(root.querySelector('#side-tab-cameras')).toBeNull();
+    const { timeline } = buildMulticamTimeline('p', [
+      { mediaId: 'm', duration: 60, offset: 0 },
+      { mediaId: 'n', duration: 60, offset: 0 },
+    ]);
+    api.workspace.mockResolvedValue({
+      project: session.project,
+      timeline: { ...timeline, version: 'v3' },
+    } as never);
+    await session.refresh();
+    flushSync();
+    expect(root.querySelector('#side-tab-cameras')).not.toBeNull();
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'j' }));
+    flushSync();
+    expect(session.shuttleRate).toBe(-1);
   });
 });
