@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
 use super::ProviderError;
+use super::local::LocalConfig;
 use super::view::{AssistantPatch, CheckRequest, CustomPatch, KeyPatch, KeyedPatch, LocalPatch, ProviderId, UrlPatch};
 
 /// Longest key or token accepted.
@@ -23,7 +24,7 @@ const MAX_URL: usize = 2048;
 /// Longest model id accepted.
 const MAX_MODEL: usize = 200;
 /// The least compaction size Claude Code takes (`CLAUDE_CODE_AUTO_COMPACT_WINDOW`; Scarlet `contextEnv`).
-const LEAST_COMPACT_TOKENS: u32 = 100_000;
+pub(super) const LEAST_COMPACT_TOKENS: u32 = 100_000;
 /// More than any model holds.
 const MOST_TOKENS: u32 = 10_000_000;
 /// Ollama's own port (Scarlet `DEFAULT_PORT`).
@@ -40,6 +41,17 @@ pub enum ClaudeAuth {
     ApiKey,
 }
 
+/// When Haiku 5.5 sessions are compacted.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum HaikuCompaction {
+    /// As every other Claude model.
+    #[default]
+    Default,
+    /// At 100000 tokens: a request with a longer prompt costs more per token.
+    PriceStep,
+}
+
 /// What a model takes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
@@ -48,6 +60,8 @@ pub enum ModelInput {
     Text,
     /// Images (frames from the video).
     Image,
+    /// Sound.
+    Audio,
 }
 
 /// Scarlet's agent ids (`packages/timeline/src/projectSchema.ts`, `AgentId`), without `api`, which has no runner.
@@ -106,6 +120,7 @@ pub(crate) struct ClaudeConfig {
     pub(crate) token: Option<Secret>,
     /// Compact a session once it holds this many tokens. Claude Code knows its own models' context.
     pub(crate) compact_tokens: Option<u32>,
+    pub(crate) haiku_compaction: HaikuCompaction,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -113,57 +128,6 @@ pub(crate) struct ClaudeConfig {
 pub(crate) struct KeyedConfig {
     pub(crate) key: Option<Secret>,
     pub(crate) enabled: bool,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub(crate) struct LocalConfig {
-    pub(crate) url: Option<String>,
-    pub(crate) model: Option<String>,
-    pub(crate) inputs: Vec<ModelInput>,
-    pub(crate) enabled: bool,
-    /// The context the server gives the model, which Claude Code can't know.
-    pub(crate) context_tokens: Option<u32>,
-    /// Compact a session sooner than the context makes it.
-    pub(crate) compact_tokens: Option<u32>,
-}
-
-impl Default for LocalConfig {
-    fn default() -> Self {
-        let inputs = vec![ModelInput::Text];
-        Self { url: None, model: None, inputs, enabled: false, context_tokens: None, compact_tokens: None }
-    }
-}
-
-impl LocalConfig {
-    /// The local model after `patch`, or why the patch can't be taken.
-    fn patched(&self, patch: LocalPatch) -> Result<Self, ProviderError> {
-        let mut next = self.clone();
-        if let Some(url) = patch.url {
-            next.url = clean_url(&url, None)?;
-            next.enabled = next.url.is_some();
-        }
-        if let Some(model) = patch.model {
-            next.model = clean_model(&model)?;
-        }
-        if let Some(list) = patch.inputs {
-            next.inputs = inputs(list.into_iter().find(|i| *i == ModelInput::Image));
-        }
-        if let Some(enabled) = patch.enabled {
-            next.enabled = enabled;
-        }
-        // Another server or model holds another amount.
-        if (&next.url, &next.model) != (&self.url, &self.model) {
-            next.context_tokens = None;
-        }
-        if let Some(tokens) = patch.context_tokens {
-            next.context_tokens = clean_tokens(tokens, 1)?;
-        }
-        if let Some(tokens) = patch.compact_tokens {
-            next.compact_tokens = clean_tokens(tokens, LEAST_COMPACT_TOKENS)?;
-        }
-        Ok(next)
-    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -207,7 +171,7 @@ pub(crate) struct AiConfig {
 pub struct Seed {
     /// The local model's address.
     pub local_url: Option<String>,
-    /// What it takes: `text`, `image`.
+    /// What it takes: `text`, `image`, `audio`.
     pub local_inputs: Vec<String>,
     /// An Anthropic API key from the environment (`ANTHROPIC_API_KEY` in the web build). Until settings are first
     /// saved, it also makes Claude Code run on the key rather than a subscription.
@@ -222,8 +186,9 @@ impl AiConfig {
             config.local.url = Some(url);
             config.local.enabled = true;
         }
-        let images = seed.local_inputs.iter().any(|i| i.trim().eq_ignore_ascii_case("image"));
-        config.local.inputs = inputs(images.then_some(ModelInput::Image));
+        let named = |name: &str| seed.local_inputs.iter().any(|i| i.trim().eq_ignore_ascii_case(name));
+        let named = [(ModelInput::Image, "image"), (ModelInput::Audio, "audio")].into_iter().filter(|(_, n)| named(n));
+        config.local.inputs = inputs(&named.map(|(input, _)| input).collect::<Vec<_>>());
         config = config.with_environment(seed);
         if config.env_anthropic_key.is_some() {
             config.claude.uses = ClaudeAuth::ApiKey;
@@ -255,6 +220,9 @@ impl AiConfig {
             }
             if let Some(tokens) = claude.compact_tokens {
                 next.claude.compact_tokens = clean_tokens(tokens, LEAST_COMPACT_TOKENS)?;
+            }
+            if let Some(choice) = claude.haiku_compaction {
+                next.claude.haiku_compaction = choice;
             }
         }
         if let Some(key) = patch.anthropic.and_then(|a| a.key) {
@@ -367,15 +335,14 @@ impl AiConfig {
     }
 }
 
-/// `text`, plus `extra`.
-fn inputs(extra: Option<ModelInput>) -> Vec<ModelInput> {
-    let mut list = vec![ModelInput::Text];
-    list.extend(extra);
-    list
+/// `text`, plus what `list` names of the rest, each once and in this order.
+pub(super) fn inputs(list: &[ModelInput]) -> Vec<ModelInput> {
+    let rest = [ModelInput::Image, ModelInput::Audio].into_iter().filter(|input| list.contains(input));
+    std::iter::once(ModelInput::Text).chain(rest).collect()
 }
 
 /// A number of tokens as typed: `None` for 0 (remove it), else at least `least`.
-fn clean_tokens(tokens: u32, least: u32) -> Result<Option<u32>, ProviderError> {
+pub(super) fn clean_tokens(tokens: u32, least: u32) -> Result<Option<u32>, ProviderError> {
     if tokens == 0 {
         return Ok(None);
     }
@@ -581,6 +548,16 @@ mod tests {
             })
             .unwrap();
         assert_eq!(config.local.inputs, [ModelInput::Text, ModelInput::Image]);
+    }
+
+    #[test]
+    fn a_model_can_be_declared_to_hear() {
+        let patch = serde_json::json!({"local": {"url": "gpu:8000", "inputs": ["audio", "image"]}});
+        let config = AiConfig::default().patched(serde_json::from_value(patch).unwrap()).unwrap();
+        assert_eq!(serde_json::to_value(&config.local.inputs).unwrap(), serde_json::json!(["text", "image", "audio"]));
+        let seed = Seed { local_inputs: vec!["audio".into()], ..Seed::default() };
+        let seeded = serde_json::to_value(AiConfig::seeded(&seed).local.inputs).unwrap();
+        assert_eq!(seeded, serde_json::json!(["text", "audio"]));
     }
 
     #[test]

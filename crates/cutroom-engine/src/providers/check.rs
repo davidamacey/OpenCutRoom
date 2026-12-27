@@ -86,6 +86,7 @@ fn listed_inputs(item: &Value) -> Vec<ModelInput> {
         let input = match kind.trim().to_ascii_lowercase().as_str() {
             "text" => ModelInput::Text,
             "image" => ModelInput::Image,
+            "audio" => ModelInput::Audio,
             _ => continue,
         };
         if !out.contains(&input) {
@@ -93,6 +94,13 @@ fn listed_inputs(item: &Value) -> Vec<ModelInput> {
         }
     }
     out
+}
+
+/// The context a server gives the model: `max_model_len` of vLLM's model card
+/// (`vllm/entrypoints/serve/engine/protocol.py`, `ModelCard`). Anything but a whole number above 0 is unknown.
+fn listed_context(item: &Value) -> Option<u32> {
+    let tokens = item.get("max_model_len").and_then(Value::as_u64)?;
+    u32::try_from(tokens).ok().filter(|tokens| *tokens > 0)
 }
 
 /// The models in an Anthropic- or `OpenAI`-style list (`data[].id`, `display_name` or `name`), without embedding
@@ -107,7 +115,7 @@ pub(crate) fn model_list(body: &Value) -> Vec<ModelInfo> {
                 return None;
             }
             let label = text(item, "display_name").or_else(|| text(item, "name"));
-            Some(ModelInfo { id, label, inputs: listed_inputs(item) })
+            Some(ModelInfo { id, label, inputs: listed_inputs(item), context_tokens: listed_context(item) })
         })
         .take(MAX_MODELS)
         .collect()
@@ -120,7 +128,7 @@ pub(crate) fn ollama_list(body: &Value) -> Vec<ModelInfo> {
         .iter()
         .filter_map(|item| text(item, "name"))
         .filter(|name| !name.to_ascii_lowercase().contains("embed"))
-        .map(|id| ModelInfo { id, label: None, inputs: Vec::new() })
+        .map(|id| ModelInfo { id, label: None, inputs: Vec::new(), context_tokens: None })
         .take(MAX_MODELS)
         .collect()
 }
@@ -293,6 +301,16 @@ mod tests {
 
     fn config(patch: AssistantPatch) -> AiConfig {
         AiConfig::default().patched(patch).unwrap()
+    }
+
+    #[test]
+    fn a_models_length_is_what_the_server_says_or_unknown() {
+        let body = serde_json::json!({"data": [{"id": "a", "max_model_len": 32_768}, {"id": "b"},
+            {"id": "c", "max_model_len": 0}, {"id": "d", "max_model_len": "big", "input_modalities": ["audio"]}]});
+        let list = serde_json::to_value(model_list(&body)).unwrap();
+        let lengths: Vec<_> = (0..4).map(|i| list[i]["context_tokens"].clone()).collect();
+        assert_eq!(serde_json::Value::from(lengths), serde_json::json!([32_768, null, null, null]));
+        assert_eq!(list[3]["inputs"], serde_json::json!(["audio"]));
     }
 
     #[tokio::test]

@@ -15,7 +15,7 @@ use cutroom_core::Secret;
 use serde_json::{Map, Value, json};
 
 use super::ProviderError;
-use super::config::{AiConfig, ClaudeAuth};
+use super::config::{AiConfig, ClaudeAuth, HaikuCompaction, LEAST_COMPACT_TOKENS};
 use super::detect::CliEnv;
 
 /// Variables of cutroom's own environment that would route or bill the assistant's models behind the settings'
@@ -38,6 +38,10 @@ pub const HOST_ENV_REMOVE: [&str; 16] = [
     "OLLAMA_HOST",
     "LMSTUDIO_HOST",
 ];
+
+/// Haiku 5.5 as a run names it: Claude Code's alias and the model id (code.claude.com/docs/en/model-config). Its
+/// requests cost more per token past 100000 tokens of prompt.
+const HAIKU: [&str; 2] = ["haiku", "claude-haiku-5-5"];
 
 /// Where Claude Code keeps its sign-in.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -112,18 +116,33 @@ fn entry(url: Option<&str>, key: Option<&str>, disabled: bool) -> Value {
 /// knows how long its own models' context is, so Claude gets only when to compact.
 fn context(config: &AiConfig) -> Map<String, Value> {
     let mut out = Map::new();
+    let mut claude = Map::new();
     if let Some(tokens) = config.claude.compact_tokens {
-        out.insert("claude".into(), json!({ "compactTokens": tokens }));
+        claude.insert("compactTokens".into(), json!(tokens));
+    }
+    if config.claude.haiku_compaction == HaikuCompaction::PriceStep {
+        let step = json!({ "compactTokens": LEAST_COMPACT_TOKENS });
+        let haiku: Map<String, Value> = HAIKU.iter().map(|&id| (id.to_owned(), step.clone())).collect();
+        claude.insert("models".into(), Value::Object(haiku));
+    }
+    if !claude.is_empty() {
+        out.insert("claude".into(), Value::Object(claude));
     }
     let mut local = Map::new();
     if let Some(tokens) = config.local.compact_tokens {
         local.insert("compactTokens".into(), json!(tokens));
     }
     if let Some(tokens) = config.local.context_tokens {
-        match &config.local.model {
-            Some(model) => local.insert("models".into(), json!({ model: { "contextTokens": tokens } })),
-            None => local.insert("contextTokens".into(), json!(tokens)),
-        };
+        local.insert("contextTokens".into(), json!(tokens));
+    }
+    let own: Map<String, Value> = config
+        .local
+        .models
+        .iter()
+        .filter_map(|(id, model)| Some((id.clone(), json!({ "contextTokens": model.context_tokens? }))))
+        .collect();
+    if !own.is_empty() {
+        local.insert("models".into(), Value::Object(own));
     }
     if !local.is_empty() {
         out.insert("lmstudio".into(), Value::Object(local));
@@ -301,11 +320,8 @@ mod tests {
         let stale = json!({"context": {"custom": {"contextTokens": 5}}});
         let file = agent_json(stale, &config, None).unwrap();
         let claude = json!({"compactTokens": 100_000});
-        assert_eq!(
-            file["context"],
-            json!({"claude": claude, "lmstudio": {"models": {"glimmer": {"contextTokens": 32_768}}}})
-        );
-        // With no model named, the size is the server's, whichever model a chat picks.
+        assert_eq!(file["context"], json!({"claude": claude, "lmstudio": {"contextTokens": 32_768}}));
+        // The server's size holds whichever model a chat picks.
         let patch = json!({"local": {"model": "", "context_tokens": 200_000, "compact_tokens": 150_000}});
         let file = agent_json(Value::Null, &patched(&config, patch), None).unwrap();
         let local = json!({"contextTokens": 200_000, "compactTokens": 150_000});
@@ -317,20 +333,59 @@ mod tests {
     }
 
     #[test]
-    fn a_context_size_stays_with_its_model_and_compaction_has_a_least() {
-        let local = json!({"local": {"url": "http://gpu:8000", "model": "glimmer", "context_tokens": 32_768}});
+    fn each_local_model_has_its_own_limit_and_a_claude_run_has_none() {
+        let patch = json!({"local": {"url": "http://gpu:8000", "model": "glimmer",
+            "models": {"glimmer": {"context_tokens": 32_768}, "large": {"context_tokens": 131_072}}}});
+        let config = patched(&AiConfig::default(), patch);
+        let file = agent_json(Value::Null, &config, None).unwrap();
+        let models = json!({"glimmer": {"contextTokens": 32_768}, "large": {"contextTokens": 131_072}});
+        assert_eq!(file["context"], json!({"lmstudio": {"models": models}}));
+        assert!(!values(&host_env(&config, &ClaudeHome::Own)).contains("CLAUDE_CODE_MAX_CONTEXT_TOKENS"));
+        // 0 removes a model's own size.
+        let patch = json!({"local": {"models": {"large": {"context_tokens": 0}}}});
+        let file = agent_json(file, &patched(&config, patch), None).unwrap();
+        assert_eq!(file["context"]["lmstudio"]["models"], json!({"glimmer": {"contextTokens": 32_768}}));
+    }
+
+    #[test]
+    fn haiku_alone_is_compacted_at_the_price_step_when_asked() {
+        let config = patched(&AiConfig::default(), json!({"claude": {"haiku_compaction": "price_step"}}));
+        let step = json!({"compactTokens": 100_000});
+        let haiku = json!({"claude-haiku-5-5": step, "haiku": step});
+        let file = agent_json(Value::Null, &config, None).unwrap();
+        assert_eq!(file["context"], json!({"claude": {"models": haiku}}));
+        // Every other Claude model keeps the size set for all of them.
+        let both = patched(&config, json!({"claude": {"compact_tokens": 300_000}}));
+        let file = agent_json(Value::Null, &both, None).unwrap();
+        assert_eq!(file["context"], json!({"claude": {"compactTokens": 300_000, "models": haiku}}));
+        let off = patched(&config, json!({"claude": {"haiku_compaction": "default"}}));
+        assert!(agent_json(Value::Null, &off, None).unwrap().get("context").is_none());
+    }
+
+    #[test]
+    fn sizes_belong_to_their_server_and_compaction_has_a_least() {
+        let local = json!({"local": {"url": "http://gpu:8000", "model": "glimmer", "context_tokens": 32_768,
+            "models": {"glimmer": {"context_tokens": 16_384}}}});
         let config = patched(&AiConfig::default(), local);
-        assert_eq!(patched(&config, json!({"local": {"enabled": true}})).local.context_tokens, Some(32_768));
-        for moved in [json!({"local": {"model": "other"}}), json!({"local": {"url": "http://other:8000"}})] {
-            assert_eq!(patched(&config, moved.clone()).local.context_tokens, None, "{moved}");
-        }
+        // Another model on the same server leaves every size as it is.
+        let other = patched(&config, json!({"local": {"model": "other"}}));
+        assert_eq!(other.local.context_tokens, Some(32_768));
+        assert_eq!(
+            agent_json(Value::Null, &other, None).unwrap()["context"]["lmstudio"]["models"],
+            json!({"glimmer": {"contextTokens": 16_384}})
+        );
+        // Another server holds another amount.
+        let moved = patched(&config, json!({"local": {"url": "http://other:8000"}}));
+        assert!(agent_json(Value::Null, &moved, None).unwrap().get("context").is_none());
         for refused in [
             json!({"claude": {"compact_tokens": 99_999}}),
             json!({"local": {"compact_tokens": 50_000}}),
             json!({"local": {"context_tokens": 100_000_000}}),
+            json!({"local": {"models": {"glimmer": {"context_tokens": 100_000_000}}}}),
+            json!({"local": {"models": {"-rf": {"context_tokens": 4096}}}}),
         ] {
-            let patch = serde_json::from_value(refused.clone()).unwrap();
-            assert!(config.patched(patch).is_err(), "{refused}");
+            let patch = serde_json::from_value(refused.clone());
+            assert!(patch.is_ok_and(|patch| config.patched(patch).is_err()), "{refused}");
         }
         // Claude Code knows how long its own models' context is.
         let claude = json!({"claude": {"context_tokens": 200_000}});

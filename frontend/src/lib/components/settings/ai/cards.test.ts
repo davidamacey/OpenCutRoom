@@ -16,11 +16,12 @@ const view: AssistantView = {
     plan: null,
     uses: 'subscription',
     token_set: false,
+    haiku_compaction: 'default',
     login: null,
   },
   anthropic: { key_set: false, from_env: false },
   openrouter: { key_set: true, enabled: true },
-  local: { url: null, model: null, inputs: ['text'], enabled: false },
+  local: { url: null, model: null, inputs: ['text'], enabled: false, models: {} },
   ollama: { url: null, enabled: false },
   custom: { url: null, key_set: false, enabled: false },
   clis: [],
@@ -172,7 +173,105 @@ describe('testing what is typed, before it is saved', () => {
   });
 });
 
+/** The input a label names. */
+const field = (el: Element, name: RegExp) => {
+  const label = [...el.querySelectorAll('label')].find((l) => name.test(l.textContent ?? ''))!;
+  return (label.querySelector('input') ??
+    [...el.querySelectorAll('input')].find((input) => input.id === label.htmlFor))!;
+};
+
+const submitOf = (input: HTMLInputElement) =>
+  input.closest('form')!.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+
+const save = (input: HTMLInputElement) =>
+  input.form!.dispatchEvent(new SubmitEvent('submit', { cancelable: true }));
+
+function tick(input: HTMLInputElement) {
+  input.click();
+  flushSync();
+}
+
+describe("the local model's limits", () => {
+  const local = (model: string | null, listed: { id: string; context_tokens?: number }[]) =>
+    mountUi(ProviderCard, {
+      spec: spec('local'),
+      view: { ...view, local: { ...view.local, url: 'http://gpu:8000', model, enabled: true } },
+      check: {
+        provider: 'local',
+        configured: true,
+        reachable: true,
+        signed_in: null,
+        models: listed.map((m) => ({ ...m, label: null, inputs: [] })),
+        message: null,
+      },
+      testing: false,
+      onchange: vi.fn(),
+      ontest: vi.fn(),
+    });
+
+  it("fills in the context the server reports, and saves it as that model's", async () => {
+    const fetched = answer(view);
+    vi.stubGlobal('fetch', fetched);
+    const el = local('glimmer', [{ id: 'glimmer', context_tokens: 32768 }]);
+    const context = field(el, /Context/);
+    expect(context.value).toBe('32768');
+    expect(el.textContent).toContain('The server says 32768');
+    save(context);
+    await vi.waitFor(() => expect(fetched).toHaveBeenCalled());
+    expect(sent(fetched).body).toEqual({
+      local: { models: { glimmer: { context_tokens: 32768 } } },
+    });
+  });
+
+  it('shows a length nobody gave as unknown', () => {
+    const el = local('glimmer', [{ id: 'glimmer' }]);
+    const context = field(el, /Context/);
+    expect([context.value, context.placeholder]).toEqual(['', 'Unknown']);
+    expect(submitOf(context).disabled).toBe(true);
+  });
+
+  it('saves compaction and sound, and refuses a size Claude Code would not take', async () => {
+    const fetched = answer(view);
+    vi.stubGlobal('fetch', fetched);
+    const el = local(null, []);
+    const compact = field(el, /Compact/);
+    type(compact, '5000');
+    expect(submitOf(compact).disabled).toBe(true);
+    expect(el.textContent).toContain('at least 100000');
+    type(compact, '100000');
+    tick(field(el, /Audio/));
+    save(compact);
+    await vi.waitFor(() => expect(fetched).toHaveBeenCalled());
+    expect(sent(fetched).body).toEqual({
+      local: { compact_tokens: 100000, inputs: ['text', 'audio'] },
+    });
+  });
+});
+
 describe('Claude card', () => {
+  it('saves when sessions are compacted, and Haiku on its own', async () => {
+    const fetched = answer(view);
+    vi.stubGlobal('fetch', fetched);
+    const el = mountUi(ClaudeCard, {
+      view,
+      check: undefined,
+      testing: false,
+      onchange: vi.fn(),
+      ontest: vi.fn(),
+    });
+    const compact = field(el, /Compact sessions/);
+    expect(submitOf(compact).disabled).toBe(true);
+    type(compact, '99999');
+    expect(submitOf(compact).disabled).toBe(true);
+    type(compact, '300000');
+    tick(field(el, /Haiku/));
+    save(compact);
+    await vi.waitFor(() => expect(fetched).toHaveBeenCalled());
+    expect(sent(fetched).body).toEqual({
+      claude: { compact_tokens: 300000, haiku_compaction: 'price_step' },
+    });
+  });
+
   it('in the web app without Claude Code, says how to bring it and links the steps', () => {
     const el = mountUi(ClaudeCard, {
       view: { ...view, desktop: false, claude: { ...view.claude, installed: false } },

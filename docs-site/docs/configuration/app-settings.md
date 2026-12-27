@@ -6,6 +6,13 @@ The **Settings** page holds what can change while the app runs. It is saved in t
 
 The assistant's providers, the default model and the agent programs found on the server. See [AI providers](../ai-providers/overview.md).
 
+| Field | Card | What it is |
+| --- | --- | --- |
+| The model takes | Local model | images and audio besides text, for the [named model or the whole server](../ai-providers/overview.md#the-local-models-inputs-and-context) |
+| Context (tokens) | Local model | what the server gives the model; empty is unknown |
+| Compact sessions at (tokens) | Claude, Local model | 100,000 or more; empty leaves it to Claude Code |
+| Compact Haiku 5.5 at 100,000 tokens | Claude | Haiku sessions only |
+
 ## Suite connections
 
 One card per service, each with an address and a key, a **Test** button that tries what is typed without saving it, and a state: **Connected**, **Not set up**, **Unreachable** or **Not checked**.
@@ -45,4 +52,4 @@ The version, the licence (GNU AGPL v3 or later), the notices and every third-par
 
 ## Through the API
 
-`GET /api/settings` reads these (never the keys), and `PATCH /api/settings` changes them: a missing field is kept, and `null` or `""` clears one. A change to an address removes its key unless the same request sends it; `audio_grpc_url` counts as an address of the OpenTranscribe key. `POST /api/settings/check` tests a connection. The assistant's part is `GET /api/assistant` and `PATCH /api/assistant`. See the [API reference](../api-reference/overview.md).
+`GET /api/settings` reads these (never the keys), and `PATCH /api/settings` changes them: a missing field is kept, and `null` or `""` clears one. A change to an address removes its key unless the same request sends it; `audio_grpc_url` counts as an address of the OpenTranscribe key. `POST /api/settings/check` tests a connection. The assistant's part is `GET /api/assistant` and `PATCH /api/assistant`: the fields above are `claude.compact_tokens`, `claude.haiku_compaction` (`default` or `price_step`), `local.context_tokens`, `local.compact_tokens`, `local.inputs` and, per model, `local.models.<id>.context_tokens` and `.inputs`; `0` or an empty list removes one. See the [API reference](../api-reference/overview.md).

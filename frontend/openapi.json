@@ -2659,6 +2659,17 @@
             "description": "Compact a session once it holds this many tokens, at least 100000; 0 leaves it to Claude Code.",
             "minimum": 0
           },
+          "haiku_compaction": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/HaikuCompaction",
+                "description": "When to compact Haiku 5.5 sessions; other models keep `compact_tokens`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "token": {
             "type": [
               "string",
@@ -2687,7 +2698,8 @@
           "installed",
           "signed_in",
           "uses",
-          "token_set"
+          "token_set",
+          "haiku_compaction"
         ],
         "properties": {
           "compact_tokens": {
@@ -2698,6 +2710,10 @@
             "format": "int32",
             "description": "Sessions are compacted once they hold this many tokens; `None` leaves it to Claude Code.",
             "minimum": 0
+          },
+          "haiku_compaction": {
+            "$ref": "#/components/schemas/HaikuCompaction",
+            "description": "When Haiku 5.5 sessions are compacted."
           },
           "installed": {
             "type": "boolean",
@@ -3494,6 +3510,14 @@
           }
         }
       },
+      "HaikuCompaction": {
+        "type": "string",
+        "description": "When Haiku 5.5 sessions are compacted.",
+        "enum": [
+          "default",
+          "price_step"
+        ]
+      },
       "HandoffBody": {
         "type": "object",
         "required": [
@@ -3711,6 +3735,59 @@
         },
         "additionalProperties": false
       },
+      "LocalModelPatch": {
+        "type": "object",
+        "description": "A change to one model's own settings.",
+        "properties": {
+          "context_tokens": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The context the server gives this model, in tokens; 0 removes it.",
+            "minimum": 0
+          },
+          "inputs": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ModelInput"
+            },
+            "description": "What this model takes; `text` is always added, and an empty list removes it."
+          }
+        },
+        "additionalProperties": false
+      },
+      "LocalModelSettings": {
+        "type": "object",
+        "description": "What one model of the local server has of its own; what it leaves out is the server's.",
+        "properties": {
+          "context_tokens": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The context the server gives this model, in tokens.",
+            "default": null,
+            "minimum": 0
+          },
+          "inputs": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ModelInput"
+            },
+            "description": "What this model takes, whatever the server lists.",
+            "default": null
+          }
+        }
+      },
       "LocalPatch": {
         "type": "object",
         "description": "A change to the local model.",
@@ -3730,7 +3807,7 @@
               "null"
             ],
             "format": "int32",
-            "description": "The context the server gives the model, in tokens; 0 removes it. It goes with the model, so a new address or\nmodel without it removes it.",
+            "description": "The context of a model without a size of its own, in tokens; 0 removes it. A new address removes it, and every\nmodel's own settings.",
             "minimum": 0
           },
           "enabled": {
@@ -3748,7 +3825,7 @@
             "items": {
               "$ref": "#/components/schemas/ModelInput"
             },
-            "description": "What it takes; `text` is always added."
+            "description": "What a model without inputs of its own takes; `text` is always added."
           },
           "model": {
             "type": [
@@ -3756,6 +3833,19 @@
               "null"
             ],
             "description": "The model id; `\"\"` leaves the choice to the chat."
+          },
+          "models": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Changes to single models' own settings, by model id.",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/LocalModelPatch"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
           },
           "url": {
             "type": [
@@ -3772,7 +3862,8 @@
         "description": "The local model.",
         "required": [
           "inputs",
-          "enabled"
+          "enabled",
+          "models"
         ],
         "properties": {
           "compact_tokens": {
@@ -3790,7 +3881,7 @@
               "null"
             ],
             "format": "int32",
-            "description": "The context the server gives the model, in tokens; `None` leaves it to Claude Code, which takes 200000.",
+            "description": "The context of a model without a size of its own, in tokens. `None` is unknown: Claude Code then assumes\n1000000 for a model id it doesn't recognise.",
             "minimum": 0
           },
           "enabled": {
@@ -3802,7 +3893,7 @@
             "items": {
               "$ref": "#/components/schemas/ModelInput"
             },
-            "description": "What it takes: always `text`, and `image` when it can look at frames."
+            "description": "What a model without inputs of its own takes: always `text`, `image` when it can look at frames, `audio` when\nit can hear."
           },
           "model": {
             "type": [
@@ -3810,6 +3901,16 @@
               "null"
             ],
             "description": "The model id to use; `None` leaves the choice to the chat."
+          },
+          "models": {
+            "type": "object",
+            "description": "The models with settings of their own, by id.",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/LocalModelSettings"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
           },
           "url": {
             "type": [
@@ -4233,6 +4334,15 @@
           "inputs"
         ],
         "properties": {
+          "context_tokens": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The context the server gives it, in tokens, when it says (vLLM's `max_model_len`); `None` is unknown.",
+            "minimum": 0
+          },
           "id": {
             "type": "string",
             "description": "The id the assistant is given."
@@ -4258,7 +4368,8 @@
         "description": "What a model takes.",
         "enum": [
           "text",
-          "image"
+          "image",
+          "audio"
         ]
       },
       "ModelKind": {

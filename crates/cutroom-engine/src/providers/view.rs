@@ -5,11 +5,13 @@
 //! [`AssistantView`]. `POST /api/assistant/check` takes a [`CheckRequest`] and answers a [`ProviderCheck`].
 //! `POST /api/assistant/claude-login` takes a [`super::LoginAction`] and answers `LoginView | null`.
 
+use std::collections::BTreeMap;
+
 use cutroom_core::Secret;
 use serde::{Deserialize, Deserializer, Serialize};
 use utoipa::ToSchema;
 
-use super::config::{AgentId, ClaudeAuth, ModelChoice, ModelInput};
+use super::config::{AgentId, ClaudeAuth, HaikuCompaction, ModelChoice, ModelInput};
 use super::detect::{CliId, SignInKind};
 use super::login::LoginView;
 use super::privacy::DefaultReason;
@@ -57,6 +59,8 @@ pub struct ClaudeView {
     pub token_set: bool,
     /// Sessions are compacted once they hold this many tokens; `None` leaves it to Claude Code.
     pub compact_tokens: Option<u32>,
+    /// When Haiku 5.5 sessions are compacted.
+    pub haiku_compaction: HaikuCompaction,
     /// The sign-in under way or last finished, if any.
     pub login: Option<LoginView>,
 }
@@ -86,14 +90,38 @@ pub struct LocalView {
     pub url: Option<String>,
     /// The model id to use; `None` leaves the choice to the chat.
     pub model: Option<String>,
-    /// What it takes: always `text`, and `image` when it can look at frames.
+    /// What a model without inputs of its own takes: always `text`, `image` when it can look at frames, `audio` when
+    /// it can hear.
     pub inputs: Vec<ModelInput>,
     /// Offered to the assistant.
     pub enabled: bool,
-    /// The context the server gives the model, in tokens; `None` leaves it to Claude Code, which takes 200000.
+    /// The context of a model without a size of its own, in tokens. `None` is unknown: Claude Code then assumes
+    /// 1000000 for a model id it doesn't recognise.
     pub context_tokens: Option<u32>,
     /// Sessions are compacted once they hold this many tokens; `None` leaves it to Claude Code.
     pub compact_tokens: Option<u32>,
+    /// The models with settings of their own, by id.
+    pub models: BTreeMap<String, LocalModelSettings>,
+}
+
+/// What one model of the local server has of its own; what it leaves out is the server's.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(default)]
+pub struct LocalModelSettings {
+    /// The context the server gives this model, in tokens.
+    pub context_tokens: Option<u32>,
+    /// What this model takes, whatever the server lists.
+    pub inputs: Option<Vec<ModelInput>>,
+}
+
+/// A change to one model's own settings.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct LocalModelPatch {
+    /// The context the server gives this model, in tokens; 0 removes it.
+    pub context_tokens: Option<u32>,
+    /// What this model takes; `text` is always added, and an empty list removes it.
+    pub inputs: Option<Vec<ModelInput>>,
 }
 
 /// Ollama.
@@ -188,6 +216,8 @@ pub struct ClaudePatch {
     pub token: Option<String>,
     /// Compact a session once it holds this many tokens, at least 100000; 0 leaves it to Claude Code.
     pub compact_tokens: Option<u32>,
+    /// When to compact Haiku 5.5 sessions; other models keep `compact_tokens`.
+    pub haiku_compaction: Option<HaikuCompaction>,
 }
 
 /// A change to a key.
@@ -226,15 +256,17 @@ pub struct LocalPatch {
     pub url: Option<String>,
     /// The model id; `""` leaves the choice to the chat.
     pub model: Option<String>,
-    /// What it takes; `text` is always added.
+    /// What a model without inputs of its own takes; `text` is always added.
     pub inputs: Option<Vec<ModelInput>>,
     /// Offer it to the assistant.
     pub enabled: Option<bool>,
-    /// The context the server gives the model, in tokens; 0 removes it. It goes with the model, so a new address or
-    /// model without it removes it.
+    /// The context of a model without a size of its own, in tokens; 0 removes it. A new address removes it, and every
+    /// model's own settings.
     pub context_tokens: Option<u32>,
     /// Compact a session once it holds this many tokens, at least 100000; 0 leaves it to Claude Code.
     pub compact_tokens: Option<u32>,
+    /// Changes to single models' own settings, by model id.
+    pub models: Option<BTreeMap<String, LocalModelPatch>>,
 }
 
 /// A change to the custom endpoint.
@@ -317,6 +349,8 @@ pub struct ModelInfo {
     pub label: Option<String>,
     /// What it takes, when the provider says.
     pub inputs: Vec<ModelInput>,
+    /// The context the server gives it, in tokens, when it says (vLLM's `max_model_len`); `None` is unknown.
+    pub context_tokens: Option<u32>,
 }
 
 /// A field that is present, `null` included, is `Some`; absent is `None` (through `#[serde(default)]`).

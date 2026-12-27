@@ -20,11 +20,18 @@ function assistantView(over: Partial<AssistantView> = {}): AssistantView {
       plan: null,
       uses: 'subscription',
       token_set: false,
+      haiku_compaction: 'default',
       login: null,
     },
     anthropic: { key_set: false, from_env: false },
     openrouter: { key_set: false, enabled: false },
-    local: { url: 'http://gpu:8000', model: null, inputs: ['text'], enabled: true },
+    local: {
+      url: 'http://gpu:8000',
+      model: null,
+      inputs: ['text'],
+      enabled: true,
+      models: {},
+    },
     ollama: { url: null, enabled: false },
     custom: { url: null, key_set: false, enabled: false },
     clis: [{ id: 'claude', installed: true, version: '2.1.318', bundled: true }],
@@ -56,9 +63,32 @@ describe('provider forms', () => {
     const draft = providerDraft(view, 'local');
     expect(providerPatch(view, 'local', draft)).toEqual({});
     expect(providerPatch(view, 'local', { ...draft, images: true, model: ' glimmer ' })).toEqual({
-      local: { inputs: ['text', 'image'], model: 'glimmer' },
+      local: { model: 'glimmer', models: { glimmer: { inputs: ['text', 'image'] } } },
     });
     expect(providerPatch(view, 'local', { ...draft, url: '' })).toEqual({ local: { url: '' } });
+  });
+
+  it("keeps a model's own size and inputs apart from the server's", () => {
+    const view = assistantView();
+    view.local = {
+      ...view.local,
+      model: 'large',
+      context_tokens: 32768,
+      models: { large: { context_tokens: 131072, inputs: ['text', 'image'] } },
+    };
+    const draft = providerDraft(view, 'local');
+    expect(providerPatch(view, 'local', draft)).toEqual({});
+    // Cleared, the model is of unknown length: the server's size goes too.
+    expect(providerPatch(view, 'local', { ...draft, context: '' })).toEqual({
+      local: { context_tokens: 0, models: { large: { context_tokens: 0 } } },
+    });
+    expect(providerPatch(view, 'local', { ...draft, images: false })).toEqual({
+      local: { models: { large: { inputs: ['text'] } } },
+    });
+    // A new address takes none of the old server's sizes with it.
+    expect(providerPatch(view, 'local', { ...draft, url: 'http://other:8000' })).toEqual({
+      local: { url: 'http://other:8000' },
+    });
   });
 
   it('sends a key only when typed, and an empty one to remove it', () => {
