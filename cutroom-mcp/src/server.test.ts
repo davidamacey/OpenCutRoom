@@ -43,7 +43,7 @@ describe("createCutroomServer", () => {
     engine(task());
     const names = await toolNames(await createCutroomServer(options, {}));
     expect(names).toEqual(
-      expect.arrayContaining(["timeline_get", "generate_video", "find_moments", "pull_moments", "clean_audio", "add_music", "reel_check"]),
+      expect.arrayContaining(["timeline_get", "generate_video", "find_moments", "pull_moments", "clean_audio", "add_music", "generate_music", "generate_sound_effect", "reel_check"]),
     );
   });
 
@@ -51,6 +51,7 @@ describe("createCutroomServer", () => {
     engine(task({ evidenceOnly: true }));
     const names = await toolNames(await createCutroomServer(options, {}));
     expect(names).not.toContain("generate_video");
+    expect(names).not.toContain("generate_music");
     expect(names).not.toContain("pull_moments");
     expect(names).not.toContain("add_music");
   });

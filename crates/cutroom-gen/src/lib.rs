@@ -12,6 +12,7 @@ pub mod jobs;
 mod prompt;
 pub mod provider;
 pub mod routes;
+pub mod sound;
 pub mod takes;
 #[cfg(test)]
 mod testing;

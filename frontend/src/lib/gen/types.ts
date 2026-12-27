@@ -1,8 +1,9 @@
 // The wire shapes of the generation routes, as `crates/cutroom-gen` serialises them, and of `GET /api/jobs` as
 // `cutroom-core` does. `npm run gen:api` types replace these once the routes are in openapi.json.
 
-export type ModelKind = 'image' | 'video';
-export type Capability = 't2v' | 'i2v' | 'last_frame' | 'image' | 'image_edit';
+export type ModelKind = 'image' | 'video' | 'sound';
+export type Capability =
+  't2v' | 'i2v' | 'last_frame' | 'image' | 'image_edit' | 'music' | 'sound_effect';
 
 export interface GenModel {
   id: string;
@@ -15,7 +16,8 @@ export interface GenModel {
   summary: string | null;
   best_for: string | null;
   sizes: string[];
-  default_size: string;
+  /** A sound model has none. */
+  default_size: string | null;
   default_seconds: number | null;
   max_seconds: number | null;
 }

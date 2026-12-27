@@ -4,7 +4,8 @@
 import { z } from "zod/v3";
 import type { McpServer } from "./results.js";
 import type { ToolDeps } from "./tools.js";
-import { id, jobId, voiceJob } from "./voiceTools.js";
+import { id, jobId } from "./jobTool.js";
+import { voiceJob } from "./voiceTools.js";
 
 export const MUSIC_FIT_TOOL_NAMES = ["fit_music"] as const;
 

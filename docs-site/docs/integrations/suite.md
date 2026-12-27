@@ -6,7 +6,7 @@ OpenCutRoom can use other self-hosted apps. Each is optional: without them the e
 | --- | --- | --- |
 | [OpenProcessor](#openprocessor) | projects from albums, memories, moment search and named people; finished films into the library | you add footage from the media folder |
 | [OpenTranscribe engine](#opentranscribe-engine) | transcripts with word times, speakers, sound clean-up and separation | see below |
-| [Hearth](#hearth) | image and video generation | no generation |
+| [Hearth](#hearth) | image, video and sound generation | no generation |
 | [OpenSpeakers](#openspeakers) | voices and narration | no narration |
 
 ## Setting them up
@@ -135,7 +135,9 @@ Which of these work depends on the engine's version and the models installed. An
 
 ## Hearth
 
-Hearth is the gateway to the image and video models. It powers [generation](../user-guide/generating.md). Which models exist is read from it. Pictures are made only at Hearth's own gateway addresses (`http://hearth-gateway:8000`, or port 8032 on this computer); at another address only video is ready.
+Hearth is the gateway to the image, video and sound models. It powers [generation](../user-guide/generating.md). Which models exist is read from it. Pictures are made only at Hearth's own gateway addresses (`http://hearth-gateway:8000`, or port 8032 on this computer); at another address only video and sound are ready.
+
+Music and sound effects come from OpenSoundRoom, an app of its own that Hearth passes requests to. Nothing is set here for it: when Hearth lists its models, the Hearth card shows **Music and sound effects** as ready. Without it the card can still say **Ready**, and names what is missing.
 
 ## OpenSpeakers
 

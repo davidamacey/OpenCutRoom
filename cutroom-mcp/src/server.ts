@@ -7,6 +7,7 @@ import { loadConfig } from "./config.js";
 import { registerMusicFitTools } from "./musicFitTools.js";
 import { registerMusicTools } from "./musicTools.js";
 import { registerReelTools } from "./reelTools.js";
+import { registerSoundGenTools } from "./soundGenTools.js";
 import { registerSoundTools } from "./soundTools.js";
 import { registerCutroomTools } from "./tools.js";
 import { registerVoiceTools } from "./voiceTools.js";
@@ -37,6 +38,7 @@ export async function createCutroomServer(opts: CliOptions, env: NodeJS.ProcessE
     const { resultChars, images } = agentCapabilities(opts.agent, env.SCARLET_AGENT_CAPS, opts.model);
     registerCutroomTools(server, { api, projectId, resultChars, images });
     registerVoiceTools(server, { api, projectId, resultChars });
+    registerSoundGenTools(server, { api, projectId, resultChars });
     registerCueTools(server, { api, projectId, resultChars });
     registerMusicTools(server, { api, projectId, resultChars });
     registerMusicFitTools(server, { api, projectId, resultChars });
@@ -73,6 +75,7 @@ export async function createCutroomServer(opts: CliOptions, env: NodeJS.ProcessE
   if (!task.context.evidenceOnly) {
     registerCutroomTools(server, { api, projectId: opts.project, resultChars, images });
     registerVoiceTools(server, { api, projectId: opts.project, branch: task.context.branch, resultChars });
+    registerSoundGenTools(server, { api, projectId: opts.project, branch: task.context.branch, resultChars });
     registerMusicTools(server, { api, projectId: opts.project, resultChars });
     registerMusicFitTools(server, { api, projectId: opts.project, branch: task.context.branch, resultChars });
     // Listening spends GPU time, so it is not for a check that may only read evidence.

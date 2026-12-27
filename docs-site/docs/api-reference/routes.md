@@ -54,9 +54,11 @@ The routes of `/auth`, `/healthz` and `/api`, from `crates/cutroom-server/openap
 
 | Route | What |
 | --- | --- |
-| `GET /api/gen/models` | The image and video models Hearth offers. |
+| `GET /api/gen/models` | The image, video and sound models Hearth offers; a sound model comes with its `limits` and `licence`. |
 | `POST /api/projects/{pid}/gen/image` | Generates a picture into the project; starts a job. |
 | `POST /api/projects/{pid}/gen/video` | Generates a video into the project, for example to fill a gap; starts a job. |
+| `POST /api/projects/{pid}/gen/sound` | Makes music or a sound effect (`sound`: `music` or `sound_effect`) and adds it to the project's media; with `at` or `gap` it is also proposed for review, with `clip_id` it becomes a take of that sound clip. `count` makes up to four versions to choose from. Starts a job whose result is a `SoundResult`. |
+| `POST /api/projects/{pid}/gen/sound/place` | Proposes a sound of the project's media at a time or in a gap, as a change to review. Answers `409` while the editor still reads the file. |
 | `GET /api/projects/{pid}/takes` | The project's generated takes, newest first; `clip` narrows to one clip. |
 | `POST /api/projects/{pid}/takes/{take}/use` | Uses a take in the project. |
 

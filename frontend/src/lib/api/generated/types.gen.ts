@@ -167,7 +167,8 @@ export type Capabilities = {
 /**
  * One thing a model (and its provider) can do.
  */
-export type Capability = 't2v' | 'i2v' | 'last_frame' | 'image' | 'image_edit';
+export type Capability =
+  't2v' | 'i2v' | 'last_frame' | 'image' | 'image_edit' | 'music' | 'sound_effect';
 
 /**
  * One check of a cut.
@@ -662,7 +663,7 @@ export type FromFrame = {
 };
 
 /**
- * A stretch of a video track with nothing on it.
+ * A stretch of a track with nothing on it.
  */
 export type Gap = {
   /**
@@ -674,7 +675,7 @@ export type Gap = {
    */
   start: number;
   /**
-   * The video track.
+   * The track: a video track for pictures, an audio track for sound.
    */
   track_id: string;
 };
@@ -700,19 +701,21 @@ export type GenModel = {
    */
   default_seconds?: number | null;
   /**
-   * The size used when none is asked for.
+   * The size used when none is asked for; a sound has none.
    */
-  default_size: string;
+  default_size?: string | null;
   /**
    * The id sent back when generating.
    */
   id: string;
   /**
-   * Image or video.
+   * Image, video or sound.
    */
   kind: ModelKind;
+  licence?: SoundLicence | null;
+  limits?: SoundLimits | null;
   /**
-   * Longest clip it makes (video only).
+   * Longest clip it makes (video and sound).
    */
   max_seconds?: number | null;
   /**
@@ -724,7 +727,7 @@ export type GenModel = {
    */
   reason?: string | null;
   /**
-   * Sizes to offer, `WxH`.
+   * Sizes to offer, `WxH`; none for a sound model.
    */
   sizes: Array<string>;
   /**
@@ -1307,7 +1310,7 @@ export type ModelInput = 'text' | 'image' | 'audio';
 /**
  * What kind of thing a model makes.
  */
-export type ModelKind = 'image' | 'video';
+export type ModelKind = 'image' | 'video' | 'sound';
 
 /**
  * `GET /api/gen/models`: the provider's models, or why there are none.
@@ -1326,7 +1329,7 @@ export type ModelsResponse = {
    */
   configured: boolean;
   /**
-   * Image and video models.
+   * Image, video and sound models.
    */
   items: Array<GenModel>;
   /**
@@ -2064,6 +2067,47 @@ export type PersonSeen = {
 };
 
 /**
+ * A sound of the project's media to put on the timeline.
+ */
+export type PlaceSound = {
+  /**
+   * From this time, seconds.
+   */
+  at?: number | null;
+  /**
+   * The mix; the one open in the editor when absent.
+   */
+  branch?: string | null;
+  gap?: Gap | null;
+  /**
+   * The media file.
+   */
+  media_id: string;
+  /**
+   * Cut it to this length; the whole file when absent.
+   */
+  seconds?: number | null;
+  /**
+   * Which track it goes on: "Music" or "Effects".
+   */
+  sound: SoundKind;
+};
+
+/**
+ * A proposed sound.
+ */
+export type PlacedSound = {
+  /**
+   * The change to review.
+   */
+  change_id: string;
+  /**
+   * The clip it adds.
+   */
+  clip_id: string;
+};
+
+/**
  * What a test of one provider found.
  */
 export type ProviderCheck = {
@@ -2725,6 +2769,180 @@ export type SoundFactsPage = {
 };
 
 /**
+ * One sound now in the project's media.
+ */
+export type SoundFile = {
+  /**
+   * Measured loudness; silence has none.
+   */
+  loudness_lufs?: number | null;
+  /**
+   * The imported file.
+   */
+  media_id: string;
+  /**
+   * Measured length.
+   */
+  seconds: number;
+  /**
+   * Asking again with it repeats the sound.
+   */
+  seed?: number | null;
+  /**
+   * The take added, when a clip was given.
+   */
+  take_id?: string | null;
+};
+
+/**
+ * Music or a sound effect.
+ */
+export type SoundKind = 'music' | 'sound_effect';
+
+/**
+ * The terms a sound is under.
+ */
+export type SoundLicence = {
+  /**
+   * Not for anything published or sold.
+   */
+  home_use_only: boolean;
+  /**
+   * Its short name, such as `MIT`.
+   */
+  id: string;
+  /**
+   * Its text, a web address.
+   */
+  url?: string | null;
+};
+
+/**
+ * What a sound model can be asked for, as its server says.
+ */
+export type SoundLimits = {
+  /**
+   * The optional values it takes; any other is refused.
+   */
+  accepts: Array<SoundOption>;
+  bpm?: TempoRange | null;
+  /**
+   * Most versions of one request.
+   */
+  max_count: number;
+  /**
+   * Longest sound, seconds.
+   */
+  max_seconds: number;
+  /**
+   * Shortest sound, seconds.
+   */
+  min_seconds: number;
+};
+
+/**
+ * A value only some models take.
+ */
+export type SoundOption = 'bpm' | 'key' | 'lyrics' | 'seed';
+
+/**
+ * What a person asked for. It is stored with the job.
+ */
+export type SoundParams = {
+  /**
+   * Propose it from this time (seconds), on the track "Music" or "Effects".
+   */
+  at?: number | null;
+  /**
+   * Tempo (music only). A wish: measure the beats of what comes back.
+   */
+  bpm?: number | null;
+  /**
+   * The mix `at`, `gap` and `clip_id` belong to; the one open in the editor when absent.
+   */
+  branch?: string | null;
+  /**
+   * Or add it as a take of this clip of an audio track.
+   */
+  clip_id?: string | null;
+  /**
+   * Versions to make, 1 (when absent) to 4. More than one cannot be placed: listen, then place the one you like.
+   */
+  count?: number | null;
+  gap?: Gap | null;
+  /**
+   * Musical key, such as `F# minor` (music only).
+   */
+  key?: string | null;
+  /**
+   * Words to sing (music only); instrumental without them.
+   */
+  lyrics?: string | null;
+  /**
+   * Model id; the first that takes the request when absent.
+   */
+  model?: string | null;
+  /**
+   * What is heard: mood, style and instruments, or the sound itself. 1 to 2000 characters.
+   */
+  prompt: string;
+  /**
+   * Length. Needed, except for a gap or a take: those are as long as the gap or the clip.
+   */
+  seconds?: number | null;
+  /**
+   * Repeats a result.
+   */
+  seed?: number | null;
+  /**
+   * Music or a sound effect.
+   */
+  sound: SoundKind;
+};
+
+/**
+ * The result of a `gen_sound` job, in `Job.result`.
+ */
+export type SoundResult = {
+  /**
+   * The change to review, when it was placed.
+   */
+  change_id?: string | null;
+  /**
+   * The clip the change adds, or the one the takes belong to.
+   */
+  clip_id?: string | null;
+  /**
+   * Every version made.
+   */
+  items: Array<SoundFile>;
+  /**
+   * The terms the sounds are under; also kept with each file.
+   */
+  licence: SoundLicence;
+  /**
+   * The first (often the only) file.
+   */
+  media_id: string;
+  /**
+   * The model used.
+   */
+  model: string;
+  /**
+   * The prompt used.
+   */
+  prompt: string;
+  /**
+   * Its exact version.
+   */
+  revision: string;
+  /**
+   * Music or a sound effect.
+   */
+  sound: SoundKind;
+};
+
+/**
  * How a check ended.
  */
 export type Status = 'passed' | 'found' | 'not_done';
@@ -2865,6 +3083,20 @@ export type TakesPage = {
    * Pass as `cursor` for older ones.
    */
   next_cursor?: string | null;
+};
+
+/**
+ * The tempos a model takes, in beats per minute.
+ */
+export type TempoRange = {
+  /**
+   * Fastest.
+   */
+  max: number;
+  /**
+   * Slowest.
+   */
+  min: number;
 };
 
 /**
@@ -3789,6 +4021,55 @@ export type ImageResponses = {
 };
 
 export type ImageResponse = ImageResponses[keyof ImageResponses];
+
+export type SoundData = {
+  body: SoundParams;
+  path: {
+    pid: string;
+  };
+  query?: never;
+  url: '/api/projects/{pid}/gen/sound';
+};
+
+export type SoundErrors = {
+  400: unknown;
+  409: unknown;
+  /**
+   * The job queue is full; see Retry-After
+   */
+  429: unknown;
+};
+
+export type SoundResponses = {
+  202: JobAccepted;
+};
+
+export type SoundResponse = SoundResponses[keyof SoundResponses];
+
+export type PlaceSoundData = {
+  body: PlaceSound;
+  path: {
+    pid: string;
+  };
+  query?: never;
+  url: '/api/projects/{pid}/gen/sound/place';
+};
+
+export type PlaceSoundErrors = {
+  400: unknown;
+  404: unknown;
+  /**
+   * The editor is still reading the file
+   */
+  409: unknown;
+  502: unknown;
+};
+
+export type PlaceSoundResponses = {
+  200: PlacedSound;
+};
+
+export type PlaceSoundResponse = PlaceSoundResponses[keyof PlaceSoundResponses];
 
 export type VideoData = {
   body: GenParams;

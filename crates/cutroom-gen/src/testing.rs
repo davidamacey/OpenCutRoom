@@ -20,9 +20,10 @@ use crate::{
     engine::{EngineConnection, HttpEngine},
     error::GenError,
     provider::{
-        BoxFuture, Capability, Catalog, GenModel, GenerationProvider, ImageRequest, ModelKind, Picture, Shown,
-        VideoRequest, VideoState,
+        BoxFuture, Capability, Catalog, GenModel, GenerationProvider, ImageRequest, ModelKind, Picture, Polled, Shown,
+        SoundProgress, SoundState, VideoRequest, VideoState,
     },
+    sound::{MadeSound, SoundLicence, SoundLimits, SoundOption, SoundRequest, TempoRange},
     takes::{NewTake, Take, TakePage, TakesStore},
 };
 
@@ -173,8 +174,43 @@ pub(crate) struct FakeProvider {
     pub rewrites: Mutex<Vec<String>>,
     /// The labels of the pictures each rewrite was shown.
     pub shown: Mutex<Vec<Vec<&'static str>>>,
-    /// Fired once a video has been saved, to cancel a job between the download and the import.
+    /// Fired once a file has been saved, to cancel a job between the download and the import.
     pub cancel_on_save: Option<CancellationToken>,
+    pub sounds: Mutex<Vec<SoundRequest>>,
+    /// The sound jobs it was told to end.
+    pub sounds_ended: Mutex<Vec<String>>,
+    /// Sound jobs run until they are ended.
+    pub sound_never_ends: bool,
+    /// A Hearth without a sound service.
+    pub without_sound: bool,
+}
+
+impl FakeProvider {
+    fn saved(&self, target: &Path) -> Result<(), GenError> {
+        std::fs::write(target, b"MP4")?;
+        if let Some(cancel) = &self.cancel_on_save {
+            cancel.cancel();
+        }
+        Ok(())
+    }
+}
+
+fn sound(id: &str, capability: Capability, (min, max): (f64, f64), accepts: &[SoundOption]) -> GenModel {
+    let bpm = accepts.contains(&SoundOption::Bpm).then_some(TempoRange { min: 30, max: 300 });
+    let limits = SoundLimits { min_seconds: min, max_seconds: max, max_count: 2, bpm, accepts: accepts.to_vec() };
+    GenModel {
+        sizes: Vec::new(),
+        default_size: None,
+        default_seconds: None,
+        max_seconds: Some(max),
+        limits: Some(limits),
+        licence: Some(licence()),
+        ..model(id, ModelKind::Sound, &[capability])
+    }
+}
+
+fn licence() -> SoundLicence {
+    SoundLicence { id: "MIT".into(), url: Some("https://example.org/licence".into()), home_use_only: true }
 }
 
 fn model(id: &str, kind: ModelKind, capabilities: &[Capability]) -> GenModel {
@@ -189,28 +225,41 @@ fn model(id: &str, kind: ModelKind, capabilities: &[Capability]) -> GenModel {
         summary: None,
         best_for: None,
         sizes: vec!["960x544".into()],
-        default_size: "960x544".into(),
+        default_size: Some("960x544".into()),
         default_seconds: Some(5.0),
         max_seconds: Some(10.0),
+        limits: None,
+        licence: None,
     }
 }
 
 impl GenerationProvider for FakeProvider {
     fn capabilities(&self) -> &'static [Capability] {
-        &[Capability::T2v, Capability::I2v, Capability::LastFrame, Capability::Image]
+        &[
+            Capability::T2v,
+            Capability::I2v,
+            Capability::LastFrame,
+            Capability::Image,
+            Capability::Music,
+            Capability::SoundEffect,
+        ]
     }
 
     fn catalog(&self) -> BoxFuture<'_, Result<Catalog, GenError>> {
         Box::pin(async {
-            Ok(Catalog {
-                models: vec![
-                    model("pic", ModelKind::Image, &[Capability::Image]),
-                    model("vid", ModelKind::Video, &[Capability::T2v, Capability::I2v]),
-                    model("words-only", ModelKind::Video, &[Capability::T2v]),
-                    model("bridge", ModelKind::Video, &[Capability::T2v, Capability::I2v, Capability::LastFrame]),
-                ],
-                chat_model: Some("chat".into()),
-            })
+            let mut models = vec![
+                model("pic", ModelKind::Image, &[Capability::Image]),
+                model("vid", ModelKind::Video, &[Capability::T2v, Capability::I2v]),
+                model("words-only", ModelKind::Video, &[Capability::T2v]),
+                model("bridge", ModelKind::Video, &[Capability::T2v, Capability::I2v, Capability::LastFrame]),
+            ];
+            if !self.without_sound {
+                use SoundOption::{Bpm, Key, Lyrics, Seed};
+                models.push(sound("plain", Capability::Music, (10.0, 60.0), &[Seed]));
+                models.push(sound("tune", Capability::Music, (10.0, 600.0), &[Bpm, Key, Lyrics, Seed]));
+                models.push(sound("boom", Capability::SoundEffect, (1.0, 30.0), &[Seed]));
+            }
+            Ok(Catalog { models, chat_model: Some("chat".into()) })
         })
     }
 
@@ -228,13 +277,40 @@ impl GenerationProvider for FakeProvider {
     }
 
     fn save_video<'a>(&'a self, _: &'a str, target: &'a Path) -> BoxFuture<'a, Result<(), GenError>> {
-        Box::pin(async move {
-            std::fs::write(target, b"MP4")?;
-            if let Some(cancel) = &self.cancel_on_save {
-                cancel.cancel();
+        Box::pin(async move { self.saved(target) })
+    }
+
+    fn start_sound<'a>(&'a self, request: &'a SoundRequest) -> BoxFuture<'a, Result<String, GenError>> {
+        self.sounds.lock().unwrap().push(request.clone());
+        Box::pin(async { Ok("sound-1".into()) })
+    }
+
+    fn sound_state<'a>(&'a self, _: &'a str) -> BoxFuture<'a, Result<SoundState, GenError>> {
+        Box::pin(async {
+            if self.sound_never_ends {
+                return Ok(Polled::Waiting(SoundProgress { fraction: 0.5, message: "Making it".into() }));
             }
-            Ok(())
+            let count = self.sounds.lock().unwrap().last().map_or(0, |request| request.count);
+            let made = |n| MadeSound {
+                id: format!("out-{n}"),
+                extension: "flac",
+                seconds: 2.5,
+                loudness_lufs: Some(-14.0),
+                revision: "d4a0".into(),
+                licence: licence(),
+                seed: Some(7),
+            };
+            Ok(Polled::Done((0..count).map(made).collect()))
         })
+    }
+
+    fn cancel_sound<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<(), GenError>> {
+        self.sounds_ended.lock().unwrap().push(id.to_string());
+        Box::pin(async { Ok(()) })
+    }
+
+    fn save_sound<'a>(&'a self, _: &'a str, target: &'a Path) -> BoxFuture<'a, Result<(), GenError>> {
+        Box::pin(async move { self.saved(target) })
     }
 
     fn rewrite<'a>(
@@ -250,7 +326,8 @@ impl GenerationProvider for FakeProvider {
     }
 }
 
-/// An engine with one video track: clip `a` (media `m1`) from 0 to 4 s, a gap to 7 s, clip `b` from 7 to 10 s.
+/// An engine with a video track, clip `a` (media `m1`) from 0 to 4 s, a gap to 7 s, clip `b` from 7 to 10 s, and the
+/// audio track "Music" with clip `song` from 0 to 4 s.
 pub(crate) async fn engine() -> (HttpEngine, Log) {
     let (url, log) = serve(|seen| {
         let path = seen.path.as_str();
@@ -263,13 +340,20 @@ pub(crate) async fn engine() -> (HttpEngine, Log) {
         } else if path.contains("/timeline?") {
             json!({ "timeline": { "tracks": [{ "id": "V1", "kind": "video", "clips": [
                 { "id": "a", "kind": "media", "timelineIn": 0, "sourceIn": 0, "sourceOut": 4, "mediaId": "m1" },
-                { "id": "b", "kind": "media", "timelineIn": 7, "sourceIn": 0, "sourceOut": 3, "mediaId": "m2" }] }] } })
+                { "id": "b", "kind": "media", "timelineIn": 7, "sourceIn": 0, "sourceOut": 3, "mediaId": "m2" }] },
+                { "id": "A1", "kind": "audio", "name": "Music", "clips": [
+                { "id": "song", "kind": "media", "timelineIn": 0, "sourceIn": 0, "sourceOut": 4, "mediaId": "m3" }]
+            }] } })
             .to_string()
             .into_response()
         } else if path.contains("/frame?") {
             ([("content-type", "image/jpeg")], vec![0xFF_u8, 0xD8, 0xFF]).into_response()
         } else if path.ends_with("/media/import") {
             (StatusCode::CREATED, r#"{"media":{"id":"new-media","status":"ingesting"}}"#).into_response()
+        } else if path.ends_with("/facts") {
+            r#"{"media":{"id":"new-media"}}"#.into_response()
+        } else if path.ends_with("/media?mediaId=reading") {
+            r#"{"media":[{"id":"reading","status":"ingesting"}]}"#.into_response()
         } else if path.contains("/media?mediaId=") {
             r#"{"media":[{"id":"new-media","status":"ready","duration":2.5}]}"#.into_response()
         } else if path.ends_with("/changes?summary=true") {

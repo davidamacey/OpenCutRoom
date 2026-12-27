@@ -11,6 +11,9 @@ use super::{Found, NOTHING_ANSWERS, refused};
 
 const IMAGE: &str = "image";
 const VIDEO: &str = "video";
+const SOUND: &str = "sound";
+/// What Hearth is used for.
+const MADE: [&str; 3] = [IMAGE, VIDEO, SOUND];
 const NARRATION: &str = "narration";
 
 pub(super) async fn hearth(url: &str, key: Option<Secret>) -> Found {
@@ -18,7 +21,7 @@ pub(super) async fn hearth(url: &str, key: Option<Secret>) -> Found {
     let key = key.map(|k| k.expose().to_owned()).unwrap_or_default();
     let provider = match HearthProvider::new(HearthConfig::new(url.to_owned(), key)) {
         Ok(provider) => provider,
-        Err(error) => return Found::broken(&[IMAGE, VIDEO], error.to_string()),
+        Err(error) => return Found::broken(&MADE, error.to_string()),
     };
     match provider.catalog().await {
         Ok(catalog) => {
@@ -33,16 +36,21 @@ pub(super) async fn hearth(url: &str, key: Option<Secret>) -> Found {
                     AbilityState::missing(name, format!("The gateway has no {what} model ready. Add one there."))
                 }
             };
-            let abilities = vec![kind(IMAGE, ModelKind::Image, "image"), kind(VIDEO, ModelKind::Video, "video")];
+            let abilities = vec![
+                kind(IMAGE, ModelKind::Image, "image"),
+                kind(VIDEO, ModelKind::Video, "video"),
+                kind(SOUND, ModelKind::Sound, "sound"),
+            ];
             let models = catalog.models.iter().filter(|m| m.available).map(|m| m.name.clone()).collect();
-            Found { abilities, models, ..Found::default() }.reached(sent_one.then_some(true))
+            // Music and effects come from a service of their own, which a Hearth may do without.
+            Found { abilities, models, optional: vec![SOUND], ..Found::default() }.reached(sent_one.then_some(true))
         }
-        Err(GenError::Unauthorized) => Found::broken(&[IMAGE, VIDEO], refused(sent_one)).reached(Some(false)),
+        Err(GenError::Unauthorized) => Found::broken(&MADE, refused(sent_one)).reached(Some(false)),
         Err(GenError::NotFound(_)) => {
             let message = "Something else answers there. Give the address of the Hearth gateway.";
-            Found::broken(&[IMAGE, VIDEO], message).reached(None)
+            Found::broken(&MADE, message).reached(None)
         }
-        Err(error) => Found::broken(&[IMAGE, VIDEO], error.to_string()),
+        Err(error) => Found::broken(&MADE, error.to_string()),
     }
 }
 

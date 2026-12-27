@@ -1,9 +1,9 @@
-//! Filling a gap on a video track: which clips sit beside it, which frame to start from, and how to lay the result in.
+//! Filling a gap on a track: which clips sit beside it, which frame to start from, and how to lay the result in.
 
 use cutroom_core::clip::{SpeedKey, media_seconds};
 use serde::{Deserialize, Serialize};
 
-use crate::error::GenError;
+use crate::{engine::safe_id, error::GenError, jobs::DAY};
 
 /// Two times closer than this are the same cut (the engine keeps sub-frame crossfade overhangs).
 const TOUCHING: f64 = 0.05;
@@ -82,10 +82,10 @@ impl TimelineView {
     }
 }
 
-/// A stretch of a video track with nothing on it.
+/// A stretch of a track with nothing on it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct Gap {
-    /// The video track.
+    /// The track: a video track for pictures, an audio track for sound.
     pub track_id: String,
     /// Seconds.
     pub start: f64,
@@ -109,23 +109,41 @@ impl Gap {
         self.end - self.start
     }
 
+    /// Check the track id and the times, without the timeline.
+    ///
+    /// # Errors
+    /// [`GenError::Invalid`].
+    pub fn validate(&self) -> Result<(), GenError> {
+        safe_id(&self.track_id, "track")?;
+        if self.start >= 0.0 && self.end > self.start && self.end <= DAY {
+            return Ok(());
+        }
+        Err(GenError::Invalid("That gap has no length.".into()))
+    }
+
+    /// The gap's track, which must be of `kind` (`video` or `audio`) and still empty there.
+    ///
+    /// # Errors
+    /// [`GenError::Invalid`] when the times are wrong, the track is of another kind or something is already there.
+    pub fn free_on<'a>(&self, timeline: &'a TimelineView, kind: &str) -> Result<&'a TrackView, GenError> {
+        if !(self.start >= 0.0 && self.length() > TOUCHING && self.end.is_finite()) {
+            return Err(GenError::Invalid("That gap has no length.".into()));
+        }
+        let track = timeline.tracks.iter().find(|t| t.id == self.track_id && t.kind == kind);
+        let track = track.ok_or_else(|| GenError::Invalid(format!("Choose a gap on one of the {kind} tracks.")))?;
+        let taken = track.clips.iter().any(|c| c.timeline_in < self.end - TOUCHING && c.end() > self.start + TOUCHING);
+        if taken {
+            return Err(GenError::Invalid("That stretch of the timeline is no longer empty.".into()));
+        }
+        Ok(track)
+    }
+
     /// Check the gap against the timeline as it is now and return what surrounds it.
     ///
     /// # Errors
     /// [`GenError::Invalid`] when the times are wrong, the track is not a video track or something is already there.
     pub fn neighbours<'a>(&self, timeline: &'a TimelineView) -> Result<Neighbours<'a>, GenError> {
-        if !(self.start >= 0.0 && self.length() > TOUCHING && self.end.is_finite()) {
-            return Err(GenError::Invalid("That gap has no length.".into()));
-        }
-        let track = timeline
-            .tracks
-            .iter()
-            .find(|t| t.id == self.track_id && t.kind == "video")
-            .ok_or_else(|| GenError::Invalid("A gap can only be filled on a video track.".into()))?;
-        let taken = track.clips.iter().any(|c| c.timeline_in < self.end - TOUCHING && c.end() > self.start + TOUCHING);
-        if taken {
-            return Err(GenError::Invalid("That stretch of the timeline is no longer empty.".into()));
-        }
+        let track = self.free_on(timeline, "video")?;
         let before =
             track.clips.iter().filter(|c| c.end() <= self.start + TOUCHING).max_by(|a, b| a.end().total_cmp(&b.end()));
         let after = track

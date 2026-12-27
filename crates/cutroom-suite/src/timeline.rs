@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use cutroom_core::clip::{SpeedKey, media_seconds};
+use cutroom_core::clip::TimelineClip;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -65,32 +65,7 @@ struct EngineTrack {
     id: String,
     kind: String,
     #[serde(default)]
-    clips: Vec<EngineClip>,
-}
-
-/// Where an engine clip sits on the timeline.
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct EngineClip {
-    #[serde(default)]
-    pub(crate) timeline_in: f64,
-    timeline_out: Option<f64>,
-    source_in: Option<f64>,
-    source_out: Option<f64>,
-    speed: Option<f64>,
-    #[serde(default)]
-    speed_keyframes: Vec<SpeedKey>,
-    #[serde(default)]
-    freeze_frame: bool,
-}
-
-impl EngineClip {
-    pub(crate) fn end(&self) -> f64 {
-        self.timeline_out.unwrap_or_else(|| {
-            let span = self.source_out.unwrap_or(0.0) - self.source_in.unwrap_or(0.0);
-            self.timeline_in + media_seconds(span, self.speed, &self.speed_keyframes, self.freeze_frame)
-        })
-    }
+    clips: Vec<TimelineClip>,
 }
 
 /// The tracks of an engine `Timeline`, with where each one ends.
@@ -103,7 +78,7 @@ pub fn tracks_of(timeline: &Value) -> Result<Vec<TrackState>, SuiteError> {
         SuiteError::Engine("its timeline could not be read.".into())
     })?;
     let tracks = tracks.into_iter().map(|t| {
-        let end = t.clips.iter().map(EngineClip::end).fold(0.0, f64::max);
+        let end = t.clips.iter().map(TimelineClip::end).fold(0.0, f64::max);
         TrackState { id: t.id, kind: t.kind, end }
     });
     Ok(tracks.collect())

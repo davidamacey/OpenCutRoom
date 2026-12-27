@@ -1,5 +1,6 @@
 //! The generation job: pick a model, make the file, put it in the data folder, import it into the project, and record
 //! it as a take or propose it into a gap. The server's job system runs [`run`] and stores [`GenJob`] with the job.
+//! Sound has its own steps, in [`crate::sound`].
 
 use std::{
     path::{Path, PathBuf},
@@ -20,16 +21,20 @@ use crate::{
     gapfill::{ClipView, Gap, frame_at},
     prompt::rewrite_messages,
     provider::{
-        Capability, GenModel, GenerationProvider, ImageRequest, ModelKind, Picture, PollPolicy, Shown, VideoRequest,
-        VideoState, abortable, wait_for_video,
+        Capability, GenModel, GenerationProvider, ImageRequest, Picture, PollPolicy, Shown, VideoRequest, VideoState,
+        abortable, wait_for_video,
     },
+    sound::{self, SoundParams, SoundResult},
     takes::{NewTake, ORIGINAL, TakesStore},
 };
 
 const IMAGE_KIND: &str = "gen_image";
 const VIDEO_KIND: &str = "gen_video";
+const SOUND_KIND: &str = "gen_sound";
+/// The provider recorded with a generated take.
+pub(crate) const PROVIDER: &str = "hearth";
 const PROMPT_CHARS: usize = 4000;
-const DAY: f64 = 86_400.0;
+pub(crate) const DAY: f64 = 86_400.0;
 /// How far a clip's length may be from its gap's and still meet the next shot.
 const LENGTH_SLACK: f64 = 0.05;
 /// How long the engine may take to read an imported file.
@@ -72,25 +77,73 @@ pub struct GenParams {
     pub branch: Option<String>,
 }
 
+/// What to generate, with its request.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", content = "params", rename_all = "snake_case")]
+pub enum GenWork {
+    /// A picture.
+    Image(GenParams),
+    /// A video clip.
+    Video(GenParams),
+    /// Music or a sound effect.
+    Sound(SoundParams),
+}
+
 /// One generation to run. It is the stored input of the job.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(from = "StoredJob")]
 pub struct GenJob {
     /// The engine project.
     pub project_id: String,
-    /// Picture or video.
-    pub video: bool,
-    /// The request.
-    pub params: GenParams,
+    /// The kind and the request.
+    #[serde(flatten)]
+    pub work: GenWork,
+}
+
+/// A job's input as the store may hold it.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum StoredJob {
+    /// Written up to 0.1.1, when there were only pictures and video.
+    Flagged { project_id: String, video: bool, params: GenParams },
+    Kinds {
+        project_id: String,
+        #[serde(flatten)]
+        work: GenWork,
+    },
+}
+
+impl From<StoredJob> for GenJob {
+    fn from(stored: StoredJob) -> Self {
+        match stored {
+            StoredJob::Flagged { project_id, video, params } => {
+                Self { project_id, work: if video { GenWork::Video(params) } else { GenWork::Image(params) } }
+            }
+            StoredJob::Kinds { project_id, work } => Self { project_id, work },
+        }
+    }
+}
+
+/// A picture or video job.
+#[derive(Clone, Copy)]
+struct Visual<'a> {
+    project_id: &'a str,
+    video: bool,
+    params: &'a GenParams,
 }
 
 impl GenJob {
     /// Every job kind of this crate, for the server to register a lane for.
-    pub const KINDS: [&'static str; 2] = [IMAGE_KIND, VIDEO_KIND];
+    pub const KINDS: [&'static str; 3] = [IMAGE_KIND, VIDEO_KIND, SOUND_KIND];
 
     /// The job kind.
     #[must_use]
     pub fn kind(&self) -> &'static str {
-        if self.video { VIDEO_KIND } else { IMAGE_KIND }
+        match self.work {
+            GenWork::Image(_) => IMAGE_KIND,
+            GenWork::Video(_) => VIDEO_KIND,
+            GenWork::Sound(_) => SOUND_KIND,
+        }
     }
 
     /// Check everything that can be checked without a network call.
@@ -98,9 +151,19 @@ impl GenJob {
     /// # Errors
     /// [`GenError::Invalid`].
     pub fn validate(&self) -> Result<(), GenError> {
-        let invalid = |message: &str| Err(GenError::Invalid(message.to_string()));
         safe_id(&self.project_id, "project")?;
-        let p = &self.params;
+        match &self.work {
+            GenWork::Image(params) => Visual { project_id: &self.project_id, video: false, params }.validate(),
+            GenWork::Video(params) => Visual { project_id: &self.project_id, video: true, params }.validate(),
+            GenWork::Sound(params) => params.validate(),
+        }
+    }
+}
+
+impl Visual<'_> {
+    fn validate(&self) -> Result<(), GenError> {
+        let invalid = |message: &str| Err(GenError::Invalid(message.to_string()));
+        let p = self.params;
         let length = p.prompt.trim().chars().count();
         if length == 0 || length > PROMPT_CHARS {
             return invalid("Write a prompt of 1 to 4000 characters.");
@@ -134,10 +197,7 @@ impl GenJob {
             }
         }
         if let Some(gap) = &p.gap {
-            safe_id(&gap.track_id, "track")?;
-            if !(gap.start >= 0.0 && gap.end > gap.start && gap.end <= DAY) {
-                return invalid("That gap has no length.");
-            }
+            gap.validate()?;
         }
         Ok(())
     }
@@ -158,12 +218,13 @@ pub struct JobControl {
     pub job_id: Option<Uuid>,
     /// Report progress.
     pub progress: ProgressFn,
-    /// Fires when the person cancels. Hearth has no cancel route: the result is discarded.
+    /// Fires when the person cancels. A sound is then ended on the server too; Hearth has no such route for the
+    /// others, so their result is discarded.
     pub cancel: CancellationToken,
 }
 
 impl JobControl {
-    fn step(&self, progress: f64, message: &str) -> Result<(), GenError> {
+    pub(crate) fn step(&self, progress: f64, message: &str) -> Result<(), GenError> {
         if self.cancel.is_cancelled() {
             return Err(GenError::Cancelled);
         }
@@ -182,11 +243,11 @@ pub struct JobDeps<T> {
     pub takes: T,
     /// cutroom's data folder; files go to `generated/<project>/` under it.
     pub data_dir: PathBuf,
-    /// Video polling.
+    /// Video and sound polling.
     pub poll: PollPolicy,
 }
 
-/// The job's result.
+/// The result of a picture or video job.
 #[derive(Debug, Clone, PartialEq, Serialize, ToSchema)]
 pub struct GenOutput {
     /// The imported file.
@@ -203,6 +264,16 @@ pub struct GenOutput {
     pub change_id: Option<String>,
 }
 
+/// The result of a job, stored with it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(untagged)]
+pub enum GenResult {
+    /// Of a picture or video.
+    Visual(GenOutput),
+    /// Of music or a sound effect.
+    Sound(SoundResult),
+}
+
 /// Where the result goes, checked against the timeline before anything is generated.
 enum Placement {
     Library,
@@ -214,9 +285,23 @@ enum Placement {
 ///
 /// # Errors
 /// The reason, in one sentence; [`GenError::Cancelled`] when it was cancelled.
-pub async fn run<T: TakesStore>(job: &GenJob, deps: &JobDeps<T>, control: &JobControl) -> Result<GenOutput, GenError> {
+pub async fn run<T: TakesStore>(job: &GenJob, deps: &JobDeps<T>, control: &JobControl) -> Result<GenResult, GenError> {
     job.validate()?;
     control.step(0.02, "Checking")?;
+    let project_id = job.project_id.as_str();
+    let (video, params) = match &job.work {
+        GenWork::Image(params) => (false, params),
+        GenWork::Video(params) => (true, params),
+        GenWork::Sound(params) => return sound::run(project_id, params, deps, control).await.map(GenResult::Sound),
+    };
+    run_visual(&Visual { project_id, video, params }, deps, control).await.map(GenResult::Visual)
+}
+
+async fn run_visual<T: TakesStore>(
+    job: &Visual<'_>,
+    deps: &JobDeps<T>,
+    control: &JobControl,
+) -> Result<GenOutput, GenError> {
     let mut params = job.params.clone();
     let placement = place(job, deps, &mut params).await?;
     // Kept for the rewrite: a model that starts from no picture drops `from_frame` below.
@@ -242,17 +327,16 @@ pub async fn run<T: TakesStore>(job: &GenJob, deps: &JobDeps<T>, control: &JobCo
     let prompt = if params.enhance {
         let chat = catalog.chat_model.as_deref();
         let chat = chat.ok_or_else(|| GenError::Unavailable("No chat model can improve the prompt now.".into()))?;
-        let kind = if job.video { ModelKind::Video } else { ModelKind::Image };
         let context = match &placement {
             Placement::Gap { context, .. } => Some(context.as_str()),
             _ => None,
         };
-        let (system, user) = rewrite_messages(kind, &params.prompt, context);
+        let (system, user) = rewrite_messages(job.video, &params.prompt, context);
         let ends = params.from_frame.is_some() && ends_on_it(deps, model, &params);
         let pictures = match &around {
             (before, Some(after)) if job.video && !ends => {
                 let mix = params.branch.as_deref();
-                neighbouring(&deps.engine, &job.project_id, mix, before.as_ref(), after).await?
+                neighbouring(&deps.engine, job.project_id, mix, before.as_ref(), after).await?
             }
             _ => Vec::new(),
         };
@@ -262,15 +346,14 @@ pub async fn run<T: TakesStore>(job: &GenJob, deps: &JobDeps<T>, control: &JobCo
     };
     control.step(0.05, "Generating")?;
 
-    let folder = deps.data_dir.join("generated").join(safe_id(&job.project_id, "project")?);
-    tokio::fs::create_dir_all(&folder).await?;
+    let folder = folder(deps, job.project_id).await?;
     let file = make(job, deps, control, model, &params, &prompt, &folder).await?;
     if let Err(cancelled) = control.step(0.9, "Adding to the project") {
         discard(&file).await;
         return Err(cancelled);
     }
 
-    let media_id = match import(job, deps, &file, &model.id, &prompt).await {
+    let media_id = match import(&deps.engine, job.project_id, &file, &model.id, &prompt).await {
         Ok(media_id) => media_id,
         Err(refused @ GenError::Refused(_)) => {
             discard(&file).await;
@@ -286,8 +369,12 @@ pub async fn run<T: TakesStore>(job: &GenJob, deps: &JobDeps<T>, control: &JobCo
 }
 
 /// Check the target and, for a gap, take the start frame and length from the timeline.
-async fn place<T: TakesStore>(job: &GenJob, deps: &JobDeps<T>, params: &mut GenParams) -> Result<Placement, GenError> {
-    let project = &job.project_id;
+async fn place<T: TakesStore>(
+    job: &Visual<'_>,
+    deps: &JobDeps<T>,
+    params: &mut GenParams,
+) -> Result<Placement, GenError> {
+    let project = job.project_id;
     let mix = params.branch.as_deref();
     if let Some(clip_id) = &params.clip_id {
         let head = deps.engine.header(project, mix).await?.head;
@@ -353,7 +440,7 @@ async fn frame(engine: &HttpEngine, project: &str, mix: Option<&str>, from: &Fro
 
 /// Generate the file into `folder`. A failed or cancelled run leaves nothing behind.
 async fn make<T: TakesStore>(
-    job: &GenJob,
+    job: &Visual<'_>,
     deps: &JobDeps<T>,
     control: &JobControl,
     model: &GenModel,
@@ -361,7 +448,7 @@ async fn make<T: TakesStore>(
     prompt: &str,
     folder: &Path,
 ) -> Result<PathBuf, GenError> {
-    let size = params.size.clone().unwrap_or_else(|| model.default_size.clone());
+    let size = params.size.clone().or_else(|| model.default_size.clone()).unwrap_or_default();
     let name = Uuid::new_v4().simple().to_string();
     if !job.video {
         let request = ImageRequest { model: model.id.clone(), prompt: prompt.to_string(), size };
@@ -371,13 +458,13 @@ async fn make<T: TakesStore>(
         return Ok(file);
     }
     let first_frame = match &params.from_frame {
-        Some(from) => Some(frame(&deps.engine, &job.project_id, params.branch.as_deref(), from).await?),
+        Some(from) => Some(frame(&deps.engine, job.project_id, params.branch.as_deref(), from).await?),
         None => None,
     };
     let seconds = length(model, params);
     let last_frame = match &params.to_frame {
         Some(to) if first_frame.is_some() && ends_on_it(deps, model, params) => {
-            Some(frame(&deps.engine, &job.project_id, params.branch.as_deref(), to).await?)
+            Some(frame(&deps.engine, job.project_id, params.branch.as_deref(), to).await?)
         }
         _ => None,
     };
@@ -402,7 +489,14 @@ async fn make<T: TakesStore>(
     Ok(file)
 }
 
-async fn discard(file: &Path) {
+/// `generated/<project>/` in the data folder, made when it is missing.
+pub(crate) async fn folder<T>(deps: &JobDeps<T>, project: &str) -> Result<PathBuf, GenError> {
+    let folder = deps.data_dir.join("generated").join(safe_id(project, "project")?);
+    tokio::fs::create_dir_all(&folder).await?;
+    Ok(folder)
+}
+
+pub(crate) async fn discard(file: &Path) {
     match tokio::fs::remove_file(file).await {
         Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
             tracing::warn!(%error, "could not remove a discarded generation");
@@ -420,9 +514,9 @@ fn media_name(prompt: &str, file: &Path) -> String {
     format!("Generated {words}.{extension}")
 }
 
-async fn import<T: TakesStore>(
-    job: &GenJob,
-    deps: &JobDeps<T>,
+pub(crate) async fn import(
+    engine: &HttpEngine,
+    project: &str,
     file: &Path,
     model: &str,
     prompt: &str,
@@ -430,11 +524,11 @@ async fn import<T: TakesStore>(
     let path = std::path::absolute(file)?;
     let body = json!({ "path": path, "name": media_name(prompt, file), "importId": Uuid::new_v4().to_string(),
         "provenance": { "by": "agent", "name": "OpenCutRoom generate", "model": model, "prompt": prompt } });
-    deps.engine.import(&job.project_id, &body).await
+    engine.import(project, &body).await
 }
 
 /// Wait until the engine has read the file, and return its length (`None` for a picture).
-async fn ingested(engine: &HttpEngine, project: &str, media: &str) -> Result<Option<f64>, GenError> {
+pub(crate) async fn ingested(engine: &HttpEngine, project: &str, media: &str) -> Result<Option<f64>, GenError> {
     let end = tokio::time::Instant::now() + INGEST;
     loop {
         let info = engine.media(project, media).await?;
@@ -451,49 +545,67 @@ async fn ingested(engine: &HttpEngine, project: &str, media: &str) -> Result<Opt
 
 /// Record the result as a take, after proposing it into its gap when there is one.
 async fn record<T: TakesStore>(
-    job: &GenJob,
+    job: &Visual<'_>,
     deps: &JobDeps<T>,
     job_id: Option<Uuid>,
     placement: Placement,
     output: &mut GenOutput,
 ) -> Result<(), GenError> {
-    let project = job.project_id.clone();
+    let project = job.project_id;
     let (clip_id, original) = match placement {
         Placement::Library => return Ok(()),
         Placement::Take { clip } => (clip.id, clip.media_id),
         Placement::Gap { gap, .. } => {
-            let duration = ingested(&deps.engine, &job.project_id, &output.media_id).await?;
+            let duration = ingested(&deps.engine, job.project_id, &output.media_id).await?;
             let clip_id = format!("clip_{}", Uuid::new_v4().simple());
             let ops = gap_ops(&gap, &clip_id, &output.media_id, duration);
             let description = format!("Fill the gap at {:.1} s with a generated clip", gap.start);
             output.change_id =
-                Some(deps.engine.propose(&job.project_id, job.params.branch.as_deref(), ops, &description).await?);
+                Some(deps.engine.propose(project, job.params.branch.as_deref(), ops, &description).await?);
             (clip_id, None)
         }
     };
-    let new = |media_id: String, provider: &str, model: Option<String>, prompt: String| NewTake {
-        project: project.clone(),
+    keep_original(&deps.takes, project, &clip_id, original, job_id).await?;
+    let take = NewTake {
+        project: project.to_string(),
         clip: Some(clip_id.clone()),
-        media_id,
+        media_id: output.media_id.clone(),
         job: job_id,
-        provider: provider.to_string(),
-        model,
-        prompt,
+        provider: PROVIDER.to_string(),
+        model: Some(output.model.clone()),
+        prompt: output.prompt.clone(),
     };
-    // Before a clip's first generated take, keep the file it shows so it can be chosen again.
-    if let Some(original) = original
-        && deps.takes.list(project.clone(), clip_id.clone(), None, 1).await?.items.is_empty()
-    {
-        deps.takes.insert(new(original, ORIGINAL, None, String::new())).await?;
-    }
-    let take = new(output.media_id.clone(), "hearth", Some(output.model.clone()), output.prompt.clone());
     output.take_id = Some(deps.takes.insert(take).await?.id);
     output.clip_id = Some(clip_id);
     Ok(())
 }
 
+/// Before a clip's first generated take, keep the file it shows so it can be chosen again.
+pub(crate) async fn keep_original<T: TakesStore>(
+    takes: &T,
+    project: &str,
+    clip_id: &str,
+    original: Option<String>,
+    job: Option<Uuid>,
+) -> Result<(), GenError> {
+    let Some(media_id) = original else { return Ok(()) };
+    if !takes.list(project.to_string(), clip_id.to_string(), None, 1).await?.items.is_empty() {
+        return Ok(());
+    }
+    let original = NewTake {
+        project: project.to_string(),
+        clip: Some(clip_id.to_string()),
+        media_id,
+        job,
+        provider: ORIGINAL.to_string(),
+        model: None,
+        prompt: String::new(),
+    };
+    takes.insert(original).await.map(drop)
+}
+
 /// The op that puts a file into a gap: the whole gap, or the whole file when it is shorter.
-fn gap_ops(gap: &Gap, clip_id: &str, media_id: &str, duration: Option<f64>) -> Value {
+pub(crate) fn gap_ops(gap: &Gap, clip_id: &str, media_id: &str, duration: Option<f64>) -> Value {
     let out = duration.filter(|d| *d > 0.0).map_or(gap.length(), |d| gap.length().min(d));
     json!([{ "op": "addClip", "trackId": gap.track_id, "clip": { "id": clip_id, "kind": "media", "mediaId": media_id,
         "timelineIn": gap.start, "sourceIn": 0, "sourceOut": out, "label": "Generated" } }])

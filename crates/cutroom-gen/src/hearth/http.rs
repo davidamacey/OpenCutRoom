@@ -36,10 +36,14 @@ pub(super) async fn checked(response: Response) -> Result<Response, GenError> {
     })
 }
 
-/// The message of `{"detail": "..."}` or `{"error": {"message": "..."}}`, on one line and shortened.
+/// The message of `{"detail": "..."}`, `{"error": {"message": "..."}}` or the sound service's `{"message": "..."}`, on
+/// one line and shortened.
 fn detail(body: &[u8]) -> Option<String> {
     let value: serde_json::Value = serde_json::from_slice(body).ok()?;
-    let text = value["detail"].as_str().or_else(|| value["error"]["message"].as_str())?;
+    let text = value["detail"]
+        .as_str()
+        .or_else(|| value["error"]["message"].as_str())
+        .or_else(|| value["message"].as_str())?;
     Some(one_line(text))
 }
 

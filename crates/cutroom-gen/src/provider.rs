@@ -7,7 +7,10 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use utoipa::ToSchema;
 
-use crate::error::GenError;
+use crate::{
+    error::GenError,
+    sound::{MadeSound, SoundLicence, SoundLimits, SoundRequest},
+};
 
 /// A boxed future, so a provider can be used as `Arc<dyn GenerationProvider>`.
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -26,6 +29,10 @@ pub enum Capability {
     Image,
     /// Editing a picture.
     ImageEdit,
+    /// Music from words.
+    Music,
+    /// A sound effect or ambience from words.
+    SoundEffect,
 }
 
 /// What kind of thing a model makes.
@@ -36,6 +43,8 @@ pub enum ModelKind {
     Image,
     /// Makes video clips.
     Video,
+    /// Makes music or sound effects.
+    Sound,
 }
 
 /// A model the generation server lists, with the choices the page offers for it.
@@ -45,7 +54,7 @@ pub struct GenModel {
     pub id: String,
     /// The name shown.
     pub name: String,
-    /// Image or video.
+    /// Image, video or sound.
     pub kind: ModelKind,
     /// What it can do through this provider.
     pub capabilities: Vec<Capability>,
@@ -59,20 +68,24 @@ pub struct GenModel {
     pub summary: Option<String>,
     /// What it is good for.
     pub best_for: Option<String>,
-    /// Sizes to offer, `WxH`.
+    /// Sizes to offer, `WxH`; none for a sound model.
     pub sizes: Vec<String>,
-    /// The size used when none is asked for.
-    pub default_size: String,
+    /// The size used when none is asked for; a sound has none.
+    pub default_size: Option<String>,
     /// Clip length used when none is asked for (video only).
     pub default_seconds: Option<f64>,
-    /// Longest clip it makes (video only).
+    /// Longest clip it makes (video and sound).
     pub max_seconds: Option<f64>,
+    /// What a sound model can be asked for, as its server says (sound only).
+    pub limits: Option<SoundLimits>,
+    /// The terms its sounds are under (sound only).
+    pub licence: Option<SoundLicence>,
 }
 
 /// The models of a generation server at one moment.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Catalog {
-    /// Image and video models.
+    /// Image, video and sound models.
     pub models: Vec<GenModel>,
     /// The chat model that can rewrite prompts, when one is reachable.
     pub chat_model: Option<String>,
@@ -89,7 +102,7 @@ impl Catalog {
                 .models
                 .iter()
                 .find(|m| m.available && m.capabilities.contains(&need))
-                .ok_or_else(|| GenError::Unavailable("Hearth has no model for this right now.".into()));
+                .ok_or_else(|| self.none_for(need));
         };
         let model = self
             .models
@@ -104,6 +117,18 @@ impl Catalog {
             return Err(GenError::Invalid(format!("{} cannot do this.", model.name)));
         }
         Ok(model)
+    }
+
+    /// Why no model can do `need`: the reason of one that could, when the server gives one.
+    pub(crate) fn none_for(&self, need: Capability) -> GenError {
+        let mut able = self.models.iter().filter(|m| m.capabilities.contains(&need));
+        GenError::Unavailable(match able.find_map(|m| m.reason.as_ref().map(|why| (m, why))) {
+            Some((model, why)) => format!("Hearth's {} is not available: {why}.", model.name),
+            None if matches!(need, Capability::Music | Capability::SoundEffect) => {
+                "Hearth has no music or sound model. They come from OpenSoundRoom, set up in Hearth.".into()
+            }
+            None => "Hearth has no model for this right now.".into(),
+        })
     }
 }
 
@@ -178,6 +203,29 @@ pub enum VideoState {
     Failed(String),
 }
 
+/// How far a sound job is, as the server says.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SoundProgress {
+    /// 0 to 1.
+    pub fraction: f64,
+    /// The server's line about it, such as what it waits for.
+    pub message: String,
+}
+
+/// One answer to "is it done?".
+#[derive(Debug, Clone, PartialEq)]
+pub enum Polled<S, T> {
+    /// Not yet.
+    Waiting(S),
+    /// Yes, with what was made.
+    Done(T),
+    /// The server gave up, with its reason.
+    Failed(String),
+}
+
+/// Where a sound job stands on the server.
+pub type SoundState = Polled<SoundProgress, Vec<MadeSound>>;
+
 /// A generation server.
 pub trait GenerationProvider: Send + Sync {
     /// Everything this provider can ask its server for.
@@ -192,6 +240,14 @@ pub trait GenerationProvider: Send + Sync {
     fn video_state<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<VideoState, GenError>>;
     /// Copy a finished video to `target` (no partial file is left there).
     fn save_video<'a>(&'a self, id: &'a str, target: &'a Path) -> BoxFuture<'a, Result<(), GenError>>;
+    /// Queue music or a sound effect; returns the server's id for the job.
+    fn start_sound<'a>(&'a self, request: &'a SoundRequest) -> BoxFuture<'a, Result<String, GenError>>;
+    /// Where the sound job stands.
+    fn sound_state<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<SoundState, GenError>>;
+    /// End the sound job on the server, also in the middle of its work.
+    fn cancel_sound<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<(), GenError>>;
+    /// Copy one finished sound, named by [`MadeSound::id`], to `target` (no partial file is left there).
+    fn save_sound<'a>(&'a self, id: &'a str, target: &'a Path) -> BoxFuture<'a, Result<(), GenError>>;
     /// Ask the chat model for a better prompt. A model that takes no pictures is asked without them.
     fn rewrite<'a>(
         &'a self,
@@ -202,7 +258,7 @@ pub trait GenerationProvider: Send + Sync {
     ) -> BoxFuture<'a, Result<String, GenError>>;
 }
 
-/// How long, how often and how patiently a video is polled.
+/// How long, how often and how patiently a job on the server is polled.
 #[derive(Debug, Clone, Copy)]
 pub struct PollPolicy {
     /// Time between polls.
@@ -220,10 +276,10 @@ impl Default for PollPolicy {
     }
 }
 
-/// Poll until the video is complete. Cancelling only stops polling: Hearth has no cancel route.
+/// Poll until the video is complete. Cancelling only stops polling: Hearth has no cancel route for a video.
 ///
 /// # Errors
-/// [`GenError::Cancelled`], [`GenError::TimedOut`], the server's failure, or the last poll error.
+/// As [`wait_for_sound`].
 pub async fn wait_for_video(
     provider: &dyn GenerationProvider,
     id: &str,
@@ -231,13 +287,44 @@ pub async fn wait_for_video(
     on_state: &(dyn Fn(&VideoState) + Send + Sync),
     cancel: &CancellationToken,
 ) -> Result<(), GenError> {
+    let ask = || async {
+        Ok(match provider.video_state(id).await? {
+            VideoState::Completed => Polled::Done(()),
+            VideoState::Failed(reason) => Polled::Failed(reason),
+            state => Polled::Waiting(state),
+        })
+    };
+    wait("video", ask, policy, on_state, cancel).await
+}
+
+/// Poll until the sounds are made. Cancelling only stops polling; the caller ends the job on the server.
+///
+/// # Errors
+/// [`GenError::Cancelled`], [`GenError::TimedOut`], the server's failure, or the last poll error.
+pub async fn wait_for_sound(
+    provider: &dyn GenerationProvider,
+    id: &str,
+    policy: PollPolicy,
+    on_state: &(dyn Fn(&SoundProgress) + Send + Sync),
+    cancel: &CancellationToken,
+) -> Result<Vec<MadeSound>, GenError> {
+    wait("sound", || provider.sound_state(id), policy, on_state, cancel).await
+}
+
+async fn wait<S, T, F: Future<Output = Result<Polled<S, T>, GenError>>>(
+    what: &str,
+    ask: impl Fn() -> F,
+    policy: PollPolicy,
+    on_state: &(dyn Fn(&S) + Send + Sync),
+    cancel: &CancellationToken,
+) -> Result<T, GenError> {
     let end = Instant::now() + policy.deadline;
     let mut failures = 0;
     loop {
-        match abortable(cancel, provider.video_state(id)).await {
-            Ok(VideoState::Completed) => return Ok(()),
-            Ok(VideoState::Failed(reason)) => return Err(GenError::Upstream(reason)),
-            Ok(state) => {
+        match abortable(cancel, ask()).await {
+            Ok(Polled::Done(made)) => return Ok(made),
+            Ok(Polled::Failed(reason)) => return Err(GenError::Upstream(reason)),
+            Ok(Polled::Waiting(state)) => {
                 failures = 0;
                 on_state(&state);
             }
@@ -247,12 +334,12 @@ pub async fn wait_for_video(
                 if failures >= policy.max_failures {
                     return Err(error);
                 }
-                tracing::warn!(video = id, %error, "poll failed");
+                tracing::warn!(what, %error, "poll failed");
             }
             Err(error) => return Err(error),
         }
         if Instant::now() >= end {
-            return Err(GenError::TimedOut("Hearth did not finish the video in time.".into()));
+            return Err(GenError::TimedOut(format!("Hearth did not finish the {what} in time.")));
         }
         abortable(cancel, async {
             tokio::time::sleep(policy.interval).await;

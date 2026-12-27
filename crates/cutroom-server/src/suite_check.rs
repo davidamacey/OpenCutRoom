@@ -75,6 +75,7 @@ fn label(name: &str) -> &str {
         "write" => "Writing to the library",
         "image" => "Pictures",
         "video" => "Video clips",
+        "sound" => "Music and sound effects",
         "narration" => "Narration",
         "words" => "Words",
         "word_times" => "Word times",

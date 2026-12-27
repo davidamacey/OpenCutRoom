@@ -1,7 +1,8 @@
-//! The Hearth provider: status and videos on the gateway, pictures on the swap server, prompt rewriting on the chat
+//! The Hearth provider: status, videos and sound on the gateway, pictures on the swap server, prompt rewriting on the chat
 //! server. Field names follow `hearth/gateway/hearth_gateway/{routes,jobs,status}.py` on `feat/hearth`.
 
 mod http;
+mod sound;
 mod status;
 
 use std::{path::Path, time::Duration};
@@ -15,8 +16,10 @@ use serde_json::{Value, json};
 use crate::{
     error::GenError,
     provider::{
-        BoxFuture, Capability, Catalog, GenerationProvider, ImageRequest, Picture, Shown, VideoRequest, VideoState,
+        BoxFuture, Capability, Catalog, GenerationProvider, ImageRequest, Picture, Shown, SoundState, VideoRequest,
+        VideoState,
     },
+    sound::SoundRequest,
 };
 
 const CONNECT: Duration = Duration::from_secs(5);
@@ -46,7 +49,7 @@ pub struct VideoChoices {
 /// Where Hearth is and what to offer. `Debug` hides the key.
 #[derive(Clone)]
 pub struct HearthConfig {
-    /// The gateway (status and videos).
+    /// The gateway (status, videos and sound).
     pub gateway_url: String,
     /// The swap server (pictures); without it image models are not offered.
     pub swap_url: Option<String>,
@@ -293,7 +296,14 @@ fn sniff(bytes: &[u8]) -> Option<&'static str> {
 
 impl GenerationProvider for HearthProvider {
     fn capabilities(&self) -> &'static [Capability] {
-        &[Capability::T2v, Capability::I2v, Capability::LastFrame, Capability::Image]
+        &[
+            Capability::T2v,
+            Capability::I2v,
+            Capability::LastFrame,
+            Capability::Image,
+            Capability::Music,
+            Capability::SoundEffect,
+        ]
     }
 
     fn catalog(&self) -> BoxFuture<'_, Result<Catalog, GenError>> {
@@ -323,6 +333,25 @@ impl GenerationProvider for HearthProvider {
         })
     }
 
+    fn start_sound<'a>(&'a self, request: &'a SoundRequest) -> BoxFuture<'a, Result<String, GenError>> {
+        Box::pin(self.queue_sound(request))
+    }
+
+    fn sound_state<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<SoundState, GenError>> {
+        Box::pin(self.read_sound(id))
+    }
+
+    fn cancel_sound<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<(), GenError>> {
+        Box::pin(self.end_sound(id))
+    }
+
+    fn save_sound<'a>(&'a self, id: &'a str, target: &'a Path) -> BoxFuture<'a, Result<(), GenError>> {
+        Box::pin(async move {
+            let call = self.client.get(self.sound_url("outputs", id, "")?).bearer_auth(&self.config.api_key);
+            http::save(self.send(call.timeout(DOWNLOAD)).await?, target, sound::MAX_SOUND).await
+        })
+    }
+
     fn rewrite<'a>(
         &'a self,
         model: &'a str,
@@ -346,5 +375,7 @@ impl GenerationProvider for HearthProvider {
     }
 }
 
+#[cfg(test)]
+mod sound_tests;
 #[cfg(test)]
 mod tests;

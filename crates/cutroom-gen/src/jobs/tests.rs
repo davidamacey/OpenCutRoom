@@ -32,7 +32,40 @@ fn quiet() -> JobControl {
 }
 
 fn job(video: bool, params: GenParams) -> GenJob {
-    GenJob { project_id: "p1".into(), video, params }
+    let work = if video { GenWork::Video(params) } else { GenWork::Image(params) };
+    GenJob { project_id: "p1".into(), work }
+}
+
+/// [`super::run`] for a picture or video.
+async fn run(job: &GenJob, deps: &JobDeps<MemoryTakes>, control: &JobControl) -> Result<GenOutput, GenError> {
+    match super::run(job, deps, control).await? {
+        GenResult::Visual(output) => Ok(output),
+        GenResult::Sound(other) => Err(GenError::Store(format!("not a picture: {other:?}"))),
+    }
+}
+
+/// The input column as 0.1.1 wrote it, and as it is written now.
+#[test]
+fn a_job_stored_by_an_older_version_still_loads() {
+    let old = json!({ "project_id": "p1", "video": true, "params": { "prompt": "a dog", "size": null, "model": "ltx",
+        "seconds": 4.0, "from_frame": { "media_id": null, "version": "v7", "time": 1.0 }, "to_frame": null,
+        "enhance": false, "clip_id": null, "gap": null, "branch": null } });
+    let loaded: GenJob = serde_json::from_value(old.clone()).unwrap();
+    assert_eq!(loaded.kind(), "gen_video");
+    let params = &serde_json::to_value(&loaded).unwrap()["params"];
+    assert_eq!(params["from_frame"]["version"], "v7");
+    assert_eq!((params["prompt"].as_str(), params["seconds"].as_f64()), (Some("a dog"), Some(4.0)));
+    let mut picture = old;
+    picture["video"] = false.into();
+    assert_eq!(serde_json::from_value::<GenJob>(picture).unwrap().kind(), "gen_image");
+
+    let sound = json!({ "sound": "music", "prompt": "a piano", "seconds": 20.0 });
+    let sound = GenJob { project_id: "p1".into(), work: GenWork::Sound(serde_json::from_value(sound).unwrap()) };
+    for now in [loaded, sound] {
+        let stored = serde_json::to_value(&now).unwrap();
+        assert!(stored.get("video").is_none(), "{stored}");
+        assert_eq!(serde_json::from_value::<GenJob>(stored).unwrap(), now);
+    }
 }
 
 fn asking(prompt: &str) -> GenParams {
@@ -209,7 +242,7 @@ fn validation_refuses_bad_requests() {
             true,
             GenParams { from_frame: Some(FromFrame { media_id: None, version: None, time: -1.0 }), ..asking("x") },
         ),
-        GenJob { project_id: "../p".into(), video: true, params: asking("x") },
+        GenJob { project_id: "../p".into(), ..job(true, asking("x")) },
     ];
     for job in bad {
         assert!(job.validate().is_err(), "{job:?}");

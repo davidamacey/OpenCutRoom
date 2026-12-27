@@ -148,6 +148,7 @@ async fn a_service_that_takes_the_key_says_what_works() {
     let hearth = run(SuiteService::Hearth, Some(&url), Some("good")).await;
     assert_eq!((hearth.state, hearth.models.as_slice()), (Readiness::Partly, &["LTX".to_owned()][..]), "{hearth:?}");
     assert!(missing(&hearth, "image").contains("no image server address") && ready(&hearth, "video"), "{hearth:?}");
+    assert!(missing(&hearth, "sound").contains("no sound model"), "{hearth:?}");
 
     let speakers = run(SuiteService::Openspeakers, Some(&url), Some("good")).await;
     assert_eq!((speakers.state, speakers.models.as_slice()), (Readiness::Ready, &["Ada".to_owned()][..]));
@@ -277,7 +278,7 @@ async fn every_state_and_ability_comes_with_the_words_the_page_shows() {
     for service in [SuiteService::Openprocessor, SuiteService::Hearth, SuiteService::Openspeakers] {
         seen.extend(run(service, Some(&url), Some("good")).await.abilities);
     }
-    assert_eq!(seen.len(), 18);
+    assert_eq!(seen.len(), 19);
     for ability in seen {
         assert!(!ability.label.is_empty() && ability.label != ability.name, "{ability:?}");
     }

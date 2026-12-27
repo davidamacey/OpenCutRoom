@@ -1500,6 +1500,97 @@
         }
       }
     },
+    "/api/projects/{pid}/gen/sound": {
+      "post": {
+        "tags": [
+          "gen"
+        ],
+        "summary": "Makes music or a sound effect and adds it to the project's media; with a time or a gap it is also proposed on the\ntimeline, with a clip it becomes its take. Starts a job whose result is a `SoundResult`.",
+        "operationId": "sound",
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SoundParams"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobAccepted"
+                }
+              }
+            }
+          },
+          "400": {},
+          "409": {},
+          "429": {
+            "description": "The job queue is full; see Retry-After"
+          }
+        }
+      }
+    },
+    "/api/projects/{pid}/gen/sound/place": {
+      "post": {
+        "tags": [
+          "gen"
+        ],
+        "summary": "Proposes a sound of the project's media on the timeline, on the track \"Music\" or \"Effects\" or in a gap, as a change\nto review: for the version chosen after listening.",
+        "operationId": "place_sound",
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlaceSound"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlacedSound"
+                }
+              }
+            }
+          },
+          "400": {},
+          "404": {},
+          "409": {
+            "description": "The editor is still reading the file"
+          },
+          "502": {}
+        }
+      }
+    },
     "/api/projects/{pid}/gen/video": {
       "post": {
         "tags": [
@@ -3263,7 +3354,9 @@
           "i2v",
           "last_frame",
           "image",
-          "image_edit"
+          "image_edit",
+          "music",
+          "sound_effect"
         ]
       },
       "Check": {
@@ -4085,7 +4178,7 @@
       },
       "Gap": {
         "type": "object",
-        "description": "A stretch of a video track with nothing on it.",
+        "description": "A stretch of a track with nothing on it.",
         "required": [
           "track_id",
           "start",
@@ -4104,7 +4197,7 @@
           },
           "track_id": {
             "type": "string",
-            "description": "The video track."
+            "description": "The track: a video track for pictures, an audio track for sound."
           }
         }
       },
@@ -4118,8 +4211,7 @@
           "capabilities",
           "available",
           "state",
-          "sizes",
-          "default_size"
+          "sizes"
         ],
         "properties": {
           "available": {
@@ -4149,8 +4241,11 @@
             "description": "Clip length used when none is asked for (video only)."
           },
           "default_size": {
-            "type": "string",
-            "description": "The size used when none is asked for."
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The size used when none is asked for; a sound has none."
           },
           "id": {
             "type": "string",
@@ -4158,7 +4253,29 @@
           },
           "kind": {
             "$ref": "#/components/schemas/ModelKind",
-            "description": "Image or video."
+            "description": "Image, video or sound."
+          },
+          "licence": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SoundLicence",
+                "description": "The terms its sounds are under (sound only)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "limits": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SoundLimits",
+                "description": "What a sound model can be asked for, as its server says (sound only)."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "max_seconds": {
             "type": [
@@ -4166,7 +4283,7 @@
               "null"
             ],
             "format": "double",
-            "description": "Longest clip it makes (video only)."
+            "description": "Longest clip it makes (video and sound)."
           },
           "name": {
             "type": "string",
@@ -4184,7 +4301,7 @@
             "items": {
               "type": "string"
             },
-            "description": "Sizes to offer, `WxH`."
+            "description": "Sizes to offer, `WxH`; none for a sound model."
           },
           "state": {
             "type": "string",
@@ -5203,7 +5320,8 @@
         "description": "What kind of thing a model makes.",
         "enum": [
           "image",
-          "video"
+          "video",
+          "sound"
         ]
       },
       "ModelsResponse": {
@@ -5235,7 +5353,7 @@
             "items": {
               "$ref": "#/components/schemas/GenModel"
             },
-            "description": "Image and video models."
+            "description": "Image, video and sound models."
           },
           "next_cursor": {
             "type": [
@@ -6403,6 +6521,77 @@
           }
         }
       },
+      "PlaceSound": {
+        "type": "object",
+        "description": "A sound of the project's media to put on the timeline.",
+        "required": [
+          "media_id",
+          "sound"
+        ],
+        "properties": {
+          "at": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "From this time, seconds."
+          },
+          "branch": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The mix; the one open in the editor when absent."
+          },
+          "gap": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Gap",
+                "description": "Or into this gap of an audio track."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "media_id": {
+            "type": "string",
+            "description": "The media file."
+          },
+          "seconds": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Cut it to this length; the whole file when absent."
+          },
+          "sound": {
+            "$ref": "#/components/schemas/SoundKind",
+            "description": "Which track it goes on: \"Music\" or \"Effects\"."
+          }
+        },
+        "additionalProperties": false
+      },
+      "PlacedSound": {
+        "type": "object",
+        "description": "A proposed sound.",
+        "required": [
+          "change_id",
+          "clip_id"
+        ],
+        "properties": {
+          "change_id": {
+            "type": "string",
+            "description": "The change to review."
+          },
+          "clip_id": {
+            "type": "string",
+            "description": "The clip it adds."
+          }
+        }
+      },
       "ProviderCheck": {
         "type": "object",
         "description": "What a test of one provider found.",
@@ -7474,6 +7663,307 @@
           }
         }
       },
+      "SoundFile": {
+        "type": "object",
+        "description": "One sound now in the project's media.",
+        "required": [
+          "media_id",
+          "seconds"
+        ],
+        "properties": {
+          "loudness_lufs": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Measured loudness; silence has none."
+          },
+          "media_id": {
+            "type": "string",
+            "description": "The imported file."
+          },
+          "seconds": {
+            "type": "number",
+            "format": "double",
+            "description": "Measured length."
+          },
+          "seed": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Asking again with it repeats the sound.",
+            "minimum": 0
+          },
+          "take_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The take added, when a clip was given."
+          }
+        }
+      },
+      "SoundKind": {
+        "type": "string",
+        "description": "Music or a sound effect.",
+        "enum": [
+          "music",
+          "sound_effect"
+        ]
+      },
+      "SoundLicence": {
+        "type": "object",
+        "description": "The terms a sound is under.",
+        "required": [
+          "id",
+          "home_use_only"
+        ],
+        "properties": {
+          "home_use_only": {
+            "type": "boolean",
+            "description": "Not for anything published or sold."
+          },
+          "id": {
+            "type": "string",
+            "description": "Its short name, such as `MIT`."
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its text, a web address."
+          }
+        }
+      },
+      "SoundLimits": {
+        "type": "object",
+        "description": "What a sound model can be asked for, as its server says.",
+        "required": [
+          "min_seconds",
+          "max_seconds",
+          "max_count",
+          "accepts"
+        ],
+        "properties": {
+          "accepts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SoundOption"
+            },
+            "description": "The optional values it takes; any other is refused."
+          },
+          "bpm": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TempoRange",
+                "description": "Its tempos, when it takes one."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "max_count": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Most versions of one request.",
+            "minimum": 0
+          },
+          "max_seconds": {
+            "type": "number",
+            "format": "double",
+            "description": "Longest sound, seconds."
+          },
+          "min_seconds": {
+            "type": "number",
+            "format": "double",
+            "description": "Shortest sound, seconds."
+          }
+        }
+      },
+      "SoundOption": {
+        "type": "string",
+        "description": "A value only some models take.",
+        "enum": [
+          "bpm",
+          "key",
+          "lyrics",
+          "seed"
+        ]
+      },
+      "SoundParams": {
+        "type": "object",
+        "description": "What a person asked for. It is stored with the job.",
+        "required": [
+          "sound",
+          "prompt"
+        ],
+        "properties": {
+          "at": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Propose it from this time (seconds), on the track \"Music\" or \"Effects\"."
+          },
+          "bpm": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Tempo (music only). A wish: measure the beats of what comes back.",
+            "minimum": 0
+          },
+          "branch": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The mix `at`, `gap` and `clip_id` belong to; the one open in the editor when absent."
+          },
+          "clip_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Or add it as a take of this clip of an audio track."
+          },
+          "count": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Versions to make, 1 (when absent) to 4. More than one cannot be placed: listen, then place the one you like.",
+            "minimum": 0
+          },
+          "gap": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Gap",
+                "description": "Or propose it in this gap of an audio track."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Musical key, such as `F# minor` (music only)."
+          },
+          "lyrics": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Words to sing (music only); instrumental without them."
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Model id; the first that takes the request when absent."
+          },
+          "prompt": {
+            "type": "string",
+            "description": "What is heard: mood, style and instruments, or the sound itself. 1 to 2000 characters."
+          },
+          "seconds": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Length. Needed, except for a gap or a take: those are as long as the gap or the clip."
+          },
+          "seed": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Repeats a result.",
+            "minimum": 0
+          },
+          "sound": {
+            "$ref": "#/components/schemas/SoundKind",
+            "description": "Music or a sound effect."
+          }
+        },
+        "additionalProperties": false
+      },
+      "SoundResult": {
+        "type": "object",
+        "description": "The result of a `gen_sound` job, in `Job.result`.",
+        "required": [
+          "sound",
+          "media_id",
+          "items",
+          "prompt",
+          "model",
+          "revision",
+          "licence"
+        ],
+        "properties": {
+          "change_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The change to review, when it was placed."
+          },
+          "clip_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The clip the change adds, or the one the takes belong to."
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SoundFile"
+            },
+            "description": "Every version made."
+          },
+          "licence": {
+            "$ref": "#/components/schemas/SoundLicence",
+            "description": "The terms the sounds are under; also kept with each file."
+          },
+          "media_id": {
+            "type": "string",
+            "description": "The first (often the only) file."
+          },
+          "model": {
+            "type": "string",
+            "description": "The model used."
+          },
+          "prompt": {
+            "type": "string",
+            "description": "The prompt used."
+          },
+          "revision": {
+            "type": "string",
+            "description": "Its exact version."
+          },
+          "sound": {
+            "$ref": "#/components/schemas/SoundKind",
+            "description": "Music or a sound effect."
+          }
+        }
+      },
       "Status": {
         "type": "string",
         "description": "How a check ended.",
@@ -7688,6 +8178,28 @@
               "null"
             ],
             "description": "Pass as `cursor` for older ones."
+          }
+        }
+      },
+      "TempoRange": {
+        "type": "object",
+        "description": "The tempos a model takes, in beats per minute.",
+        "required": [
+          "min",
+          "max"
+        ],
+        "properties": {
+          "max": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Fastest.",
+            "minimum": 0
+          },
+          "min": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Slowest.",
+            "minimum": 0
           }
         }
       },

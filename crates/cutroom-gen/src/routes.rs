@@ -18,8 +18,9 @@ use uuid::Uuid;
 use crate::{
     engine::{HttpEngine, safe_id},
     error::GenError,
-    jobs::{GenJob, GenParams, JobDeps},
+    jobs::{GenJob, GenParams, GenWork, JobDeps},
     provider::{Catalog, GenModel, GenerationProvider, PollPolicy},
+    sound::{PlaceSound, PlacedSound, SoundParams, SoundResult},
     takes::{Take, TakesStore, use_patch},
 };
 
@@ -62,7 +63,8 @@ pub trait GenState: Clone + Send + Sync + 'static {
 
 /// The `OpenAPI` paths and schemas of these routes.
 #[derive(OpenApi)]
-#[openapi(paths(models, image, video, takes, use_take))]
+// A job's result is any JSON in the contract; the sound one is named here so the page gets its type.
+#[openapi(paths(models, image, video, sound, place_sound, takes, use_take), components(schemas(SoundResult)))]
 struct GenApi;
 
 /// The generation and takes routes, at their full `/api` paths.
@@ -71,6 +73,8 @@ pub fn router<S: GenState>() -> OpenApiRouter<S> {
         .route("/api/gen/models", get(models::<S>))
         .route("/api/projects/{pid}/gen/image", post(image::<S>))
         .route("/api/projects/{pid}/gen/video", post(video::<S>))
+        .route("/api/projects/{pid}/gen/sound", post(sound::<S>))
+        .route("/api/projects/{pid}/gen/sound/place", post(place_sound::<S>))
         .route("/api/projects/{pid}/takes", get(takes::<S>))
         .route("/api/projects/{pid}/takes/{take}/use", post(use_take::<S>))
 }
@@ -84,7 +88,7 @@ pub struct ModelsResponse {
     pub configured: bool,
     /// Why not.
     pub reason: Option<String>,
-    /// Image and video models.
+    /// Image, video and sound models.
     pub items: Vec<GenModel>,
     /// Always `None`: the whole list comes at once.
     pub next_cursor: Option<String>,
@@ -121,14 +125,17 @@ pub struct JobAccepted {
     pub job: Value,
 }
 
+fn read<T>(body: Result<Json<T>, JsonRejection>) -> Result<T, GenError> {
+    let read = body.map(|Json(value)| value);
+    read.map_err(|e| GenError::Invalid(format!("The request is not valid: {}", e.body_text())))
+}
+
 async fn submit<S: GenState>(
     state: S,
     project_id: String,
-    video: bool,
-    body: Result<Json<GenParams>, JsonRejection>,
+    work: GenWork,
 ) -> Result<(StatusCode, Json<JobAccepted>), GenError> {
-    let Json(params) = body.map_err(|e| GenError::Invalid(format!("The request is not valid: {}", e.body_text())))?;
-    let job = GenJob { project_id, video, params };
+    let job = GenJob { project_id, work };
     job.validate()?;
     if state.provider().is_none() {
         return Err(GenError::NotConfigured);
@@ -145,7 +152,7 @@ async fn image<S: GenState>(
     Path(project): Path<String>,
     body: Result<Json<GenParams>, JsonRejection>,
 ) -> Result<(StatusCode, Json<JobAccepted>), GenError> {
-    submit(state, project, false, body).await
+    submit(state, project, GenWork::Image(read(body)?)).await
 }
 
 #[utoipa::path(post, path = "/api/projects/{pid}/gen/video", tag = "gen", params(("pid" = String, Path)),
@@ -156,7 +163,33 @@ async fn video<S: GenState>(
     Path(project): Path<String>,
     body: Result<Json<GenParams>, JsonRejection>,
 ) -> Result<(StatusCode, Json<JobAccepted>), GenError> {
-    submit(state, project, true, body).await
+    submit(state, project, GenWork::Video(read(body)?)).await
+}
+
+/// Makes music or a sound effect and adds it to the project's media; with a time or a gap it is also proposed on the
+/// timeline, with a clip it becomes its take. Starts a job whose result is a `SoundResult`.
+#[utoipa::path(post, path = "/api/projects/{pid}/gen/sound", tag = "gen", params(("pid" = String, Path)),
+    request_body = SoundParams, responses((status = 202, body = JobAccepted), (status = 400), (status = 409),
+        (status = 429, description = "The job queue is full; see Retry-After")))]
+async fn sound<S: GenState>(
+    State(state): State<S>,
+    Path(project): Path<String>,
+    body: Result<Json<SoundParams>, JsonRejection>,
+) -> Result<(StatusCode, Json<JobAccepted>), GenError> {
+    submit(state, project, GenWork::Sound(read(body)?)).await
+}
+
+/// Proposes a sound of the project's media on the timeline, on the track "Music" or "Effects" or in a gap, as a change
+/// to review: for the version chosen after listening.
+#[utoipa::path(post, path = "/api/projects/{pid}/gen/sound/place", tag = "gen", params(("pid" = String, Path)),
+    request_body = PlaceSound, responses((status = 200, body = PlacedSound), (status = 400), (status = 404),
+        (status = 409, description = "The editor is still reading the file"), (status = 502)))]
+async fn place_sound<S: GenState>(
+    State(state): State<S>,
+    Path(project): Path<String>,
+    body: Result<Json<PlaceSound>, JsonRejection>,
+) -> Result<Json<PlacedSound>, GenError> {
+    read(body)?.propose(&state.engine(), &project).await.map(Json)
 }
 
 /// The query of `GET .../takes`.

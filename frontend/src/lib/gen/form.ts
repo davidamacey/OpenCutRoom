@@ -26,8 +26,9 @@ const shape = (size: string) => {
 export function pickSize(model: GenModel, wanted: string, width: number, height: number): string {
   if (model.sizes.includes(wanted)) return wanted;
   const want = Math.sign(width - height);
-  if (shape(model.default_size) === want) return model.default_size;
-  return model.sizes.find((s) => shape(s) === want) ?? model.default_size;
+  const usual = model.default_size ?? '';
+  if (shape(usual) === want) return usual;
+  return model.sizes.find((s) => shape(s) === want) ?? usual;
 }
 
 /** The empty stretches on video tracks, between clips or before the first. */

@@ -1,83 +1,36 @@
 import { z } from "zod/v3";
-import { ApiError, jobDone, jobErrorText, jobFailed, jobWait, readJob, type CutroomApi } from "./api.js";
+import { ApiError } from "./api.js";
+import { id, jobId, projectJob, projectParam, PROPOSED } from "./jobTool.js";
 import { failure, text, untrustedPage, type McpServer } from "./results.js";
 import type { ToolDeps } from "./tools.js";
 
 export const VOICE_TOOL_NAMES = ["clean_audio", "separate_audio", "list_voices", "narrate"] as const;
 
-export const id = (what: string) =>
-  z
-    .string()
-    .regex(/^[A-Za-z0-9_-]{1,128}$/, `That is not a ${what} id.`)
-    .optional();
-
-export const jobId = id("job").describe(
-  "A jobId an earlier call returned as still running: waits for that job instead of starting a new one.",
-);
-
-interface JobArgs {
-  job_id?: string;
-  project_id?: string;
-}
-
 /**
  * Starts the sound job at `path` in the project, or picks up `job_id`, and waits for the change it proposes. `more` picks
  * what else of the job's result to answer with.
  */
-export async function voiceJob(
+export function voiceJob(
   deps: ToolDeps,
   tool: string,
   path: string,
-  { job_id, project_id, ...body }: JobArgs & Record<string, unknown>,
+  args: Record<string, unknown>,
   required: string[],
   signal?: AbortSignal,
   more: (result: Record<string, unknown>) => Record<string, unknown> = () => ({}),
 ) {
-  const api: CutroomApi = deps.api;
-  const wait = jobWait(api, deps.waiting);
-  try {
-    let started;
-    if (job_id) {
-      started = readJob(await api.get(`/api/jobs/${encodeURIComponent(job_id)}`, signal));
-    } else {
-      const project = deps.projectId ?? project_id;
-      if (!project) throw new ApiError("Give project_id: no project is selected.");
-      const missing = required.filter((key) => body[key] === undefined);
-      if (missing.length) throw new ApiError(`Give ${missing.join(", ")}, or a job_id to wait for.`);
-      started = readJob(await api.post(`/api/projects/${encodeURIComponent(project)}/audio/${path}`, { ...body, branch: deps.branch }, signal));
-    }
-    const job = await wait(started, signal);
-    if (jobFailed(job)) throw new ApiError(jobErrorText(job));
-    if (!jobDone(job)) {
-      return text(
-        JSON.stringify({
-          status: "running",
-          jobId: job.id,
-          next: `Not ready yet. Call ${tool} again with only job_id to keep waiting. Do not start it again.`,
-        }),
-      );
-    }
-    const result = job.result as Record<string, unknown> | undefined;
+  const proposed = (value: unknown) => {
+    const result = value as Record<string, unknown> | undefined;
     if (typeof result?.change_id !== "string") throw new ApiError("The job finished without a change.");
     return text(
-      JSON.stringify({
-        status: "done",
-        mediaId: result.media_id,
-        changeId: result.change_id,
-        ...more(result),
-        next: "The change is proposed and waits for the editor's review. It is not on the timeline until they keep it, so do not plan other edits around it. Do not place the file yourself and do not start this again.",
-      }),
+      JSON.stringify({ status: "done", mediaId: result.media_id, changeId: result.change_id, ...more(result), next: PROPOSED }),
     );
-  } catch (err) {
-    return failure(err);
-  }
+  };
+  return projectJob(deps, { tool, path: `audio/${path}`, required }, args, proposed, signal);
 }
 
 export function registerVoiceTools(server: Pick<McpServer, "registerTool">, deps: ToolDeps): void {
-  // Absent from the schema when the run has a project; typed as present so the SDK can infer the arguments.
-  const projectParam = (
-    deps.projectId ? {} : { project_id: id("project").describe("The project to change (see project_list).") }
-  ) as { project_id: z.ZodOptional<z.ZodString> };
+  const project = projectParam(deps);
   const clip = id("clip").describe("The media clip whose sound to work on. Required to start.");
 
   server.registerTool(
@@ -89,7 +42,7 @@ export function registerVoiceTools(server: Pick<McpServer, "registerTool">, deps
         clip_id: clip,
         strength: z.number().min(0).max(1).optional().describe("How much noise to remove, 0 to 1 (default 1)."),
         job_id: jobId,
-        ...projectParam,
+        ...project,
       },
     },
     async (args, extra) => voiceJob(deps, "clean_audio", "clean", args, ["clip_id"], extra.signal),
@@ -108,7 +61,7 @@ export function registerVoiceTools(server: Pick<McpServer, "registerTool">, deps
           .optional()
           .describe("sound: keep only the described sound (default). rest: take it out and keep everything else."),
         job_id: jobId,
-        ...projectParam,
+        ...project,
       },
     },
     async (args, extra) => voiceJob(deps, "separate_audio", "separate", args, ["clip_id", "prompt"], extra.signal),
@@ -154,7 +107,7 @@ export function registerVoiceTools(server: Pick<McpServer, "registerTool">, deps
         language: z.string().min(1).max(16).optional().describe("BCP-47 code, such as en."),
         speed: z.number().min(0.5).max(2).optional(),
         job_id: jobId,
-        ...projectParam,
+        ...project,
       },
     },
     async (args, extra) => voiceJob(deps, "narrate", "narrate", args, ["text", "model", "voice", "at"], extra.signal),

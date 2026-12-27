@@ -90,6 +90,34 @@ pub fn media_seconds(source_span: f64, speed: Option<f64>, ramp: &[SpeedKey], fr
     f64::midpoint(low, high)
 }
 
+/// Where an engine clip sits on the timeline.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TimelineClip {
+    /// Start on the timeline, seconds.
+    #[serde(default)]
+    pub timeline_in: f64,
+    timeline_out: Option<f64>,
+    source_in: Option<f64>,
+    source_out: Option<f64>,
+    speed: Option<f64>,
+    #[serde(default)]
+    speed_keyframes: Vec<SpeedKey>,
+    #[serde(default)]
+    freeze_frame: bool,
+}
+
+impl TimelineClip {
+    /// Where it ends on the timeline, seconds.
+    #[must_use]
+    pub fn end(&self) -> f64 {
+        self.timeline_out.unwrap_or_else(|| {
+            let span = self.source_out.unwrap_or(0.0) - self.source_in.unwrap_or(0.0);
+            self.timeline_in + media_seconds(span, self.speed, &self.speed_keyframes, self.freeze_frame)
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;
