@@ -17,6 +17,20 @@ The timeline has video, caption and audio tracks. Pick a tool, then use it on a 
 The keys follow Final Cut Pro where it has one: **T** is its Trim tool, which ripples. It has no key of its own for
 roll, so that is **Shift+T**.
 
+### Two-up view while trimming
+
+While you drag with **Ripple**, **Roll**, **Slip** or **Slide**, the player shows two frames side by side, and they
+follow the pointer:
+
+| Dragging             | Left                                     | Right                                    |
+| -------------------- | ---------------------------------------- | ---------------------------------------- |
+| Ripple or Roll, edge | Last frame out, before the cut           | First frame in, after it                 |
+| Slip, the clip       | The clip's new first frame               | The clip's new last frame                |
+| Slide, the clip      | Last frame of the clip before it         | First frame of the clip after it         |
+
+The frames come straight from the source files, without effects, transforms or the layers above. A side says "no
+clip" where nothing meets that edge. A plain trim with **Select** shows no two-up view.
+
 The mouse works as in Final Cut:
 
 - **Click** an empty part of a track, or below the tracks, to move the playhead there and clear the selection.

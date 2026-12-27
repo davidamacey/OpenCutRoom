@@ -1,7 +1,7 @@
 /** The five drag tools, each on real handles. The clip is 8 s, cut into pieces first. */
 import type { Page } from '@playwright/test';
 import { clipDuration } from '@scarlet/timeline';
-import { drag, panel, saved, seek, snapOff, toolButton } from './support/editor';
+import { clipBlock, drag, panel, saved, seek, snapOff, toolButton } from './support/editor';
 import type { Project } from './support/project';
 import { expect, test } from './support/test';
 
@@ -82,4 +82,19 @@ test('Slide moves a clip and trims its neighbours', async ({ page, cut }) => {
       [3, 2, 2],
       [5, 3, 5],
     ]);
+});
+
+test('a roll shows both sides of the cut while it is dragged', async ({ page, cut }) => {
+  await prepare(page, cut, 'Roll', 4);
+  const clip = await cut.clip('V1', 0);
+  const handle = await clipBlock(page, clip).locator('[data-edge="tail"]').boundingBox();
+  if (!handle) throw new Error('the clip is not on screen');
+  await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(handle.x - 20, handle.y + handle.height / 2, { steps: 4 });
+  const view = page.getByTestId('trim-view');
+  await expect(view.getByRole('img', { name: 'Last frame out' })).toBeVisible();
+  await expect(view.getByRole('img', { name: 'First frame in' })).toBeVisible();
+  await page.mouse.up();
+  await expect(view).toBeHidden();
 });
