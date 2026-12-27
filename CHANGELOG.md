@@ -5,6 +5,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- The licence of every picture, video, sound and voice model is shown where you choose it, with warnings for
+  non-commercial ones; Settings > About lists the AI models with licences and credits.
+- Setup finds and joins OpenSpeakers for narration (`--openspeakers`).
+
 ## [0.2.0] - 2026-12-27
 
 ### Added
