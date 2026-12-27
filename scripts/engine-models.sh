@@ -78,22 +78,34 @@ accept_licence() {
     fi || die "the licence of $name was not accepted; nothing was downloaded"
 }
 
+# export_set SET: writes the set in the layout the engine loads. Text, alignment and gender sets have one per kind of
+# device, so this also follows a switch between the CPU and a card; the engine does nothing where there is nothing to do.
+export_set() {
+    local device=cpu
+    if [[ "$1" == *-native ]]; then
+        models_command export-whisper --model "${1%-native}" >&2
+        return
+    fi
+    # An engine from before 0.8.0 loads these sets as they were pulled and has no such command.
+    models_command export-encoder --help > /dev/null 2>&1 || return 0
+    ! has_overlay docker-compose.engine-gpu.yml || device=cuda
+    models_command export-encoder --set "$1" --device "$device" >&2
+}
+
 # install_set SET: the engine's own steps. Files that are there and whole are kept, so a second run goes on.
 install_set() {
     local name="$1"
     log_info "Installing $name"
     models_command pull --set "$name" >&2 || return 1
     models_command convert --set "$name" >&2 || return 1
-    if [[ "$name" == *-native ]]; then
-        models_command export-whisper --model "${name%-native}" >&2 || return 1
-    fi
+    export_set "$name" || return 1
     models_command verify --set "$name" >&2
 }
 
 # engine_models [--list] [--yes] [--accept-licence TOKEN] [SET|CAPABILITY...]
 engine_models() {
     local list=false yes=false token="" name found folder
-    local -a names=() wanted=()
+    local -a names=() wanted=() ready=()
     while (($# > 0)); do
         case "$1" in
             --list) list=true ;;
@@ -128,8 +140,16 @@ engine_models() {
         found="$(for name in "${names[@]}"; do named_sets "$name" || exit 1; done)" || exit 1
     fi
     while IFS= read -r name; do
-        [[ -z "$name" || "$(state_of "$name")" == verified ]] || wanted+=("$name")
+        [[ -n "$name" ]] || continue
+        if [[ "$(state_of "$name")" != verified ]]; then
+            wanted+=("$name")
+        elif [[ "$name" != *-native ]]; then
+            ready+=("$name")
+        fi
     done <<< "$found"
+    for name in "${ready[@]}"; do
+        export_set "$name" || die "$name could not be made ready for the engine's device"
+    done
     if ((${#wanted[@]} == 0)); then
         log_success "Already installed."
         return 0

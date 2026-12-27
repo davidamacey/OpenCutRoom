@@ -71,6 +71,7 @@ For our own engine (`docker-compose.engine.yml`):
 | `CUTROOM_ENGINE_MODELS_DIR` | none, required by the file | its models on the host, outside the data folder |
 | `CUTROOM_ENGINE_PROFILE` | `cpu`; `auto` with the GPU file | the engine's GPU profile |
 | `CUTROOM_ENGINE_GPU` | none, required by `docker-compose.engine-gpu.yml` | the number of the one card it may use |
+| `OT_ENGINE__GPU__VRAM_BUDGET_MB` | none: what is free | the most memory of that card the engine may use, in MiB |
 | `HF_TOKEN` | none | a Hugging Face token, only for a model that needs one; given to the `engine-models` job |
 
 Setup also reads these from its environment, to run without questions. It never writes them to `.env`.
