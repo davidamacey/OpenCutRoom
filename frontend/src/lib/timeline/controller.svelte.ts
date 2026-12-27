@@ -22,6 +22,7 @@ import { finishCaptionImport, importSrt, type CaptionImport } from './captionImp
 import type { Command } from './keyboard';
 import type { PlaceMode } from './placement';
 import { drop, hoverDrop, placeSource } from './placeSource';
+import { beatsOn, type BeatReading } from './beats';
 import { apartFrom, detachSoundOps, linkGroup, toggleLinkOps } from './linked';
 import { clipsInBox } from './marquee';
 import { goTo, goToEdit, goToTimecode, markClip, matchFrame } from './playheadCommands';
@@ -119,6 +120,9 @@ export class TimelineController {
   captionImport = $state.raw<CaptionImport | null>(null);
   /** The clip menu open at a point of the page. */
   menu = $state.raw<{ clipId: string; x: number; y: number } | null>(null);
+  /** The beats of the music file shown on the timeline. */
+  beatReading = $state.raw<BeatReading | null>(null);
+  beatsLoading = $state(false);
   #drag: Drag | null = null;
   readonly #saves: SaveQueue;
 
@@ -148,6 +152,7 @@ export class TimelineController {
   shown = $derived(this.preview ?? this.base);
   fps = $derived.by(() => this.session.project?.settings.fps ?? 30);
   media = $derived.by(() => mediaById(this.session.project?.media ?? []));
+  beats = $derived(beatsOn(this.shown, this.beatReading));
   lanes: Lane[] = $derived(this.shown ? lanes(this.shown) : []);
   duration = $derived(this.shown ? timelineDuration(this.shown) : 0);
   // Two numbers, so a scroll that leaves them as they were wakes nothing that reads `visible`.
@@ -229,7 +234,7 @@ export class TimelineController {
     const points = [playhead, ...base.markers.map((m) => m.time)];
     const clicked = x / this.pps;
     const time = snapToFrame(
-      this.snapping ? snapToEdge(clicked, points, this.pps).value : clicked,
+      this.snapping ? snapToEdge(clicked, points, this.pps, this.beatTimes(base)).value : clicked,
       this.fps
     );
     const margin = 0.5 / this.fps;
@@ -508,6 +513,7 @@ export class TimelineController {
       ? {
           pps: this.pps,
           points: snapPoints(base, drag.gesture.ids, this.snapTimes(base)),
+          beats: this.beatTimes(base, drag.gesture.ids),
         }
       : null;
     drag.result = dragOps(
@@ -548,6 +554,11 @@ export class TimelineController {
     this.dragging = false;
     this.snapLine = null;
     this.preview = null;
+  }
+
+  /** The beats to snap to, without those of the clips left out. */
+  beatTimes(base: Timeline, exclude: readonly string[] = []): number[] {
+    return beatsOn(base, this.beatReading, exclude).map((b) => b.time);
   }
 
   /** Times besides clip edges a clip snaps to: the playhead, the markers and the marked range. */

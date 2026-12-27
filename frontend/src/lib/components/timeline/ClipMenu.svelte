@@ -6,6 +6,8 @@
 <script lang="ts">
   import { findClipLocation } from '@scarlet/timeline';
   import Kbd from '#lib/components/ui/Kbd.svelte';
+  import { engine } from '#lib/engine/client.js';
+  import { toggleBeats } from '#lib/timeline/beats.js';
   import type { TimelineController } from '#lib/timeline/controller.svelte.js';
   import { keyFor } from '#lib/timeline/keyboard.js';
   import { detachSoundOps } from '#lib/timeline/linked.js';
@@ -52,6 +54,7 @@
             },
           ]
         : []),
+      ...beatItem(clipId),
       {
         id: 'split',
         label: 'Split at the playhead',
@@ -69,6 +72,23 @@
         label: 'Delete and close up',
         combo: keyFor('rippleDelete'),
         run: () => void controller.run('rippleDelete'),
+      },
+    ];
+  }
+
+  /** Beats are read from a sound file playing on a sound track. */
+  function beatItem(clipId: string): Item[] {
+    const at = base && findClipLocation(base, clipId);
+    if (!at || at.track.kind !== 'audio' || at.clip.kind !== 'media') return [];
+    const { mediaId, sourceIn: from, sourceOut: to } = at.clip;
+    if (controller.media.get(mediaId)?.kind !== 'audio') return [];
+    const shown = controller.beatReading?.mediaId === mediaId;
+    return [
+      {
+        id: 'beats',
+        label: shown ? 'Hide beats' : 'Show beats',
+        disabled: controller.beatsLoading,
+        run: () => void toggleBeats(controller, engine, mediaId, { from, to }),
       },
     ];
   }

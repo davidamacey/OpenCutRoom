@@ -105,7 +105,13 @@ function dropPlan(
   const span = sourceSpan(asset, controller.session.source.marksOf(asset.id));
   if (!span) return null;
   const points = controller.snapping ? snapPoints(base, [], controller.snapTimes(base)) : null;
-  const { at, snapLine } = dropStart(x, controller.pps, span.sourceOut - span.sourceIn, points);
+  const { at, snapLine } = dropStart(
+    x,
+    controller.pps,
+    span.sourceOut - span.sourceIn,
+    points,
+    controller.beatTimes(base)
+  );
   const target: TrackTarget = lane.track
     ? { trackId: lane.track.id }
     : { create: newTrack(lane.kind, lane.name) };

@@ -8,6 +8,8 @@ export interface SnapResult {
 }
 
 const SNAP_THRESHOLD_PX = 8;
+/** Distances closer than this are equal: they differ by floating-point rounding only. */
+const TIE = 1e-9;
 
 /** Zero, every clip edge but those of `exclude`, and the `extra` times (playhead, markers, range), sorted. */
 export function snapPoints(
@@ -27,11 +29,15 @@ export function snapPoints(
   return [...points].sort((a, b) => a - b);
 }
 
-/** `time` moved onto the nearest snap point within 8 pixels at this zoom. */
+/**
+ * `time` moved onto the nearest snap point within 8 pixels at this zoom. A beat is taken only when it is nearer than
+ * every point: at equal distance the clip edge, playhead or marker wins.
+ */
 export function snapToEdge(
   time: number,
   points: readonly number[],
-  pixelsPerSecond: number
+  pixelsPerSecond: number,
+  beats: readonly number[] = []
 ): SnapResult {
   let closest: number | null = null;
   let distance = SNAP_THRESHOLD_PX / pixelsPerSecond;
@@ -42,21 +48,38 @@ export function snapToEdge(
       distance = d;
     }
   }
+  for (const beat of beats) {
+    const d = Math.abs(time - beat);
+    if (d < distance - TIE || (closest === null && d <= distance)) {
+      closest = beat;
+      distance = d;
+    }
+  }
   return closest === null
     ? { snapped: false, value: time, snapLine: null }
     : { snapped: true, value: closest, snapLine: closest };
 }
 
-/** A moving clip snaps by its start, else by its end; `value` is the new start. */
+/**
+ * A moving clip snaps by its start, else by its end; `value` is the new start. A start on a beat gives way to an end
+ * on a point that is no further off.
+ */
 export function snapClipMove(
   start: number,
   duration: number,
   points: readonly number[],
-  pixelsPerSecond: number
+  pixelsPerSecond: number,
+  beats: readonly number[] = []
 ): SnapResult {
-  const left = snapToEdge(start, points, pixelsPerSecond);
-  if (left.snapped) return left;
-  const right = snapToEdge(start + duration, points, pixelsPerSecond);
+  const end = start + duration;
+  const left = snapToEdge(start, points, pixelsPerSecond, beats);
+  if (left.snapped) {
+    if (points.includes(left.value)) return left;
+    const edge = snapToEdge(end, points, pixelsPerSecond);
+    const nearer = Math.abs(end - edge.value) <= Math.abs(start - left.value) + TIE;
+    return edge.snapped && nearer ? { ...edge, value: edge.value - duration } : left;
+  }
+  const right = snapToEdge(end, points, pixelsPerSecond, beats);
   if (right.snapped) return { ...right, value: right.value - duration };
   return left;
 }
