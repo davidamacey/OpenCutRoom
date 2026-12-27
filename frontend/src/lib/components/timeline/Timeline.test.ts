@@ -13,6 +13,7 @@ const fake = vi.hoisted(() => ({
   controller: null as unknown,
   engine: {
     proposeChangeSummary: vi.fn(),
+    timeline: vi.fn(),
     waveform: vi.fn(),
     frameUrl: (mediaId: string, time: number) => `/frame/${mediaId}?t=${time}`,
     srtUrl: () => '/captions.srt',
@@ -48,6 +49,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   fake.review.comparison = null;
+  fake.engine.timeline.mockReset();
   fake.engine.proposeChangeSummary.mockReset().mockResolvedValue({ change: { id: 'x' } });
   fake.engine.waveform.mockReset().mockResolvedValue({ peaks: [0.5] });
   fake.session = {
@@ -248,6 +250,30 @@ describe('clicking in the timeline, as in Final Cut', () => {
     const el = mountUi(Timeline as never);
     down(laneNamed(el, 'A1'), 150);
     expect(fake.session.sourceFocused).toBe(false);
+  });
+});
+
+describe('with no timeline', () => {
+  const retry = (el: HTMLElement) =>
+    [...el.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Try again')!;
+
+  it('starts the first timeline again on Try again', async () => {
+    fake.session.timeline = null;
+    fake.engine.timeline.mockResolvedValue({ timeline: tl });
+    const el = mountUi(Timeline as never);
+    retry(el).click();
+    await vi.waitFor(() => expect(fake.engine.timeline).toHaveBeenCalledWith('p1'));
+    await vi.waitFor(() => expect(fake.session.refresh).toHaveBeenCalled());
+  });
+
+  it('reads the project again when that is what failed', () => {
+    fake.session.timeline = null;
+    fake.session.error = 'Engine down.';
+    const el = mountUi(Timeline as never);
+    expect(el.textContent).toContain('Engine down.');
+    retry(el).click();
+    expect(fake.session.refresh).toHaveBeenCalledTimes(1);
+    expect(fake.engine.timeline).not.toHaveBeenCalled();
   });
 });
 

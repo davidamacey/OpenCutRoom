@@ -2,6 +2,9 @@
 
 ## Timeline
 
+A new project gets an empty timeline when you open it. If the engine could not make one, the panel says so: choose
+**Try again**.
+
 The timeline has video, caption and audio tracks. Pick a tool, then use it on a clip:
 
 - **Select (V or A):** move clips and trim their edges.

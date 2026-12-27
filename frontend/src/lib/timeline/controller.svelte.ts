@@ -377,8 +377,9 @@ export class TimelineController {
   }
 
   /** A marker on the frame under the playhead. */
-  addMarker(kind: MarkerKind, text: string): Promise<boolean> {
+  async addMarker(kind: MarkerKind, text: string): Promise<boolean> {
     const at = snapToFrame(this.session.playhead, this.fps);
+    if (!this.base && !(await this.ensureTimeline())) return false;
     return this.commit(addMarkerOps(at, kind, text), 'Add a marker');
   }
 
@@ -735,11 +736,17 @@ export class TimelineController {
    */
   ensureTimeline(): Promise<Timeline | null> {
     if (this.session.timeline) return Promise.resolve(this.#optimistic ?? this.#current());
-    this.#starting ??= this.#startTimeline().finally(() => (this.#starting = null));
+    this.#starting ??= this.#startTimeline().finally(() => {
+      this.#starting = null;
+      this.starting = false;
+    });
+    this.starting = true;
     return this.#starting;
   }
 
   #starting: Promise<Timeline | null> | null = null;
+  /** The engine is asked for the first timeline. */
+  starting = $state(false);
 
   async #startTimeline(): Promise<Timeline | null> {
     try {

@@ -231,6 +231,17 @@
   }}
 />
 
+{#snippet retry()}
+  <button
+    type="button"
+    class="btn-sm"
+    disabled={controller.starting}
+    onclick={() => void (session.error ? session.refresh() : controller.ensureTimeline())}
+  >
+    Try again
+  </button>
+{/snippet}
+
 <section
   aria-label="Timeline"
   aria-busy={controller.busy}
@@ -242,7 +253,9 @@
   {#if !controller.shown}
     <EmptyState
       title={session.error ? 'The timeline could not be loaded' : 'No timeline yet'}
-      description={session.error ?? 'It appears once the project has one.'}
+      description={session.error ??
+        (controller.starting ? 'Starting one.' : 'The engine starts one when the project opens.')}
+      action={retry}
     />
   {:else}
     <div class="flex min-h-0 flex-1 overflow-y-auto">
