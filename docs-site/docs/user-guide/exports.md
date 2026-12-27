@@ -1,12 +1,35 @@
 # Exports
 
-Choose **Export** at the top of a project. An export uses the current version of the [mix](timeline-and-transcript.md#mixes) open in the editor, which the page names under its title. To export another mix, open it in the editor first.
+Choose **Export** at the top of a project. An export uses the current version of the [mix](timeline-and-transcript.md#mixes) open in the editor, which the page names under its title. Films can be made of [several mixes at once](#several-mixes); for the other files, open the mix in the editor first.
+
+## For a platform
+
+Choose **YouTube**, **Shorts**, **Reels** or **TikTok**, then **Set up the mix**. A mix of the platform's shape is opened (made from the main cut if there is none), its size is set, and its loudness target is set to the platform's. The loudness is saved as an edit of yours, so **Undo** in the editor takes it back. The films and files below are then made from that mix.
+
+| Platform | Shape | Size      | Loudness | Shape and size from                                                                     |
+| -------- | ----- | --------- | -------- | --------------------------------------------------------------------------------------- |
+| YouTube  | 16:9  | 1920x1080 | -14 LUFS | [Video resolution and aspect ratios](https://support.google.com/youtube/answer/6375112) |
+| Shorts   | 9:16  | 1080x1920 | -14 LUFS | [Three-minute Shorts](https://support.google.com/youtube/answer/15424877)               |
+| Reels    | 9:16  | 1080x1920 | -14 LUFS | [Reels resolution and size](https://help.instagram.com/1038071743007909)                |
+| TikTok   | 9:16  | 1080x1920 | -14 LUFS | [Video ad specifications](https://ads.tiktok.com/help/article/video-ads-specifications) |
+
+The platforms' pages give the shape, and some only a smallest size; 1080p is used for all four. None of them publishes a loudness target: -14 LUFS is the figure usual for online video. Platforms change these, so check the page when it matters.
 
 ## Film (MP4)
 
 The film is kept on the server.
 
-Choose **Compressed**, **High** or **Original quality**, then **Export film**. The file goes into the films folder, named after the project and the date, with a small JSON file beside it that records its sources.
+Choose **Compressed**, **High** or **Original quality**, then **Export film**. The file goes into the films folder, named after the project and the date (and the mix, unless it is Main), with a small JSON file beside it that records its sources.
+
+### Several mixes
+
+When the project has more than one mix, tick the ones to make a film of (up to 20) and choose **Export films**. Each film is a job of its own, with its own progress and **Cancel**; one that fails leaves the others. A mix with nothing saved yet can't be ticked. If the queue is full, the page names the mixes that were not queued.
+
+A mix set differently from the one open in the editor (another size or frame rate) may fail with a message to open that mix and export it from there: the engine can only be relied on to draw the open mix's settings. Nothing is saved for a film that fails this way.
+
+### The check of a finished film
+
+When a film is written, the engine reads the file and the job says what it found. A warning is shown when the file's length, frame count, picture size, frame rate or sound format is not the mix's, when its loudness or true peak misses the mix's target, when it has stretches of black, or when it could not be measured. Stretches that hold still are noted without a warning, since stills and freeze frames do. The film is kept whatever the check finds. Cancelling while the file is being checked also keeps the film.
 
 A long film may take as long as it needs, as long as it keeps moving. The export is stopped, with the reason on the page, when the render's progress has not advanced for 30 minutes (time waiting behind the engine's other renders does not count), or after 48 hours in all.
 
