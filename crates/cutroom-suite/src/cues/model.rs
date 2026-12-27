@@ -4,10 +4,12 @@
 //! words and never who. Codes pass through as open strings, bounded and cleaned, because they are untrusted model
 //! output.
 
+use cutroom_core::store::sound_facts::{SoundAnalysis, SoundMoment};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
 use super::wire::{SegmentVoice, SegmentsPage, VoiceEventPage};
+use crate::audio::facts::{Kind, Skipped, facts_of};
 
 /// Longest code kept, in characters.
 const MAX_CODE_CHARS: usize = 64;
@@ -131,6 +133,60 @@ pub struct Read {
     pub segments: Vec<SegmentsPage>,
     /// A read stopped at its page bound.
     pub truncated: bool,
+}
+
+/// The cues of the audio engine's sound facts within `range`; emotion only when `emotion_on`.
+#[must_use]
+pub fn heard(analysis: &SoundAnalysis, moments: &[SoundMoment], range: Range, emotion_on: bool) -> CueList {
+    let mut items: Vec<Cue> = moments
+        .iter()
+        .filter_map(|m| {
+            let (kind, code) = match Kind::parse(&m.kind)? {
+                Kind::Laughter => (CueKind::Event, "laughter"),
+                Kind::Loud | Kind::Sound => (CueKind::Event, m.label.as_str()),
+                Kind::Pause => (CueKind::Delivery, "long_pause"),
+                Kind::Louder => (CueKind::Delivery, "louder"),
+                Kind::Faster => (CueKind::Delivery, "fast"),
+                Kind::Emotion if emotion_on => (CueKind::Emotion, m.label.as_str()),
+                Kind::Emotion => return None,
+            };
+            cue(kind, code, m.start_s, m.end_s, Some(m.score), "model")
+        })
+        .filter(|c| range.overlaps(c.start, c.end))
+        .collect();
+    items.sort_by(|a, b| a.start.total_cmp(&b.start));
+    let slot = |skipped: Skipped| CueSlot {
+        slot: clean(&skipped.part),
+        state: "skipped".into(),
+        reason: Some(skipped.reason),
+    };
+    let slots = facts_of(analysis).skipped.into_iter().map(slot).collect();
+    let emotion = if emotion_on { EmotionShown::Shown } else { EmotionShown::Off };
+    CueList { state: CueState::Ready, items, slots, emotion, truncated: false, file_uuid: None }
+}
+
+/// The engine's cues with those of the linked file, each sound once. What `OpenTranscribe` holds back for privacy is
+/// held back from both.
+#[must_use]
+pub fn merge(heard: CueList, mut library: CueList) -> CueList {
+    if library.state != CueState::Ready {
+        return library;
+    }
+    let held = library.emotion == EmotionShown::Withheld;
+    let same = |a: &Cue, b: &Cue| a.kind == b.kind && a.code == b.code && a.start <= b.end && b.start <= a.end;
+    library.items.retain(|cue| !heard.items.iter().any(|known| same(known, cue)));
+    library.items.extend(heard.items.into_iter().filter(|cue| !(held && cue.kind == CueKind::Emotion)));
+    library.items.sort_by(|a, b| a.start.total_cmp(&b.start));
+    library.slots.extend(heard.slots);
+    library
+}
+
+/// The engine's cues when the linked file could not be read, saying so.
+#[must_use]
+pub fn without_library(mut heard: CueList, why: &str, file_uuid: String) -> CueList {
+    heard.slots.push(CueSlot { slot: "library".into(), state: "failed".into(), reason: Some(why.to_owned()) });
+    heard.file_uuid = Some(file_uuid);
+    heard
 }
 
 /// Turns what was read into cues within `range`; emotion only when `emotion_on`.

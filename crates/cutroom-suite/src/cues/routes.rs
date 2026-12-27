@@ -15,6 +15,7 @@ use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::routing::get;
 use cutroom_core::id::safe_segment;
+use cutroom_core::store::sound_facts::{SoundAnalysis, SoundMoment};
 use serde::{Deserialize, Serialize};
 use utoipa::{OpenApi, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
@@ -40,6 +41,13 @@ pub struct CueSettings {
 pub trait CuesState: Clone + Send + Sync + 'static {
     /// The settings in effect.
     fn cue_settings(&self) -> impl Future<Output = CueSettings> + Send;
+
+    /// The audio engine's sound facts of one media item.
+    fn heard(
+        &self,
+        project: String,
+        media: String,
+    ) -> impl Future<Output = Result<Option<(SoundAnalysis, Vec<SoundMoment>)>, CueError>> + Send;
 
     /// The `OpenTranscribe` file linked to one media item.
     fn transcribe_link(
@@ -76,25 +84,39 @@ pub fn router<S: CuesState>() -> OpenApiRouter<S> {
         .route("/api/projects/{pid}/media/{mid}/cues/link", axum::routing::put(link::<S>).delete(unlink::<S>))
 }
 
-/// The cues of one media item, with the settings, the link and the privacy rules applied.
+/// The cues of one media item, with the settings, the link and the privacy rules applied: what the audio engine heard,
+/// and for a file linked by hand what `OpenTranscribe` has besides.
 ///
 /// # Errors
-/// [`CueError`] from the link lookup or the `OpenTranscribe` read.
+/// [`CueError`] from the lookups or, when the engine heard nothing, the `OpenTranscribe` read.
 pub async fn cues_for<S: CuesState>(state: &S, project: &str, media: &str, range: Range) -> Result<CueList, CueError> {
     let settings = state.cue_settings().await;
     let emotion = if settings.emotion { EmotionShown::Shown } else { EmotionShown::Off };
     if !settings.enabled {
         return Ok(CueList::empty(CueState::Off, emotion, None));
     }
-    let (Some(url), Some(token)) = (settings.backend_url, settings.backend_token) else {
-        return Ok(CueList::empty(CueState::NotSetUp, emotion, None));
+    let heard = state.heard(project.to_owned(), media.to_owned()).await?;
+    let heard = heard.map(|(analysis, moments)| model::heard(&analysis, &moments, range, settings.emotion));
+    let (Some(url), Some(token)) = (&settings.backend_url, &settings.backend_token) else {
+        return Ok(heard.unwrap_or_else(|| CueList::empty(CueState::NotSetUp, emotion, None)));
     };
     let Some(file) = state.transcribe_link(project.to_owned(), media.to_owned()).await? else {
-        return Ok(CueList::empty(CueState::Unlinked, emotion, None));
+        return Ok(heard.unwrap_or_else(|| CueList::empty(CueState::Unlinked, emotion, None)));
     };
+    let library = linked(url, token, file.clone(), range, settings.emotion).await;
+    match (heard, library) {
+        (None, library) => library,
+        (Some(heard), Ok(library)) => Ok(model::merge(heard, library)),
+        // Said beside the cues: what the engine heard stands.
+        (Some(heard), Err(error)) => Ok(model::without_library(heard, &error.to_string(), file)),
+    }
+}
+
+/// The cues of the `OpenTranscribe` file linked by hand.
+async fn linked(url: &str, token: &str, file: String, range: Range, emotion: bool) -> Result<CueList, CueError> {
     let uuid = Uuid::parse_str(&file).map_err(|_| CueError::Internal("A stored link is not a file id.".into()))?;
-    let read = TranscribeBackend::new(&url, &token)?.read(uuid).await?;
-    Ok(model::build(&read, range, settings.emotion, Some(file)))
+    let read = TranscribeBackend::new(url, token)?.read(uuid).await?;
+    Ok(model::build(&read, range, emotion, Some(file)))
 }
 
 /// The query of `GET .../cues`.

@@ -12,6 +12,7 @@ use cutroom_core::{Job, JobFilter, JobState, PageRequest, Secret, Settings};
 use cutroom_engine::{EngineClient, EngineHandle, EngineReady, EngineStatus};
 use cutroom_suite::audio::fixtures::{FakeEngine, Reply};
 use cutroom_suite::audio::proto::{Analysis, DiarizeRecord, JobResult, SoundEvent, job_event::Kind};
+use cutroom_suite::cues::{CueState, Range, cues_for};
 use serde_json::{Value, json};
 use tokio::sync::watch;
 use tower::ServiceExt;
@@ -82,6 +83,7 @@ impl Room {
             audio_grpc_url: to.grpc_url,
             audio_share_dir: Some(share.local.display().to_string()),
             audio_engine_share_dir: Some(share.engine),
+            cues_enabled: true,
             ..Settings::default()
         });
         let laugh =
@@ -151,7 +153,7 @@ async fn a_recording_is_heard_once_and_a_second_request_sends_no_job() {
 }
 
 #[tokio::test]
-async fn the_speakers_job_leaves_the_facts_behind() {
+async fn the_speakers_job_leaves_the_facts_and_the_cues_show_them_without_a_backend() {
     let room = Room::new().await;
     let state = &room.harness.state;
     let scarlet = state.clone();
@@ -166,6 +168,9 @@ async fn the_speakers_job_leaves_the_facts_behind() {
 
     let body = room.settled("a", "").await;
     assert_eq!((body["items"].as_array().unwrap().len(), room.jobs().await.len()), (2, 0), "{body}");
+    let cues = cues_for(state, "a", "m1", Range::default()).await.unwrap();
+    assert_eq!((cues.state, cues.items.len()), (CueState::Ready, 2), "{cues:?}");
+
     // New speakers are wanted again, the sound facts are kept.
     let turns = hearing.keep(state, "a", &opened, wanted, &|_, _| {}, &never).await.unwrap();
     assert_eq!((turns.unwrap().len(), room.submits()), (1, 2));
