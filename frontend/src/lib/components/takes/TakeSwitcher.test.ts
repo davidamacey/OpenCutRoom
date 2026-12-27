@@ -8,7 +8,7 @@ import { mountUi } from '#lib/test/mountUi.js';
 import TakeSwitcher from './TakeSwitcher.svelte';
 
 const fake = vi.hoisted(() => ({
-  session: { projectId: 'p1', playhead: 0, panel: 'clip' },
+  session: { projectId: 'p1', playhead: 0, panel: 'clip', timeline: null },
   review: { items: [] as unknown[], refresh: () => Promise.resolve() },
   used: [] as string[],
 }));

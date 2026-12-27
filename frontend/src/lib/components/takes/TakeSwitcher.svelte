@@ -4,6 +4,7 @@
 -->
 <script lang="ts">
   import { untrack } from 'svelte';
+  import { findClipLocation } from '@scarlet/timeline';
   import ErrorState from '#lib/components/ui/ErrorState.svelte';
   import Icon from '#lib/components/ui/Icon.svelte';
   import { editorSession } from '#lib/editor/session.svelte.js';
@@ -16,7 +17,11 @@
   const session = editorSession();
   const review = reviewState();
   const openReview = () => void (session.panel = 'review');
-  const takes = $derived(new ClipTakes(session.projectId, clipId, review, openReview));
+  const shown = $derived.by(() => {
+    const clip = session.timeline && findClipLocation(session.timeline, clipId)?.clip;
+    return clip?.kind === 'media' ? clip.mediaId : null;
+  });
+  const takes = $derived(new ClipTakes(session.projectId, clipId, review, () => shown, openReview));
   const generateHref = $derived(
     `/p/${encodeURIComponent(session.projectId)}/generate?clip=${encodeURIComponent(clipId)}&t=${session.playhead}`
   );
@@ -40,7 +45,7 @@
   <ul class="flex flex-col gap-1">
     {#each takes.items as take (take.id)}
       <li
-        class="flex items-center gap-2 rounded-control border p-1 {take.chosen
+        class="flex items-center gap-2 rounded-control border p-1 {takes.inUse(take)
           ? 'border-accent-line bg-accent-soft'
           : 'border-transparent'}"
       >
@@ -56,7 +61,7 @@
           </p>
           {#if take.model}<p class="truncate text-meta text-fg-3">{take.model}</p>{/if}
         </div>
-        {#if take.chosen}
+        {#if takes.inUse(take)}
           <span class="chip chip-success"><Icon name="check" size={12} /> In use</span>
         {:else if takes.waits(take.id)}
           <button type="button" class="btn-sm" onclick={openReview}>Waits in Review</button>

@@ -42,8 +42,11 @@
         : []
   );
   /** The open mix's length is the timeline's on screen; the engine works out the others'. */
-  const lengthOf = (mix: Mix) =>
-    mix.name === current && session.timeline ? timelineDuration(session.timeline) : mix.duration;
+  function lengthOf(mix: Mix): string {
+    const length =
+      mix.name === current && session.timeline ? timelineDuration(session.timeline) : mix.duration;
+    return typeof length === 'number' ? ` ${formatTime(length)}` : '';
+  }
   const unread = $derived(
     branches.some((b) => b.name !== current && b.head && b.duration === undefined)
   );
@@ -98,7 +101,6 @@
 
 <nav aria-label="Mixes" aria-busy={busy} class="flex flex-wrap items-center gap-2">
   {#each shown as branch (branch.name)}
-    {@const length = lengthOf(branch)}
     <button
       type="button"
       class="btn-sm"
@@ -109,7 +111,7 @@
     >
       {mixLabel(branch)}
       <span class="text-caption text-fg-3 tabular-nums">
-        {branch.settings?.aspect ?? ''}{typeof length === 'number' ? ` ${formatTime(length)}` : ''}
+        {branch.settings?.aspect ?? ''}{lengthOf(branch)}
       </span>
     </button>
   {/each}

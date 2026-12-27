@@ -25,6 +25,8 @@ vi.mock('#lib/engine/client.js', () => ({
     workspaceState: vi.fn(),
     media: vi.fn(),
     timeline: vi.fn(),
+    branches: vi.fn(),
+    proposeChangeSummary: vi.fn(),
     keepEdits: vi.fn(),
     frameUrl: () => '/frame',
     fileUrl: (path: string) => path,
@@ -44,21 +46,31 @@ const media = { id: 'm', kind: 'video', name: 'beach.mp4', path: 'beach.mp4', du
 
 /** jsdom has no media queries: the test says whether the window is wide. */
 let wide = false;
+/** The page's one socket, kept for the whole file. */
+let socket: WebSocket;
+const announce = (...events: object[]) => {
+  for (const event of events)
+    socket.onmessage!({ data: JSON.stringify({ projectId: 'p', ...event }) } as MessageEvent);
+};
 
 beforeEach(() => {
   wide = false;
+  vi.clearAllMocks();
   vi.stubGlobal('matchMedia', (query: string) => ({
     media: query,
     matches: wide && query.includes('100rem'),
     addEventListener() {},
     removeEventListener() {},
   }));
-  // A socket that never opens.
+  // A socket that never opens; `socket.onmessage` is the engine speaking.
   vi.stubGlobal(
     'WebSocket',
     class {
       static OPEN = 1;
       readyState = 0;
+      constructor() {
+        socket = this as unknown as WebSocket;
+      }
       send() {}
       close() {}
     }
@@ -79,6 +91,9 @@ beforeEach(() => {
   } as never);
   api.workspaceState.mockResolvedValue({ edits: { items: [edit], total: 1 } } as never);
   api.media.mockResolvedValue({ media: [media] } as never);
+  api.branches.mockResolvedValue({
+    branches: [{ name: 'main', head: 'v2', duration: 50 }],
+  } as never);
   api.timeline.mockImplementation(((_: string, version: string) =>
     Promise.resolve({ timeline: version === 'v1' ? before : head })) as never);
 });
@@ -101,6 +116,8 @@ describe('Editor', () => {
 
     button(root, 'Before').click();
     await vi.waitFor(() => expect(openVersionStream).toHaveBeenCalledTimes(2));
+    // The head is the timeline on screen: only the earlier version is read.
+    expect(api.timeline.mock.calls).toEqual([['p', 'v1']]);
     expect(vi.mocked(openVersionStream).mock.calls[1]![1]).toMatchObject({
       timeline: before,
       range: { start: 8, end: 23 },
@@ -129,6 +146,51 @@ describe('Editor', () => {
     flushSync();
     expect(session.selectedClipIds).toEqual([]);
     expect(root.isConnected).toBe(true);
+  });
+
+  it('reads the timeline once after a save, for every panel', async () => {
+    mountUi(Editor as never, { projectId: 'p' });
+    await vi.waitFor(() => expect(held.timeline?.base?.version).toBe('v2'));
+    await vi.waitFor(() => expect(api.branches).toHaveBeenCalled());
+    const counts = () => ({
+      workspace: api.workspace.mock.calls.length,
+      timeline: api.timeline.mock.calls.length,
+      branches: api.branches.mock.calls.length,
+    });
+    const { session } = held.timeline!;
+    const next = {
+      project: { ...session.project!, head: 'v3' },
+      timeline: { ...head, version: 'v3' },
+    };
+    const handEdit = {
+      id: 'c',
+      projectId: 'p',
+      description: 'Mute',
+      author: { type: 'human', name: 'Ed' },
+      state: 'approved',
+      createdAt: '2026-01-01T00:00:00Z',
+      noteIds: [],
+      ranges: [],
+      renders: [],
+    };
+    const before = counts();
+    api.proposeChangeSummary.mockImplementation((async () => {
+      api.workspace.mockResolvedValue(next as never);
+      // The engine announces a save before it answers it.
+      announce(
+        { type: 'change.updated', change: handEdit },
+        { type: 'project.updated', project: next.project },
+        { type: 'branches.updated', branches: [{ name: 'main', head: 'v3' }] }
+      );
+      return { change: { id: 'c', toVersion: 'v3' } };
+    }) as never);
+    const ops = [
+      { op: 'updateTrack' as const, trackId: head.tracks[0]!.id, patch: { muted: true } },
+    ];
+    expect(await held.timeline!.commit(ops, 'Mute')).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(session.timeline?.version).toBe('v3');
+    expect(counts()).toEqual({ ...before, workspace: before.workspace + 1 });
   });
 
   it('asks before the tab closes only while an edit is saving', async () => {
