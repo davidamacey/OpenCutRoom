@@ -179,6 +179,17 @@ async fn the_speakers_job_leaves_the_facts_and_the_cues_show_them_without_a_back
 }
 
 #[tokio::test]
+async fn a_failed_run_says_why_and_is_not_started_again_at_once() {
+    let room = Room::new().await;
+    room.engine.answer([Reply::Refused(tonic::Code::FailedPrecondition, "no such thing".into())]);
+    room.settled("a", "").await;
+    let body = room.settled("a", "").await;
+    assert_eq!((room.jobs().await.len(), room.jobs().await[0].state), (1, JobState::Failed), "{body}");
+    let note = body["note"].as_str().unwrap_or_default();
+    assert!(note.contains("no such thing"), "{body}");
+}
+
+#[tokio::test]
 async fn a_file_that_cannot_be_read_is_noted_and_not_tried_again() {
     let room = Room::new().await;
     cutroom_core::fixtures::write_program(&room.harness.state.config.ffmpeg, "#!/bin/sh\necho broken >&2\nexit 1\n")

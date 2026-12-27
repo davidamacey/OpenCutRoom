@@ -814,6 +814,11 @@ enum ErrorReason {
   // RESOURCE_EXHAUSTED: the finished results the caller asked to hold and has not collected fill its
   // part of the cache. A new job is taken once it calls `Collect`, or their time is over.
   ERROR_REASON_RESULTS_UNCOLLECTED = 28;
+  // RESOURCE_EXHAUSTED: the device refused memory to work that had been given its room, so the work
+  // began and is lost. DEVICE_BYTES says that the room is taken now, before the work. Nothing says that
+  // this one passes: a caller that tries again counts its tries. An engine before contract 1.22 says
+  // DEVICE_BYTES for both.
+  ERROR_REASON_DEVICE_MEMORY_REFUSED = 29;
 }
 
 // Why a job failed after it was accepted.

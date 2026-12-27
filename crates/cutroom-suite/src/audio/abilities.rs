@@ -86,22 +86,30 @@ pub(super) struct Offers {
     features: HashSet<String>,
     /// Why a capability is not on, by the engine's name for it.
     reasons: HashMap<String, String>,
+    /// The capabilities it says are off. A listed feature can be among them: the engine knows how, and the model did
+    /// not load or never fits.
+    off: HashSet<String>,
     pub(super) version: Option<String>,
 }
 
 impl Offers {
     pub(super) fn from_capacity(capacity: CapacityResponse) -> Self {
         let off = capacity.capabilities.into_iter().filter(|c| c.state != "on");
+        let off: Vec<_> = off.collect();
         Self {
             features: capacity.features.into_iter().collect(),
-            reasons: off.map(|c| (c.name, if c.state == "off" { c.reason } else { "after_restart".into() })).collect(),
+            off: off.iter().filter(|c| c.state == "off").map(|c| c.name.clone()).collect(),
+            reasons: off
+                .into_iter()
+                .map(|c| (c.name, if c.state == "off" { c.reason } else { "after_restart".into() }))
+                .collect(),
             version: Some(capacity.engine_version).filter(|v| !v.is_empty()),
         }
     }
 
     /// An engine that says only its features.
     pub(super) fn from_features(features: Vec<String>, version: Option<String>) -> Self {
-        Self { features: features.into_iter().collect(), reasons: HashMap::new(), version }
+        Self { features: features.into_iter().collect(), reasons: HashMap::new(), off: HashSet::new(), version }
     }
 
     pub(super) fn lists(&self, feature: &str) -> bool {
@@ -110,22 +118,37 @@ impl Offers {
 
     /// Why `ability` is not offered; `None` when it is.
     pub(super) fn missing(&self, ability: Ability) -> Option<String> {
-        if self.lists(ability.feature()) {
+        let (_, _, capability, what) = ability.row();
+        if self.lists(ability.feature()) && !self.off.contains(capability) {
             return None;
         }
-        let (_, _, capability, what) = ability.row();
-        let because = match self.reasons.get(capability).map(String::as_str) {
-            Some("not_installed") => "its model is not installed.",
-            Some("not_in_stack") => "it was set up without it.",
-            Some("licence") => "the licence of its model is not accepted yet.",
-            Some("paused") => "it is switched off there.",
-            Some("live_open") => "a live session is using the graphics card.",
-            Some("does_not_fit") => "its model does not fit on the graphics card.",
-            Some("no_room" | "busy") => "there is no free memory for its model now.",
-            Some("load_failed") => "its model could not be loaded.",
-            Some("after_restart") => "it starts after the engine is restarted.",
-            _ => return Some(format!("This audio engine does not offer {what}.")),
+        let Some(code) = self.reasons.get(capability).filter(|code| !code.is_empty()) else {
+            return Some(format!("This audio engine does not offer {what}."));
         };
-        Some(format!("This audio engine does not offer {what}: {because}"))
+        let because = reason_words(code).map_or_else(|| format!("it says \"{}\"", plain(code)), str::to_owned);
+        Some(format!("This audio engine does not offer {what}: {because}."))
     }
+}
+
+/// The engine's code for why a capability, a model set or a part of a job is not there, in words; `None` for one this
+/// app does not know.
+pub(super) fn reason_words(code: &str) -> Option<&'static str> {
+    Some(match code {
+        "not_installed" => "its model is not installed",
+        "not_in_stack" => "it was set up without it",
+        "not_offered" => "it has nothing that may be used for it",
+        "licence" => "the licence of its model is not accepted yet",
+        "paused" => "it is switched off there",
+        "live_open" => "a live session is using the graphics card",
+        "does_not_fit" => "its model does not fit on the graphics card",
+        "no_room" | "busy" => "there is no free memory for its model now",
+        "load_failed" => "its model could not be loaded",
+        "after_restart" => "it starts after the engine is restarted",
+        _ => return None,
+    })
+}
+
+/// A code this app does not know, as a few plain words.
+pub(super) fn plain(code: &str) -> String {
+    crate::net::remote_text(&code.replace('_', " "), 64)
 }

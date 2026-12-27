@@ -123,7 +123,7 @@ async fn what_is_missing_has_its_reason_and_is_never_asked_for() {
             "speakers",
             Some("This audio engine does not offer speaker recognition: it starts after the engine is restarted."),
         ),
-        ("events", Some("This audio engine does not offer sound events.")),
+        ("events", Some("This audio engine does not offer sound events: it says \"new\".")),
         ("emotion", Some("This audio engine does not offer the emotion of a voice.")),
     ] {
         assert_eq!(reason(&state, name).as_deref(), expected, "{name}");
@@ -187,6 +187,20 @@ async fn a_busy_answer_is_asked_again_after_the_time_it_names() {
     assert_eq!(call.sound.as_deref(), Some(&b"movie"[..]));
     assert_eq!(call.authorization.as_deref(), Some("Bearer s"));
     assert_eq!(call.priority, i32::from(Priority::Interactive));
+}
+
+/// Noise removal begins its answer before it has the memory for its model.
+#[tokio::test]
+async fn a_file_that_is_interrupted_by_a_busy_engine_is_made_again_from_the_start() {
+    let fake = FakeEngine::start(&["media.denoise"]).unwrap();
+    let wait = Duration::from_millis(50);
+    fake.answer([Reply::Interrupted(wait), Reply::Interrupted(wait), Reply::File(b"cleaned".to_vec())]);
+    assert_eq!(Tape::new().denoise(&fake, &never()).await.unwrap(), b"cleaned");
+    assert_eq!(fake.methods(), ["Denoise"; 3]);
+
+    fake.answer([Reply::Interrupted(Duration::from_secs(7200))]);
+    let asked = tokio::time::timeout(Duration::from_secs(5), async { Tape::new().denoise(&fake, &never()).await });
+    assert!(matches!(asked.await, Ok(Err(EngineError::Busy))));
 }
 
 #[tokio::test]
@@ -291,6 +305,79 @@ async fn a_failed_job_runs_again_only_when_the_engine_says_so() {
         assert_eq!(fake.methods(), methods);
         assert_eq!(fake.shared_files().unwrap(), 0);
     }
+}
+
+#[tokio::test]
+async fn memory_the_card_refused_is_tried_a_few_times_and_then_named() {
+    let named = |error: EngineError| {
+        let said = error.to_string();
+        assert!(matches!(error, EngineError::Failed(_)) && said.contains("graphics card had no memory"), "{said}");
+    };
+    let limit = Duration::from_secs(10);
+    let tape = Tape::new();
+    let fake = FakeEngine::start(&SPEAKERS).unwrap();
+    fake.answer([Reply::Events(vec![job_error(true, 5, ErrorReason::DeviceMemoryRefused)])]);
+    let heard = tokio::time::timeout(limit, tape.speakers(&fake.config(), &never())).await.expect("it ends");
+    named(heard.unwrap_err());
+    assert_eq!(fake.methods(), ["Submit", "Submit", "Submit", "Submit", "Submit", "Cancel"]);
+
+    let fake = FakeEngine::start(&["media.denoise"]).unwrap();
+    let refused = ErrorReason::DeviceMemoryRefused.as_str_name().to_owned();
+    fake.answer([Reply::Reason(Code::ResourceExhausted, refused, Duration::from_millis(5))]);
+    let cleaned = tokio::time::timeout(limit, tape.denoise(&fake, &never())).await.expect("it ends");
+    named(cleaned.unwrap_err());
+    assert_eq!(fake.methods(), ["Denoise"; 5]);
+    assert_eq!(fake.shared_files().unwrap(), 0);
+}
+
+#[tokio::test]
+async fn an_answer_from_a_newer_contract_is_a_failure_with_a_reason() {
+    let tape = Tape::new();
+    let fake = FakeEngine::start(&SPEAKERS).unwrap();
+    let unknown = |code, retryable| {
+        Kind::Error(JobError { code, retryable, message: String::new(), retry_after_ms: 5, reason: 4242 })
+    };
+    for (code, retryable) in [(4242, false), (13, false), (4242, true)] {
+        fake.answer([Reply::Events(vec![unknown(code, retryable)])]);
+        let heard = tape.speakers(&fake.config(), &never()).await.unwrap_err().to_string();
+        assert_eq!(heard, "The audio engine: it gave no reason.", "{code}");
+    }
+    let fake = FakeEngine::start(&["media.denoise"]).unwrap();
+    let new = Reply::Reason(Code::InvalidArgument, "ERROR_REASON_OF_TOMORROW".into(), Duration::ZERO);
+    fake.answer([new]);
+    let cleaned = tape.denoise(&fake, &never()).await.unwrap_err().to_string();
+    assert_eq!(cleaned, "The audio engine: refused");
+}
+
+#[tokio::test]
+async fn a_model_that_never_fits_the_card_is_final_and_says_so() {
+    let fake = FakeEngine::start(&["media.denoise"]).unwrap();
+    let never_fits = ErrorReason::ExceedsVramBudget.as_str_name().to_owned();
+    fake.answer([Reply::Reason(Code::FailedPrecondition, never_fits, Duration::ZERO)]);
+    let refused = Tape::new().denoise(&fake, &never()).await.unwrap_err();
+    assert!(matches!(&refused, EngineError::Missing(why) if why.contains("does not fit")), "{refused:?}");
+    assert_eq!(fake.methods(), ["Denoise"]);
+}
+
+#[tokio::test]
+async fn a_model_the_engine_could_not_load_is_not_offered_although_its_feature_is_listed() {
+    let fake = FakeEngine::start(&["jobs.asr", "media.denoise", "media.loudness"]).unwrap();
+    fake.script().off = vec![
+        ("noise_removal".into(), "off".into(), "load_failed".into()),
+        ("volume".into(), "off".into(), "reason_of_tomorrow".into()),
+        // One model waits for a restart; another serves the feature now.
+        ("transcription".into(), "on after restart".into(), String::new()),
+    ];
+    fake.script().installed = vec!["dpdfnet".into(), "diar".into()];
+    fake.script().unserved = vec![("dpdfnet".into(), "load_failed".into())];
+    let state = check(Some(&fake.config())).await;
+    let clean = "This audio engine does not offer noise removal: its model could not be loaded.";
+    assert_eq!(reason(&state, "clean").as_deref(), Some(clean));
+    let new = "This audio engine does not offer loudness measurement: it says \"reason of tomorrow\".";
+    assert_eq!(reason(&state, "loudness").as_deref(), Some(new));
+    assert_eq!(reason(&state, "words"), None);
+    let engine = Engine::connect(&fake.config()).await.unwrap();
+    assert_eq!(engine.installed_models().await.unwrap(), ["dpdfnet (its model could not be loaded)", "diar"]);
 }
 
 #[tokio::test]

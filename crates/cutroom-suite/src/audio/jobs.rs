@@ -8,7 +8,7 @@ use prost::Message;
 use tokio_util::sync::CancellationToken;
 use tonic::{Code, Status, Streaming};
 
-use super::client::{Engine, REQUEST, next, pause, when_free};
+use super::client::{Engine, REQUEST, TRIES, next, pause, when_free};
 use super::error::job_retry_after;
 use super::proto::{
     CancelRequest, CollectRequest, GetRequest, GetResponse, JobError, JobEvent, JobResult, ProgressStage, ResultChunk,
@@ -18,8 +18,6 @@ use super::{EngineError, Progress};
 
 /// The longest one job may take, with every wait: the engine's own deadline for a long recording.
 const JOB_LIMIT: Duration = Duration::from_secs(6 * 3600);
-/// How often one job is begun or picked up again.
-const TRIES: u32 = 5;
 /// The wait before a job whose connection was lost is picked up again.
 const RECONNECT: Duration = Duration::from_secs(1);
 /// How long the engine may take to hear that a job is no longer wanted: less than a cancelled job here has to end.
@@ -160,6 +158,7 @@ impl Engine {
             let (mut jobs, request) = (jobs.clone(), request.clone());
             async move { jobs.submit(request).await }
         };
+        let mut last = None;
         for _ in 0..TRIES {
             let mut end = follow(when_free(cancel, submit).await?, progress, cancel).await?;
             if matches!(end, End::Broken) {
@@ -169,14 +168,20 @@ impl Engine {
             match end {
                 End::Done(result) => return Ok(*result),
                 End::Stopped => return Err(EngineError::failed("the job was stopped there.")),
-                End::Broken => {}
+                End::Broken => last = None,
                 End::Failed(error) => match job_retry_after(&error) {
-                    Some(wait) => pause(wait, cancel).await?,
+                    Some(wait) => {
+                        last = Some(error);
+                        pause(wait, cancel).await?;
+                    }
                     None => return Err(EngineError::from_job(&error)),
                 },
             }
         }
-        Err(EngineError::failed("the job did not finish after several tries."))
+        Err(last.map_or_else(
+            || EngineError::failed("the job did not finish after several tries."),
+            |error| EngineError::from_job(&error),
+        ))
     }
 
     /// How a job stands, without starting it. One the engine does not know, or that still runs, is [`End::Broken`].

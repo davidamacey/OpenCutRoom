@@ -16,7 +16,7 @@ use cutroom_core::store::sound_facts::{SoundAnalysis, SoundMoment};
 use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 
-use super::abilities::Ability;
+use super::abilities::{Ability, plain, reason_words};
 use super::client::Engine;
 use super::proto::{
     Analysis, AnalysisOptions, AnalysisSlotState, AsrFamily, AsrOptions, DiarizationOptions, ExternalTranscript,
@@ -268,7 +268,10 @@ impl Plan {
     }
 }
 
-/// A job that recognises nothing: the words, if any, come from us.
+/// The feature of an engine that takes our words with a job; one without it refuses the whole job.
+pub(super) const TRANSCRIPT: &str = "jobs.external_transcript";
+
+/// A job that recognises nothing: the words, if any, come from us, when the engine takes them.
 fn job(engine: &Engine, source: super::proto::Source, words: &[Spoken]) -> SubmitRequest {
     let segments = words.iter().map(|spoken| Segment {
         start_s: spoken.start,
@@ -280,14 +283,15 @@ fn job(engine: &Engine, source: super::proto::Source, words: &[Spoken]) -> Submi
             .collect(),
         ..Segment::default()
     });
-    let segments: Vec<Segment> = segments.collect();
+    let segments: Vec<Segment> = if engine.lists(TRANSCRIPT) { segments.collect() } else { Vec::new() };
+    let told = !segments.is_empty();
     SubmitRequest {
         job_id: uuid::Uuid::new_v4().to_string(),
         file_ref: uuid::Uuid::new_v4().to_string(),
         source: Some(source),
         asr: Some(AsrOptions { family: AsrFamily::External.into(), ..AsrOptions::default() }),
-        external_transcript: (!segments.is_empty())
-            .then(|| ExternalTranscript { segments, ..ExternalTranscript::default() }),
+        external_transcript: told.then(|| ExternalTranscript { segments, ..ExternalTranscript::default() }),
+        required_features: if told { vec![TRANSCRIPT.into()] } else { Vec::new() },
         priority: engine.priority(),
         ..SubmitRequest::default()
     }
@@ -439,9 +443,10 @@ async fn cut(
     cut.map_err(super::error::extract_error)
 }
 
-/// A reason code as words: `no_room` as "no room".
+/// Why the engine left a part out, in words.
 fn words_of(code: &str) -> String {
-    remote_text(&code.replace('_', " "), LABEL_CHARS)
+    let known = if code.is_empty() { Some("the engine gave no reason") } else { reason_words(code) };
+    known.map_or_else(|| plain(code), str::to_owned)
 }
 
 fn times(start: f64, end: f64) -> bool {
@@ -486,7 +491,7 @@ fn read(analysis: Analysis, ask: Ask<'_>, plan: &Plan) -> Analysed {
         moments.extend(moment(Kind::Loud, &e.label, e.start_s, e.end_s, score));
     }
     moments.extend(louder(&analysis.turns));
-    moments.extend(faster(&analysis.turns));
+    moments.extend(faster(&analysis.turns, ask.words));
     if plan.asks(Ability::Emotion) {
         moments.extend(analysis.turns.iter().filter_map(emotion));
     }
@@ -517,10 +522,27 @@ fn louder(turns: &[TurnVoice]) -> impl Iterator<Item = SoundMoment> {
     })
 }
 
-fn faster(turns: &[TurnVoice]) -> Vec<SoundMoment> {
+/// Words per minute between two times, counted as the engine does: without the gaps over a second.
+fn words_per_minute(words: &[&SpokenWord], start: f64, end: f64) -> Option<f64> {
+    let inside = |w: &&&SpokenWord| (start..end).contains(&f64::midpoint(w.start, w.end));
+    let (mut count, mut seconds, mut heard_to) = (0.0, 0.0, None);
+    for word in words.iter().filter(inside) {
+        let gap = heard_to.map_or(0.0, |to: f64| (word.start - to).max(0.0));
+        seconds += word.end - word.start + if gap > 1.0 { 0.0 } else { gap };
+        count += 1.0;
+        heard_to = Some(word.end);
+    }
+    (seconds > 0.0).then(|| count * 60.0 / seconds)
+}
+
+/// The turns spoken faster than their speaker's usual pace; from our words where the engine was not given them.
+fn faster(turns: &[TurnVoice], spoken: &[Spoken]) -> Vec<SoundMoment> {
+    let words = in_order(spoken);
     let pace = |turn: &TurnVoice| {
         let long = turn.end_s - turn.start_s >= PACE_TURN_S;
-        turn.delivery.and_then(|d| d.words_per_minute).filter(|wpm| long && wpm.is_finite() && *wpm > 0.0)
+        let told = turn.delivery?.words_per_minute;
+        told.or_else(|| words_per_minute(&words, turn.start_s, turn.end_s))
+            .filter(|wpm| long && wpm.is_finite() && *wpm > 0.0)
     };
     let mut speakers: HashMap<&str, Vec<f64>> = HashMap::new();
     for turn in turns {
@@ -544,10 +566,16 @@ fn emotion(turn: &TurnVoice) -> Option<SoundMoment> {
     telling.then(|| moment(Kind::Emotion, &top.label, turn.start_s, turn.end_s, top.score))?
 }
 
-/// The gaps between words that are long, inside the speech.
-fn pauses(spoken: &[Spoken]) -> Vec<SoundMoment> {
+/// The words with usable times, in the order they are said.
+fn in_order(spoken: &[Spoken]) -> Vec<&SpokenWord> {
     let mut words: Vec<&SpokenWord> = spoken.iter().flat_map(|s| &s.words).filter(|w| times(w.start, w.end)).collect();
     words.sort_by(|a, b| a.start.total_cmp(&b.start));
+    words
+}
+
+/// The gaps between words that are long, inside the speech.
+fn pauses(spoken: &[Spoken]) -> Vec<SoundMoment> {
+    let words = in_order(spoken);
     let mut heard_to = f64::INFINITY;
     let mut pauses = Vec::new();
     for word in words {

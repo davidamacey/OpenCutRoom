@@ -1,9 +1,10 @@
 //! What can go wrong with the audio engine, in words for the user, and how its answers map to that.
 
+use std::collections::HashMap;
 use std::time::Duration;
 
 use tonic::{Code, Status};
-use tonic_types::StatusExt;
+use tonic_types::{ErrorDetails, StatusExt};
 
 use super::proto::{ErrorReason, JobError};
 use crate::voice::VoiceError;
@@ -50,7 +51,8 @@ pub enum EngineError {
 impl EngineError {
     /// An error the engine answered with, cut to one short line.
     pub(super) fn failed(message: &str) -> Self {
-        Self::Failed(crate::net::remote_text(message, MESSAGE_CHARS))
+        let said = crate::net::remote_text(message, MESSAGE_CHARS);
+        Self::Failed(if said.is_empty() { "it gave no reason.".to_owned() } else { said })
     }
 
     pub(super) fn unreachable(source: impl std::error::Error + Send + Sync + 'static) -> Self {
@@ -59,6 +61,20 @@ impl EngineError {
 
     /// The meaning of a call that ended with `status`.
     pub(super) fn from_status(status: &Status) -> Self {
+        match reason(status) {
+            Some(ErrorReason::DeviceMemoryRefused) => {
+                return Self::failed(
+                    "the graphics card had no memory left for this work. Stop other work on the card, or try later.",
+                );
+            }
+            Some(ErrorReason::ExceedsVramBudget) => {
+                return Self::Missing(
+                    "The audio engine cannot do this: its model does not fit on the graphics card.".into(),
+                );
+            }
+            // Any other, also one of a newer contract, is told by its code and message.
+            _ => {}
+        }
         match status.code() {
             Code::Unauthenticated | Code::PermissionDenied => Self::KeyRefused,
             Code::Unimplemented | Code::FailedPrecondition => {
@@ -72,7 +88,9 @@ impl EngineError {
 
     /// The meaning of a job's own error event.
     pub(super) fn from_job(error: &JobError) -> Self {
-        Self::from_status(&Status::new(Code::from_i32(error.code), error.message.clone()))
+        let reason = error.reason().as_str_name();
+        let details = ErrorDetails::with_error_info(reason, "ot-engine.v1", HashMap::new());
+        Self::from_status(&Status::with_error_details(Code::from_i32(error.code), error.message.clone(), details))
     }
 }
 
@@ -101,14 +119,23 @@ impl From<EngineError> for VoiceError {
     }
 }
 
+/// The contract's reason of a refusal; `None` for one that names none, or one this app does not know.
+fn reason(status: &Status) -> Option<ErrorReason> {
+    ErrorReason::from_str_name(&status.get_details_error_info()?.reason)
+}
+
+/// Whether the card refused memory to work that had begun. Another try may do, so its callers count them.
+pub(super) fn device_refused(status: &Status) -> bool {
+    reason(status) == Some(ErrorReason::DeviceMemoryRefused)
+}
+
 /// How long to wait before the same call may work, when `status` says it may: the time the engine names, or a short
 /// one. A job that has had its whole wait for memory gets the same answer again, so it is not asked again.
 pub(super) fn retry_after(status: &Status) -> Option<Duration> {
     if !matches!(status.code(), Code::ResourceExhausted | Code::Unavailable) {
         return None;
     }
-    let over = ErrorReason::RoomWaitOver.as_str_name();
-    if status.get_details_error_info().is_some_and(|info| info.reason == over) {
+    if reason(status) == Some(ErrorReason::RoomWaitOver) {
         return None;
     }
     let named = status.get_details_retry_info().and_then(|info| info.retry_delay);

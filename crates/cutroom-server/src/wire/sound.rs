@@ -7,7 +7,7 @@ use std::time::Duration;
 use cutroom_core::{Job, JobContext, JobFailure, JobKind, JobState, Jobs, Store, now_ms};
 use cutroom_engine::ClientError;
 use cutroom_suite::SuiteError;
-use cutroom_suite::audio::facts::routes::{Listener, SoundFile, SoundState};
+use cutroom_suite::audio::facts::routes::{Listener, SoundFile, SoundState, Started};
 use cutroom_suite::audio::facts::{Analysed, Ask, Skipped, Spoken, answers, facts_of};
 use cutroom_suite::audio::{Ability, Engine, EngineConfig, EngineError, Progress, Recording, Turn};
 use reqwest::Method;
@@ -297,11 +297,13 @@ impl SoundState for AppState {
         project: &str,
         media: Vec<String>,
         phrases: Vec<String>,
-    ) -> Result<Option<Value>, SuiteError> {
+    ) -> Result<Started, SuiteError> {
         match last_job(self, project).await? {
             // Another request got here first.
-            Some(job) if !job.state.is_finished() => return shown(&job).map(Some),
-            Some(job) if job.state != JobState::Succeeded && now_ms() - job.updated_at < RETRY_MS => return Ok(None),
+            Some(job) if !job.state.is_finished() => return shown(&job).map(Started::Job),
+            Some(job) if job.state != JobState::Succeeded && now_ms() - job.updated_at < RETRY_MS => {
+                return Ok(job.error.map_or(Started::Later, Started::Failed));
+            }
             _ => {}
         }
         let (state, owner) = (self.clone(), project.to_owned());
@@ -311,9 +313,9 @@ impl SoundState for AppState {
             .submit(KIND, Some(project.to_owned()), input, move |ctx| run(state, owner, media, phrases, ctx))
             .await;
         match job {
-            Ok(job) => shown(&job).map(Some),
+            Ok(job) => shown(&job).map(Started::Job),
             // A full queue is no reason to refuse what is known already.
-            Err(cutroom_core::Error::Busy(_)) => Ok(None),
+            Err(cutroom_core::Error::Busy(_)) => Ok(Started::Later),
             Err(error) => Err(internal(error)),
         }
     }

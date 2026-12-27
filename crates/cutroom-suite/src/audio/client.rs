@@ -15,13 +15,13 @@ use tonic::service::interceptor::InterceptedService;
 use tonic::transport::{Channel, Endpoint};
 use tonic::{Code, Request, Response, Status, Streaming};
 
-use super::abilities::{Ability, Offers};
+use super::abilities::{Ability, Offers, reason_words};
 use super::config::Share;
-use super::error::retry_after;
+use super::error::{device_refused, retry_after};
 use super::proto::admin_service_client::AdminServiceClient;
 use super::proto::jobs_service_client::JobsServiceClient;
 use super::proto::media_service_client::MediaServiceClient;
-use super::proto::{CapacityRequest, CapacityResponse, ListModelSetsRequest, ModelSetState, Priority};
+use super::proto::{CapacityRequest, CapacityResponse, ListModelSetsRequest, ModelSetState, ModelSetStatus, Priority};
 use super::state::{AbilityState, ServiceState};
 use super::{EngineConfig, EngineError};
 
@@ -40,6 +40,8 @@ const IDLE: Duration = Duration::from_secs(600);
 pub(super) const PATIENCE: Duration = Duration::from_secs(1800);
 /// The same for one that is away: starting, stopping or gone.
 const AWAY: Duration = Duration::from_secs(120);
+/// How often work is begun that is lost when it fails: a job, or a call the card refused memory to.
+pub(super) const TRIES: u32 = 5;
 
 /// Puts the secret on every call.
 #[derive(Clone, Debug)]
@@ -196,7 +198,7 @@ impl Engine {
         }
     }
 
-    /// The model sets the engine has installed, by name.
+    /// The model sets the engine has installed, by name; one it could not start serving says why.
     ///
     /// # Errors
     /// [`EngineError`], also for an engine that does not say.
@@ -206,7 +208,12 @@ impl Engine {
         request.set_timeout(REQUEST);
         let answer = admin.list_model_sets(request).await.map_err(|status| EngineError::from_status(&status))?;
         let installed = answer.into_inner().sets.into_iter().filter(|set| set.state() == ModelSetState::Installed);
-        Ok(installed.map(|set| set.name).collect())
+        let named = |set: ModelSetStatus| match (set.off_reason.as_str(), reason_words(&set.off_reason)) {
+            // The other reasons are its operator's choices, not faults.
+            ("load_failed" | "does_not_fit", Some(why)) => format!("{} ({why})", set.name),
+            _ => set.name,
+        };
+        Ok(installed.map(named).collect())
     }
 
     fn wire(&self) -> Result<Wire, EngineError> {
@@ -251,26 +258,57 @@ pub(super) async fn pause(time: Duration, cancel: &CancellationToken) -> Result<
     }
 }
 
-/// Makes `call` until the engine takes it. A wait the limit does not allow is not begun.
+/// How long one piece of work has waited for the engine, and how often it was lost.
+pub(super) struct Patience {
+    start: Instant,
+    lost: u32,
+}
+
+impl Patience {
+    pub(super) fn new() -> Self {
+        Self { start: Instant::now(), lost: 0 }
+    }
+
+    /// Waits as `status` says before the work is asked for again, or gives the failure when it is final. A wait the
+    /// limit does not allow is not begun.
+    pub(super) async fn wait(&mut self, status: &Status, cancel: &CancellationToken) -> Result<(), EngineError> {
+        let limit = if status.code() == Code::ResourceExhausted { PATIENCE } else { AWAY };
+        // Nothing says that this passes, so it is counted and not waited out.
+        self.lost += u32::from(device_refused(status));
+        match retry_after(status).filter(|_| self.lost < TRIES) {
+            Some(wait) if self.start.elapsed() + wait <= limit => pause(wait, cancel).await,
+            _ => Err(EngineError::from_status(status)),
+        }
+    }
+
+    /// Makes `call` until the engine takes it.
+    pub(super) async fn call<T, F>(
+        &mut self,
+        cancel: &CancellationToken,
+        call: impl Fn() -> F,
+    ) -> Result<T, EngineError>
+    where
+        F: Future<Output = Result<Response<T>, Status>>,
+    {
+        loop {
+            let status = tokio::select! {
+                () = cancel.cancelled() => return Err(EngineError::Cancelled),
+                answer = call() => match answer {
+                    Ok(answer) => return Ok(answer.into_inner()),
+                    Err(status) => status,
+                },
+            };
+            self.wait(&status, cancel).await?;
+        }
+    }
+}
+
+/// Makes `call` until the engine takes it.
 pub(super) async fn when_free<T, F>(cancel: &CancellationToken, call: impl Fn() -> F) -> Result<T, EngineError>
 where
     F: Future<Output = Result<Response<T>, Status>>,
 {
-    let start = Instant::now();
-    loop {
-        let status = tokio::select! {
-            () = cancel.cancelled() => return Err(EngineError::Cancelled),
-            answer = call() => match answer {
-                Ok(answer) => return Ok(answer.into_inner()),
-                Err(status) => status,
-            },
-        };
-        let limit = if status.code() == Code::ResourceExhausted { PATIENCE } else { AWAY };
-        match retry_after(&status) {
-            Some(wait) if start.elapsed() + wait <= limit => pause(wait, cancel).await?,
-            _ => return Err(EngineError::from_status(&status)),
-        }
-    }
+    Patience::new().call(cancel, call).await
 }
 
 /// The next message of a stream, or a cancel, or silence. Dropping the stream ends the call.
