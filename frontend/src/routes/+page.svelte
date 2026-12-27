@@ -1,9 +1,13 @@
-<!-- The projects: newest first, a new one, one from the library, Scarlet's sample, and delete to the engine's Trash. -->
+<!--
+  The projects: newest first, a video made from a sentence, a new one, one from the library, Scarlet's sample, and
+  delete to the engine's Trash.
+-->
 <script lang="ts">
   import { onMount } from 'svelte';
   import { goto } from '$app/navigation';
   import type { ProjectSummary } from '@scarlet/shared';
   import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
+  import MakeVideo from '#lib/components/projects/MakeVideo.svelte';
   import NewProjectDialog from '#lib/components/projects/NewProjectDialog.svelte';
   import ProjectCard from '#lib/components/projects/ProjectCard.svelte';
   import FromAlbumDialog from '#lib/components/suite/FromAlbumDialog.svelte';
@@ -73,6 +77,8 @@
       </button>
     {/snippet}
   </PageHeader>
+
+  <MakeVideo onproject={() => void load()} />
 
   {#if error}
     <ErrorState message={error} onretry={load} />

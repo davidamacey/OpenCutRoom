@@ -7,6 +7,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- **Make a video**: a box on Projects that turns a sentence into a first cut. Pick footage from the library (search or
+  album) or from your computer, approve once, and the project, footage, music and request follow, also after a reload.
+  With the write key, **Draft it in the library** and **Send to the library** buttons.
 - **Titles**: six templates, add and edit titles, and safe zones for 9:16, 4:5 and 1:1 with caption warnings.
 - **Video scopes** beside the player.
 - **Several films at once**: export several mixes in one go, set up for YouTube, Shorts, Reels or TikTok, with a

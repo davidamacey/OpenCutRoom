@@ -2,6 +2,8 @@
 
 This walks through one edit, from footage to film. It needs an installed OpenCutRoom and, for the assistant, one [AI provider](../ai-providers/overview.md).
 
+In a hurry? The **Make a video** box on **Projects** takes a sentence and your footage and does steps 1 to 3 for you: see [make a video from a sentence](../user-guide/make-a-video.md).
+
 ## 1. Sign in and create a project
 
 The web app asks for the password from your `.env`. The desktop app opens without one.
