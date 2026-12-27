@@ -72,8 +72,13 @@ fetch() {
     echo "$stamp" > "$tree/.pinned"
 }
 
+# SHA-256 of stdin. Older macOS has shasum but no sha256sum.
+sha256() {
+    if command -v sha256sum > /dev/null; then sha256sum; else shasum -a 256; fi
+}
+
 # The stamp names the tag, the commit and every patch's content, so adding or changing a patch fetches again.
-stamp="$tag $commit $(cat "$here"/patches/*.patch 2> /dev/null | sha256sum | cut -c1-16)"
+stamp="$tag $commit $(cat "$here"/patches/*.patch 2> /dev/null | sha256 | cut -c1-16)"
 
 if [[ $mode == prune ]]; then
     [[ -f "$tree/.pinned" && "$(cat "$tree/.pinned")" == "$stamp" ]] || {
@@ -101,7 +106,8 @@ pnpm() { npx --yes "$PM" "$@"; }
 pnpm install --frozen-lockfile --store-dir "$STORE"
 pnpm "${PACKAGES[@]}" build
 END
-build="PACKAGES=(${packages[*]@Q}); $build"
+# %q, not ${var@Q}: the Mac's bash 3.2 has no @Q.
+build="PACKAGES=($(printf '%q ' "${packages[@]}")); $build"
 [[ $sea == 1 ]] && build+=$'\nnode apps/server/scripts/build-sea.mjs --out build/scarlet-engine'
 
 case "$mode" in

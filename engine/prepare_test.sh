@@ -128,6 +128,43 @@ cpus 2 2
 cpus 8 64
 cpus 3 64 PREPARE_CPUS=3
 
+# 8. The Mac build: older systems have shasum, not sha256sum, and bash 3.2, which has no ${var@Q}.
+if grep -qF '@Q}' <<< "$(grep -v '^[[:space:]]*#' "$repo/engine/prepare.sh")"; then
+    fail "prepare.sh uses \${var@Q}, which bash 3.2 does not have"
+fi
+mkdir -p "$work/mac"
+for tool in bash git sed cat dirname rm mkdir tar cut id; do
+    ln -s "$(command -v "$tool")" "$work/mac/$tool"
+done
+cat > "$work/mac/shasum" << END
+#!$(command -v bash)
+[[ "\$*" == "-a 256" ]] || exit 9
+exec $(command -v sha256sum)
+END
+chmod +x "$work/mac/shasum"
+rm -rf "$repo/engine/.scarlet"
+if SCARLET_REPO="$upstream" PATH="$work/mac" "$repo/engine/prepare.sh" --fetch > "$work/out" 2>&1; then
+    [[ "$(cat "$repo/engine/.scarlet/.pinned")" == "v1 $commit $(cat "$repo"/engine/patches/*.patch | sha256sum | cut -c1-16)" ]] \
+        || fail "shasum gave another stamp: $(cat "$repo/engine/.scarlet/.pinned")"
+else
+    fail "prepare.sh --fetch needs sha256sum: $(cat "$work/out")"
+fi
+
+# 9. The build script carries the package filters to the builder as they are.
+printf '{ "packageManager": "pnpm@1.2.3" }\n' > "$repo/engine/.scarlet/package.json"
+cat > "$work/bin/docker" << 'END'
+#!/bin/bash
+case "$1" in
+    info) echo 4 ;;
+    run) printf '%s' "${@: -1}" | head -n 1 > "$CPUS_FILE" ;;
+esac
+END
+env SCARLET_REPO="$upstream" PATH="$work/bin:$PATH" CPUS_FILE="$work/line" "$repo/engine/prepare.sh" \
+    > "$work/out" 2>&1 || fail "prepare.sh failed: $(cat "$work/out")"
+packages="$(bash -c "$(sed 's/); .*/)/' "$work/line"); printf '%s|' \"\${PACKAGES[@]}\"")"
+[[ "$packages" == "--filter|@scarlet/server...|--filter|@scarlet/agent...|--filter|@scarlet/mcp...|" ]] \
+    || fail "the builder got other package filters: $packages"
+
 if [[ $failures -gt 0 ]]; then
     echo "prepare_test: $failures failure(s)" >&2
     exit 1
