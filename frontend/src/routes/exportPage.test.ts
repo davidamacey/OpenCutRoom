@@ -32,9 +32,11 @@ describe('the export page', () => {
         const address = String(url);
         const body = address.includes('view=workspace')
           ? workspace
-          : address.includes('/api/settings')
-            ? {}
-            : { renders: [] };
+          : address.endsWith('/branches')
+            ? { branches: [] }
+            : address.includes('/api/settings')
+              ? {}
+              : { renders: [] };
         return new Response(JSON.stringify(body), { status: 200 });
       })
     );
