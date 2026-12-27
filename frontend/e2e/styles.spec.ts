@@ -19,16 +19,17 @@ test('a saved style is picked for a project and taken off again', async ({ page,
     const choose = () =>
       section.getByRole('combobox', { name: /^Project/ }).selectOption(project.id);
     const style = section.getByRole('combobox', { name: /^Style/ });
+    const notices = page.getByRole('region', { name: 'Notifications' });
 
     await choose();
     await style.selectOption(styleGuide.id);
-    await expect(page.getByText(`The project now uses @${name}.`)).toBeVisible();
+    await expect(notices).toContainText(`The project now uses @${name}.`);
     await page.reload();
     await choose();
     await expect(style).toHaveValue(styleGuide.id);
 
     await style.selectOption('');
-    await expect(page.getByText('The project has no style of its own now.')).toBeVisible();
+    await expect(notices).toContainText('The project has no style of its own now.');
     await page.reload();
     await choose();
     await expect(style).toHaveValue('');
