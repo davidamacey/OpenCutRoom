@@ -1,6 +1,6 @@
 /** The cutroom routes the settings page calls, typed from the server's contract (`api/generated`). */
 import type {
-  ServiceCheck,
+  ServiceStatus,
   SettingsPatch,
   SettingsView as Settings,
   StatusView,
@@ -9,8 +9,7 @@ import type {
 } from '#lib/api/generated/index.js';
 import { apiRequest } from '#lib/api/http.js';
 
-export type { ServiceStatus } from '#lib/api/generated/index.js';
-export type { Settings, SettingsPatch, SuiteId };
+export type { ServiceStatus, Settings, SettingsPatch, SuiteId };
 /** `/status` as the page keeps it: empty until it has been read. */
 export type Status = Partial<Pick<StatusView, 'version' | 'suite'>>;
 
@@ -19,5 +18,5 @@ export const settingsApi = {
   settings: () => apiRequest<Settings>('GET', '/settings'),
   saveSettings: (patch: SettingsPatch) => apiRequest<Settings>('PATCH', '/settings', patch),
   /** Test a suite connection with the typed values, else what is saved. */
-  check: (body: SuiteCheckRequest) => apiRequest<ServiceCheck>('POST', '/settings/check', body),
+  check: (body: SuiteCheckRequest) => apiRequest<ServiceStatus>('POST', '/settings/check', body),
 };

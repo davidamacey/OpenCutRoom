@@ -246,6 +246,23 @@ async fn an_answer_is_kept_for_a_minute_and_a_change_of_settings_asks_at_once() 
     assert_eq!(changed.state, Readiness::Off, "{changed:?}");
 }
 
+#[tokio::test]
+async fn every_state_and_ability_comes_with_the_words_the_page_shows() {
+    let url = services().await;
+    let engine = FakeEngine::start(&FEATURES).unwrap();
+    let mut seen = run_engine(&engine, None).await.abilities;
+    for service in [SuiteService::Openprocessor, SuiteService::Hearth, SuiteService::Openspeakers] {
+        seen.extend(run(service, Some(&url), Some("good")).await.abilities);
+    }
+    assert_eq!(seen.len(), 18);
+    for ability in seen {
+        assert!(!ability.label.is_empty() && ability.label != ability.name, "{ability:?}");
+    }
+    assert_eq!(run(SuiteService::Hearth, Some(&url), Some("good")).await.state_label, "Partly ready");
+    assert_eq!(run(SuiteService::Hearth, Some(&url), Some("bad")).await.state_label, "Off");
+    assert_eq!(run(SuiteService::Hearth, None, None).await.state_label, "Not set up");
+}
+
 #[test]
 fn the_report_names_every_ability_and_its_reason() {
     let status = finish(
@@ -259,7 +276,7 @@ fn the_report_names_every_ability_and_its_reason() {
     let text = report(SuiteService::Openprocessor, &status);
     assert_eq!(
         text,
-        "OpenProcessor (photo and video library): partly ready. Partly ready. No scope.\n  ready    library\n  \
-         missing  people: No scope.\n"
+        "OpenProcessor (photo and video library): Partly ready. No scope.\n  ready    Library\n  \
+         missing  People and memories: No scope.\n"
     );
 }

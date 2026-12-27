@@ -15,11 +15,14 @@ import {
 const settings: Settings = {
   openprocessor_url: null,
   openprocessor_key_set: false,
+  openprocessor_write_key_set: false,
   hearth_url: 'http://hearth:8000',
   hearth_key_set: true,
   transcribe_url: null,
   transcribe_key_set: false,
   transcribe_model: 'whisper-1',
+  transcribe_client: null,
+  transcribe_client_secret_set: false,
   openspeakers_key_set: false,
   fcp_path_from: null,
   fcp_path_to: null,
@@ -58,7 +61,11 @@ describe('suite patch', () => {
   });
 
   it('sends a changed address and a new key', () => {
-    const draft = { url: ' http://op:5174 ', key: ' op_x ', removeKey: false };
+    const draft = {
+      ...suiteDraft(settings, 'openprocessor'),
+      url: ' http://op:5174 ',
+      key: ' op_x ',
+    };
     expect(suitePatch(settings, 'openprocessor', draft)).toEqual({
       openprocessor_url: 'http://op:5174',
       openprocessor_key: 'op_x',
@@ -101,12 +108,10 @@ describe('addresses and reachability', () => {
     expect(urlError('http://u:p@host')).not.toBe('');
   });
 
-  it('gives the reason a service is unreachable', () => {
-    expect(reach(undefined).state).toBe('unknown');
-    expect(reach({ configured: false, reachable: false }).state).toBe('off');
-    expect(reach({ configured: true, reachable: true }).state).toBe('ok');
-    expect(reach({ configured: true, reachable: false, reason: '401' }).label).toBe(
-      'Unreachable: 401'
-    );
+  it('names the state a check found', () => {
+    expect(reach(undefined).label).toBe('Not checked');
+    const found = { configured: true, state: 'partly', state_label: 'Partly ready' } as const;
+    const rest = { message: '', reached: true, scopes: [], abilities: [], models: [] };
+    expect(reach({ ...found, ...rest })).toEqual({ state: 'partly', label: 'Partly ready' });
   });
 });

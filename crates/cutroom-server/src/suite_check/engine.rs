@@ -100,7 +100,7 @@ pub(super) async fn probe(http: &Clients, settings: &Settings, url: &str, key: O
     if let Some(share) = &config.share {
         let folder = shared_folder(&engine, share).await;
         if !folder.writable_here || folder.readable_there == Some(false) {
-            let reason = folder.reason.clone().unwrap_or_default();
+            let reason = folder.message.clone();
             let through_the_folder: Vec<Ability> =
                 Ability::ALL.into_iter().filter(|a| named || !OVER_HTTP.contains(a)).collect();
             withdraw(&mut found.abilities, &through_the_folder, &reason);
@@ -146,26 +146,27 @@ async fn shared_folder(engine: &Engine, share: &Share) -> SharedFolder {
     let local = share.local.clone();
     let written = tokio::task::spawn_blocking(move || writable(&local)).await;
     if !matches!(written, Ok(Ok(()))) {
-        let reason = "The shared folder is not there or cannot be written. Mount it, writable by user 1000.";
-        return SharedFolder { writable_here: false, readable_there: None, reason: Some(reason.into()) };
+        let message = "The shared folder is not there or cannot be written. Mount it, writable by user 1000.".into();
+        return SharedFolder { writable_here: false, readable_there: None, message };
     }
-    let untried =
-        |reason: &str| SharedFolder { writable_here: true, readable_there: None, reason: Some(reason.into()) };
+    let found = |readable_there, message: &str| SharedFolder {
+        writable_here: true,
+        readable_there,
+        message: message.to_owned(),
+    };
     if engine.missing(Ability::Loudness).is_some() {
-        return untried("This engine does not measure loudness, so reading from its side was not tried.");
+        return found(None, "This engine does not measure loudness, so reading from its side was not tried.");
     }
     let probe = tokio::task::spawn_blocking(silence).await;
-    let Ok(Ok(probe)) = probe else { return untried("The test sound could not be written.") };
+    let Ok(Ok(probe)) = probe else { return found(None, "The test sound could not be written.") };
     match tokio::time::timeout(ASK, engine.loudness(&probe, &CancellationToken::new())).await {
-        Ok(Ok(_)) => SharedFolder { writable_here: true, readable_there: Some(true), reason: None },
+        Ok(Ok(_)) => found(Some(true), "Works from both sides."),
         Ok(Err(audio::EngineError::Busy)) | Err(_) => {
-            untried("The engine was busy, so reading from its side was not tried.")
+            found(None, "The engine was busy, so reading from its side was not tried.")
         }
-        Ok(Err(error)) => SharedFolder {
-            writable_here: true,
-            readable_there: Some(false),
-            reason: Some(format!("The engine could not read the shared folder. Check the two paths. ({error})")),
-        },
+        Ok(Err(error)) => {
+            found(Some(false), &format!("The engine could not read the shared folder. Check the two paths. ({error})"))
+        }
     }
 }
 

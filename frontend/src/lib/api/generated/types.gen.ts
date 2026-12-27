@@ -5,19 +5,23 @@ export type ClientOptions = {
 };
 
 /**
- * One thing a service can do.
+ * One thing a service is used for, as the page and the report show it.
  */
-export type AbilityState = {
+export type Ability = {
   /**
-   * A stable name, such as `words` or `clean`.
+   * Its name on screen.
+   */
+  label: string;
+  /**
+   * Its id (`words`, `library`, `narration`, ...).
    */
   name: string;
   /**
-   * It can be used now.
+   * It works now.
    */
   ready: boolean;
   /**
-   * Why it cannot, as a sentence for the user. Set exactly when it is not ready.
+   * Why it does not.
    */
   reason?: string | null;
 };
@@ -1881,7 +1885,7 @@ export type ServiceStatus = {
   /**
    * Every ability the app uses, ready or missing with the reason.
    */
-  abilities: Array<AbilityState>;
+  abilities: Array<Ability>;
   /**
    * The address checked.
    */
@@ -1915,6 +1919,10 @@ export type ServiceStatus = {
    * How much of it works.
    */
   state: Readiness;
+  /**
+   * That in the words the page shows.
+   */
+  state_label: string;
   /**
    * Its version, when it says one.
    */
@@ -2136,13 +2144,13 @@ export type SettingsView = {
  */
 export type SharedFolder = {
   /**
+   * How it is, in a sentence.
+   */
+  message: string;
+  /**
    * The engine read a file written into it; `None` when that could not be tried.
    */
   readable_there?: boolean | null;
-  /**
-   * Why not, or why it was not tried.
-   */
-  reason?: string | null;
   /**
    * This app can write into it.
    */

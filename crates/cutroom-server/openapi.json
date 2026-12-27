@@ -2300,28 +2300,33 @@
   },
   "components": {
     "schemas": {
-      "AbilityState": {
+      "Ability": {
         "type": "object",
-        "description": "One thing a service can do.",
+        "description": "One thing a service is used for, as the page and the report show it.",
         "required": [
           "name",
+          "label",
           "ready"
         ],
         "properties": {
+          "label": {
+            "type": "string",
+            "description": "Its name on screen."
+          },
           "name": {
             "type": "string",
-            "description": "A stable name, such as `words` or `clean`."
+            "description": "Its id (`words`, `library`, `narration`, ...)."
           },
           "ready": {
             "type": "boolean",
-            "description": "It can be used now."
+            "description": "It works now."
           },
           "reason": {
             "type": [
               "string",
               "null"
             ],
-            "description": "Why it cannot, as a sentence for the user. Set exactly when it is not ready."
+            "description": "Why it does not."
           }
         }
       },
@@ -5457,6 +5462,7 @@
         "required": [
           "configured",
           "state",
+          "state_label",
           "message",
           "reached",
           "scopes",
@@ -5467,7 +5473,7 @@
           "abilities": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/AbilityState"
+              "$ref": "#/components/schemas/Ability"
             },
             "description": "Every ability the app uses, ready or missing with the reason."
           },
@@ -5525,6 +5531,10 @@
           "state": {
             "$ref": "#/components/schemas/Readiness",
             "description": "How much of it works."
+          },
+          "state_label": {
+            "type": "string",
+            "description": "That in the words the page shows."
           },
           "version": {
             "type": [
@@ -5894,22 +5904,20 @@
         "type": "object",
         "description": "The folder sound goes through to the audio engine.",
         "required": [
-          "writable_here"
+          "writable_here",
+          "message"
         ],
         "properties": {
+          "message": {
+            "type": "string",
+            "description": "How it is, in a sentence."
+          },
           "readable_there": {
             "type": [
               "boolean",
               "null"
             ],
             "description": "The engine read a file written into it; `None` when that could not be tried."
-          },
-          "reason": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Why not, or why it was not tried."
           },
           "writable_here": {
             "type": "boolean",

@@ -21,12 +21,17 @@ export interface SuiteDraft {
   /** A new key; empty leaves the saved one. */
   key: string;
   removeKey: boolean;
+  /** `OpenProcessor` only: a new key for writing to the library. */
+  writeKey: string;
+  removeWriteKey: boolean;
 }
 
 export const suiteDraft = (settings: Settings, id: SuiteId): SuiteDraft => ({
   url: settings[`${id}_url`] ?? '',
   key: '',
   removeKey: false,
+  writeKey: '',
+  removeWriteKey: false,
 });
 
 /** Only what changed, so saving one field never rewrites another or a key. */
@@ -37,6 +42,9 @@ export function suitePatch(settings: Settings, id: SuiteId, draft: SuiteDraft): 
   const key = draft.key.trim();
   if (draft.removeKey) patch[`${id}_key`] = '';
   else if (key) patch[`${id}_key`] = key;
+  const writeKey = draft.writeKey.trim();
+  if (draft.removeWriteKey) patch.openprocessor_write_key = '';
+  else if (writeKey) patch.openprocessor_write_key = writeKey;
   return patch;
 }
 
@@ -156,16 +164,12 @@ export function urlError(value: string): string {
 }
 
 export interface Reach {
-  state: 'ok' | 'down' | 'off' | 'unknown';
+  state: 'ready' | 'partly' | 'off' | 'unknown';
   label: string;
 }
 
+/** A check's state in the server's words; its sentence is shown beside it. */
 export function reach(status: ServiceStatus | undefined): Reach {
   if (!status) return { state: 'unknown', label: 'Not checked' };
-  if (!status.configured) return { state: 'off', label: 'Not set up' };
-  if (status.reachable) return { state: 'ok', label: 'Connected' };
-  return {
-    state: 'down',
-    label: status.reason ? `Unreachable: ${status.reason}` : 'Unreachable',
-  };
+  return { state: status.state, label: status.state_label };
 }

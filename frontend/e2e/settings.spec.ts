@@ -52,7 +52,7 @@ test('Test is offered once something is typed, without saving it', async ({ page
   }
   const library = card(page, 'OpenProcessor');
   await library.getByRole('button', { name: 'Test', exact: true }).click();
-  await expect(library.getByRole('status').or(library.getByRole('alert'))).not.toBeEmpty();
+  await expect(library.getByRole('status')).toContainText('Nothing answers at that address.');
   await page.reload();
   await expect(card(page, 'OpenProcessor').getByLabel('Address')).toHaveValue('');
 });
