@@ -41,6 +41,15 @@ pub struct MediaInfo {
     /// Its audio streams.
     #[serde(default)]
     pub audio_streams: Vec<Value>,
+    /// Pictures a second of a video.
+    #[serde(default)]
+    pub fps: Option<f64>,
+    /// Whether one can see through its picture.
+    #[serde(default)]
+    pub has_alpha: Option<bool>,
+    /// What its colours are, as the engine read them (`mediaSchema.ts`, `color`).
+    #[serde(default)]
+    pub color: Option<Value>,
 }
 
 impl MediaInfo {
@@ -138,8 +147,22 @@ impl ProjectEngine {
     /// # Errors
     /// [`VoiceError`].
     pub async fn upload(&self, project: &str, file: &Path, name: &str) -> Result<String, VoiceError> {
+        self.upload_as("audio", project, file, name).await
+    }
+
+    /// [`Self::upload`] for a file of another `kind`: `video`, `audio` or `image`.
+    ///
+    /// # Errors
+    /// [`VoiceError`].
+    pub async fn upload_as(
+        &self,
+        kind: &'static str,
+        project: &str,
+        file: &Path,
+        name: &str,
+    ) -> Result<String, VoiceError> {
         let part = multipart::Part::file(file).await?.file_name(name.to_owned());
-        let form = multipart::Form::new().text("kind", "audio").part("file", part);
+        let form = multipart::Form::new().text("kind", kind).part("file", part);
         let path = format!("/projects/{}/media", safe_id(project)?);
         let request = self.request(Method::POST, &path, http::TRANSFER).multipart(form);
         let value: Value = http::json(SERVICE, request).await?;
@@ -160,7 +183,7 @@ impl ProjectEngine {
             loop {
                 let info = self.media(project, media).await?;
                 match info.status.as_deref() {
-                    Some("failed") => return Err(VoiceError::upstream(SERVICE, "it could not read the new sound.")),
+                    Some("failed") => return Err(VoiceError::upstream(SERVICE, "it could not read the new file.")),
                     Some("ingesting") => tokio::time::sleep(Duration::from_secs(1)).await,
                     _ => return Ok(info),
                 }
@@ -169,7 +192,7 @@ impl ProjectEngine {
         tokio::select! {
             () = cancel.cancelled() => Err(VoiceError::Cancelled),
             info = tokio::time::timeout(INGEST, poll) => {
-                info.unwrap_or_else(|_| Err(VoiceError::upstream(SERVICE, "reading the new sound took too long.")))
+                info.unwrap_or_else(|_| Err(VoiceError::upstream(SERVICE, "reading the new file took too long.")))
             }
         }
     }

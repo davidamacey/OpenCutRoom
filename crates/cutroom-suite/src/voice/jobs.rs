@@ -251,6 +251,17 @@ pub async fn run_with<P: AudioProvider>(
     }
 }
 
+/// A folder for one job's files, removed when dropped. What a killed run leaves in it is swept at the next start
+/// (`cutroom_core::sweep`).
+///
+/// # Errors
+/// When it cannot be made.
+pub async fn work_folder(data_dir: &Path) -> std::io::Result<TempDir> {
+    let root = data_dir.join("voice").join("work");
+    tokio::fs::create_dir_all(&root).await?;
+    TempDir::new_in(root)
+}
+
 enum Tool<'a> {
     Clean(Option<f32>),
     Separate(&'a str, Keep),
@@ -270,13 +281,6 @@ impl<P: AudioProvider> Run<'_, P> {
         ProjectEngine::new(self.config.project_engine.clone().ok_or(VoiceError::NotConfigured(EDITOR))?)
     }
 
-    /// A folder for this job's files, removed when dropped.
-    async fn work(&self) -> Result<TempDir, VoiceError> {
-        let root = self.config.data_dir.join("voice").join("work");
-        tokio::fs::create_dir_all(&root).await?;
-        Ok(TempDir::new_in(root)?)
-    }
-
     fn check_cancel(&self) -> Result<(), VoiceError> {
         if self.cancel.is_cancelled() {
             return Err(VoiceError::Cancelled);
@@ -286,7 +290,7 @@ impl<P: AudioProvider> Run<'_, P> {
 
     async fn clip_sound(&self, project: &str, clip_id: &str, tool: &Tool<'_>) -> Result<Value, VoiceError> {
         let editor = self.editor()?;
-        let work = self.work().await?;
+        let work = work_folder(&self.config.data_dir).await?;
         (self.progress)(0.02, "Reading the clip");
         let clip = edit::find_clip(&editor.timeline(project, self.mix).await?, clip_id)?;
         let media = editor.media(project, &clip.media_id).await?;
@@ -341,7 +345,7 @@ impl<P: AudioProvider> Run<'_, P> {
 
     async fn narrate(&self, project: &str, words: &Words, at: f64) -> Result<Value, VoiceError> {
         let editor = self.editor()?;
-        let work = self.work().await?;
+        let work = work_folder(&self.config.data_dir).await?;
         let out = work.path().join("narration.wav");
         self.provider.narrate(&words.speech(), &out, self.progress, self.cancel).await?;
         self.check_cancel()?;

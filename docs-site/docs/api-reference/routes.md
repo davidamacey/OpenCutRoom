@@ -84,6 +84,7 @@ Each route that starts work answers `202` with the job. See [narration and sound
 | `POST /api/projects/{pid}/audio/separate` | Keeps or takes out one described sound of a clip; starts a job. |
 | `POST /api/projects/{pid}/audio/narrate` | Speaks a text onto the timeline; starts a job. |
 | `POST /api/projects/{pid}/audio/fit` | Cuts whole bars out of a song so that it ends with the picture, or lasts `target_s`; takes the song's `clip_id`, or a `media_id` to place. Proposes the change; starts a job. |
+| `POST /api/projects/{pid}/smooth-motion` | Draws the pictures a slowed video clip lacks and proposes the swap, at most 60 seconds as it plays; starts a job. |
 
 ## Library (OpenProcessor)
 

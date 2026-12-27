@@ -228,6 +228,25 @@ stills and graphics in the selection are left as they are, since
 [speed can't be changed on them](https://support.apple.com/guide/final-cut-pro/intro-to-retiming-clips-ver15f86b6a/mac).
 Speed ramps change only the clip shown and its linked clips that are selected with it.
 
+### Smooth slow motion
+
+A video slowed down repeats its pictures: 30 a second at a quarter of the speed leaves 7.5 different ones. For a video
+clip slower than its file, **Make the slow motion smooth**, under **Speed**, draws the missing pictures in between and
+proposes the smooth copy in the **Review** tab. **Keep** puts it in the cut.
+
+- Only the part the clip plays is copied, with what its transitions show. The clip keeps its speed, ramp, length, sound
+  and keyframes, and the original file is not touched.
+- A clip can be at most 60 seconds long as it plays (with a ramp: at its slowest speed). Split a longer one first.
+- It is slow work for the processor: a few pictures a second at most in HD, and about four times longer in 4K. One clip
+  is made at a time. You can go on editing; **Cancel** stops it and removes what it had made.
+- If you trim, retime or replace the clip meanwhile, nothing is proposed, and the copy stays in the media bin.
+- The pictures in between are estimated from the motion. Fast movement, things passing in front of each other and
+  water or leaves can wobble. Footage filmed at a high frame rate looks better, and is refused when it already has a
+  picture for every frame.
+- The copy is 8-bit. HDR footage has fewer shades in it. Camera Log and see-through video are refused.
+
+### What moves when you retime
+
 Later clips on the retimed tracks move to fit. With **Linked** on, a click selects a picture and its linked sound, so
 both change together. To change one side alone, hold **Alt** as you click it, or turn **Linked** off. If that makes it
 shorter and the other side keeps the linked clips after it from moving up, a gap is left. A linked pair is never pulled

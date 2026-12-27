@@ -627,3 +627,46 @@ describe('ClipInspector speed, reverse and freeze on several clips selected', ()
     );
   });
 });
+
+describe('smooth slow motion', () => {
+  const cut = (extra: object) =>
+    TimelineSchema.parse(
+      timeline([
+        track('v1', 'video', [media('slow', 0, 0, 4, extra as never)]),
+        track('a1', 'audio', [media('sound', 0, 0, 4, { speed: 0.5 })]),
+      ])
+    );
+  const offer = (el: HTMLElement) =>
+    [...el.querySelectorAll('button')].find((b) => b.textContent?.includes('slow motion smooth'));
+
+  it('is offered for a video that plays slower than its file, flat or in a ramp', () => {
+    const ramp = [
+      { time: 0, speed: 1 },
+      { time: 2, speed: 0.4 },
+    ];
+    expect(offer(open(['slow'], cut({ speed: 0.25 })))).toBeDefined();
+    expect(offer(open(['slow'], cut({ speedKeyframes: ramp })))).toBeDefined();
+    expect(offer(open(['slow'], cut({ speed: 1 })))).toBeUndefined();
+    expect(offer(open(['slow'], cut({ speed: 0.25, freezeFrame: true })))).toBeUndefined();
+  });
+
+  it('starts the job for the clip and says the change waits for review', async () => {
+    const job = { id: 'j', state: 'succeeded', progress: 1, result: { change_id: 'c' } };
+    const fetched = vi.fn(async (path: string, _init?: RequestInit) =>
+      path.endsWith('/smooth-motion')
+        ? new Response(JSON.stringify({ job }), { status: 202 })
+        : new Response(JSON.stringify({ items: [], next_cursor: null }))
+    );
+    vi.stubGlobal('fetch', fetched);
+    const el = open(['slow'], cut({ speed: 0.25 }));
+    offer(el)!.click();
+    await vi.waitFor(() => {
+      flushSync();
+      expect(el.textContent).toContain('The smooth copy waits in Review.');
+    });
+    const [path, init] = fetched.mock.calls.find(([p]) => p.includes('smooth'))!;
+    expect(path).toMatch(/\/api\/projects\/p1\/smooth-motion$/);
+    expect(JSON.parse(String(init?.body))).toEqual({ clip_id: 'slow' });
+    vi.unstubAllGlobals();
+  });
+});

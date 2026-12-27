@@ -20,11 +20,20 @@
   import Group from './Group.svelte';
   import KeyList from './KeyList.svelte';
   import NumberField from './NumberField.svelte';
+  import SmoothMotion from './SmoothMotion.svelte';
   import Toggle from './Toggle.svelte';
 
   let { inspector, placed }: { inspector: Inspector; placed: Placed } = $props();
 
   const clip = $derived(placed.clip);
+  /** A video that plays slower than its file somewhere, so it lacks pictures there. */
+  const slowed = $derived(
+    !clip.freezeFrame &&
+      placed.track.kind === 'video' &&
+      inspector.timeline.media.get(clip.mediaId)?.kind === 'video' &&
+      (clip.speedKeyframes?.length ? clip.speedKeyframes.some((k) => k.speed < 1) : clip.speed < 1)
+  );
+
   const time = $derived(inspector.localTime(clip.id));
 
   /** Speed, reverse and freeze change every clip selected; a ramp's keys are times within the clip edited. */
@@ -81,6 +90,9 @@
     keys={(clip.speedKeyframes ?? []).map((k) => ({ time: k.time, text: `${k.speed} times` }))}
     onremove={(at) => ramp(rampKey(at, null), 'Remove a speed key')}
   />
+  {#if slowed}
+    <SmoothMotion clipId={clip.id} session={inspector.session} />
+  {/if}
   <p class="text-meta text-fg-2">
     {#if inspector.selected.length > 1}
       Speed, reverse and freeze change all the clips selected; ramps change the clip edited.

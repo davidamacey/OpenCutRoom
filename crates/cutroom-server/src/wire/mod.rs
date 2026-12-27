@@ -11,6 +11,7 @@ pub mod music_fit;
 pub mod op_write;
 pub mod overview;
 pub mod reel;
+pub mod smooth;
 pub mod sound;
 pub mod suite;
 pub mod tools;
@@ -25,6 +26,7 @@ pub fn register_jobs(jobs: &cutroom_core::Jobs) {
     op_write::register(jobs);
     exports::register(jobs);
     voice::register(jobs);
+    smooth::register(jobs);
     sound::register(jobs);
     crate::speakers::register(jobs);
 }
