@@ -67,13 +67,23 @@
       {#if action.words}
         <label>
           <span class="label">{action.words.label}</span>
-          <input
-            class="input"
-            type="text"
-            maxlength="200"
-            value={values[action.words.key] ?? ''}
-            oninput={(e) => onchange(action.words!.key, e.currentTarget.value)}
-          />
+          {#if action.words.multiline}
+            <textarea
+              class="input"
+              rows="8"
+              maxlength="20000"
+              value={values[action.words.key] ?? ''}
+              aria-label={action.words.label}
+              oninput={(e) => onchange(action.words!.key, e.currentTarget.value)}></textarea>
+          {:else}
+            <input
+              class="input"
+              type="text"
+              maxlength="200"
+              value={values[action.words.key] ?? ''}
+              oninput={(e) => onchange(action.words!.key, e.currentTarget.value)}
+            />
+          {/if}
         </label>
       {/if}
     </div>

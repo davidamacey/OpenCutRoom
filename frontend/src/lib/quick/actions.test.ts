@@ -27,6 +27,12 @@ describe('instructionFor', () => {
     ['beat-cut', 'beat-cut', 'every bar'],
     ['broll', 'broll-from-library', 'a few'],
     ['music-under-speech', 'music-under-speech', 'about 18 dB'],
+    ['clips', 'clips', 'Choose how many clips'],
+    ['chapters', 'chapters', 'Choose how many chapters'],
+    ['multi-cam', 'multi-cam', 'Cut at a natural pace'],
+    ['auto-mix', 'auto-mix', '-14 LUFS'],
+    ['script-cut', 'script-cut', 'Use the best take of each line'],
+    ['find-music', 'find-music', 'Look for music'],
   ])('%s calls /%s with its defaults', (id, command, detail) => {
     const text = instructionFor(action(id), {}, context());
     expect(text.split('\n')[0]).toBe(`/${command} ${action(id).lead}`);
@@ -35,8 +41,8 @@ describe('instructionFor', () => {
   });
 
   it('covers every action in the table above', () => {
-    expect(QUICK_ACTIONS.map((a) => a.id)).toHaveLength(8);
-    expect(new Set(QUICK_ACTIONS.map((a) => a.lead)).size).toBe(8);
+    expect(QUICK_ACTIONS.map((a) => a.id)).toHaveLength(14);
+    expect(new Set(QUICK_ACTIONS.map((a) => a.lead)).size).toBe(14);
   });
 
   it('says the chosen options, and falls back to the default for a value it does not offer', () => {
@@ -87,7 +93,60 @@ describe('instructionFor', () => {
   });
 });
 
+describe('the options of the assistant actions', () => {
+  it.each([
+    ['clips', { count: '5' }, 'Make 5 clips.'],
+    ['clips', { length: '30' }, 'about 30 seconds'],
+    ['clips', { aspect: '9:16' }, 'Shape each 9:16.'],
+    ['chapters', { count: '8' }, 'about 8 chapters'],
+    ['multi-cam', { pace: 'fast' }, 'Cut quickly'],
+    ['auto-mix', { target: 'podcast' }, '-16 LUFS'],
+    ['auto-mix', { target: 'broadcast' }, '-23 LUFS'],
+    ['script-cut', { takes: 'first' }, 'Use the first complete take'],
+    ['find-music', { kind: 'sound' }, 'Look for a sound effect'],
+    ['find-music', { kind: 'clip' }, 'Look for a video clip'],
+    ['find-music', { license: 'cc0' }, 'Only CC0 or public domain'],
+  ] as [string, Record<string, string>, string][])('%s with %o says "%s"', (id, values, said) => {
+    expect(instructionFor(action(id), values, context())).toContain(said);
+  });
+
+  it('sends a pasted script with its lines kept, and no command of its own', () => {
+    const script = 'Hello   there.\n\n\n\n/dialogue-pass and /nope\nBye.';
+    const text = instructionFor(action('script-cut'), { script }, context());
+    expect(text).toContain('Hello there.\n\n/ dialogue-pass and / nope\nBye.');
+    expect(text.match(/(^|\s)\/[a-z]/g)).toHaveLength(1);
+    expect(actionOfRequest(text)?.id).toBe('script-cut');
+  });
+
+  it('keeps a command in a one-line box from being run', () => {
+    const text = instructionFor(action('broll'), { topic: 'the /nope beach' }, context());
+    expect(text).toContain('Look for: the / nope beach.');
+  });
+
+  it('tells the editor before a search that its words leave the house', () => {
+    expect(action('find-music').hint).toContain('search words are sent to');
+  });
+});
+
 describe('blockedReason', () => {
+  const video = (id: string) => ({ id, kind: 'video', name: `${id}.mp4` }) as MediaAsset;
+
+  it('holds multicam until the project has two cameras', () => {
+    const multi = action('multi-cam');
+    expect(blockedReason(multi, context())).toContain('two');
+    expect(blockedReason(multi, context({ media: [video('a'), music] }))).toContain('two');
+    expect(blockedReason(multi, context({ media: [video('a'), video('b')] }))).toBeUndefined();
+  });
+
+  it('holds the actions that need words until they are given', () => {
+    for (const id of ['script-cut', 'find-music']) {
+      const a = action(id);
+      expect(blockedReason(a, context()), id).toBeTruthy();
+      expect(blockedReason(a, context(), { [a.words!.key]: '  ' }), id).toBeTruthy();
+      expect(blockedReason(a, context(), { [a.words!.key]: 'rain' }), id).toBeUndefined();
+    }
+  });
+
   it('needs a music file for the music actions only', () => {
     expect(blockedReason(action('beat-cut'), context())).toContain('music');
     expect(blockedReason(action('music-under-speech'), context())).toContain('music');

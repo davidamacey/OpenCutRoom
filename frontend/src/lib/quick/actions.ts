@@ -40,9 +40,20 @@ export interface QuickAction {
   command: string;
   passageCommand?: string;
   options: (context: QuickContext) => OptionSpec[];
-  /** A line of the editor's own words. */
-  words?: { key: string; label: string; say: (text: string) => string };
+  words?: Words;
   needsMusic?: boolean;
+  /** Video files the project needs before the action can run. */
+  needsCameras?: number;
+}
+
+/** The editor's own words: one line, or a pasted block with its lines kept. */
+export interface Words {
+  key: string;
+  label: string;
+  say: (text: string) => string;
+  multiline?: boolean;
+  /** Why the action can't run until something is written. */
+  required?: string;
 }
 
 const pick = (key: string, label: string, choices: Choice[], initial?: string): OptionSpec => ({
@@ -70,6 +81,12 @@ const music = (context: QuickContext): OptionSpec =>
     ...audioFiles(context).map((m) =>
       choice(m.id, m.name, `Use the music file ${JSON.stringify(m.name)} (media id ${m.id}).`)
     ),
+  ]);
+
+const count = (what: string, numbers: number[], say: (n: number) => string): OptionSpec =>
+  pick('count', 'How many', [
+    choice('auto', 'Automatic', `Choose how many ${what} suit the footage.`),
+    ...numbers.map((n) => choice(String(n), String(n), say(n))),
   ]);
 
 export const QUICK_ACTIONS: QuickAction[] = [
@@ -246,6 +263,119 @@ export const QUICK_ACTIONS: QuickAction[] = [
       ),
     ],
   },
+  {
+    id: 'clips',
+    label: 'Clips from a long video',
+    hint: 'The strongest moments as separate mixes with captions.',
+    icon: 'combine',
+    command: 'clips',
+    lead: 'Make short clips from the strongest moments of this video.',
+    options: () => [
+      count('clips', [3, 5, 10], (n) => `Make ${n} clips.`),
+      pick('length', 'Length', [
+        choice('auto', 'Automatic', ''),
+        ...[30, 60, 90].map((s) =>
+          choice(String(s), `${s} seconds`, `Make each about ${s} seconds long.`)
+        ),
+      ]),
+      pick('aspect', 'Shape', [
+        choice('keep', 'As it is', ''),
+        ...SHAPES.map((a) => choice(a, a, `Shape each ${a}.`)),
+      ]),
+    ],
+  },
+  {
+    id: 'chapters',
+    label: 'Make chapters',
+    hint: 'Mark where each topic starts, with a short title.',
+    icon: 'tags',
+    command: 'chapters',
+    lead: 'Add chapter markers where the topic changes.',
+    options: () => [count('chapters', [4, 8, 12], (n) => `Make about ${n} chapters.`)],
+  },
+  {
+    id: 'multi-cam',
+    label: 'Multicam by speaker',
+    hint: 'Sync the cameras and switch to whoever is speaking.',
+    icon: 'users',
+    command: 'multi-cam',
+    lead: 'Sync the cameras and cut between them by speaker.',
+    needsCameras: 2,
+    options: () => [
+      pick(
+        'pace',
+        'Pace',
+        [
+          choice('calm', 'Calm', 'Hold each shot and switch rarely.'),
+          choice('natural', 'Natural', 'Cut at a natural pace.'),
+          choice('fast', 'Fast', 'Cut quickly, as in a debate.'),
+        ],
+        'natural'
+      ),
+    ],
+  },
+  {
+    id: 'auto-mix',
+    label: 'Automatic mix',
+    hint: 'Even out voices, keep music under speech and set the loudness.',
+    icon: 'volume-2',
+    command: 'auto-mix',
+    lead: 'Mix the sound of this edit.',
+    options: () => [
+      pick('target', 'Loudness for', [
+        choice('online', 'Online video', 'Aim for about -14 LUFS integrated.'),
+        choice('podcast', 'Podcast', 'Aim for about -16 LUFS integrated.'),
+        choice('broadcast', 'Broadcast', 'Aim for about -23 LUFS integrated.'),
+      ]),
+    ],
+  },
+  {
+    id: 'script-cut',
+    label: 'Rough cut from a script',
+    hint: 'Assemble the footage in the order of a script you paste.',
+    icon: 'message-square-text',
+    command: 'script-cut',
+    lead: 'Make a rough cut from this script.',
+    words: {
+      key: 'script',
+      label: 'Script',
+      multiline: true,
+      required: 'Paste the script under Options first.',
+      say: (text) => `The script:\n${text}\nThe script ends here.`,
+    },
+    options: () => [
+      pick('takes', 'Takes', [
+        choice('best', 'Best take', 'Use the best take of each line.'),
+        choice('first', 'First complete', 'Use the first complete take of each line.'),
+        choice('last', 'Last complete', 'Use the last complete take of each line.'),
+      ]),
+    ],
+  },
+  {
+    id: 'find-music',
+    label: 'Find free music, sound or clips',
+    hint: 'Searches the web: your search words are sent to the sites searched.',
+    icon: 'search',
+    command: 'find-music',
+    lead: 'Find free material on the web and add it to the project.',
+    words: {
+      key: 'query',
+      label: 'Look for',
+      required: 'Say under Options what to look for first.',
+      say: (text) => `Search for: ${text}.`,
+    },
+    options: () => [
+      pick('kind', 'Kind', [
+        choice('music', 'Music', 'Look for music.'),
+        choice('sound', 'Sound effect', 'Look for a sound effect.'),
+        choice('clip', 'Video clip', 'Look for a video clip.'),
+      ]),
+      pick('license', 'Licence', [
+        choice('free', 'Free to use', 'Only material whose licence allows free use.'),
+        choice('cc0', 'No credit needed', 'Only CC0 or public domain material.'),
+      ]),
+    ],
+  },
 ];
 
 /** The choice in force: the editor's, else the default. A value no longer offered (a removed file) is the default. */
@@ -261,23 +391,47 @@ function scopeLine(context: QuickContext, passage: boolean): string {
   return 'Work on the whole edit.';
 }
 
+/**
+ * The editor's words as they are sent. A space after each leading slash keeps the engine from reading a pasted line as
+ * a command.
+ */
+function ownText(text: string | undefined, multiline: boolean | undefined): string {
+  const lines = (text ?? '')
+    .split(multiline ? /\r?\n/ : /(?!)/)
+    .map((line) => line.replace(/\s+/g, ' ').trim());
+  return lines
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+    .replace(/(^|[\s([{"'“‘])\/(?=[a-z0-9])/gi, '$1/ ');
+}
+
 /** The words the action sends, the command first so the engine runs it as typed in the chat. */
 export function instructionFor(action: QuickAction, values: Values, context: QuickContext): string {
   // Scarlet's command for one passage, when the action has one and the editor means a passage.
   const passage = !!action.passageCommand && (!!context.range || values.where === 'here');
   const command = passage ? action.passageCommand : action.command;
   const lines = action.options(context).map((spec) => chosen(spec, values).say);
-  const words = action.words && values[action.words.key]?.replace(/\s+/g, ' ').trim();
+  const words = action.words && ownText(values[action.words.key], action.words.multiline);
   if (action.words && words) lines.push(action.words.say(words));
   lines.push(scopeLine(context, passage));
   return [`/${command} ${action.lead}`, ...lines.filter(Boolean)].join('\n');
 }
 
 /** Why the action can't run here, if it can't. */
-export function blockedReason(action: QuickAction, context: QuickContext): string | undefined {
+export function blockedReason(
+  action: QuickAction,
+  context: QuickContext,
+  values: Values = {}
+): string | undefined {
   if (action.needsMusic && audioFiles(context).length === 0) {
     return 'Add a music file to the project first.';
   }
+  const cameras = context.media.filter((m) => m.kind === 'video').length;
+  if (action.needsCameras && cameras < action.needsCameras) {
+    return 'Add at least two video files, one for each camera.';
+  }
+  if (action.words?.required && !values[action.words.key]?.trim()) return action.words.required;
 }
 
 /** The action whose button sent a request. */
