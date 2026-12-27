@@ -57,9 +57,9 @@ jobs:
             frontend/package-lock.json
             cutroom-mcp/package-lock.json
 
-      - name: System tools (ripgrep for check_copies.sh; Tauri's libraries once the desktop crate exists)
+      - name: System tools (ripgrep for check_copies.sh, ffmpeg for the scope tests; Tauri's libraries for the desktop)
         run: |
-          packages=(ripgrep)
+          packages=(ripgrep ffmpeg)
           if [[ -f apps/desktop/src-tauri/Cargo.toml ]]; then
             # https://v2.tauri.app/start/prerequisites/ (Debian/Ubuntu)
             packages+=(libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev)
