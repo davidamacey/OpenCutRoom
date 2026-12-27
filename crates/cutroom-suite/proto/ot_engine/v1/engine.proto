@@ -1,0 +1,3089 @@
+// OpenTranscribe engine contract, version 1.
+//
+// This one file is the whole contract between the Python backend (FastAPI and the Celery tasks,
+// which stay the API and job layer) and `ot-engine`, the Rust ML and media
+// layer. Specification: the v0.8.0 engine design notes, as refined by
+// the v0.8.0 engine foundation design notes (section 4.4, and the deviations of section 21).
+//
+// Generated code:
+//   - Rust: engine/crates/ot-engine-proto/build.rs, at build time (protox + tonic-prost-build,
+//     no protoc binary). Nothing generated is committed on the Rust side.
+//   - Python: scripts/build/gen-engine-proto.sh writes backend/app/engine_client/_gen/. Those files
+//     are committed, and the `engine-proto-drift` pre-commit hook fails when they differ from
+//     what this file generates.
+//
+// `event-vectors.json` beside this file belongs to the contract: what a client that applies a
+// ScoreTable's `window_rule` must get. Who copies this file copies that one with it.
+//
+// RULES FOR CHANGING THIS FILE:
+//
+//   1. Field numbers and enum values are never reused. A removed field or value is listed
+//      with `reserved` (its number and its name).
+//   2. proto3 drops fields it does not know without telling anyone. That is the v0.7.0 sidecar
+//      `device` incident (backend/app/engine_client/contract.py): an old server ignored a new
+//      field and answered as if it had obeyed it. So every request carries
+//      `required_features`, the feature names its populated fields need, and the engine answers
+//      FAILED_PRECONDITION when it does not know one of them. An old engine cannot see a new
+//      field, but it can see a feature name it does not know.
+//   3. The table that maps each request field to its feature is
+//      backend/app/engine_client/contract.py. A unit test walks this file's descriptor and fails
+//      when a request field has no entry, so a new field cannot ship without a decision.
+//   4. The client calls AdminService.Capacity before its first dispatch and after every reconnect,
+//      refuses a different contract major, and never populates a field whose feature the engine
+//      does not list. A change an old client cannot read safely is a new major: a new package
+//      (ot_engine.v2) in a new file.
+//   5. Message size is set explicitly on both sides from the engine's
+//      `server.max_message_bytes`. A JobResult whose encoding is larger than
+//      `server.result_chunk_bytes` is sent as ordered ResultChunk events instead.
+//   6. This contract is first published with v0.8.0. Until a release tag carries it, renames are
+//      not breaking changes (the v0.8.0 rename to buf's STANDARD lint names, which gave each RPC
+//      its own request and response type, happened under this rule); scripts/guards/buf-breaking.sh
+//      starts comparing against the published tag once one exists. From then on rules 1 to 4
+//      apply to every change.
+//
+// ERROR MODEL:
+//
+//   - A call that fails before it produces an event (any unary RPC, or Submit refused at
+//     admission) ends with a gRPC status. The engine's error type maps one to one onto the
+//     status codes: RESOURCE_EXHAUSTED (refused by admission; retry
+//     later), UNAVAILABLE (draining, CUDA fault: requeue on infrastructure), INVALID_ARGUMENT
+//     (bad request, undecodable media), FAILED_PRECONDITION (contract major, unknown required
+//     feature, model revision, a model the VRAM budget can never hold: not retryable),
+//     DEADLINE_EXCEEDED, CANCELLED, INTERNAL; and NOT_FOUND from Get
+//     for an unknown job (Cancel never fails on an unknown job: its reply says `found = false`).
+//     The status uses gRPC's richer error model
+//     (https://grpc.io/docs/guides/error/): google.rpc.ErrorInfo with domain "ot-engine.v1" and
+//     `reason` set to an ErrorReason name, and google.rpc.RetryInfo when a retry delay applies.
+//   - A job that fails after its Accepted event ends its stream with a JobError event that
+//     carries the same code, reason and retry delay as fields.
+//
+// Times are seconds on the player's timeline (`TIMES_CLOCK_PLAYER`), as doubles, in requests and
+// replies, unless the message says otherwise. In audio handed over as raw samples second 0 is
+// the first sample; such audio is 16 kHz mono.
+
+syntax = "proto3";
+
+package ot_engine.v1;
+
+// Batch jobs: transcription, diarization and assembly of one recording.
+service JobsService {
+  // Starts a job, or reattaches to the running or finished job with the same `job_id` (the
+  // call is idempotent on `job_id`). The stream ends after one terminal event: `result` (or the
+  // ResultChunk with `last` set), `error` or `cancelled`. The job keeps running when the stream
+  // is dropped; re-submitting reattaches to it. A job that finished with a retryable `error`
+  // (`JobError.retryable`) is run again by the next Submit of its `job_id`, not replayed.
+  rpc Submit(SubmitRequest) returns (stream SubmitResponse);
+  // Cancels a job. Idempotent; cancelling a finished job is not an error, and neither is an
+  // unknown job: the reply carries `found = false` (there is no NOT_FOUND status).
+  rpc Cancel(CancelRequest) returns (CancelResponse);
+  // The events of a known job without starting one: the latest progress while it runs, or its
+  // terminal event (chunked like Submit's) while it is kept (`server.result_ttl_s`). NOT_FOUND
+  // for an unknown job. Server streaming so that a large result arrives in chunks here too.
+  rpc Get(GetRequest) returns (stream GetResponse);
+  // Erasure: drops the cached results, journal entries and spool files of one file. Called by
+  // `purge_media_file` on every registered engine.
+  rpc Forget(ForgetRequest) returns (ForgetResponse);
+  // Erasure evidence: what the engine still holds for files, without removing anything. Read-only
+  // and behind the same secret as Forget; the erasure receipt counts it before the purge and after
+  // it, and a count above zero after Forget is a residual. Feature `jobs.holdings`.
+  rpc Holdings(HoldingsRequest) returns (HoldingsResponse);
+  // The caller stored the results of these jobs, or wants them no more: ends the hold that
+  // `SubmitRequest.hold_until_collected` put on them. A result stays readable while there is room.
+  // Safe to repeat; a job this engine does not hold is not an error. Feature `jobs.collect`.
+  rpc Collect(CollectRequest) returns (CollectResponse);
+}
+
+// Speaker embeddings for given windows of a recording (replaces the v0.7.0 sidecar's /embed_window), and
+// the cross-file clustering of finished voiceprints (same role: speakers).
+service EmbedService {
+  // One vector per item, in request order.
+  rpc Embed(EmbedRequest) returns (EmbedResponse);
+  // Clusters voiceprints across files by complete linkage at a raw-cosine threshold, with the
+  // flat clusters of v0.7.0's `compute_similarity_groups` (feature `speakers.cluster`). The
+  // call keeps nothing: no job-cache entry, no vector in a log. The first chunk carries the
+  // options; every chunk's `ids` and `vectors_f32le` are appended in order.
+  rpc Cluster(stream ClusterRequest) returns (ClusterResponse);
+}
+
+// Media rewriting (#1196 phase 2).
+service MediaService {
+  // A copy of a recording with the redacted intervals of one audio track silenced or toned
+  // over, streamed in chunks of at most `server.result_chunk_bytes`; the last element carries
+  // the size and SHA-256. Feature `media.redact`.
+  rpc Redact(RedactRequest) returns (stream RedactResponse);
+  // Re-times the words of one edited segment: forced alignment of `text` against the audio of
+  // `span` (feature `media.align`). Unary and small; the words come back in the recording's
+  // timeline.
+  rpc Align(AlignRequest) returns (AlignResponse);
+  // The container header of a recording (ffprobe's role in v0.7.0): format, tags, duration and
+  // every stream with its codec, size, rates and tags, read by `ffprobe -of json` in the
+  // sandboxed child. Feature `media.probe`.
+  rpc Probe(ProbeRequest) returns (ProbeResponse);
+  // One WebP thumbnail of a video's representative frame, by v0.7.0's filter chain
+  // (`services/thumbnail.py`). An empty `webp` means the media has no frame. Feature
+  // `media.thumbnail`.
+  rpc Thumbnail(ThumbnailRequest) returns (ThumbnailResponse);
+  // One file the engine writes from one audio track, streamed in chunks of at most
+  // `server.result_chunk_bytes`; the last chunk carries the size and SHA-256. `kind` picks the
+  // file: an AAC/M4A playback rendition (feature `media.rendition`), a 16 kHz mono WAV
+  // (feature `media.wav`), an audio export (feature `media.audio_export`) or a video with a
+  // subtitle track muxed in (feature `media.subtitle_mux`).
+  rpc Render(RenderRequest) returns (stream RenderResponse);
+  // Recordings joined in order into one file, by the concat demuxer: stream-copied when the
+  // parts share their codecs, else re-encoded to H.264/AAC. Streamed as `Render` is. Feature
+  // `media.stitch`.
+  rpc Stitch(StitchRequest) returns (stream StitchResponse);
+  // The stored waveform peaks of one audio track, drawn from the decoded audio the way a job's
+  // `return_waveform` draws them. Feature `media.waveform`.
+  rpc Waveform(WaveformRequest) returns (WaveformResponse);
+  // Measures the loudness and true peak of the original file. Feature `media.loudness`. Background
+  // work: refused with `RESOURCE_EXHAUSTED` and a retry delay while the engine has no place for it.
+  rpc Loudness(LoudnessRequest) returns (LoudnessResponse);
+  // Splits the recording into the sound the prompt describes and the rest. Feature
+  // `media.separate`. Runs for minutes; cancelling the call stops it.
+  rpc Separate(SeparateRequest) returns (stream SeparateResponse);
+  // Removes noise from the recording's speech. Feature `media.denoise`.
+  rpc Denoise(DenoiseRequest) returns (stream DenoiseResponse);
+}
+
+// Registry and dispatch information.
+service AdminService {
+  // Contract version, features, identity and free capacity of this engine.
+  rpc Capacity(CapacityRequest) returns (CapacityResponse);
+  // Every model set of the engine's manifest and what this engine holds of it: installed or not,
+  // the install in progress or the last one that ended, the licence, whether the catalog profile
+  // offers it and whether the engine serves it now. Feature `admin.models`.
+  rpc ListModelSets(ListModelSetsRequest) returns (ListModelSetsResponse);
+  // Starts installing one model set in the background, the steps `scripts/ops/download-models.sh`
+  // runs (pull with the pinned sha256, convert, export a Whisper checkpoint, verify), and answers
+  // at once. One install runs at a time. FAILED_PRECONDITION with reason LICENCE_NOT_ACCEPTED for
+  // a set whose licence has no acceptance on record, MODEL_NOT_OFFERED for a model the catalog
+  // profile in force does not offer, INSTALL_IN_PROGRESS while another install runs;
+  // INVALID_ARGUMENT for a set the manifest does not name. Feature `admin.models`.
+  rpc InstallModelSet(InstallModelSetRequest) returns (InstallModelSetResponse);
+  // Stops the install of one set at its next file chunk or step; the files already verified on
+  // disk stay, so a later install resumes. Feature `admin.models`.
+  rpc CancelModelInstall(CancelModelInstallRequest) returns (CancelModelInstallResponse);
+  // Removes a model set's files from the models directory (the set, and the Whisper
+  // export a `<model>-native` set made) and its provisioning record. FAILED_PRECONDITION with
+  // reason MODEL_REQUIRED for the last installed set of a capability the engine cannot do without
+  // and for a helper of an installed set, MODEL_IN_USE for a set whose model an admitted job has or
+  // the engine cannot stop serving, INSTALL_IN_PROGRESS while the set installs,
+  // MODEL_STORE_NOT_WRITABLE when the set's files cannot be removed (a read-only or linked store;
+  // checked before the model stops being served, and the model keeps serving); INVALID_ARGUMENT
+  // for a set the manifest does not name. Feature `admin.models`.
+  rpc UninstallModelSet(UninstallModelSetRequest) returns (UninstallModelSetResponse);
+  // Chooses the weight precision an installed `<model>-native` Whisper set is served at, and
+  // answers at once: FP16 (the default) or INT8 (the encoder's W8A8 export, written beside the
+  // FP16 one in the background as an EXPORTING job when it is not on disk yet). The choice is
+  // recorded under the models root and outlives a restart; the model is served at it from its next
+  // load (an idle on-demand model is reloaded once the job ends; the Whisper slot's model from the
+  // engine's next start: `ModelSetStatus.precision_pending`). FAILED_PRECONDITION with reason
+  // MODEL_NOT_INSTALLED for a set that is not installed, PRECISION_UNSUPPORTED for a set or a build
+  // that does not serve the precision, MODEL_NOT_OFFERED and INSTALL_IN_PROGRESS as InstallModelSet;
+  // INVALID_ARGUMENT for a set the manifest does not name or an unspecified precision. Feature
+  // `admin.models`.
+  rpc SetModelPrecision(SetModelPrecisionRequest) returns (SetModelPrecisionResponse);
+  // Stops or allows analysis on this engine, as a whole or for the sets named, and frees the models
+  // that are idle. A slot that starts while its set is paused is SKIPPED with reason `paused`, also
+  // in a job admitted before the pause, which still succeeds with its transcript and its speakers as
+  // they are; rows already on the card finish. A speech set is never taken from an admitted job, by
+  // this or by any other switch: not a recogniser, the speakers model, `gender` or an aligner. The
+  // optional ones, `gender` and `align-en`, are stopped only when they are named: later jobs go
+  // without (`JobResult.skipped_capabilities`), their features are no longer advertised, and the
+  // memory is given back when the last job that has them ends. Not stored: a restarted engine runs
+  // all of them again. INVALID_ARGUMENT for a name that is neither; FAILED_PRECONDITION with reason
+  // UNKNOWN_FEATURE for the whole of an engine that serves no analysis. Feature
+  // `admin.pause_analysis`.
+  rpc PauseAnalysis(PauseAnalysisRequest) returns (PauseAnalysisResponse);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Shared types
+// ---------------------------------------------------------------------------------------------
+
+// Admission class. `Live` is never a job priority: live sessions do not use this contract.
+enum Priority {
+  // Refused with INVALID_ARGUMENT: a caller must choose a class.
+  PRIORITY_UNSPECIFIED = 0;
+  // A user is waiting on the result.
+  PRIORITY_INTERACTIVE = 1;
+  // Ordinary uploads and imports.
+  PRIORITY_BULK = 2;
+  // Re-embeds and migrations; runs on spare capacity with a minimum share.
+  PRIORITY_BACKFILL = 3;
+}
+
+// Which models a deployment offers (the Python catalog's `PROFILES`).
+enum CatalogProfile {
+  // The engine's own `[catalog] profile` applies.
+  CATALOG_PROFILE_UNSPECIFIED = 0;
+  // Every compatible model, restricted ones included.
+  CATALOG_PROFILE_SELF_HOSTED = 1;
+  // Only models whose licence allows commercial use.
+  CATALOG_PROFILE_HOSTED = 2;
+}
+
+// An object in the deployment's object store.
+message S3Object {
+  // Bucket name.
+  string bucket = 1;
+  // Object key.
+  string key = 2;
+  // Object version, when the bucket is versioned.
+  optional string version_id = 3;
+}
+
+// Where the engine reads the media from. The engine owns decoding; it never receives a file
+// path outside its scratch root.
+message Source {
+  // Exactly one location.
+  oneof location {
+    // An object the engine reads with its own read-only storage credentials.
+    S3Object s3 = 1;
+    // A file under the engine's `scratch.root`, for audio that is no stored object: the pieces of
+    // a stitch, a cloud run's WAV, an operator's probe. Anything outside that root is refused.
+    string scratch_path = 2;
+    // A presigned GET URL; its host must be in `decode.allowed_hosts`.
+    string presigned_url = 3;
+  }
+  // The samples per second the caller cut the recording down to, when this is a copy it made and
+  // not the original; 0 for the original. A copy does not show what it lost: a model that takes
+  // more is SKIPPED with `needs_original`, and never run on a part of its band.
+  uint32 reduced_to_hz = 4;
+}
+
+// A time interval of the recording.
+message TimeSpan {
+  // Start, in seconds.
+  double start_s = 1;
+  // End, in seconds; greater than `start_s`.
+  double end_s = 2;
+}
+
+// ---------------------------------------------------------------------------------------------
+// JobsService.Submit request
+// ---------------------------------------------------------------------------------------------
+
+// One batch job over one recording.
+message SubmitRequest {
+  // The Celery task UUID, canonical text form. The idempotency key of Submit.
+  string job_id = 1;
+  // The media file's public UUID. Opaque to the engine; used in logs and by Forget. No database
+  // id crosses this boundary.
+  string file_ref = 2;
+  // Where to read the media.
+  Source source = 3;
+  // The audio stream to decode (#1263). Unset: the container's default audio stream.
+  optional uint32 audio_stream_index = 4;
+  // Duration the caller already knows (from preprocessing). Admission charges it before decode
+  // reports the real one; unset, it charges `admission.unknown_duration_s`.
+  // A Submit that reattaches with it set corrects what the job is charged until then.
+  optional double declared_duration_s = 5;
+  // Speech recognition.
+  AsrOptions asr = 6;
+  // Speaker diarization.
+  DiarizationOptions diarization = 7;
+  // A transcript from a cloud or BYO provider, used when `asr.family` is EXTERNAL.
+  ExternalTranscript external_transcript = 8;
+  // How the result is assembled.
+  AssemblyOptions assembly = 9;
+  // Admission class.
+  Priority priority = 10;
+  // Opaque round-robin key inside a class (an HMAC of the owner); 16 bytes.
+  bytes fairness_key = 11;
+  // Hard stop in seconds from acceptance. 0: the engine's default for the duration.
+  uint32 deadline_s = 12;
+  // The features this request's populated fields need (versioning rule 2).
+  repeated string required_features = 13;
+  // Compute the waveform peaks during decode and return them in `JobResult.waveform`.
+  bool return_waveform = 14;
+  // The catalog profile the caller offers models under. A `hosted` job is refused when its model
+  // is not commercially usable (`ERROR_REASON_MODEL_NOT_OFFERED`); the engine's own
+  // `[catalog] profile` is a floor that a job can only tighten, never loosen. Unset is the floor.
+  // Feature `jobs.catalog_profile`.
+  CatalogProfile catalog_profile = 15;
+  // What to analyse beside the transcript. Each populated slot needs its feature,
+  // `jobs.analysis.<slot>`. Unset: no analysis runs. A request outside the bounds given below is
+  // refused by Submit itself (INVALID_ARGUMENT, or FAILED_PRECONDITION for a named model or a part
+  // this engine does not serve) and leaves no job. What goes wrong with a slot later is in its
+  // report and never fails the job.
+  AnalysisOptions analysis = 16;
+  // Keep the finished result until the caller collects it (`Collect`), or `server.result_ttl_s` is
+  // over: reading it does not say that it was stored. Without it a result that was read may be
+  // dropped when the cache is full. While the results held for a caller fill its part of the cache,
+  // its new jobs are refused (`ERROR_REASON_RESULTS_UNCOLLECTED`); one the engine knows never is.
+  // Feature `jobs.collect`.
+  bool hold_until_collected = 17;
+}
+
+// How many scores a slot returns for each window.
+enum AnalysisScores {
+  // As TOP.
+  ANALYSIS_SCORES_UNSPECIFIED = 0;
+  // Only the events, labels or values derived from the scores.
+  ANALYSIS_SCORES_NONE = 1;
+  // The `top_k` highest labels of each window.
+  ANALYSIS_SCORES_TOP = 2;
+  // Every label of every window, as a ScoreTable.
+  ANALYSIS_SCORES_ALL = 3;
+}
+
+// The analysis slots. A slot is empty or `off` (do not run), `auto` (the engine picks the first
+// installed model that this job can run; without one the slot is SKIPPED) or a model id. A client leaves a slot empty rather than sending `off`,
+// so the request does not need the slot's feature.
+message AnalysisOptions {
+  // Sound events and vocal bursts.
+  string events = 1;
+  // Emotion of speaker turns.
+  string affect = 2;
+  // Recording quality.
+  string quality = 3;
+  // Spoken language of each window.
+  string language = 4;
+  // Audio embeddings for search.
+  string audio_embed = 5;
+  // Spans of the sounds named in `sound_prompts`.
+  string sound_spans = 6;
+  // Windows for `affect`, `quality`, `language` and `audio_embed`; each may name its slots. A slot
+  // that no window is for runs on its default: `affect` on the job's speaker turns, `language` on
+  // the turns or else the pieces of speech, the others on their model's own windows over the
+  // recording. `delivery` uses the windows of `affect`.
+  // `events` and `sound_spans` always cover the whole recording. At most 20000, and at most
+  // `analysis.max_windows` for one slot once they are cut to the length its model takes.
+  repeated AnalysisWindow windows = 7;
+  // The sounds to find, at most 16 of at most 200 characters. Needed by `sound_spans`.
+  repeated string sound_prompts = 8;
+  // Thresholds that replace the model's own, by label: at most `analysis.max_thresholds`. A label
+  // the model does not have fails the slot alone (FAILED, `internal`; the message names the
+  // closest): the labels are known once the model is loaded.
+  repeated LabelThreshold event_thresholds = 9;
+  // How many scores to return.
+  AnalysisScores scores = 10;
+  // Labels per window under TOP; 0 is 10, at most 50.
+  uint32 top_k = 11;
+  // Measure delivery (pace, pauses, pitch, loudness) of each turn. Feature `jobs.analysis.delivery`.
+  bool delivery = 12;
+  // Return embeddings as FP16 instead of FP32.
+  bool embeddings_f16 = 13;
+  // Seconds the job waits for unfinished slots once its other parts are done, at most 600; 0 is the
+  // engine's `analysis.grace_s`. A slot still running is then reported SKIPPED, `deadline`. The
+  // wait ends `analysis.deadline_margin_s` before the job's deadline, however much is left of it.
+  // A job that only analyses waits for its slots until then, whatever this says, and returns those
+  // that are done. A slot of it waits this long in all for live sessions to end and for room on the
+  // card, and is then SKIPPED, `live_open` or `no_room`.
+  uint32 grace_s = 14;
+  // Measure the voice of each turn as well (jitter, shimmer, formants); needs `delivery`. Costs CPU time.
+  bool voice_report = 15;
+  // One threshold for every label of `events`, 0 to 1; unset: the model's own. A label in
+  // `event_thresholds` keeps its own value.
+  optional double event_threshold = 16;
+  // Measure the background noise and list loud sounds. No model. Feature `jobs.analysis.noise`.
+  bool noise = 17;
+}
+
+// A span chosen by the caller.
+message AnalysisWindow {
+  // Returned with the window's results; unique in the request, at most 64 characters. Not
+  // `turn-<n>` or `piece-<n>`: those name the job's own turns.
+  string id = 1;
+  // Start, in seconds.
+  double start_s = 2;
+  // End, in seconds. A window that ends after the recording is ended with it, and its results say
+  // so.
+  double end_s = 3;
+  // The speaker label, when the window is one speaker's turn; at most `analysis.max_name_chars`
+  // characters.
+  string speaker = 4;
+  // The slots this window is for: `affect`, `quality`, `language`, `audio_embed`; empty: all of
+  // them.
+  repeated string slots = 5;
+}
+
+// A threshold of one label.
+message LabelThreshold {
+  // The label as the model names it; at most `analysis.max_name_chars` characters.
+  string label = 1;
+  // From 0 to 1.
+  double threshold = 2;
+}
+
+// Which recogniser runs.
+enum AsrFamily {
+  // Refused with INVALID_ARGUMENT.
+  ASR_FAMILY_UNSPECIFIED = 0;
+  // The engine picks Parakeet or Whisper from the language and the installed models.
+  ASR_FAMILY_AUTO = 1;
+  // NVIDIA Parakeet.
+  ASR_FAMILY_PARAKEET = 2;
+  // Whisper (CTranslate2 bridge, later native).
+  ASR_FAMILY_WHISPER = 3;
+  // No recognition: the words come from `external_transcript`. With an empty transcript this
+  // is a diarization-only job, which needs only `jobs.diarize`; every other family needs
+  // `jobs.asr`.
+  ASR_FAMILY_EXTERNAL = 4;
+}
+
+// What happens when the requested family cannot serve the language or task.
+enum OnUnsupported {
+  // Refused with INVALID_ARGUMENT.
+  ON_UNSUPPORTED_UNSPECIFIED = 0;
+  // Run another family and record why in `Provenance.asr_routing_reason`.
+  ON_UNSUPPORTED_REROUTE = 1;
+  // Fail the job with INVALID_ARGUMENT.
+  ON_UNSUPPORTED_FAIL = 2;
+}
+
+// Whether the recogniser transcribes or translates.
+enum AsrTask {
+  // Treated as TRANSCRIBE.
+  ASR_TASK_UNSPECIFIED = 0;
+  // Text in the spoken language.
+  ASR_TASK_TRANSCRIBE = 1;
+  // English text.
+  ASR_TASK_TRANSLATE = 2;
+}
+
+// Speech recognition settings, from the frozen `config_snapshot`.
+message AsrOptions {
+  // Which recogniser runs.
+  AsrFamily family = 1;
+  // Model id inside the family; empty: the family's default.
+  string model = 2;
+  // What happens when the family cannot serve the request.
+  OnUnsupported on_unsupported = 3;
+  // ISO 639-1 language code; empty: detect.
+  string language = 4;
+  // Transcribe or translate.
+  AsrTask task = 5;
+  // Beam width; 0: the model's default.
+  uint32 beam = 6;
+  // Upper bound on the batch class this job may join; 0: no cap.
+  uint32 batch_class_cap = 7;
+  // Voice activity detection.
+  Vad vad = 8;
+  // Words to bias recognition towards.
+  repeated string hotwords = 9;
+  // Text the decoder is primed with (Whisper).
+  string initial_prompt = 10;
+  // Whisper's hallucination silence threshold, in seconds.
+  optional double hallucination_silence_threshold = 11;
+  // Repetition penalty; unset: the model's default.
+  optional double repetition_penalty = 12;
+  // Return word timings. Callers set it; the field exists so a lighter tier can be asked for.
+  bool word_timestamps = 13;
+  // Languages (ISO 639-1) whose word times are re-timed by wav2vec2 CTC forced alignment after
+  // recognition (feature `jobs.align`). Applied when the transcript's language is listed and the
+  // engine serves an alignment model for it; otherwise the recogniser's own word times stand.
+  repeated string align_languages = 14;
+  // The Whisper model that runs whenever the route of a job that names no `model` settles on
+  // Whisper (family AUTO, or PARAKEET rerouted): an engine id of a Whisper model this engine
+  // serves, its slot's or an on-demand one. That model also identifies the language for the
+  // route, so the slot's model is not loaded for the job. Empty: the slot's model. A model this
+  // engine does not serve is refused with FAILED_PRECONDITION (`ERROR_REASON_MODEL_NOT_SERVED`)
+  // whatever `on_unsupported` says; ignored when `model` is set. Feature `jobs.asr.whisper_model`.
+  string whisper_model = 15;
+  // The job runs the deployment's chosen model: no model was named for this file. The model the
+  // route settles on is then the one the card keeps loaded when idle (one per family); a model a
+  // file names never moves it. Feature `jobs.asr.deployment_choice`.
+  bool deployment_choice = 16;
+}
+
+// Voice activity detection settings. Unset optional fields take the engine's defaults.
+message Vad {
+  // Run VAD before recognition.
+  bool enabled = 1;
+  // Speech onset threshold.
+  optional double onset = 2;
+  // Speech offset threshold.
+  optional double offset = 3;
+  // Minimum silence that splits speech, in milliseconds.
+  optional uint32 min_silence_ms = 4;
+  // Minimum speech run kept, in milliseconds.
+  optional uint32 min_speech_ms = 5;
+  // Padding added around speech, in milliseconds.
+  optional uint32 speech_pad_ms = 6;
+}
+
+// Speaker diarization settings. Privacy flags are per call: one engine serves many users.
+message DiarizationOptions {
+  // Run diarization.
+  bool enabled = 1;
+  // Return one centroid per speaker (biometric data; set only after the caller's consent gates).
+  bool return_centroids = 2;
+  // Classify each speaker's gender (biometric data; same gates).
+  bool request_gender = 3;
+  // Speaker counts are not an input: the engine detects any number of speakers from embeddings
+  // and a similarity threshold. The former `min_speakers`, `max_speakers` and `num_speakers`
+  // hints were ignored and are gone.
+  reserved 4, 5, 6;
+  reserved "min_speakers", "max_speakers", "num_speakers";
+  // Return overlapping-speech regions in `JobResult.overlap`.
+  bool detect_overlap = 7;
+  // Shortest overlap region returned, in seconds; unset: the engine's default.
+  optional double overlap_min_duration_s = 8;
+}
+
+// A transcript produced outside the engine.
+message ExternalTranscript {
+  // Language of the transcript.
+  string language = 1;
+  // Segments with their words.
+  repeated Segment segments = 2;
+}
+
+// How the result is put together.
+enum AssemblyMode {
+  // Treated as RAW.
+  ASSEMBLY_MODE_UNSPECIFIED = 0;
+  // Recognition and diarization returned side by side; the client assigns speakers.
+  ASSEMBLY_MODE_RAW = 1;
+  // The engine puts the transcript together: sentences split, duplicates dropped, speakers
+  // assigned by word, boundaries smoothed, segments split at speaker changes and merged. It
+  // returns `assigned_segments` and leaves `segments` empty.
+  ASSEMBLY_MODE_ASSIGNED = 2;
+}
+
+// Assembly settings (the `engine.*` system settings).
+message AssemblyOptions {
+  // Raw or assigned output.
+  AssemblyMode mode = 1;
+  // Word-boundary resolution.
+  BoundaryOptions boundary = 2;
+  // ASSIGNED only: split sentences, drop duplicate segments and clamp overlaps before speakers
+  // are assigned. Unset: true.
+  optional bool deduplicate = 3;
+  // ASSIGNED only: boundary smoothing. Unset: the engine's defaults.
+  SmoothingOptions smoothing = 4;
+  // Drop hesitation sounds ("um", "uh") from a Parakeet transcript, in either mode. Another
+  // model's transcript is never filtered.
+  bool drop_fillers = 5;
+}
+
+// Boundary smoothing of word speakers (`engine.boundary_*`): collapses a short wrong-speaker
+// island between two longer runs of the same other speaker.
+message SmoothingOptions {
+  // Master switch.
+  bool enabled = 1;
+  // Longest island, in words, that is collapsed.
+  uint32 max_island_words = 2;
+  // Longest island, in seconds, that is collapsed at all.
+  double max_island_duration_s = 3;
+  // Each flanking run must be at least this many words.
+  uint32 min_flank_words = 4;
+  // A silence longer than this at either seam makes the island a real turn, in seconds.
+  double min_silent_gap_s = 5;
+  // Collapse a longer island whose words all have an overlap margin at or below this; 0 turns
+  // that off.
+  double margin_threshold = 6;
+}
+
+// Word-boundary resolution settings (`engine.boundary_acoustic_*`).
+message BoundaryOptions {
+  // Re-check speaker changes inside a word acoustically.
+  bool acoustic_recheck_enabled = 1;
+  // Cosine margin the re-check needs to move a word.
+  double acoustic_cosine_margin = 2;
+  // Longest word the re-check considers, in seconds.
+  double acoustic_max_word_dur_s = 3;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Job events
+// ---------------------------------------------------------------------------------------------
+
+// One event of a job's stream.
+message JobEvent {
+  // Exactly one kind.
+  oneof kind {
+    // The job was admitted (or reattached).
+    Accepted accepted = 1;
+    // Progress inside a stage; rate-limited and lossy (the latest wins).
+    Progress progress = 2;
+    // The whole result, when its encoding fits in `server.result_chunk_bytes`.
+    JobResult result = 3;
+    // One part of an encoded JobResult that did not fit; see ResultChunk.
+    ResultChunk result_chunk = 4;
+    // The job failed after Accepted.
+    JobError error = 5;
+    // The job was cancelled.
+    Cancelled cancelled = 6;
+    // One slot finished before the job did. Its content is in the final result again.
+    AnalysisPart analysis_part = 8;
+  }
+  reserved 7;
+  reserved "redact_result";
+}
+
+// The result of one slot, without score and embedding tables.
+message AnalysisPart {
+  // The slot's report.
+  AnalysisSlotReport slot = 1;
+  // Events of `events` or `sound_spans`.
+  repeated SoundEvent events = 2;
+  // Turns of `affect` or `delivery`.
+  repeated TurnVoice turns = 3;
+  // Quality windows.
+  repeated QualityWindow quality = 4;
+  // Language windows.
+  repeated LanguageWindow languages = 5;
+}
+
+// One element of JobsService.Submit's stream. buf's STANDARD rule RPC_REQUEST_RESPONSE_UNIQUE gives
+// each RPC its own response type, so the three streams that carry job events wrap one each.
+message SubmitResponse {
+  // The event.
+  JobEvent event = 1;
+}
+
+// One element of JobsService.Get's stream.
+message GetResponse {
+  // The event.
+  JobEvent event = 1;
+}
+
+// One chunk of the redacted copy, in order (as RenderResponse).
+message RedactResponse {
+  // The next bytes of the file.
+  bytes data = 1;
+  // Set on the last element, which carries the totals and no data.
+  bool last = 2;
+  // Size of the whole file (last element only).
+  uint64 bytes = 3;
+  // Hex SHA-256 of the whole file (last element only).
+  string sha256 = 4;
+}
+
+// The job is in the engine.
+message Accepted {
+  // Position in its class queue at admission; 0 when it started at once.
+  uint32 queue_position = 1;
+  // True when this Submit reattached to an existing job.
+  bool reattached = 2;
+}
+
+// The coarse stages progress is reported in. The thin Celery task maps them onto
+// `app.core.enums.TranscriptionStage` (fetch and decode: prepare; assemble: finalize).
+enum ProgressStage {
+  // Never sent.
+  PROGRESS_STAGE_UNSPECIFIED = 0;
+  // Reading the media.
+  PROGRESS_STAGE_FETCH = 1;
+  // Decoding the audio.
+  PROGRESS_STAGE_DECODE = 2;
+  // Speech recognition.
+  PROGRESS_STAGE_TRANSCRIBE = 3;
+  // Speaker diarization.
+  PROGRESS_STAGE_DIARIZE = 4;
+  // Assembling the result.
+  PROGRESS_STAGE_ASSEMBLE = 5;
+  // Voice and sound analysis, while no speech stage runs.
+  PROGRESS_STAGE_ANALYSE = 6;
+}
+
+// What a job that is not at work waits for: room on the engine's card for its speech model, or its
+// place among the jobs of the engine.
+enum RoomWait {
+  // It does not wait.
+  ROOM_WAIT_UNSPECIFIED = 0;
+  // A live session holds the card, and the model fits only once it has ended.
+  ROOM_WAIT_LIVE_SESSION = 1;
+  // Other work holds the card, and finishes or gives it up in turn.
+  ROOM_WAIT_OTHER_WORK = 2;
+  // The engine has taken the job, and works on, or holds, as many that came before it as it can.
+  ROOM_WAIT_PLACE = 3;
+}
+
+// Progress of a job.
+message Progress {
+  // The stage running.
+  ProgressStage stage = 1;
+  // Fraction of the stage done, 0 to 1.
+  double fraction = 2;
+  // Set while the job waits for its place, or for room for the model of `stage`: speech recognition,
+  // word alignment or, once the speech is done, the speakers' gender. On every event. Sent
+  // when the wait begins, when its reason changes and once a minute while it lasts; unset on the
+  // event that says it is over.
+  RoomWait waiting = 3;
+}
+
+// One part of a JobResult that was too large for one message. The parts are sent in order,
+// `seq` from 0 without gaps; the concatenated `data` of every part is one encoded JobResult.
+message ResultChunk {
+  // Part number, from 0.
+  uint32 seq = 1;
+  // Set on the final part.
+  bool last = 2;
+  // Bytes of the encoded JobResult.
+  bytes data = 3;
+}
+
+// Status codes of a failed job. The numbers are the gRPC status codes of the same name, so a
+// JobError and a gRPC status carry the same value. Cancellation is the Cancelled event.
+enum ErrorCode {
+  // Never sent.
+  ERROR_CODE_UNSPECIFIED = 0;
+  // Bad request or undecodable media: the file is marked ERROR.
+  ERROR_CODE_INVALID_ARGUMENT = 3;
+  // The job ran past its deadline: retryable once.
+  ERROR_CODE_DEADLINE_EXCEEDED = 4;
+  // Refused for capacity: retry after `retry_after_ms`, not a stage failure.
+  ERROR_CODE_RESOURCE_EXHAUSTED = 8;
+  // Contract, feature or model revision mismatch: retry on another engine; never marks the file.
+  ERROR_CODE_FAILED_PRECONDITION = 9;
+  // A bug: counted against the task's retry budget.
+  ERROR_CODE_INTERNAL = 13;
+  // Draining or a device fault: requeue on infrastructure.
+  ERROR_CODE_UNAVAILABLE = 14;
+}
+
+// Machine-readable reason of a failure. The names are also the `reason` of the
+// google.rpc.ErrorInfo attached to a failed call's status. The Python side keys user-facing
+// messages and retry policy off this value, never off `message`.
+enum ErrorReason {
+  // No finer reason.
+  ERROR_REASON_UNSPECIFIED = 0;
+  // Admission: the class queue is full.
+  ERROR_REASON_QUEUE_FULL = 1;
+  // Admission: the audio-seconds budget in flight is spent.
+  ERROR_REASON_AUDIO_BUDGET = 2;
+  // Admission: the device memory budget is spent.
+  ERROR_REASON_DEVICE_BYTES = 3;
+  // The engine's models are not loaded yet.
+  ERROR_REASON_NOT_READY = 4;
+  // The engine is shutting down.
+  ERROR_REASON_DRAINING = 5;
+  // A required feature is unknown to this engine.
+  ERROR_REASON_UNKNOWN_FEATURE = 6;
+  // The loaded model revision differs from the requested one.
+  ERROR_REASON_MODEL_REVISION = 7;
+  // The media could not be read or decoded.
+  ERROR_REASON_MEDIA_UNREADABLE = 8;
+  // The media has no audio stream (or not the requested one).
+  ERROR_REASON_NO_AUDIO_TRACK = 9;
+  // The audio is longer than the engine accepts.
+  ERROR_REASON_DURATION_LIMIT = 10;
+  // A GPU fault; the device is being reset.
+  ERROR_REASON_GPU_FAULT = 11;
+  // The engine serves the capability but not the requested model (`Text` calls, and a job's
+  // recognition model: `AsrOptions.model` or `whisper_model`).
+  ERROR_REASON_MODEL_NOT_SERVED = 12;
+  // The model exists but the catalog profile in force does not offer it (a `hosted` profile and
+  // a model whose licence does not allow commercial use).
+  ERROR_REASON_MODEL_NOT_OFFERED = 13;
+  // A model set's licence has no acceptance on record for the version the manifest pins.
+  ERROR_REASON_LICENCE_NOT_ACCEPTED = 14;
+  // Another model set is installing; one install runs at a time.
+  ERROR_REASON_INSTALL_IN_PROGRESS = 15;
+  // The model set's model is served now (registered with the running engine), so its files stay.
+  ERROR_REASON_MODEL_IN_USE = 16;
+  // The model set is part of a default install; only an optional set can be removed.
+  ERROR_REASON_MODEL_REQUIRED = 17;
+  // The model set's files cannot be removed: the models directory is read-only, or the set sits
+  // behind a link that leaves it. Nothing was removed and the model is served as before.
+  ERROR_REASON_MODEL_STORE_NOT_WRITABLE = 18;
+  // The model set is not installed (verified) here, so its precision cannot be chosen.
+  ERROR_REASON_MODEL_NOT_INSTALLED = 19;
+  // The model set, or this engine's build or device, does not serve the requested precision
+  // (INT8 needs a `<model>-native` Whisper set and the CUDA lane of a build with the INT8 encoder).
+  ERROR_REASON_PRECISION_UNSUPPORTED = 20;
+  // FAILED_PRECONDITION: the model a request needs cannot be held under the engine's VRAM budget
+  // whatever else is evicted (its smallest size beside the pinned models and fixed arenas). No
+  // retry helps until the operator raises gpu.vram_budget_mb, unpins a model or the request names
+  // a smaller model.
+  ERROR_REASON_EXCEEDS_VRAM_BUDGET = 21;
+  // The scores or embeddings asked for are larger than the engine returns; ask for fewer.
+  ERROR_REASON_RESULT_TOO_LARGE = 22;
+  // INVALID_ARGUMENT: the audio does not start at the player's second 0 and the request's times
+  // are not declared to count from there (`RedactRequest.clock`). Redacting by them could leave
+  // the word audible. No retry helps; a new transcript does.
+  ERROR_REASON_UNDECLARED_CLOCK = 23;
+  // RESOURCE_EXHAUSTED: the job waited in the engine for room for its model as long as a job may
+  // (admission.job_wait_s). Not retryable: it has had its wait, and a Submit of the same `job_id`
+  // gets this answer again.
+  ERROR_REASON_ROOM_WAIT_OVER = 24;
+  // UNAVAILABLE: the store refused the source's URL: it expired while the job waited, or its
+  // signature is not valid any more. The same request fails again; one with a new URL may not.
+  // A Submit of the same `job_id` runs the job again.
+  ERROR_REASON_SOURCE_REFUSED = 25;
+  // INVALID_ARGUMENT: the stored file is not there (any more). No retry helps.
+  ERROR_REASON_SOURCE_MISSING = 26;
+  // INVALID_ARGUMENT: the decode used up the CPU time or the memory one file gets. The file need
+  // not be broken; a shorter part or another format may pass.
+  ERROR_REASON_DECODE_LIMIT = 27;
+  // RESOURCE_EXHAUSTED: the finished results the caller asked to hold and has not collected fill its
+  // part of the cache. A new job is taken once it calls `Collect`, or their time is over.
+  ERROR_REASON_RESULTS_UNCOLLECTED = 28;
+}
+
+// Why a job failed after it was accepted.
+message JobError {
+  // The status code.
+  ErrorCode code = 1;
+  // Whether the same request may succeed later.
+  bool retryable = 2;
+  // Human-readable detail for logs. Never shown to users as is.
+  string message = 3;
+  // Wait before retrying, in milliseconds; 0 when no delay applies.
+  uint64 retry_after_ms = 4;
+  // The machine-readable reason.
+  ErrorReason reason = 5;
+}
+
+// The job was cancelled.
+message Cancelled {}
+
+// ---------------------------------------------------------------------------------------------
+// Job result (maps onto backend RawInferenceResult, app/engine_client/job.py)
+// ---------------------------------------------------------------------------------------------
+
+// The result of a job.
+message JobResult {
+  // The resolved language.
+  string language = 1;
+  // Recognised segments with calibrated word times (RawInferenceResult.raw_segments).
+  repeated Segment segments = 2;
+  // Exclusive diarization segments with SPEAKER_XX labels (RawInferenceResult.diarize_records).
+  repeated DiarizeRecord diarize_records = 3;
+  // Overlapping-speech regions (RawInferenceResult.overlap_info).
+  Overlap overlap = 4;
+  // One centroid per speaker, keyed by label. A speaker may have none (speakrs 0.8.1
+  // `speaker_centroids()` can omit a label), so a client never derives a label from a position.
+  // Empty unless `return_centroids` was set.
+  repeated Centroid centroids = 5;
+  // True when every centroid vector is L2-normalised.
+  bool centroids_normalised = 6;
+  // Gender per speaker label, when requested and the gender model is enabled.
+  map<string, Gender> speaker_gender = 7;
+  // What produced this result.
+  Provenance provenance = 8;
+  // Per-stage time, transfers and decode figures of this job.
+  StageTimings stage_timings = 9;
+  // Waveform peaks keyed `small`, `medium`, `large`, when `return_waveform` was set.
+  map<string, WaveformResolution> waveform = 10;
+  // The transcript with speakers assigned, in ASSIGNED assembly mode; `segments` is empty then.
+  repeated AssignedSegment assigned_segments = 11;
+  // Duration of the decoded audio, in seconds.
+  double audio_duration_s = 12;
+  // What the analysis slots found, when `SubmitRequest.analysis` was set.
+  Analysis analysis = 13;
+  // What the request asked for and this engine had switched off or not installed when it admitted
+  // the job: gender and word alignment. The job ran without it. Also one of these that was tried and
+  // did not run to its end. An analysis slot reports its own.
+  // Since contract 1.12.
+  repeated CapabilitySkip skipped_capabilities = 14;
+}
+
+// Something a job asked for and went without.
+message CapabilitySkip {
+  // The capability, as `CapabilityStatus.name`: `gender` or `word_align`.
+  string capability = 1;
+  // Why, as the codes of `AnalysisSlotReport.reason`. Never offered to the job: `paused`,
+  // `not_installed`, `not_in_stack` or `not_offered`. Tried, and it did not run to its end: `no_room`
+  // (none in all the time a job waits for it), `does_not_fit` (the card's budget is too small for the
+  // model), `load_failed`, `internal`, or `no_audio_pages`, which no slot reports.
+  string reason = 2;
+  // For people; never parsed.
+  string message = 3;
+}
+
+// The results of the analysis slots.
+message Analysis {
+  // One entry for every slot that was asked for, also when it failed or was skipped.
+  repeated AnalysisSlotReport slots = 1;
+  // Sound events, by start.
+  repeated SoundEvent events = 2;
+  // One entry for every turn or caller window that has delivery or emotion, or a reason for
+  // having no emotion (`TurnVoice.affect_unscored`).
+  repeated TurnVoice turns = 3;
+  // Recording quality, one entry per window.
+  repeated QualityWindow quality = 4;
+  // Spoken language, by start. A turn or window without an entry has the recording's language, or
+  // was too short or too unsure to tell.
+  repeated LanguageWindow languages = 5;
+  // Window scores, one table per slot (TOP and ALL).
+  repeated ScoreTable scores = 6;
+  // Embeddings, one table per slot.
+  repeated EmbeddingTable embeddings = 7;
+  // Spans of the prompted sounds, by start.
+  repeated SoundEvent sound_spans = 8;
+  // The background noise, when `noise` was asked for.
+  NoiseReport noise = 9;
+  // Loud sounds outside speech, and loud named sounds during it, by start. The label is that of the
+  // event in `events` it matches, or `loud_sound` when no event does.
+  repeated SoundEvent loud_sounds = 10;
+}
+
+// How noisy the background is. Levels are LUFS of the job's 16 kHz mono audio: they compare inside
+// one recording.
+message NoiseReport {
+  // Median level outside speech; unset when there is no such audio.
+  optional double background_db = 1;
+  // Median over the turns of how far speech is above the background, dB.
+  optional double speech_over_noise_db = 2;
+  // The pauses were cut to silence before we got the file, so the noise under the voice is unknown.
+  bool pauses_muted = 3;
+  // The background over time, by start.
+  repeated NoiseWindow windows = 4;
+}
+
+// The background in one stretch of the recording.
+message NoiseWindow {
+  // Start, in seconds.
+  double start_s = 1;
+  // End, in seconds.
+  double end_s = 2;
+  // Median level outside speech, LUFS; unset when the stretch has none.
+  optional double background_db = 3;
+}
+
+// How a slot ended.
+enum AnalysisSlotState {
+  // Not sent.
+  ANALYSIS_SLOT_STATE_UNSPECIFIED = 0;
+  // Every window ran.
+  ANALYSIS_SLOT_STATE_DONE = 1;
+  // Some windows ran; `windows_failed` counts the others.
+  ANALYSIS_SLOT_STATE_PARTIAL = 2;
+  // Did not run; `reason` says why.
+  ANALYSIS_SLOT_STATE_SKIPPED = 3;
+  // Ran and failed.
+  ANALYSIS_SLOT_STATE_FAILED = 4;
+}
+
+// A window a slot has no result for.
+message FailedWindow {
+  // The caller window's id, or `turn-<n>` or `piece-<n>` as in TurnVoice; empty for the model's
+  // own windows.
+  string id = 1;
+  // Start, in seconds.
+  double start_s = 2;
+  // End, in seconds.
+  double end_s = 3;
+  // Why, one of the codes of `AnalysisSlotReport.reason`.
+  string reason = 4;
+}
+
+// How one slot ended and which model answered.
+message AnalysisSlotReport {
+  // `events`, `affect`, `quality`, `language`, `audio_embed`, `sound_spans`, `delivery` or `noise`.
+  string slot = 1;
+  // How it ended.
+  AnalysisSlotState state = 2;
+  // A stable code when not DONE, one of this closed list: `deadline`, `does_not_fit`, `no_room`, `paused`, `live_open`, `not_in_stack`,
+  // `not_installed`, `not_offered`, `licence`, `busy`, `load_failed`, `no_turns`, `needs_original` (see `Source.reduced_to_hz`),
+  // `hits_truncated`, `result_too_large`, `internal`.
+  string reason = 3;
+  // For people; never parsed.
+  string message = 4;
+  // The model that ran, unset when none did.
+  AnalysisModel model = 5;
+  // Windows asked for.
+  uint32 windows = 6;
+  // Windows without a result. Exact, also when `failed_windows` is cut.
+  uint32 windows_failed = 7;
+  // Wall seconds from the slot's first window to its last result.
+  double seconds = 8;
+  // Copies between host and card this slot's passes made.
+  Transfer transfer = 9;
+  // The windows without a result, by start: at most 1000, the earliest. `windows_failed` is the
+  // authoritative count.
+  repeated FailedWindow failed_windows = 10;
+  // Windows of `audio_embed` that are silence (below -60 dB of full scale) and have no embedding:
+  // every text would find them a little. They are no failure. Exact, also when `silent_windows`
+  // is cut.
+  uint32 windows_silent = 11;
+  // Those windows, by start: at most 1000, the earliest.
+  repeated AnalysisWindow silent_windows = 12;
+  // The file has fewer samples per second than the model takes, so the model heard nothing in the
+  // highest part of its band. Of the rate the decoder puts out: Opus is always 48 kHz. False for a
+  // slot without a model.
+  bool band_limited = 13;
+}
+
+// What produced a slot's results.
+message AnalysisModel {
+  // The model set, or `ot-prosody` for delivery and noise, which have no model.
+  string id = 1;
+  // Its repository.
+  string repository = 2;
+  // The pinned revision.
+  string revision = 3;
+  // The licence id.
+  string license = 4;
+  // What the licence allows: `any`, `custom-terms`, `non-commercial`.
+  string licence_use = 5;
+  // `cuda` or `cpu`.
+  string device = 6;
+  // `fp32`, `fp16`, `bf16` or `int8`.
+  string precision = 7;
+  // The engine's version of windowing, thresholds and merging for this slot.
+  string rules_version = 8;
+}
+
+// A sound with its place in the recording.
+message SoundEvent {
+  // The label, or the prompt it matches.
+  string label = 1;
+  // Start, in seconds.
+  double start_s = 2;
+  // End, in seconds.
+  double end_s = 3;
+  // Highest score inside the event, 0 to 1.
+  double score = 4;
+  // The speaker label, when the sound is a voice and diarization gave one.
+  string speaker = 5;
+  // Loudest 400 ms, LUFS. Only in `loud_sounds`.
+  optional double loudness_db = 6;
+  // How far that is above the background, LU. Only in `loud_sounds`.
+  optional double over_background_db = 7;
+}
+
+// A label with its score.
+message LabelScore {
+  // The label.
+  string label = 1;
+  // From 0 to 1, or the scale the model's card gives for a dimension such as valence.
+  double score = 2;
+}
+
+// Why `affect` has no scores for a turn it was to judge. A turn whose model failed is not here: it
+// is among the slot's `failed_windows`.
+enum AffectUnscored {
+  // It has its scores, or `affect` did not judge it: see the slot's report.
+  AFFECT_UNSCORED_UNSPECIFIED = 0;
+  // Its audio holds no speech.
+  AFFECT_UNSCORED_NO_SPEECH = 1;
+  // It has less speech than the model can judge.
+  AFFECT_UNSCORED_TOO_SHORT = 2;
+  // Its speaker never talks alone in it.
+  AFFECT_UNSCORED_NEVER_ALONE = 3;
+}
+
+// Delivery and emotion of one turn.
+message TurnVoice {
+  // The caller window's id, or `turn-<n>`: the n-th diarization turn, from 0. In a job without
+  // speakers `piece-<n>`: the n-th piece of speech. Not a segment number.
+  string id = 1;
+  // Start, in seconds.
+  double start_s = 2;
+  // End, in seconds.
+  double end_s = 3;
+  // The speaker label.
+  string speaker = 4;
+  // Emotion labels and dimensions of the turn's own audio; empty when affect did not run on this
+  // turn, or `affect_unscored` says why it has none.
+  repeated LabelScore affect = 5;
+  // Delivery, when it was asked for.
+  Delivery delivery = 6;
+  // The voice report, when it was asked for.
+  VoiceReport voice = 7;
+  // How far the turn's speech is above the background, dB, when `noise` was asked for.
+  optional double speech_over_noise_db = 8;
+  // Why `affect` is empty though the slot judged this turn.
+  AffectUnscored affect_unscored = 9;
+}
+
+// Voice measures of one turn, at most its first 60 s. An unset value could not be measured.
+message VoiceReport {
+  // Lowest pitch, Hz.
+  optional double pitch_min_hz = 1;
+  // Highest pitch, Hz.
+  optional double pitch_max_hz = 2;
+  // Part of the turn with a pitch, 0 to 1.
+  optional double voiced_share = 3;
+  // Jitter (local), as a fraction.
+  optional double jitter = 4;
+  // Shimmer (local), as a fraction.
+  optional double shimmer = 5;
+  // Harmonics-to-noise ratio, dB.
+  optional double hnr_db = 6;
+  // Median formants over voiced frames, Hz.
+  optional double f1_hz = 7;
+  // Second formant.
+  optional double f2_hz = 8;
+  // Third formant.
+  optional double f3_hz = 9;
+}
+
+// Measured delivery, the values of the engine's `ot-prosody` crate. An unset value could not be
+// measured; it is never sent as zero.
+message Delivery {
+  // Words per minute, over the time from the first word to the last without the gaps over 1 s.
+  optional double words_per_minute = 1;
+  // Seconds of pauses: the sum of the gaps between words of at least 0.2 s.
+  optional double pause_s = 2;
+  // Median pitch of the voiced frames, Hz.
+  optional double pitch_hz = 3;
+  // Range of pitch from the 10th to the 90th percentile, semitones.
+  optional double pitch_spread_st = 4;
+  // Gated loudness, LUFS.
+  optional double loudness_db = 5;
+  // Loudness against the speaker's own median, LU.
+  optional double loudness_delta_db = 6;
+}
+
+// Quality of one window.
+message QualityWindow {
+  // The caller window's id; empty for the model's own windows.
+  string id = 1;
+  // Start, in seconds.
+  double start_s = 2;
+  // End, in seconds.
+  double end_s = 3;
+  // The model's measures.
+  repeated LabelScore scores = 4;
+}
+
+// Language of one window.
+message LanguageWindow {
+  // The caller window's id, or `turn-<n>` or `piece-<n>` as in TurnVoice.
+  string id = 1;
+  // Start, in seconds.
+  double start_s = 2;
+  // End, in seconds.
+  double end_s = 3;
+  // The most likely languages, best first, as ISO 639 codes.
+  repeated LabelScore languages = 4;
+}
+
+// How numbers in a byte table are stored. Little-endian.
+enum TableEncoding {
+  // Not sent.
+  TABLE_ENCODING_UNSPECIFIED = 0;
+  // FP32.
+  TABLE_ENCODING_F32LE = 1;
+  // FP16.
+  TABLE_ENCODING_F16LE = 2;
+}
+
+// What the names in `ScoreTable.labels` are.
+enum ScoreLabels {
+  // Not declared: an engine before contract 1.13. Refuse the table.
+  SCORE_LABELS_UNSPECIFIED = 0;
+  // The names the slot's events have, each once, and no other.
+  SCORE_LABELS_SHOWN = 1;
+}
+
+// Whether the slot's events can be made again from its ScoreTable, at the run's thresholds or at
+// others. A new way to make them is a new value here, never a new field of an old one: refuse a
+// value you do not know.
+enum EventsFromScores {
+  // Not declared: an engine before contract 1.13. Do not make events from the table.
+  EVENTS_FROM_SCORES_UNSPECIFIED = 0;
+  // They cannot: the model hears in steps finer than the table's windows, its windows overlap, or
+  // several of its own labels have one name. For other thresholds run the job again.
+  EVENTS_FROM_SCORES_NOT_REPRODUCIBLE = 1;
+  // They can, by `ScoreTable.window_rule`.
+  EVENTS_FROM_SCORES_WINDOW_RULE = 2;
+}
+
+// How a slot's events were made from one score for each label and window. `event-vectors.json`
+// beside this file has tables, thresholds and the engine's events for them.
+//
+// For one label, with `on` and `off` its own below or, for a new threshold t, on = t rounded to
+// FP32 and off = on * off_of_on, the product rounded to FP32:
+//
+//   1. The step of a window is its start divided by `step_s`, rounded to a whole number. A step
+//      without a window in the table heard nothing.
+//   2. A step hears the label when its FP32 score is above `off`; equal is not above.
+//   3. Steps that hear it are one event while at most `gap_steps` steps lie between one and the
+//      next.
+//   4. The event's score is its highest one rounded to FP16 (to nearest, ties to even). The event
+//      stays when that is at least `on` rounded to FP16 the same way, and when it has at least
+//      `min_steps` steps from its first to its last, the gaps among them counted.
+//   5. It starts at its first step * step_s - offset_ms / 1000 and ends at (its last step + 1) *
+//      step_s - offset_ms / 1000, in FP64, both then put inside 0 to `audio_s`. One that is left
+//      without length is dropped.
+//
+// Events are in the order of their first step, then of their label's place in `labels`.
+//
+// Under TOP a label that a window does not list scored at most the lowest score the window does
+// list, m. So the events of a label are exact only when off >= m, both FP32 and `off` computed as
+// above, for every window that does not list it. Test that, and never a lowest threshold computed
+// as m / off_of_on: its product can round to just below m.
+message WindowRule {
+  // The run's threshold of each label, in the order of `ScoreTable.labels`.
+  repeated float on = 1;
+  // What a score is above to be part of an event, in the same order.
+  repeated float off = 2;
+  // `off` as a share of a threshold the caller sets.
+  float off_of_on = 3;
+  // The shortest event, in steps: a step is a window.
+  uint32 min_steps = 4;
+  // The most steps between two parts of one event.
+  uint32 gap_steps = 5;
+  // Taken off the start and the end of every event, milliseconds.
+  sint32 offset_ms = 6;
+  // From the start of a window to the start of the next, seconds.
+  double step_s = 7;
+  // The end of the audio, seconds.
+  double audio_s = 8;
+}
+
+// Scores of every window that has a result, under the names of the slot's events. `ALL`: `values`
+// is windows x labels. `TOP`: `label_index` and `values` are windows x k, the highest first, k the
+// smaller of `top_k` and the number of labels. A model without scores by window has no table.
+message ScoreTable {
+  // The slot.
+  string slot = 1;
+  // The labels, in the model's order; `label_names` says what they are.
+  repeated string labels = 2;
+  // Window starts, in seconds.
+  repeated double start_s = 3;
+  // Window length, in seconds.
+  double window_s = 4;
+  // How `values` is stored.
+  TableEncoding encoding = 5;
+  // Row-major scores.
+  bytes values = 6;
+  // TOP only: indexes into `labels`, uint16 little-endian.
+  bytes label_index = 7;
+  // What `labels` are. Since contract 1.13.
+  ScoreLabels label_names = 8;
+  // Whether the slot's events can be made from this table. Since contract 1.13.
+  EventsFromScores events_from_scores = 9;
+  // Set with EVENTS_FROM_SCORES_WINDOW_RULE alone.
+  WindowRule window_rule = 10;
+}
+
+// Embeddings of every window, row-major.
+message EmbeddingTable {
+  // The slot.
+  string slot = 1;
+  // Values per row.
+  uint32 dim = 2;
+  // Every row has length 1.
+  bool normalised = 3;
+  // The rows' windows; `id` is empty for the model's own.
+  repeated AnalysisWindow windows = 4;
+  // How `values` is stored.
+  TableEncoding encoding = 5;
+  // windows x dim numbers.
+  bytes values = 6;
+}
+
+// A recognised word.
+message Word {
+  // The word's text, with the recogniser's spacing.
+  string word = 1;
+  // Start, in seconds.
+  double start_s = 2;
+  // End, in seconds.
+  double end_s = 3;
+  // Whisper word probability, or the Parakeet token-confidence aggregate.
+  double probability = 4;
+}
+
+// A recognised segment.
+message Segment {
+  // The segment's text.
+  string text = 1;
+  // Start, in seconds.
+  double start_s = 2;
+  // End, in seconds.
+  double end_s = 3;
+  // Its words.
+  repeated Word words = 4;
+}
+
+// One exclusive diarization segment.
+message DiarizeRecord {
+  // Start, in seconds.
+  double start_s = 1;
+  // End, in seconds.
+  double end_s = 2;
+  // Speaker label, `SPEAKER_XX`.
+  string speaker = 3;
+}
+
+// Overlapping speech.
+message Overlap {
+  // Number of regions.
+  uint32 count = 1;
+  // Total overlapping duration, in seconds.
+  double duration_s = 2;
+  // The regions.
+  repeated TimeSpan regions = 3;
+}
+
+// A speaker's centroid embedding.
+message Centroid {
+  // Speaker label, `SPEAKER_XX`.
+  string label = 1;
+  // The 256-dimensional embedding.
+  repeated float vector = 2;
+  // Number of embedding chunks averaged into it.
+  uint32 chunk_count = 3;
+  // Speech of this speaker it was computed from, in seconds.
+  double speech_seconds = 4;
+}
+
+// A speaker's gender classification.
+message Gender {
+  // `male` or `female`.
+  string label = 1;
+  // Classifier confidence, 0 to 1.
+  double confidence = 2;
+  // Number of windows classified.
+  uint32 windows = 3;
+}
+
+// What second 0 of a transcript's times is. The two differ for a recording whose sound does not
+// start with its picture, by any amount.
+enum TimesClock {
+  // Not stated: read as `TIMES_CLOCK_FIRST_SAMPLE`.
+  TIMES_CLOCK_UNSPECIFIED = 0;
+  // The first decoded sample of the audio track.
+  TIMES_CLOCK_FIRST_SAMPLE = 1;
+  // The second 0 of a player: the earliest start of all sound and picture streams.
+  TIMES_CLOCK_PLAYER = 2;
+}
+
+// What produced a result; recorded by `record_transcription_run`.
+message Provenance {
+  // `ot-engine/speakrs`.
+  string diarization_provider = 1;
+  // Diarization model revision.
+  string diarization_model = 2;
+  // ASR provider.
+  string asr_provider = 3;
+  // ASR model id and revision.
+  string asr_model = 4;
+  // Why the family or model differs from the request, when it does.
+  string asr_routing_reason = 5;
+  // Engine version.
+  string engine_version = 6;
+  // Kernel tier of the build, e.g. `sm86`.
+  string kernel_tier = 7;
+  // Segmentation math mode, `fp32` or `tf32`.
+  string segmentation_math = 8;
+  // Embedding math mode, `fp32` or `tf32` (fixed when the model is loaded).
+  string embedding_math = 9;
+  // Embedding window rule, `tile_to_10s` or `native_length`.
+  string embed_window_rule = 10;
+  // How the word times were made: empty for the recogniser's own, or
+  // `ctc-align:<repository>@<revision>` when CTC forced alignment re-timed them.
+  string word_timing = 11;
+  // The task the recogniser ran: always the request's. A model that cannot do the requested
+  // task is refused (`INVALID_ARGUMENT`), never run as another; the backend asks for
+  // `TRANSCRIBE` when the chosen model cannot translate and records that itself.
+  AsrTask asr_task = 12;
+  // What the recogniser did not do as asked, as stable codes: `vocabulary_not_applied` (the job
+  // had a custom vocabulary and the model that ran cannot use one) and
+  // `language_forced:<requested>` (an English-only model decoded English although another
+  // language was named). Empty when the job ran as asked. At the end of a live session:
+  // `settled_language:<code>`, the language its words settled in, if any did.
+  repeated string asr_warnings = 13;
+  // What the times of this result count from; the caller stores it with them.
+  TimesClock clock = 14;
+}
+
+// Per-job measurements (the per-job home of the efficiency budgets).
+message StageTimings {
+  // Seconds per engine stage, keyed by stage name (`queue`, `fetch`, `decode`, `vad`, `asr`,
+  // `align`, `diarization`, `embed`, `analysis`, `assemble`, `redact`).
+  map<string, double> seconds = 1;
+  // Host-device transfers.
+  Transfer transfer = 2;
+  // Decoder figures.
+  Decode decode = 3;
+  // When each stage of `seconds` first started, in Unix seconds on the engine's clock (contract
+  // 1.18; an older engine leaves it empty). Stages overlap.
+  map<string, double> started_at = 4;
+}
+
+// Host-device transfers of one job.
+message Transfer {
+  // Bytes copied host to device by the engine.
+  uint64 h2d_bytes = 1;
+  // Bytes copied device to host by the engine.
+  uint64 d2h_bytes = 2;
+  // Number of copies issued.
+  uint64 pcie_copies = 3;
+  // Bytes uploaded inside upstream crates, estimated from window geometry.
+  uint64 upstream_h2d_bytes = 4;
+  // Times a host thread waited for the card.
+  uint64 host_waits = 5;
+}
+
+// Decoder figures of one job.
+message Decode {
+  // Seconds from start to the first decoded audio.
+  double first_audio_s = 1;
+  // Bytes the decoder read.
+  uint64 bytes_read = 2;
+  // Size of the source object.
+  uint64 object_bytes = 3;
+}
+
+// One waveform resolution, in the shape the backend stores (waveform_generator.py).
+message WaveformResolution {
+  // Peaks, 0 to 255.
+  repeated uint32 data = 1;
+  // Number of peaks.
+  uint32 samples = 2;
+  // Audio duration, in seconds.
+  double duration = 3;
+  // Sample rate the peaks were computed at.
+  uint32 sample_rate = 4;
+}
+
+// A word with its speaker.
+message AssignedWord {
+  // The word's text.
+  string word = 1;
+  // Start, in seconds.
+  double start_s = 2;
+  // End, in seconds.
+  double end_s = 3;
+  // Word probability.
+  double probability = 4;
+  // Speaker label.
+  string speaker = 5;
+}
+
+// A segment with its speaker.
+message AssignedSegment {
+  // The segment's text.
+  string text = 1;
+  // Start, in seconds.
+  double start_s = 2;
+  // End, in seconds.
+  double end_s = 3;
+  // Speaker label.
+  string speaker = 4;
+  // Its words.
+  repeated AssignedWord words = 5;
+}
+
+// ---------------------------------------------------------------------------------------------
+// JobsService: Cancel, Get, Forget, Holdings
+// ---------------------------------------------------------------------------------------------
+
+// Cancel a job.
+message CancelRequest {
+  // The job's id.
+  string job_id = 1;
+}
+
+// Result of a cancel.
+message CancelResponse {
+  // False when the engine did not know the job.
+  bool found = 1;
+}
+
+// End the hold on finished results.
+message CollectRequest {
+  // The jobs' ids; at most 1000 per call.
+  repeated string job_ids = 1;
+}
+
+// What a collect did.
+message CollectResponse {
+  // Holds it ended.
+  uint32 released = 1;
+}
+
+// Read a job's events.
+message GetRequest {
+  // The job's id.
+  string job_id = 1;
+}
+
+// Erase everything the engine holds for one file.
+message ForgetRequest {
+  // The media file's public UUID.
+  string file_ref = 1;
+}
+
+// What Forget removed, for the erasure receipt.
+message ForgetResponse {
+  // Cached results dropped.
+  uint32 results_dropped = 1;
+  // Journal entries dropped.
+  uint32 journal_entries_dropped = 2;
+  // Spool files removed.
+  uint32 spool_files_removed = 3;
+}
+
+// Ask what the engine holds for files.
+message HoldingsRequest {
+  // The media files' public UUIDs; at most 1000 per call.
+  repeated string file_refs = 1;
+}
+
+// What the engine holds for the asked files, summed. The same kinds of thing `Forget` removes,
+// so the count before a purge matches the counters of the Forget that follows it.
+message HoldingsResponse {
+  // Cached results of finished jobs.
+  uint32 results_held = 1;
+  // Spool files and other files held by the engine's per-file holders.
+  uint32 spool_files_held = 2;
+  // Jobs queued or running for these files. Forget does not stop them, and each one caches a
+  // result when it ends, so a purge that leaves one behind leaves a result behind as well.
+  uint32 jobs_running = 3;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Embed
+// ---------------------------------------------------------------------------------------------
+
+// Embeddings for windows of one recording. The math mode is the engine's configuration
+// (`embedding_math`), reported in the reply's provenance: it is fixed when the model loads.
+message EmbedRequest {
+  // The audio.
+  oneof input {
+    // A recording the engine decodes.
+    Source source = 1;
+    // Raw audio, 16 kHz mono, little-endian f32; for small payloads.
+    bytes samples_f32le = 2;
+  }
+  // The audio stream to decode when `source` is set; unset: the default stream.
+  optional uint32 audio_stream_index = 3;
+  // The items to embed, each from one or more windows.
+  repeated EmbedItem items = 4;
+  // Admission class.
+  Priority priority = 5;
+  // Opaque round-robin key inside a class.
+  bytes fairness_key = 6;
+  // The features this request's populated fields need (versioning rule 2).
+  repeated string required_features = 7;
+  // Classify each item's gender from its windows (biometric data; the caller's privacy gates
+  // apply first). Needs `embed.gender`; an engine without a gender model returns no genders.
+  bool request_gender = 8;
+}
+
+// One vector to compute.
+message EmbedItem {
+  // The caller's id for the item, echoed in the reply.
+  string item_id = 1;
+  // The windows averaged into the vector.
+  repeated TimeSpan windows = 2;
+}
+
+// Why an item has no vector.
+enum SkipReason {
+  // Not skipped.
+  SKIP_REASON_UNSPECIFIED = 0;
+  // The item has no windows.
+  SKIP_REASON_NO_WINDOWS = 1;
+  // Every window is shorter than the model's minimum.
+  SKIP_REASON_TOO_SHORT = 2;
+  // Every window lies outside the audio.
+  SKIP_REASON_OUT_OF_RANGE = 3;
+}
+
+// Embeddings, in request order.
+message EmbedResponse {
+  // One entry per requested item.
+  repeated EmbedVector vectors = 1;
+  // Model, math mode and window rule used.
+  Provenance provenance = 2;
+}
+
+// One item's embedding.
+message EmbedVector {
+  // The request's item id.
+  string item_id = 1;
+  // The L2-normalised 256-dimensional vector; empty when skipped.
+  repeated float vector = 2;
+  // Mean pairwise cosine of the windows used; unset when one window was used.
+  optional float quality = 3;
+  // Number of windows that contributed.
+  uint32 windows_used = 4;
+  // Why there is no vector; UNSPECIFIED when there is one.
+  SkipReason skipped = 5;
+  // The item's gender, when requested, a gender model is loaded and a window was long enough.
+  optional Gender gender = 6;
+}
+
+// ---------------------------------------------------------------------------------------------
+// EmbedService.Cluster
+// ---------------------------------------------------------------------------------------------
+
+// One message of a Cluster request stream. The stream is split so that no message exceeds
+// `server.max_message_bytes`.
+message ClusterRequest {
+  // How to cluster; the first chunk only (a later chunk's options are ignored).
+  ClusterOptions options = 1;
+  // Opaque row ids, 1 to 16 bytes each, unique over the whole stream. Labels follow the order
+  // of these ids across the stream; their byte order numbers the clusters.
+  repeated bytes ids = 2;
+  // `ids.len() * options.dim` little-endian f32 values, one row per id, in the same order.
+  bytes vectors_f32le = 3;
+}
+
+// How to cluster.
+message ClusterOptions {
+  // Floats per vector: 256 (the speaker embedding).
+  uint32 dim = 1;
+  // RAW cosine, in [-1, 1], at or above which two rows may share a cluster (the app's
+  // `CLUSTER_ASSIGNMENT_THRESHOLD`, 0.75). Never an OpenSearch score, which is `(1 + cos) / 2`.
+  double min_raw_cosine = 2;
+  // Admission class (a GPU pair pass runs as `backfill`); must be set.
+  Priority priority = 3;
+  // The features this request's populated fields need (versioning rule 2).
+  repeated string required_features = 4;
+}
+
+// The flat clusters of a Cluster call.
+message ClusterResponse {
+  // The cluster of each row, in the order the ids were sent. Clusters are numbered 0, 1, ... by
+  // the byte order of their smallest id, so the numbering does not depend on row order.
+  repeated uint32 labels = 1;
+  // One entry per label, in label order.
+  repeated ClusterGeometry clusters = 2;
+  // What the call did.
+  ClusterDiagnostics diagnostics = 3;
+  // Rows (in the order sent) whose vector was zero or not finite. Each is its own cluster.
+  repeated uint32 invalid_rows = 4;
+}
+
+// What a cluster record stores.
+message ClusterGeometry {
+  // The cluster's label.
+  uint32 label = 1;
+  // Number of rows.
+  uint32 size = 2;
+  // Smallest pairwise cosine among the rows; 1.0 for a cluster of one.
+  double min_cosine = 3;
+  // Mean cosine of the rows to the L2-normalised mean of their unit vectors; 1.0 for one row.
+  double mean_cosine_to_centroid = 4;
+}
+
+// Counters of a Cluster call.
+message ClusterDiagnostics {
+  // Rows in the request.
+  uint32 vectors = 1;
+  // Connected components of the usable rows at the threshold, singletons included.
+  uint32 components = 2;
+  // Rows in the largest component.
+  uint32 largest_component = 3;
+  // Pairs the f32 pass could not decide and an f64 recheck did.
+  uint64 band_pairs = 4;
+  // Where the pair pass ran: `cpu`.
+  string backend = 5;
+  // Wall-clock seconds of the computation.
+  double seconds = 6;
+}
+
+// ---------------------------------------------------------------------------------------------
+// MediaService.Redact (#1196 phase 2)
+// ---------------------------------------------------------------------------------------------
+
+// How redacted intervals sound.
+enum RedactStyle {
+  // Refused with INVALID_ARGUMENT.
+  REDACT_STYLE_UNSPECIFIED = 0;
+  // Silence.
+  REDACT_STYLE_MUTE = 1;
+  // A tone.
+  REDACT_STYLE_TONE = 2;
+}
+
+// Write a redacted copy of a recording: the chosen audio track with the intervals silenced (or
+// toned over), AAC in M4A, or in MP4 with the first video stream copied untouched when
+// `copy_video` is set. Every other stream, the chapters and the container metadata are dropped:
+// the engine did not transcribe them and cannot mask them. The copy streams back to the caller,
+// which stores it (the engine holds no write credentials for object storage).
+message RedactRequest {
+  reserved 1, 8, 9, 10, 11;
+  reserved "job_id", "container_hint", "output", "priority", "fairness_key";
+  // The media file's public UUID.
+  string file_ref = 2;
+  // Where to read the media.
+  Source source = 3;
+  // The audio stream to redact and keep; unset: the first.
+  optional uint32 audio_stream_index = 4;
+  // Intervals to silence, already padded and merged by Python. The engine sorts, clamps and
+  // merges them again; it never trusts the order.
+  repeated TimeSpan intervals = 5;
+  // Mute or tone.
+  RedactStyle style = 6;
+  // Ramp at each interval edge, outside the interval, in milliseconds (1 to 100).
+  uint32 fade_ms = 7;
+  // Hard stop in seconds from acceptance; 0: the engine's default.
+  uint32 deadline_s = 12;
+  // The features this request's populated fields need (versioning rule 2).
+  repeated string required_features = 13;
+  // AAC bitrate, kb/s (1 to 512).
+  uint32 bitrate_kbps = 14;
+  // Keep the first video stream (stream copy) in an MP4; refused when there is none.
+  bool copy_video = 15;
+  // What the times of `intervals` count from, as stored with the transcript. For any other value
+  // than `TIMES_CLOCK_PLAYER` a recording whose audio does not start at the player's second 0 is
+  // refused with `ERROR_REASON_UNDECLARED_CLOCK`.
+  TimesClock clock = 16;
+}
+
+// Word timings for the new text of one segment.
+message AlignRequest {
+  // Where to read the media.
+  Source source = 1;
+  // The audio stream to decode; unset: the default stream.
+  optional uint32 audio_stream_index = 2;
+  // The segment's span on the recording, in seconds. The audio outside it is not used.
+  TimeSpan span = 3;
+  // The segment's text as it now reads. Split on whitespace: one reply word per token.
+  string text = 4;
+  // The transcript's language (ISO 639-1); selects the alignment model.
+  string language = 5;
+  // Admission class.
+  Priority priority = 6;
+  // Opaque round-robin key inside a class.
+  bytes fairness_key = 7;
+  // The features this request's populated fields need (versioning rule 2).
+  repeated string required_features = 8;
+}
+
+// The re-timed words.
+message AlignResponse {
+  // One per whitespace token of the request's text, in order, with start and end in seconds on
+  // the recording, inside `span`. `probability` is unused (zero).
+  repeated Word words = 1;
+  // `word_timing` names the model (`ctc-align:<repository>@<revision>`).
+  Provenance provenance = 2;
+}
+
+// What `MediaService.Probe` reads.
+message ProbeRequest {
+  // The media file's public UUID.
+  string file_ref = 1;
+  // Where to read the media.
+  Source source = 2;
+  // Hard stop in seconds; 0: the engine's default.
+  uint32 deadline_s = 3;
+  // The features this request's populated fields need (versioning rule 2).
+  repeated string required_features = 4;
+  // Also measure where this audio stream starts (`ProbeResponse.sound_start_s`); unset: do not.
+  // It begins to decode the stream, which the rest of a probe does not.
+  optional uint32 sound_start_of = 5;
+}
+
+// The kind of a media stream.
+enum MediaStreamKind {
+  // Data, attachment or unknown.
+  MEDIA_STREAM_KIND_UNSPECIFIED = 0;
+  // Audio.
+  MEDIA_STREAM_KIND_AUDIO = 1;
+  // Video.
+  MEDIA_STREAM_KIND_VIDEO = 2;
+  // Subtitle.
+  MEDIA_STREAM_KIND_SUBTITLE = 3;
+}
+
+// One stream of a probed recording.
+message MediaStream {
+  // Its kind.
+  MediaStreamKind kind = 1;
+  // The codec name (`aac`, `h264`), as ffprobe's `codec_name`.
+  string codec = 2;
+  // Sample rate of an audio stream, Hz.
+  optional uint32 sample_rate = 3;
+  // Channels of an audio stream.
+  optional uint32 channels = 4;
+  // ffprobe's container-wide index of the stream.
+  uint32 index = 5;
+  // Bits per sample of an audio stream, when it declares one; for a video stream, the bit depth
+  // ffprobe reports as `bits_per_raw_sample` (8, 10), when the decoder knows it.
+  optional uint32 bits_per_sample = 6;
+  // Width of a video stream, pixels.
+  optional uint32 width = 7;
+  // Height of a video stream, pixels.
+  optional uint32 height = 8;
+  // Frame rate of a video stream (`r_frame_rate`), frames per second.
+  optional double frame_rate = 9;
+  // Frames of a video stream, when the container counts them.
+  optional uint64 frame_count = 10;
+  // The stream's own duration, seconds.
+  optional double duration_s = 11;
+  // The stream's bit rate, bits per second.
+  optional uint64 bit_rate = 12;
+  // The container marks the stream as its default (`disposition.default`).
+  bool is_default = 13;
+  // The stream's tags (`language`, `title`), bounded as the container's.
+  map<string, string> tags = 14;
+  // Pixel format of a video stream (`yuv420p`, `yuv420p10le`), as ffprobe's `pix_fmt`.
+  optional string pix_fmt = 15;
+  // The codec profile (`High`, `Main 10`, `LC`), as ffprobe's `profile`.
+  optional string profile = 16;
+  // The codec level of a video stream, as ffprobe's `level` (`41` for H.264 4.1, `120` for HEVC
+  // 4); absent when ffprobe reports it unknown (-99).
+  optional uint32 level = 17;
+  // The stream is a still picture attached to the file (an MP3's or M4A's cover art,
+  // `disposition.attached_pic`), not a video track.
+  bool is_attached_picture = 18;
+  // The display aspect ratio of a video stream, reduced (`16:9`, `4:3`), as ffprobe's
+  // `display_aspect_ratio` or, when the container gives none, the frame size scaled by the
+  // sample aspect ratio. Absent for other streams and when the picture has no size.
+  optional string display_aspect_ratio = 19;
+}
+
+// The container header of a recording.
+message ProbeResponse {
+  // The demuxer names, as ffprobe's `format_name` (`mov,mp4,m4a,3gp,3g2,mj2`).
+  string format_name = 1;
+  // The ISO-BMFF major brand, when the container declares one.
+  optional string major_brand = 2;
+  // Declared duration, seconds.
+  optional double duration_s = 3;
+  // The streams in container order.
+  repeated MediaStream streams = 4;
+  // The long demuxer name, as ffprobe's `format_long_name` (`QuickTime / MOV`).
+  optional string format_long_name = 5;
+  // Container bit rate, bits per second.
+  optional uint64 bit_rate = 6;
+  // The container's tags (`creation_time`, `title`, `encoder`, `com.apple.quicktime.make`), at
+  // most 128, each value at most 2048 bytes.
+  map<string, string> tags = 7;
+  // The player's second at which the first sample of `sound_start_of` is heard; negative when the
+  // sound starts before it. A time of `TIMES_CLOCK_FIRST_SAMPLE` plus this is one of
+  // `TIMES_CLOCK_PLAYER`. Set exactly when it was asked for.
+  optional double sound_start_s = 8;
+  // The container's own time of its first sample, seconds: ffprobe's `start_time`. The player's
+  // second 0 is there. A browser that plays the original counts from it or from the container's 0,
+  // each in its own way.
+  optional double start_s = 9;
+}
+
+// What `MediaService.Thumbnail` draws: the caller's thumbnail settings, applied as given.
+message ThumbnailRequest {
+  // The media file's public UUID.
+  string file_ref = 1;
+  // Where to read the media.
+  Source source = 2;
+  // Input seek, seconds.
+  double seek_s = 3;
+  // Candidate frames sampled per second.
+  uint32 sample_fps = 4;
+  // Frames handed to the `thumbnail` filter.
+  uint32 candidate_frames = 5;
+  // A frame at least this % black is not a candidate.
+  uint32 black_percent = 6;
+  // Longest edge, pixels; never upscaled.
+  uint32 max_dimension = 7;
+  // WebP quality, 0-100.
+  uint32 quality = 8;
+  // Hard stop in seconds; 0: the engine's default.
+  uint32 deadline_s = 9;
+  // The features this request's populated fields need (versioning rule 2).
+  repeated string required_features = 10;
+}
+
+// The thumbnail.
+message ThumbnailResponse {
+  // A WebP image; empty when the media has no frame (audio only).
+  bytes webp = 1;
+}
+
+// The file `MediaService.Render` writes.
+enum RenderKind {
+  // Refused with INVALID_ARGUMENT.
+  RENDER_KIND_UNSPECIFIED = 0;
+  // An AAC/M4A playback rendition at `bitrate_kbps` (feature `media.rendition`).
+  RENDER_KIND_PLAYBACK_AAC = 1;
+  // A 16 kHz mono signed 16-bit WAV (feature `media.wav`).
+  RENDER_KIND_WAV_16K_MONO = 2;
+  // The audio track alone, in the format `audio_format` names (feature `media.audio_export`).
+  RENDER_KIND_AUDIO_EXPORT = 3;
+  // The video with a subtitle track muxed in, every other stream copied (feature
+  // `media.subtitle_mux`).
+  RENDER_KIND_SUBTITLE_MUX = 4;
+}
+
+// The format of an audio export.
+enum AudioExportFormat {
+  // Refused with INVALID_ARGUMENT for `RENDER_KIND_AUDIO_EXPORT`.
+  AUDIO_EXPORT_FORMAT_UNSPECIFIED = 0;
+  // MP3 by libmp3lame at VBR quality 2.
+  AUDIO_EXPORT_FORMAT_MP3 = 1;
+  // 16-bit PCM in a WAV file, at the source's rate and channels.
+  AUDIO_EXPORT_FORMAT_WAV = 2;
+  // The source's own codec copied into a matching container; a codec without one becomes MP3.
+  AUDIO_EXPORT_FORMAT_ORIGINAL = 3;
+  // Lossless FLAC at the source's rate and channels (feature `media.audio_export.flac`).
+  AUDIO_EXPORT_FORMAT_FLAC = 4;
+}
+
+// The container of a subtitle mux.
+enum SubtitleContainer {
+  // Refused with INVALID_ARGUMENT for `RENDER_KIND_SUBTITLE_MUX`.
+  SUBTITLE_CONTAINER_UNSPECIFIED = 0;
+  // MP4 with a `mov_text` subtitle track.
+  SUBTITLE_CONTAINER_MP4 = 1;
+  // Matroska with an SRT subtitle track.
+  SUBTITLE_CONTAINER_MKV = 2;
+}
+
+// What `MediaService.Render` writes.
+message RenderRequest {
+  // The media file's public UUID.
+  string file_ref = 1;
+  // Where to read the media.
+  Source source = 2;
+  // The audio track (`0:a:N`); unset: the first.
+  optional uint32 audio_stream_index = 3;
+  // AAC bitrate, kb/s; only for `RENDER_KIND_PLAYBACK_AAC`.
+  uint32 bitrate_kbps = 4;
+  // Hard stop in seconds; 0: the engine's default.
+  uint32 deadline_s = 5;
+  // The features this request's populated fields need (versioning rule 2).
+  repeated string required_features = 6;
+  // Which file to write.
+  RenderKind kind = 7;
+  // The format of the file; only for `RENDER_KIND_AUDIO_EXPORT`.
+  AudioExportFormat audio_format = 8;
+  // The container of the file; only for `RENDER_KIND_SUBTITLE_MUX`.
+  SubtitleContainer subtitle_container = 9;
+  // The subtitles as SRT text, at most 16 MiB; only for `RENDER_KIND_SUBTITLE_MUX`.
+  bytes subtitles = 10;
+  // Gain of an audio export, dB, -20 to 30; not with AUDIO_EXPORT_FORMAT_ORIGINAL. Feature
+  // `media.audio_export.gain`.
+  double gain_db = 11;
+  // Stretches with a gain of their own instead of `gain_db`, sorted and apart, at most 20000.
+  repeated GainSpan gain_spans = 12;
+}
+
+// A stretch of an audio export with its own gain.
+message GainSpan {
+  // Start, in seconds.
+  double start_s = 1;
+  // End, in seconds.
+  double end_s = 2;
+  // Gain, dB, -20 to 30.
+  double gain_db = 3;
+}
+
+// What `MediaService.Stitch` joins.
+message StitchRequest {
+  // The parts in order, each a `scratch_path` source under the engine's scratch root; at most
+  // 256.
+  repeated Source parts = 1;
+  // The extension of the result without its dot (`mp4`, `mkv`), 1 to 8 lowercase letters or
+  // digits: ffmpeg picks the container from it.
+  string extension = 2;
+  // Hard stop in seconds; 0: the engine's default.
+  uint32 deadline_s = 3;
+  // The features this request's populated fields need (versioning rule 2).
+  repeated string required_features = 4;
+}
+
+// What `MediaService.Waveform` draws.
+message WaveformRequest {
+  // The media file's public UUID.
+  string file_ref = 1;
+  // Where to read the media.
+  Source source = 2;
+  // The audio track (`0:a:N`); unset: the first.
+  optional uint32 audio_stream_index = 3;
+  // Hard stop in seconds; 0: the engine's default.
+  uint32 deadline_s = 4;
+  // The features this request's populated fields need (versioning rule 2).
+  repeated string required_features = 5;
+}
+
+// The waveform peaks.
+message WaveformResponse {
+  // Peaks keyed `small`, `medium`, `large`, as a job's `JobResult.waveform`.
+  map<string, WaveformResolution> waveform = 1;
+  // Duration of the decoded audio, in seconds.
+  double audio_duration_s = 2;
+}
+
+// What `MediaService.Loudness` measures.
+message LoudnessRequest {
+  // The media file's public UUID.
+  string file_ref = 1;
+  // Where to read the media.
+  Source source = 2;
+  // The audio track (`0:a:N`); unset: the first.
+  optional uint32 audio_stream_index = 3;
+  // Hard stop in seconds; 0: the engine's default.
+  uint32 deadline_s = 4;
+  // The features this request's populated fields need (versioning rule 2).
+  repeated string required_features = 5;
+}
+
+// The loudness of a file on its own rate and channels (EBU R 128).
+message LoudnessResponse {
+  // Gated programme loudness, LUFS; unset for silence.
+  optional double integrated_lufs = 1;
+  // Highest true peak of any channel, dBTP; unset for digital silence.
+  optional double true_peak_dbtp = 2;
+  // Highest true peak of every second, whole dB rounded up, one signed byte each; -128 is silence.
+  bytes peaks_dbtp = 3;
+  // Duration of the decoded audio, in seconds.
+  double audio_duration_s = 4;
+}
+
+// How an export differs from what was asked. Apps translate from the code; there is no text.
+enum RenderWarningCode {
+  // Not sent.
+  RENDER_WARNING_CODE_UNSPECIFIED = 0;
+  // A gain was lowered to keep the true peak under the ceiling.
+  RENDER_WARNING_CODE_GAIN_LIMITED = 1;
+  // There were too many gain spans for one export: neighbours with the closest gains were joined.
+  RENDER_WARNING_CODE_GAIN_SPANS_JOINED = 2;
+}
+
+// One way an export differs from what was asked.
+message RenderWarning {
+  // What happened.
+  RenderWarningCode code = 1;
+}
+
+// One chunk of the file `MediaService.Render` wrote, in order.
+message RenderResponse {
+  // The next bytes of the file.
+  bytes data = 1;
+  // Set on the last chunk, which carries the totals.
+  bool last = 2;
+  // Size of the whole file (last chunk only).
+  uint64 bytes = 3;
+  // Hex SHA-256 of the whole file (last chunk only).
+  string sha256 = 4;
+  // The file's extension without its dot, when the engine chose it (an audio export; last chunk
+  // only).
+  string extension = 5;
+  // The file's MIME type, when the engine chose it (an audio export; last chunk only).
+  string content_type = 6;
+  // Each code at most once (last chunk only).
+  repeated RenderWarning warnings = 7;
+}
+
+// One chunk of the file `MediaService.Stitch` wrote, in order.
+message StitchResponse {
+  // The next bytes of the file.
+  bytes data = 1;
+  // Set on the last chunk, which carries the totals.
+  bool last = 2;
+  // Size of the whole file (last chunk only).
+  uint64 bytes = 3;
+  // Hex SHA-256 of the whole file (last chunk only).
+  string sha256 = 4;
+}
+
+// Whether separation looks for the sound's spans first.
+enum FindSpans {
+  // As AUTO.
+  FIND_SPANS_UNSPECIFIED = 0;
+  // Only when the engine has a span model and the request gives no spans.
+  FIND_SPANS_AUTO = 1;
+  // Always; refused without a span model.
+  FIND_SPANS_ON = 2;
+  // Never.
+  FIND_SPANS_OFF = 3;
+}
+
+// What to separate.
+message SeparateRequest {
+  // The media file's public UUID.
+  string file_ref = 1;
+  // Where to read the media.
+  Source source = 2;
+  // The audio track (`0:a:N`); unset: the first.
+  optional uint32 audio_stream_index = 3;
+  // The part of the recording; unset: all of it.
+  TimeSpan span = 4;
+  // The sound to keep, in English, at most 200 characters.
+  string prompt = 5;
+  // Where the sound is, when the caller knows.
+  repeated TimeSpan sound_spans = 6;
+  // Whether to look for the spans.
+  FindSpans find_spans = 7;
+  // The model set, or empty for the engine's choice.
+  string model = 8;
+  // `fast`, `balanced` or `best`; empty is `balanced`.
+  string preset = 9;
+  // Also return what is left without the sound.
+  bool residual = 10;
+  // Makes a run repeatable; unset: the engine picks one and reports it.
+  optional uint64 seed = 11;
+  // The format of the files.
+  AudioExportFormat audio_format = 12;
+  // Hard stop in seconds; 0: the engine's default.
+  uint32 deadline_s = 13;
+  // Admission class.
+  Priority priority = 14;
+  // Opaque round-robin key; empty or 16 bytes.
+  bytes fairness_key = 15;
+  // The features this request's populated fields need (versioning rule 2).
+  repeated string required_features = 16;
+  // As `SubmitRequest.catalog_profile`.
+  CatalogProfile catalog_profile = 17;
+}
+
+// Which file a chunk belongs to.
+enum AudioPart {
+  // Not sent.
+  AUDIO_PART_UNSPECIFIED = 0;
+  // The sound that was asked for, or the cleaned speech.
+  AUDIO_PART_TARGET = 1;
+  // Everything else.
+  AUDIO_PART_RESIDUAL = 2;
+}
+
+// Progress, or the next bytes of one file. Each file has its own last chunk.
+message SeparateResponse {
+  // From 0 to 1; set on progress messages, which carry no data.
+  optional double fraction = 1;
+  // The file the bytes belong to.
+  AudioPart part = 2;
+  // The next bytes of that file.
+  bytes data = 3;
+  // Set on the file's last chunk, which carries the totals.
+  bool last = 4;
+  // Size of the file (last chunk only).
+  uint64 bytes = 5;
+  // Hex SHA-256 of the file (last chunk only).
+  string sha256 = 6;
+  // Its extension without the dot (last chunk only).
+  string extension = 7;
+  // Its MIME type (last chunk only).
+  string content_type = 8;
+  // Samples per second (last chunk only).
+  uint32 sample_rate_hz = 9;
+  // The model that ran (last chunk only).
+  AnalysisModel model = 10;
+  // The seed that repeats the run (last chunk only).
+  uint64 seed = 11;
+  // The preset that ran (last chunk only).
+  string preset = 12;
+  // The watermark's message as hex, when one was written (last chunk only).
+  string watermark = 13;
+}
+
+// What to clean.
+message DenoiseRequest {
+  // The media file's public UUID.
+  string file_ref = 1;
+  // Where to read the media.
+  Source source = 2;
+  // The audio track (`0:a:N`); unset: the first.
+  optional uint32 audio_stream_index = 3;
+  // The part of the recording; unset: all of it.
+  TimeSpan span = 4;
+  // The model set, or empty for the engine's choice.
+  string model = 5;
+  // The format of the file.
+  AudioExportFormat audio_format = 6;
+  // Hard stop in seconds; 0: the engine's default.
+  uint32 deadline_s = 7;
+  // Admission class.
+  Priority priority = 8;
+  // Opaque round-robin key; empty or 16 bytes.
+  bytes fairness_key = 9;
+  // The features this request's populated fields need (versioning rule 2).
+  repeated string required_features = 10;
+  // As `SubmitRequest.catalog_profile`.
+  CatalogProfile catalog_profile = 11;
+  // How much of the cleaned sound to take, 0 (the original) to 1; unset is 1.
+  optional float strength = 12;
+}
+
+// Progress, or the next bytes of the cleaned file.
+message DenoiseResponse {
+  // From 0 to 1; set on progress messages, which carry no data.
+  optional double fraction = 1;
+  // The next bytes of the file.
+  bytes data = 2;
+  // Set on the last chunk, which carries the totals.
+  bool last = 3;
+  // Size of the file (last chunk only).
+  uint64 bytes = 4;
+  // Hex SHA-256 of the file (last chunk only).
+  string sha256 = 5;
+  // Its extension without the dot (last chunk only).
+  string extension = 6;
+  // Its MIME type (last chunk only).
+  string content_type = 7;
+  // Samples per second (last chunk only).
+  uint32 sample_rate_hz = 8;
+  // The model that ran (last chunk only).
+  AnalysisModel model = 9;
+}
+
+// Texts to embed for a search over audio embeddings.
+message EmbedAudioQueryRequest {
+  // The audio embedding model set; it must be the one the recordings were embedded with.
+  string model_id = 1;
+  // The queries, at most 32 of at most 500 characters.
+  repeated string texts = 2;
+  // Admission class.
+  Priority priority = 3;
+  // Opaque round-robin key; empty or 16 bytes.
+  bytes fairness_key = 4;
+  // The features this request's populated fields need (versioning rule 2).
+  repeated string required_features = 5;
+}
+
+// The queries' embeddings.
+message EmbedAudioQueryResponse {
+  // The model that ran.
+  AnalysisModel model = 1;
+  // Values per query.
+  uint32 dim = 2;
+  // texts x dim FP32 little-endian, each row of length 1.
+  bytes values = 3;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Admin
+// ---------------------------------------------------------------------------------------------
+
+// Ask for the engine's capacity.
+message CapacityRequest {}
+
+// A contract version.
+message ContractVersion {
+  // Incompatible changes; clients refuse a different major.
+  uint32 major = 1;
+  // Additive changes.
+  uint32 minor = 2;
+}
+
+// The card an engine runs on.
+message Gpu {
+  // Device name.
+  string name = 1;
+  // Total memory, MiB.
+  uint32 total_mb = 2;
+  // The GPU profile in use.
+  string profile = 3;
+}
+
+// One thing this engine can do, whether it is on, and what it costs.
+message CapabilityStatus {
+  // Stable name, such as `gender` or `events`.
+  string name = 1;
+  // `on`, `off` or `on after restart`.
+  string state = 2;
+  // Why it is not on, as the codes of `AnalysisSlotReport.reason`; empty when it is.
+  string reason = 3;
+  // `supported`, `preview` or `not offered` on this engine's backend; empty when not recorded.
+  string label = 4;
+  // The model sets that serve it now.
+  repeated string sets = 5;
+  // Bytes of its default sets on disk.
+  uint64 disk_bytes = 6;
+  // Memory it reserves on the card while loaded; 0 on the CPU or when not known.
+  uint64 lease_bytes = 7;
+  // Whether that memory was measured on this kind of card; otherwise it is an estimate.
+  bool lease_measured = 8;
+  // Every model set an operator may choose for it, installed or not.
+  repeated CapabilityChoice choices = 9;
+}
+
+// One model set that can serve a capability.
+message CapabilityChoice {
+  // The set, as `ListModelSets` names it.
+  string set = 1;
+  // Whether a new install takes it.
+  bool is_default = 2;
+  // As `CapabilityStatus.state`.
+  string state = 3;
+  // As `CapabilityStatus.reason`.
+  string reason = 4;
+  // Bytes on disk.
+  uint64 disk_bytes = 5;
+  // Memory it reserves on the card while loaded; 0 on the CPU or when not known.
+  uint64 lease_bytes = 6;
+  // Whether that memory was measured on this kind of card.
+  bool lease_measured = 7;
+}
+
+// Contract version, features, identity and free capacity of an engine.
+message CapacityResponse {
+  // The contract version this build speaks.
+  ContractVersion contract_version = 1;
+  // The features this build serves (versioning rule 2).
+  repeated string features = 2;
+  // Stable id of this engine instance.
+  string engine_id = 3;
+  // Engine version.
+  string engine_version = 4;
+  // The card; unset on a CPU-only engine.
+  Gpu gpu = 5;
+  // SHA-256 of the effective configuration.
+  string config_sha256 = 6;
+  // Audio-seconds admission would still accept.
+  double free_audio_seconds = 7;
+  // Queue depth per admission class (`interactive`, `bulk`, `backfill`).
+  map<string, uint32> queue_depth = 8;
+  // Models a request may name now: loaded, or loaded on demand. A model that is switched off or
+  // removed is not here.
+  repeated string loaded_models = 9;
+  // Free live-session slots, all kinds together.
+  uint32 live_slots_free = 10;
+  // Free live-session slots per engine kind (`parakeet`, `whisper`, `nvidia_streaming`): a slot
+  // of one kind never serves another, so admission by the total alone offers a full kind.
+  // Empty on an engine that predates it (contract 1.4); readers then fall back to the total.
+  map<string, uint32> live_slots_free_by_kind = 11;
+  // Models on the card or in memory now. `features` says what is installed and loads on request.
+  repeated string resident_models = 12;
+  // One entry per capability this build knows, on or off (`engine/config/capabilities.toml`). Empty
+  // on an engine that predates it (contract 1.12).
+  repeated CapabilityStatus capabilities = 13;
+}
+
+// List the model sets.
+message ListModelSetsRequest {}
+
+// The model sets of the manifest, by name.
+message ListModelSetsResponse {
+  // One entry per set of the engine's manifest, in name order.
+  repeated ModelSetStatus sets = 1;
+}
+
+// Whether a set's files are on disk as the manifest pins them.
+enum ModelSetState {
+  // Not set.
+  MODEL_SET_STATE_UNSPECIFIED = 0;
+  // Nothing was verified here (`models verify` never ran for the set).
+  MODEL_SET_STATE_NOT_INSTALLED = 1;
+  // Pulled, converted, exported where the set needs it, and verified.
+  MODEL_SET_STATE_INSTALLED = 2;
+  // Verified once, but the manifest entry changed since: install it again.
+  MODEL_SET_STATE_STALE = 3;
+  // A file is missing or not the pinned size, or the licence is not accepted.
+  MODEL_SET_STATE_FAILED = 4;
+}
+
+// One model set and this engine's hold of it.
+message ModelSetStatus {
+  // The set's name in the manifest (`whisper-tiny.en-native`, `parakeet-tdt-ctc-110m`).
+  string name = 1;
+  // A new install of this engine's stack leaves it out: no capability the stack starts with takes
+  // it, or its licence must be accepted first. `UninstallModelSet` does not ask this: it refuses
+  // the last installed set of a capability the engine cannot do without, and what that set needs.
+  bool optional = 2;
+  // The set's licence must be accepted before it is installed or loaded.
+  bool licence_required = 3;
+  // An acceptance of the pinned licence version is on record (true when none is required).
+  bool licence_accepted = 4;
+  // The catalog profile in force offers the set's model.
+  bool offered = 5;
+  // Sum of the pinned sizes of the files the set downloads.
+  uint64 bytes_total = 6;
+  // What is on disk.
+  ModelSetState state = 7;
+  // Why the state is not INSTALLED, naming the step that fixes it; empty when installed.
+  string reason = 8;
+  // The install in progress, or the last one that ended since the engine started.
+  ModelInstallJob job = 9;
+  // The engine serves the set's model now (it is in `CapacityResponse.loaded_models`). A GPU
+  // engine serves a Whisper or Parakeet set it installs once the set verifies, and every engine a
+  // text set; a live streaming set is served from the engine's next start.
+  bool served = 10;
+  // The precisions this engine can serve the set at, listed from its build and lane: FP16 for
+  // every `<model>-native` set on the CUDA lane, INT8 too where the build has the INT8 encoder;
+  // FP32 alone on the CPU lane. Empty for a set that is not a native Whisper set.
+  repeated ModelPrecision precisions = 11;
+  // The precision the set is served at: the one SetModelPrecision chose, else the default (FP16
+  // on the CUDA lane, FP32 on the CPU lane); UNSPECIFIED for a set that is not a native Whisper
+  // set.
+  ModelPrecision precision = 12;
+  // The chosen precision is not the one the running engine serves yet: it applies from the
+  // model's next load (the Whisper slot's model: the engine's next start).
+  bool precision_pending = 13;
+  // What the licence allows: `any`, `custom-terms`, `non-commercial`.
+  string licence_use = 14;
+  // The day the licence was last read, YYYY-MM-DD; empty when not recorded.
+  string licence_checked = 15;
+  // Whether this engine's stack names the set.
+  bool in_stack = 16;
+  // The analysis slot it serves; empty for other sets.
+  string slot = 17;
+  // Whether it is loaded now.
+  bool resident = 18;
+  // Bytes it takes on the card, 0 when it runs on the CPU or this is not known.
+  uint64 device_bytes = 19;
+  // Why the engine does not serve it, as the codes of `AnalysisSlotReport.reason`; empty when it does.
+  string off_reason = 20;
+  // `off_reason` in words, as `ot-engine config check` prints them; empty when `off_reason` is.
+  // For people; never parsed.
+  string off_message = 21;
+  // The helper sets its capability needs that are not installed, in the order they install
+  // (contract 1.20). `InstallModelSet` installs them before the set, in the same job.
+  repeated string missing_helpers = 22;
+}
+
+// The storage of a native Whisper model's weights.
+enum ModelPrecision {
+  // Not set.
+  MODEL_PRECISION_UNSPECIFIED = 0;
+  // Every tensor FP16: the default.
+  MODEL_PRECISION_FP16 = 1;
+  // The encoder's linear layers INT8 W8A8, everything else FP16: smaller and faster, with a
+  // measured accuracy cost. The CUDA lane of a build with the INT8 encoder.
+  MODEL_PRECISION_INT8 = 2;
+  // FP32 arithmetic: the native CPU lane, which computes in FP32 from the FP16 export. The only
+  // precision of a CPU engine, so never chosen; the CUDA kernels have no FP32 path (an FP32
+  // export is rounded to FP16 on upload).
+  MODEL_PRECISION_FP32 = 3;
+}
+
+// Where an install stands.
+enum ModelInstallPhase {
+  // Not set.
+  MODEL_INSTALL_PHASE_UNSPECIFIED = 0;
+  // Downloading the files the set pins.
+  MODEL_INSTALL_PHASE_PULLING = 1;
+  // Making the files the set derives from its pulled ones.
+  MODEL_INSTALL_PHASE_CONVERTING = 2;
+  // Exporting a Whisper checkpoint into the native runtime's layout.
+  MODEL_INSTALL_PHASE_EXPORTING = 3;
+  // Re-hashing the set and writing the provisioning marker.
+  MODEL_INSTALL_PHASE_VERIFYING = 4;
+  // Done: the set is installed.
+  MODEL_INSTALL_PHASE_INSTALLED = 5;
+  // Ended with an error (`failure`).
+  MODEL_INSTALL_PHASE_FAILED = 6;
+  // Stopped by CancelModelInstall.
+  MODEL_INSTALL_PHASE_CANCELLED = 7;
+}
+
+// Why an install failed.
+enum ModelInstallFailure {
+  // Not set (the install did not fail).
+  MODEL_INSTALL_FAILURE_UNSPECIFIED = 0;
+  // A download failed (the network, the hub, an HTTP status).
+  MODEL_INSTALL_FAILURE_DOWNLOAD = 1;
+  // A file is not the size or sha256 the manifest pins.
+  MODEL_INSTALL_FAILURE_MISMATCH = 2;
+  // The licence has no acceptance on record.
+  MODEL_INSTALL_FAILURE_LICENCE = 3;
+  // The disk is full.
+  MODEL_INSTALL_FAILURE_DISK_FULL = 4;
+  // The models directory is not writable.
+  MODEL_INSTALL_FAILURE_NOT_WRITABLE = 5;
+  // A conversion or a Whisper export failed.
+  MODEL_INSTALL_FAILURE_CONVERT = 6;
+  // Anything else (an I/O error, a manifest error).
+  MODEL_INSTALL_FAILURE_OTHER = 7;
+}
+
+// One install, running or ended.
+message ModelInstallJob {
+  // The step it is at, or how it ended.
+  ModelInstallPhase phase = 1;
+  // Bytes of the set's files on disk with their pinned hash or downloaded so far.
+  uint64 bytes_done = 2;
+  // Sum of the pinned sizes of the set's files.
+  uint64 bytes_total = 3;
+  // Why it failed; UNSPECIFIED unless `phase` is FAILED.
+  ModelInstallFailure failure = 4;
+  // The error for logs. Never shown to users as is.
+  string message = 5;
+  // Steps of the current phase done, for a phase that counts them: the tensors an EXPORTING
+  // phase has stored (the bytes above count PULLING). 0 of 0 when the phase counts none.
+  uint64 step_done = 6;
+  // Steps of the current phase in all; 0 when it counts none.
+  uint64 step_total = 7;
+}
+
+// Install one model set and the helper sets it needs that are not installed. One job: its bytes are
+// those of all of them, its phase that of the set at work, and it is INSTALLED once each of them is.
+message InstallModelSetRequest {
+  // The set's name in the manifest.
+  string set = 1;
+}
+
+// The install, as it starts.
+message InstallModelSetResponse {
+  // Its state.
+  ModelInstallJob job = 1;
+}
+
+// Stop the install of one set.
+message CancelModelInstallRequest {
+  // The set's name in the manifest.
+  string set = 1;
+}
+
+// Whether there was an install to stop.
+message CancelModelInstallResponse {
+  // False when the set was not installing.
+  bool found = 1;
+}
+
+// Remove one model set.
+message UninstallModelSetRequest {
+  // The set's name in the manifest.
+  string set = 1;
+}
+
+// The set's files are gone.
+message UninstallModelSetResponse {
+  // False when nothing of the set was on disk.
+  bool removed = 1;
+}
+
+// Choose the precision one installed set is served at.
+message SetModelPrecisionRequest {
+  // The set's name in the manifest (`whisper-large-v3-turbo-native`).
+  string set = 1;
+  // One of `ModelSetStatus.precisions` (with more than one listed).
+  ModelPrecision precision = 2;
+}
+
+// Whether analysis may run.
+message PauseAnalysisRequest {
+  // True stops it, false allows it.
+  bool paused = 1;
+  // The sets the call is about, as `ListModelSets` names them; empty means analysis as a whole, and
+  // no speech set. An analysis set stays stopped while the whole is; allowing the whole allows every
+  // analysis set.
+  repeated string sets = 2;
+}
+
+// The state after the call.
+message PauseAnalysisResponse {
+  // Whether analysis as a whole is stopped.
+  bool paused = 1;
+  // Of the sets the call is about, those still on the card (or, for a CPU model, in memory)
+  // because work is ending or the model is pinned.
+  repeated string resident_models = 2;
+  // The sets that are stopped now, analysis and speech.
+  repeated string paused_sets = 3;
+}
+
+// The precision change, as it starts.
+message SetModelPrecisionResponse {
+  // Its state: EXPORTING while the INT8 export is written, INSTALLED once the choice is recorded.
+  ModelInstallJob job = 1;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Text
+// ---------------------------------------------------------------------------------------------
+
+// Text models: classification, reranking, embeddings, span NER, PII and sentence splitting.
+//
+// Each RPC is one role, advertised by its feature. An engine serves every role its build has a
+// model for (`text.roles = ["all"]`, one process on one GPU) or only the roles it is started
+// with (`text.roles = ["text.embed"]`, a separately scaled service); a client sends each call to
+// an engine whose `AdminService.Capacity` lists the call's feature. A call to a role the engine does
+// not serve is FAILED_PRECONDITION with reason UNKNOWN_FEATURE.
+//
+// Bounds: at most 64 texts (passages, labels) per call, each at most 2,000 Unicode code points;
+// beyond that INVALID_ARGUMENT, never a cut. Every offset is a Unicode code point offset (a
+// Python `str` index), never a UTF-8 byte offset. `model_id` is the model's Hugging Face
+// repository id and is required where it exists; a model this engine does not serve is
+// FAILED_PRECONDITION with reason MODEL_NOT_SERVED. Admission is per role and class: a full
+// class queue is RESOURCE_EXHAUSTED with reason QUEUE_FULL and a retry delay.
+service TextService {
+  // Sequence classification, e.g. toxicity (feature `text.classify`).
+  rpc Classify(ClassifyRequest) returns (ClassifyResponse);
+  // Cross-encoder scores of (query, passage) pairs (feature `text.rerank`).
+  rpc Rerank(RerankRequest) returns (RerankResponse);
+  // Sentence embeddings (feature `text.embed`). The engine's HTTP listener also serves them as
+  // OpenAI-compatible `POST /v1/embeddings`, with TEI's `GET /info`.
+  rpc EmbedText(EmbedTextRequest) returns (EmbedTextResponse);
+  // Span NER, GLiNER's `predict_entities` (feature `text.ner`).
+  rpc Ner(NerRequest) returns (NerResponse);
+  // Presidio-compatible PII analysis (feature `text.pii`).
+  rpc DetectPii(DetectPiiRequest) returns (DetectPiiResponse);
+  // Sentence splitting for search chunking (feature `text.sentences`).
+  rpc Sentences(SentencesRequest) returns (SentencesResponse);
+  // Snowball stems of words (feature `text.lexical`).
+  rpc Stem(StemRequest) returns (StemResponse);
+  // The stopword list of a language (feature `text.lexical`).
+  rpc Stopwords(StopwordsRequest) returns (StopwordsResponse);
+  // NLTK's `word_tokenize` of English texts (feature `text.lexical`).
+  rpc WordTokens(WordTokensRequest) returns (WordTokensResponse);
+  // Embeds text in the space of the engine's audio embeddings. Feature `text.embed_audio_query`.
+  rpc EmbedAudioQuery(EmbedAudioQueryRequest) returns (EmbedAudioQueryResponse);
+}
+
+// Classify texts.
+message ClassifyRequest {
+  // The classification model.
+  string model_id = 1;
+  // The texts.
+  repeated string texts = 2;
+  // Admission class.
+  Priority priority = 3;
+  // Opaque round-robin key inside a class; empty or 16 bytes.
+  bytes fairness_key = 4;
+  // The features this request's populated fields need (versioning rule 2).
+  repeated string required_features = 5;
+}
+
+// Every label's score for each text, in request order.
+message ClassifyResponse {
+  // The model revision.
+  string model_revision = 1;
+  // One entry per text.
+  repeated LabelScores items = 2;
+}
+
+// The scores of one text, after the model's own activation (sigmoid or softmax).
+message LabelScores {
+  // Score per label.
+  map<string, double> scores = 1;
+}
+
+// Score passages against a query.
+message RerankRequest {
+  // The cross-encoder model.
+  string model_id = 1;
+  // The query.
+  string query = 2;
+  // The passages.
+  repeated string passages = 3;
+  // Admission class.
+  Priority priority = 4;
+  // Opaque round-robin key inside a class; empty or 16 bytes.
+  bytes fairness_key = 5;
+  // The features this request's populated fields need (versioning rule 2).
+  repeated string required_features = 6;
+}
+
+// The raw logit of each (query, passage) pair, in passage order.
+message RerankResponse {
+  // The model revision.
+  string model_revision = 1;
+  // One logit per passage.
+  repeated double logits = 2;
+}
+
+// Embed texts.
+message EmbedTextRequest {
+  // The embedding model.
+  string model_id = 1;
+  // The texts.
+  repeated string texts = 2;
+  // Admission class.
+  Priority priority = 3;
+  // Opaque round-robin key inside a class; empty or 16 bytes.
+  bytes fairness_key = 4;
+  // The features this request's populated fields need (versioning rule 2).
+  repeated string required_features = 5;
+}
+
+// One vector per text, in request order.
+message EmbedTextResponse {
+  // The model revision.
+  string model_revision = 1;
+  // One vector per text.
+  repeated TextVector vectors = 2;
+  // Tokens the model read.
+  uint64 prompt_tokens = 3;
+}
+
+// One text's embedding.
+message TextVector {
+  // The vector, as the model's pooling (and normalisation, if it has one) produced it.
+  repeated float values = 1;
+}
+
+// Find entity spans.
+message NerRequest {
+  // The span model.
+  string model_id = 1;
+  // The texts.
+  repeated string texts = 2;
+  // The entity labels to look for; 1 to 64.
+  repeated string labels = 3;
+  // Lowest score returned, 0 to 1.
+  double threshold = 4;
+  // No overlapping spans.
+  bool flat_ner = 5;
+  // A span may carry more than one label.
+  bool multi_label = 6;
+  // Admission class.
+  Priority priority = 7;
+  // Opaque round-robin key inside a class; empty or 16 bytes.
+  bytes fairness_key = 8;
+  // The features this request's populated fields need (versioning rule 2).
+  repeated string required_features = 9;
+}
+
+// The spans of each text, in request order.
+message NerResponse {
+  // The model revision.
+  string model_revision = 1;
+  // One entry per text.
+  repeated TextSpans items = 2;
+}
+
+// Find PII.
+message DetectPiiRequest {
+  // The texts.
+  repeated string texts = 1;
+  // The analysis language, e.g. `en`.
+  string language = 2;
+  // Add the span model `ner_model_id` to the recognizers. The model must be loaded in the same
+  // engine as the PII analyzer.
+  bool use_ner = 3;
+  // The span model for `use_ner`.
+  string ner_model_id = 4;
+  // Admission class.
+  Priority priority = 5;
+  // Opaque round-robin key inside a class; empty or 16 bytes.
+  bytes fairness_key = 6;
+  // The features this request's populated fields need (versioning rule 2).
+  repeated string required_features = 7;
+}
+
+// Presidio's raw results for each text, in request order. Entities are Presidio's names
+// (`PERSON`, `EMAIL_ADDRESS`, ...); the mapping to the app's labels stays in Python.
+message DetectPiiResponse {
+  // The analyzer revision.
+  string pii_revision = 1;
+  // One entry per text.
+  repeated TextSpans items = 2;
+}
+
+// The spans of one text.
+message TextSpans {
+  // The spans.
+  repeated TextSpan spans = 1;
+}
+
+// One span of a text. `start` and `end` are code point offsets (Python `str` indices).
+message TextSpan {
+  // First code point.
+  uint32 start = 1;
+  // One past the last code point.
+  uint32 end = 2;
+  // The entity.
+  string entity = 3;
+  // Confidence, 0 to 1.
+  double score = 4;
+  // What produced it: a Presidio recognizer name, or the model id.
+  string recognizer = 5;
+}
+
+// Split texts into sentences.
+message SentencesRequest {
+  // The texts: at most 64, each at most 1,000,000 Unicode code points (a speaker turn; the
+  // 2,000 of the other roles is a model input bound).
+  repeated string texts = 1;
+  // The ISO 639-1 language of the texts, e.g. `en`; empty when unknown. A language NLTK has a
+  // punkt model for is split by it; for any other, text in a script without spaces between
+  // words (CJK, Thai, Lao, Myanmar, Khmer) or with a terminator no model knows (danda, ellipsis
+  // characters) is split on its punctuation, and the rest by the English model.
+  string language = 2;
+  // Admission class.
+  Priority priority = 3;
+  // Opaque round-robin key inside a class; empty or 16 bytes.
+  bytes fairness_key = 4;
+  // The features this request's populated fields need (versioning rule 2).
+  repeated string required_features = 5;
+}
+
+// The sentences of each text, in request order.
+message SentencesResponse {
+  // The splitter revision.
+  string splitter_revision = 1;
+  // One entry per text.
+  repeated TextSentences items = 2;
+}
+
+// The sentences of one text.
+message TextSentences {
+  // Code point ranges, in text order.
+  repeated CodePointRange sentences = 1;
+}
+
+// Stem words.
+message StemRequest {
+  // The Snowball language by its English name: arabic, danish, dutch, english, finnish, french,
+  // german, hungarian, italian, norwegian, portuguese, romanian, russian, spanish or swedish.
+  string language = 1;
+  // The words: at most 10,000, each at most 2,000 Unicode code points. A word is lowercased
+  // before it is stemmed.
+  repeated string words = 2;
+  // Admission class.
+  Priority priority = 3;
+  // Opaque round-robin key inside a class; empty or 16 bytes.
+  bytes fairness_key = 4;
+  // The features this request's populated fields need (versioning rule 2).
+  repeated string required_features = 5;
+}
+
+// The stems, in request order.
+message StemResponse {
+  // The stemmer revision.
+  string lexical_revision = 1;
+  // One stem per word.
+  repeated string stems = 2;
+}
+
+// Ask for a stopword list.
+message StopwordsRequest {
+  // The language by its NLTK corpus name (33 lists: english, german, greek, hebrew, ...).
+  string language = 1;
+  // Admission class.
+  Priority priority = 2;
+  // Opaque round-robin key inside a class; empty or 16 bytes.
+  bytes fairness_key = 3;
+  // The features this request's populated fields need (versioning rule 2).
+  repeated string required_features = 4;
+}
+
+// A stopword list.
+message StopwordsResponse {
+  // The list revision.
+  string lexical_revision = 1;
+  // The words, in the list's order.
+  repeated string words = 2;
+}
+
+// Tokenize English texts into words.
+message WordTokensRequest {
+  // The texts: at most 64, each at most 1,000,000 Unicode code points.
+  repeated string texts = 1;
+  // Admission class.
+  Priority priority = 2;
+  // Opaque round-robin key inside a class; empty or 16 bytes.
+  bytes fairness_key = 3;
+  // The features this request's populated fields need (versioning rule 2).
+  repeated string required_features = 4;
+}
+
+// The tokens of each text, in request order.
+message WordTokensResponse {
+  // The tokenizer revision.
+  string lexical_revision = 1;
+  // One entry per text.
+  repeated TextWords items = 2;
+}
+
+// The word tokens of one text.
+message TextWords {
+  // Tokens in text order: Punkt's sentences, each cut by the Treebank rules.
+  repeated string words = 1;
+}
+
+// A range of a text in code points.
+message CodePointRange {
+  // First code point.
+  uint32 start = 1;
+  // One past the last code point.
+  uint32 end = 2;
+}
+
+// ---------------------------------------------------------------------------------------------
+// LiveControlService: the engine calls the API during a live session (issue #69). The direction
+// is reversed: the API serves it on `internal-rpc:8720`, on the
+// internal network only, and the engine is the client. Every call carries the internal secret
+// (`authorization: Bearer <secret>`, the rule of every other service here) and the session's
+// live token in `session_token`. The API checks the token's signature and audience, that its
+// session row is `minted`, `open` or `ending`, and that `eng` is the calling engine; it does not
+// check `exp` (the session row is the authority on liveness). A session the API no longer
+// considers live is answered PERMISSION_DENIED, and the engine ends it `revoked`. Each RPC has
+// its own request and response message (buf STANDARD lint), so either can grow alone.
+service LiveControlService {
+  // The session is open; every 10 s.
+  rpc Heartbeat(HeartbeatRequest) returns (HeartbeatResponse);
+  // The voiceprint rows the session's owner may match against, in chunks.
+  rpc GetProfileCentroids(GetProfileCentroidsRequest) returns (stream GetProfileCentroidsResponse);
+  // Whether a loaded index still matches the owner's scope.
+  rpc ValidateIndexVersion(ValidateIndexVersionRequest) returns (ValidateIndexVersionResponse);
+  // New final segments and the archive's parts so far; every 30 s.
+  rpc Checkpoint(CheckpointRequest) returns (CheckpointResponse);
+  // The session ended; idempotent on the session id.
+  rpc SessionEnded(SessionEndedRequest) returns (SessionEndedResponse);
+}
+
+// Heartbeat of an open session.
+message HeartbeatRequest {
+  // The session's live token.
+  string session_token = 1;
+  // Session length so far, s.
+  double duration_s = 2;
+}
+
+// The API accepted the heartbeat. Refusals are gRPC statuses.
+message HeartbeatResponse {}
+
+// Voiceprint rows for a session's owner.
+message GetProfileCentroidsRequest {
+  // The session's live token.
+  string session_token = 1;
+  // Profile uuids (16 bytes each); empty asks for the whole scope.
+  repeated bytes profile_uuids = 2;
+}
+
+// One chunk of voiceprint rows.
+message GetProfileCentroidsResponse {
+  // Opaque; equal for sessions with the same owner scope.
+  string scope_key = 1;
+  // Opaque 16 bytes; compared for equality only.
+  bytes scope_version = 2;
+  // The embedding model the vectors come from.
+  string embedding_model = 3;
+  // Its revision.
+  string model_revision = 4;
+  // The vector math (e.g. "fp32").
+  string math = 5;
+  // The match bands; first chunk only.
+  LiveBands bands = 6;
+  // At most 2000 rows per chunk.
+  repeated ProfileRow rows = 7;
+  // Requested uuids the owner may not (or no longer) see.
+  repeated bytes not_visible = 8;
+  // The last chunk.
+  bool last = 9;
+}
+
+// One voiceprint.
+message ProfileRow {
+  // Profile uuid, 16 bytes.
+  bytes profile_uuid = 1;
+  // Row version.
+  uint64 version = 2;
+  // 256 little-endian f32, L2-normalised.
+  bytes vector_f32le = 3;
+}
+
+// Match bands of live identification.
+message LiveBands {
+  // HIGH band floor.
+  float high = 1;
+  // MEDIUM band floor.
+  float medium = 2;
+  // Required margin over the second best.
+  float margin = 3;
+  // Hysteresis below a band before an identity is withdrawn.
+  float hysteresis = 4;
+  // Ticks a band must hold.
+  uint32 hold_ticks = 5;
+  // Speech evidence needed, s.
+  float min_evidence_s = 6;
+}
+
+// Is a loaded index current?
+message ValidateIndexVersionRequest {
+  // The session's live token.
+  string session_token = 1;
+  // The index's scope version.
+  bytes scope_version = 2;
+}
+
+// Whether the index is current and voiceprints are still allowed.
+message ValidateIndexVersionResponse {
+  // The scope version is current.
+  bool current = 1;
+  // The session may still use voiceprints.
+  bool voiceprints_allowed = 2;
+}
+
+// A periodic checkpoint.
+message CheckpointRequest {
+  // The session's live token.
+  string session_token = 1;
+  // Checkpoint sequence number.
+  uint64 seq = 2;
+  // Session length so far, s.
+  double duration_s = 3;
+  reserved 4;
+  reserved "segments";
+  // New final segments since seq - 1, with their generic speaker numbers. They are all there is
+  // from the start of the first of them on: stored segments that start there or later are replaced
+  // (settled words take the place of live ones that an earlier checkpoint carried).
+  repeated LiveSegment live_segments = 6;
+  // The archive so far.
+  LiveArchive archive = 5;
+}
+
+// The API stored the checkpoint.
+message CheckpointResponse {}
+
+// A final segment of a live session: JobResult.segments' shape plus who spoke it.
+message LiveSegment {
+  // The segment.
+  Segment segment = 1;
+  // Generic speaker number (the protocol's `speaker`); absent when no speaker was known.
+  optional uint32 speaker = 2;
+}
+
+// A multipart upload in progress.
+message LiveArchive {
+  // Object key.
+  string object_key = 1;
+  // Multipart upload id.
+  string upload_id = 2;
+  // Parts uploaded.
+  repeated ArchivePart parts = 3;
+}
+
+// One uploaded part.
+message ArchivePart {
+  // Part number.
+  uint32 number = 1;
+  // Its ETag.
+  string etag = 2;
+  // Its size.
+  uint64 bytes = 3;
+}
+
+// The session ended.
+message SessionEndedRequest {
+  // The session's live token.
+  string session_token = 1;
+  // The protocol's `ended.reason`.
+  string reason = 2;
+  // Session length, s.
+  double duration_s = 3;
+  // The archive's object key.
+  string object_key = 4;
+  // Its size.
+  uint64 bytes = 5;
+  // Its SHA-256, hex.
+  string sha256 = 6;
+  // Whether every sample is in the archive.
+  bool archive_complete = 7;
+  reserved 8;
+  reserved "tail_segments";
+  // Final segments since the last checkpoint, with their generic speaker numbers.
+  repeated LiveSegment tail_live_segments = 11;
+  // What produced the segments.
+  Provenance provenance = 9;
+  // Identities the user confirmed during the session.
+  repeated LivePin pins = 10;
+  // How the archive was written; absent or UNSPECIFIED is a pre-segment engine (rolling upgrade).
+  ArchiveLayout archive_layout = 12;
+  // Samples in the session's PCM stream as assembly lays it out (holes count); segments layout.
+  uint64 total_samples = 13;
+  // Segment objects written; segments layout.
+  uint32 segments = 14;
+  // SHA-256 hex of that PCM stream, holes as zero samples; segments layout.
+  string pcm_sha256 = 15;
+  // Spans no segment holds; assembly fills each with silence. Segments layout.
+  repeated ArchiveHole holes = 16;
+}
+
+// How a session's archive object was written.
+enum ArchiveLayout {
+  // Not set: a pre-segment engine, read as ARCHIVE_LAYOUT_MULTIPART_WAV (rolling upgrade).
+  ARCHIVE_LAYOUT_UNSPECIFIED = 0;
+  // One multipart `live/<file_uuid>/audio.wav`.
+  ARCHIVE_LAYOUT_MULTIPART_WAV = 1;
+  // Raw s16le segment objects under `live-parts/<file_uuid>/`; the API assembles the WAV. In
+  // this layout `object_key` is that prefix, `bytes` is 0 and `sha256` is empty.
+  ARCHIVE_LAYOUT_SEGMENTS = 2;
+}
+
+// A span of session time with no segment object (dropped after retries or a ring gap).
+message ArchiveHole {
+  // Sample index of the span's first sample, 16 kHz session time.
+  uint64 first_sample = 1;
+  // Span length in samples.
+  uint64 samples = 2;
+}
+
+// The API recorded the end (also for a repeated call).
+message SessionEndedResponse {}
+
+// An identity the user confirmed for a generic speaker (the client's `pin`).
+message LivePin {
+  // Generic speaker number.
+  uint32 speaker = 1;
+  // Profile uuid, 16 bytes; empty when the pin was cleared.
+  bytes profile_uuid = 2;
+}

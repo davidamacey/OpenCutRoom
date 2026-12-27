@@ -20,15 +20,23 @@ tempfile.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
-tonic = { version = "=0.14.11", default-features = false, features = ["channel"] }
+tonic = { version = "=0.14.11", default-features = false, features = ["channel", "codegen"] }
 tonic-prost = "=0.14.11"
 tracing.workspace = true
 utoipa.workspace = true
 utoipa-axum.workspace = true
 uuid.workspace = true
 
+[build-dependencies]
+# The engine generates its side with protox too; tonic-prost-build has to match the tonic above.
+protox = "=0.10.0"
+tonic-prost-build = "=0.14.11"
+
 [dev-dependencies]
 cutroom-core = { workspace = true, features = ["test-support"] }
+futures-util.workspace = true
+# The fake engine of the tests.
+tonic = { version = "=0.14.11", default-features = false, features = ["router", "server", "transport"] }
 wiremock.workspace = true
 
 [lints]

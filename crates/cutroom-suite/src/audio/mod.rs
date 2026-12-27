@@ -1,6 +1,9 @@
 //! The `OpenTranscribe` engine, as every audio feature uses it.
 
+pub mod proto;
 mod state;
+#[cfg(test)]
+mod tests;
 
 pub use state::{AbilityState, ServiceState};
 
