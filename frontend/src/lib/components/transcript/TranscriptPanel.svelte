@@ -1,6 +1,6 @@
 <!--
   What is said in the cut, or in the recording shown in the source monitor: click a word to go there, search,
-  and choose words to cut them out. A recording's words the video leaves out are struck through, and can be put back.
+  choose words to cut them out, and move paragraphs or chosen words to put the video in another order. A recording's words the video leaves out are struck through, and can be put back.
 -->
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
@@ -14,6 +14,7 @@
   import { plural } from '#lib/format.js';
   import { queueCut } from '#lib/transcript/cut.js';
   import { groupByTrack } from '#lib/transcript/heard.js';
+  import { paragraphStep, queueMove } from '#lib/transcript/move.js';
   import { paragraphs } from '#lib/transcript/paragraphs.js';
   import { queueRestore } from '#lib/transcript/restore.js';
   import { findMatches, type WordSpan } from '#lib/transcript/search.js';
@@ -109,9 +110,12 @@
       ...words.map((w) => [w.mediaId, w.word.start, ...w.placements.map((p) => p.start)].join()),
     ].join(';')
   );
+  /** Words just moved, chosen again where they are now, so they can be moved on. */
+  let landed: WordSpan | null = null;
   $effect(() => {
     void listed;
-    selection = null;
+    selection = landed;
+    landed = null;
   });
 
   // Follows the transcription requests; file progress is the session's.
@@ -224,6 +228,23 @@
     session.range = null;
   }
 
+  function move(span: WordSpan, before: number) {
+    const shown = controller.base;
+    if (!shown) return;
+    const { now, problem } = queueMove(controller, words, shown, span, before);
+    error = problem ?? null;
+    if (!now) return;
+    landed = now;
+    session.range = null;
+  }
+
+  /** The paragraphs of the chosen words, one place up or down. */
+  const upward = $derived(selection && !source ? paragraphStep(reading, selection, -1) : null);
+  const downward = $derived(selection && !source ? paragraphStep(reading, selection, 1) : null);
+  function moveStep(to: typeof upward) {
+    if (to) move(to.span, to.before);
+  }
+
   function restore() {
     const shown = controller.base;
     if (!selection || !shown) return;
@@ -317,6 +338,8 @@
         onselect={(next) => (selection = next)}
         onseek={seekWord}
         oncut={cut}
+        onmove={source ? undefined : move}
+        onstep={source ? undefined : (by) => moveStep(by < 0 ? upward : downward)}
       />
     {:else if store.loading}
       <p class="text-meta text-fg-3" role="status">Loading the transcript</p>
@@ -371,6 +394,26 @@
       {#if canRestore}
         <button type="button" class="btn-sm" onclick={restore}>
           <Icon name="undo-2" size={14} /> Restore
+        </button>
+      {/if}
+      {#if !source}
+        <button
+          type="button"
+          class="btn-sm"
+          title="Move the paragraph up (Alt+Up)"
+          disabled={!upward}
+          onclick={() => moveStep(upward)}
+        >
+          Move up
+        </button>
+        <button
+          type="button"
+          class="btn-sm"
+          title="Move the paragraph down (Alt+Down)"
+          disabled={!downward}
+          onclick={() => moveStep(downward)}
+        >
+          Move down
         </button>
       {/if}
       <button type="button" class="btn-sm" disabled={!cuts.length} onclick={markRange}>

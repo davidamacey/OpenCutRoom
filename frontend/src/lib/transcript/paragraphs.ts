@@ -12,6 +12,8 @@ export interface Paragraph {
 }
 
 const PAUSE_S = 2;
+/** Two words said over each other step back less than this; footage moved to play earlier steps back more. */
+const STEP_BACK_S = 0.5;
 const SENTENCE_BREAK_AFTER = 40;
 const LENGTH_MAX = 70;
 
@@ -33,6 +35,7 @@ export function paragraphs(words: readonly HeardWord[]): Paragraph[] {
       !current ||
       full ||
       pause >= PAUSE_S ||
+      pause < -STEP_BACK_S ||
       current.speaker !== speaker ||
       current.mediaId !== word.mediaId ||
       current.trackId !== word.overlapTrack
