@@ -273,6 +273,131 @@ describe('TranscriptPanel restoring cut words', () => {
   });
 });
 
+describe('TranscriptPanel moving words', () => {
+  const { clips } = mocks.session.timeline.tracks[0];
+  const whole = clips.slice();
+
+  // Two paragraphs: "hello um world" and, from later in the recording, "later".
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.session.sourceMediaId = null;
+    mocks.session.timeline.version = 'ver_1';
+    mocks.engine.proposeChangeSummary.mockImplementation(async () => ({ change: { id: 'chg_1' } }));
+    clips.splice(
+      0,
+      1,
+      { ...whole[0], sourceOut: 4 },
+      {
+        ...whole[0],
+        id: 'clp_2',
+        timelineIn: 4,
+        sourceIn: 19,
+        sourceOut: 22,
+      }
+    );
+  });
+  afterEach(() => {
+    clips.splice(0, clips.length, ...whole);
+    mocks.session.sourceMediaId = null;
+  });
+
+  /** The pointer over `node`, in the half of it the numbers say: each box is 100 px square at 0. */
+  function pointer(type: string, node: Element, at = 0) {
+    node.getBoundingClientRect = () => ({ left: 0, top: 0, width: 100, height: 100 }) as DOMRect;
+    node.dispatchEvent(
+      new MouseEvent(type, { bubbles: true, button: 0, buttons: 1, clientX: at, clientY: at })
+    );
+    flushSync();
+  }
+  const handles = (target: HTMLElement) => [...target.querySelectorAll('[data-handle]')];
+  const selected = (target: HTMLElement) =>
+    spans(target)
+      .filter((s) => s.hasAttribute('data-selected'))
+      .map((s) => s.textContent);
+
+  it('moves the paragraph with Alt+Down, saved as one change, and back with Alt+Up', async () => {
+    const release = slowSaves();
+    const target = await open(4);
+    press(spans(target)[1]);
+    const key = (name: string) => {
+      const event = new KeyboardEvent('keydown', { key: name, altKey: true, bubbles: true });
+      target.querySelector('[role="textbox"]')!.dispatchEvent(event);
+      flushSync();
+    };
+    key('ArrowDown');
+    expect(said(target)).toEqual(['later', 'hello', 'um', 'world']);
+    // Still chosen where they are now, so the next press moves them on.
+    expect(selected(target)).toEqual(['hello', 'um', 'world']);
+    key('ArrowUp');
+    expect(said(target)).toEqual(['hello', 'um', 'world', 'later']);
+    release();
+    await vi.waitFor(() => expect(sent()).toHaveLength(1));
+    expect(sent()[0]).toMatchObject({
+      fromVersion: 'ver_1',
+      description: 'Move “hello um world”',
+      reason: HAND_EDIT,
+    });
+  });
+
+  it('moves a paragraph dragged by its handle to the line shown', async () => {
+    const target = await open(4);
+    const [first, second] = target.querySelectorAll('[data-from]');
+    pointer('pointerdown', handles(target)[1], 200);
+    pointer('pointermove', first, 10);
+    expect(first.getAttribute('data-line')).toBe('above');
+    expect(second.hasAttribute('data-line')).toBe(false);
+    pointer('pointerup', first, 10);
+    expect(said(target)).toEqual(['later', 'hello', 'um', 'world']);
+    await vi.waitFor(() => expect(sent()).toHaveLength(1));
+  });
+
+  it('moves chosen words dragged into another sentence', async () => {
+    const target = await open(4);
+    press(spans(target)[0]);
+    press(spans(target)[1], { shiftKey: true });
+    pointer('pointerdown', spans(target)[0], 0);
+    pointer('pointermove', spans(target)[2], 90);
+    expect(spans(target)[3].hasAttribute('data-drop')).toBe(true);
+    pointer('pointerup', spans(target)[2], 90);
+    expect(said(target)).toEqual(['world', 'hello', 'um', 'later']);
+    expect(selected(target)).toEqual(['hello', 'um']);
+    await vi.waitFor(() => expect(sent()).toHaveLength(1));
+  });
+
+  it('takes a press on chosen words that goes nowhere as a click', async () => {
+    const target = await open(4);
+    press(spans(target)[0]);
+    press(spans(target)[2], { shiftKey: true });
+    pointer('pointerdown', spans(target)[1], 5);
+    pointer('pointerup', spans(target)[1], 5);
+    expect(selected(target)).toEqual(['um']);
+    expect(sent()).toHaveLength(0);
+  });
+
+  it('says why a move can’t be made, and sends nothing', async () => {
+    const [track] = mocks.session.timeline.tracks as { locked?: boolean }[];
+    track.locked = true;
+    try {
+      const target = await open(4);
+      press(spans(target)[0]);
+      button(target, 'Move down')!.click();
+      flushSync();
+      expect(target.querySelector('[role="alert"]')?.textContent).toContain('is locked');
+      expect(sent()).toHaveLength(0);
+    } finally {
+      delete track.locked;
+    }
+  });
+
+  it('offers no moves in a recording’s own words', async () => {
+    mocks.session.sourceMediaId = 'med_1';
+    const target = await open(4);
+    press(spans(target)[0]);
+    expect(handles(target)).toHaveLength(0);
+    expect(button(target, 'Move down')).toBeUndefined();
+  });
+});
+
 describe('TranscriptPanel', () => {
   it('links to Settings instead of offering to transcribe with no transcriber set up', async () => {
     mocks.engine.settings.mockResolvedValueOnce({ transcriptionAvailable: false });
