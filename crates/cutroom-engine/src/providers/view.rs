@@ -345,6 +345,8 @@ pub struct ModelInfo {
     pub label: Option<String>,
     /// What it takes, when the provider says.
     pub inputs: Vec<ModelInput>,
+    /// The context the server gives it, in tokens, when it says (vLLM's `max_model_len`); `None` is unknown.
+    pub context_tokens: Option<u32>,
 }
 
 /// A field that is present, `null` included, is `Some`; absent is `None` (through `#[serde(default)]`).
