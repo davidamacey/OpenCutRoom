@@ -49,7 +49,7 @@ Nothing below blocks normal use. Anything taken up starts with a test seen to fa
 | Fit music | one join per song; refused when the bars are unclear or the song is retimed |
 | Smooth slow motion | copies are 8-bit (HDR tags kept); Log and see-through video are refused; about 1.4 frames a second at 720p on a busy host, so a minute of HD can take an hour |
 | Sound generation | no key, lyrics or seed fields on the page; "Waits in Review" is forgotten on a reload, so **Add** can be pressed twice |
-| Free sound search | the credit line is shown and kept with the file but not put on the closing card; Freesound files are its MP3 previews; adding twice imports twice |
+| Free sound search | the credit line is shown and kept with the file (see the file's details) but not put on the closing card; Freesound files are its MP3 previews; adding twice imports twice |
 | Free sound search | searches leave the house from OpenSoundRoom, which ignores proxy variables (`trust_env=False`); change that in its repo if searches must use a proxy |
 
 ## 2. Tried against the real thing

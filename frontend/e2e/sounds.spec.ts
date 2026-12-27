@@ -135,6 +135,11 @@ test('a free sound is found, added at the playhead, and reaches the cut only whe
     await expect.poll(async () => (await effects()).length).toBe(1);
     expect((await effects())[0]).toMatchObject({ timelineIn: 2 });
     await expect(panel(page, 'Media').getByText('Rain on tin - Ann.wav')).toBeVisible();
+    // The credit can still be read once the search is closed, from the file's details.
+    await panel(page, 'Media')
+      .getByRole('button', { name: 'Details of Rain on tin - Ann.wav' })
+      .click();
+    await expect(page.getByRole('dialog', { name: 'Rain on tin - Ann.wav' })).toContainText(CREDIT);
   });
 });
 

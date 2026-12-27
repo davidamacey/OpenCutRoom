@@ -36,7 +36,7 @@ your browser.
 - Each result shows its licence and the credit line it asks for. A sound whose licence asks for a credit, but whose
   library gives none, cannot be added.
 - After adding, the panel shows the line to put on your closing card. The licence and the line also stay with the file,
-  and the assistant sees them with every request.
+  and the assistant sees them with every request. To read them later, open the file's details in the Media panel.
 - From Freesound, the file is its high-quality MP3 preview; the original needs a personal sign-in there.
 - A tempo shown with a result is what the library says. Read the beats of the file before cutting to it.
 

@@ -55,4 +55,12 @@ describe('MediaDetailsDialog', () => {
     el.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
     expect(given.onmark).toHaveBeenCalledWith({ rating: 5, keywords: ['sea', 'sand'] });
   });
+
+  it('shows the line kept with the file, so a credit can be copied after it was added', () => {
+    const given = props();
+    const facts = 'Licence: CC-BY-4.0. Credit on the closing card: <b>Rain</b> by Ann';
+    const el = mountUi(MediaDetailsDialog, { ...given, asset: { ...given.asset, facts } });
+    expect(el.textContent).toContain(facts);
+    expect(el.querySelector('b')).toBeNull();
+  });
 });

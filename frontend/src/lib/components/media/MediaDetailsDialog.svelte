@@ -34,6 +34,13 @@
         Rating, keywords and facts are not here yet. Close this and try again shortly.
       </p>
     {/if}
+    {#if asset.facts}
+      <!-- Holds a sound's licence and the credit line its closing card needs. -->
+      <div>
+        <span class="label">Kept with the file</span>
+        <p class="text-body break-words select-all">{asset.facts}</p>
+      </div>
+    {/if}
     <label class="block">
       <span class="label">In folder</span>
       <select
