@@ -26,6 +26,7 @@ const sidebars: SidebarsConfig = {
       label: 'User Guide',
       items: [
         'user-guide/media',
+        'user-guide/colour',
         'user-guide/editing-with-the-assistant',
         'user-guide/timeline-and-transcript',
         'user-guide/editing-by-transcript',
