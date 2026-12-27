@@ -13,6 +13,7 @@
   import MulticamPanel from '#lib/components/multicam/MulticamPanel.svelte';
   import Player from '#lib/components/player/Player.svelte';
   import QuickActions from '#lib/components/quick/QuickActions.svelte';
+  import Scopes from '#lib/components/scopes/Scopes.svelte';
   import ReviewList from '#lib/components/review/ReviewList.svelte';
   import Timeline from '#lib/components/timeline/Timeline.svelte';
   import TranscriptPanel from '#lib/components/transcript/TranscriptPanel.svelte';
@@ -142,6 +143,7 @@
       </div>
       <div class="order-1 flex min-h-0 min-w-0 flex-col lg:order-none">
         <Player />
+        <Scopes />
       </div>
       <div
         class="order-4 flex h-[70dvh] min-h-0 flex-col border-line lg:order-none lg:h-auto lg:border-l"
