@@ -7,7 +7,7 @@ The assistant needs a model. Set one up in **Settings**. Keys are stored in the 
 | Claude subscription | sign in from the settings page, or paste a token from `claude setup-token` | Anthropic |
 | Anthropic API key | the key; billed per token | Anthropic |
 | OpenRouter | a key | OpenRouter |
-| Local model | the address of a server with an Anthropic-style API, such as vLLM, and whether the model takes images | your hardware |
+| Local model | the address of a server with an Anthropic-style API, such as vLLM, and what each model takes and holds (below) | your hardware |
 | Ollama | an address, or nothing for Ollama on the same computer | your hardware |
 | Custom endpoint | an address and a key; a key is only sent over HTTPS or to the same computer | wherever it is |
 
@@ -28,22 +28,20 @@ The published image holds no agent program: Claude Code's licence may not allow 
 
 Then sign in to Claude, or set another provider, in **Settings**. The desktop app uses the Claude Code installed on your computer.
 
-## Context and compaction
+## The local model's inputs and context
 
-A long session is summarized ("compacted") before it outgrows the model's context. Claude Code knows how long its own
-models' context is, and takes 200,000 tokens for any other. If your server gives the local model less, say so, or long
-requests fail there. You can also have a session compacted sooner, at 100,000 tokens or more, to send less each turn.
+On the **Local model** card, name a model to set what it has of its own. With no model named, what you set holds for every model of the server that has nothing of its own. Saving a new address removes the sizes and each model's own settings.
 
-The settings page has no fields for these yet. Send them to [`PATCH /api/assistant`](../api-reference/routes.md), signed
-in as [the API overview](../api-reference/overview.md) says:
+- **The model takes**: text, and **Images** or **Audio**. A model that takes images can look at frames. Tick **Audio** only when your server takes sound through its Anthropic-style API.
+- **Context (tokens)**: how much your server gives the model. **Test** fills it in when the server reports it (vLLM's `max_model_len`); save to use it. Empty means unknown, and nothing is guessed: Claude Code then assumes 1,000,000 tokens for a model it doesn't know (200,000 before version 2.1.323), so long requests to a smaller one fail.
 
-| Setting | What |
-| --- | --- |
-| `{"local": {"context_tokens": 32768}}` | the context your server gives the local model. Changing the address or the model removes it, so send it again. |
-| `{"local": {"compact_tokens": 100000}}` | compact the local model's sessions at this size |
-| `{"claude": {"compact_tokens": 100000}}` | compact Claude's sessions at this size |
+With a context set, an answer is never asked to be longer than a quarter of it. Claude Code asks for up to 32,000 tokens from a model it doesn't know, which a small context can't hold beside the request.
 
-`0` removes a setting.
+## Compaction
+
+A long session is summarized ("compacted") before it outgrows the model's context. **Compact sessions at (tokens)** does it sooner, to send less each turn; the least Claude Code takes is 100,000. Empty leaves it to Claude Code. The Claude card and the local model card each have their own.
+
+The Claude card can also **compact Haiku 5.5 at 100,000 tokens**, alone: a Haiku 5.5 request with a longer prompt [costs more per token](https://platform.claude.com/docs/en/about-claude/pricing), and Claude Code otherwise compacts it much later.
 
 ## The default model
 
