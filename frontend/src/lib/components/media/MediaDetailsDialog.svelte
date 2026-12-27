@@ -1,0 +1,55 @@
+<!-- One file: its rating, keywords and facts, the folder it is in, and setting it aside. -->
+<script lang="ts">
+  import type { MediaAsset } from '@scarlet/timeline';
+  import type { Marks, MediaFactsItem } from '#lib/api/generated/types.gen.js';
+  import Modal from '#lib/components/Modal.svelte';
+  import MediaMarks from './MediaMarks.svelte';
+
+  let {
+    asset,
+    facts,
+    folders,
+    onclose,
+    onmove,
+    onsetaside,
+    onmark,
+  }: {
+    asset: MediaAsset;
+    /** Missing until the facts are read, or when they could not be. */
+    facts?: MediaFactsItem;
+    folders: string[];
+    onclose: () => void;
+    onmove: (folder: string | null) => void;
+    onsetaside: () => void;
+    onmark: (marks: Marks) => void;
+  } = $props();
+</script>
+
+<Modal title={asset.name} {onclose}>
+  <div class="flex flex-col gap-3">
+    {#if facts}
+      <MediaMarks {facts} {onmark} />
+    {:else}
+      <p class="text-meta text-fg-3">
+        Rating, keywords and facts are not here yet. Close this and try again shortly.
+      </p>
+    {/if}
+    <label class="block">
+      <span class="label">In folder</span>
+      <select
+        class="select"
+        value={asset.folder ?? ''}
+        onchange={(e) => onmove(e.currentTarget.value || null)}
+      >
+        <option value="">No folder</option>
+        {#each folders as folder (folder)}
+          <option value={folder}>{folder}</option>
+        {/each}
+      </select>
+    </label>
+    <div class="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
+      <p class="text-meta text-fg-3">A file set aside stays on disk and can be restored.</p>
+      <button type="button" class="btn" onclick={onsetaside}>Set aside</button>
+    </div>
+  </div>
+</Modal>
