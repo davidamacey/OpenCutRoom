@@ -139,7 +139,6 @@ fn arguments(shape: Shape, inputs: &[&Path], pictures: &[Picture]) -> Vec<OsStri
 
 #[cfg(test)]
 mod tests {
-    use std::os::unix::fs::PermissionsExt;
     use std::path::PathBuf;
 
     use super::*;
@@ -147,8 +146,7 @@ mod tests {
     /// Stands in for `ffmpeg`: it writes its arguments beside itself and "a sheet" to its output.
     fn program(dir: &Path, script: &str) -> PathBuf {
         let path = dir.join("ffmpeg");
-        std::fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        cutroom_core::fixtures::write_program(&path, &format!("#!/bin/sh\n{script}\n")).unwrap();
         path
     }
 

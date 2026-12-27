@@ -297,10 +297,8 @@ mod tests {
 
     /// Stands in for `ffmpeg`: a test needs neither the program nor a video.
     fn program(dir: &Path, script: &str) -> PathBuf {
-        use std::os::unix::fs::PermissionsExt;
         let path = dir.join("ffmpeg");
-        std::fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        cutroom_core::fixtures::write_program(&path, &format!("#!/bin/sh\n{script}\n")).unwrap();
         path
     }
 
@@ -329,6 +327,7 @@ mod tests {
                       printf 'frame:0    pts:0       pts_time:0\\nlavfi.blur=5.25\\nframe:1 pts:9 pts_time:1.5\\n\
                       lavfi.blur=nan\\nframe:2 pts:18 pts_time:3\\nlavfi.blur=12.5\\n'";
         let measured = run(dir.path(), &engine, script, &CancellationToken::new()).await.unwrap();
+        assert_eq!(measured.note, None);
         assert_eq!(measured.blur, [Blur { at_s: 0.0, value: 5.25 }, Blur { at_s: 3.0, value: 12.5 }]);
         assert_eq!(measured.cuts, [1.02, 3.0]);
         assert_eq!(measured.faces, [Span { start_s: 0.5, end_s: 2.0 }]);

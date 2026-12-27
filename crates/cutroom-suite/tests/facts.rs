@@ -157,10 +157,8 @@ async fn library() -> MockServer {
 
 #[cfg(test)]
 async fn fill(state: &State, dir: &Path) -> Result<FactsResult, SuiteError> {
-    use std::os::unix::fs::PermissionsExt;
     let ffmpeg = dir.join("ffmpeg");
-    std::fs::write(&ffmpeg, "#!/bin/sh\nprintf 'pts_time:0\\nlavfi.blur=5\\n'\n").unwrap();
-    std::fs::set_permissions(&ffmpeg, std::fs::Permissions::from_mode(0o755)).unwrap();
+    cutroom_core::fixtures::write_program(&ffmpeg, "#!/bin/sh\nprintf 'pts_time:0\\nlavfi.blur=5\\n'\n").unwrap();
     let (imports, cancel) = (dir.join("imports"), CancellationToken::new());
     let tools = Tools { engine: state, ffmpeg: &ffmpeg, imports: &imports, cancel: &cancel };
     let client = state.op.as_ref();

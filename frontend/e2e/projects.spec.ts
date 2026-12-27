@@ -41,7 +41,7 @@ test('a new project gets a timeline, takes files from this computer and the serv
   await importCard.click();
   await project.waitForMedia(2);
   await page.keyboard.press('Escape');
-  await expect(media.getByRole('button', { name: /card\.png/ })).toBeVisible();
+  await expect(media.getByRole('button', { name: /^card\.png/ })).toBeVisible();
 
   await page.goto('/');
   const card = page.getByRole('article').filter({ has: page.locator(`a[href="${project.path}"]`) });

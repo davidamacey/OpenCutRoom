@@ -5,7 +5,6 @@ mod common;
 
 use std::collections::HashMap;
 use std::future::{Future, ready};
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -90,8 +89,7 @@ async fn state(dir: &Path, media: Vec<Value>, op: Option<OpClient>) -> State {
     let ffmpeg = dir.join("ffmpeg");
     let script = "#!/bin/sh\nprintf '%s\\n' \"$@\" >> \"$0.args\"\n\
                   for a in \"$@\"; do case \"$a\" in *.part) cat \"$a\"; echo;; esac; done\n";
-    std::fs::write(&ffmpeg, script).unwrap();
-    std::fs::set_permissions(&ffmpeg, std::fs::Permissions::from_mode(0o755)).unwrap();
+    cutroom_core::fixtures::write_program(&ffmpeg, script).unwrap();
     let store = Store::open(&dir.join("t.sqlite")).await.unwrap();
     State { store, op, media: Value::Array(media), asked: Arc::default(), dir: Arc::new(dir.to_owned()) }
 }

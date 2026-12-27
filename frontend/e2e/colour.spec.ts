@@ -26,7 +26,12 @@ const grades = async (project: Project): Promise<Grade[]> =>
     .filter((e) => e.type === 'grade')
     .map((e) => Grade.parse(e.params));
 
-test('draws the graded frame, saves the grade and resets it', async ({ page, cut }) => {
+test('draws the graded frame, saves the grade and resets it', async ({ page, cut, monitor }) => {
+  // A newer value cancels the preview still in flight.
+  monitor.allow(
+    /^requestfailed fetch POST \/engine\/api\/projects\/[^/]+\/timeline-pictures net::ERR_ABORTED$/,
+    'an outdated preview is cancelled'
+  );
   const inspector = await openGrade(page, cut);
 
   await setNumber(inspector, 'Exposure (stops)', '1');
