@@ -145,14 +145,14 @@ repos:
         entry: bash -c 'cd cutroom-mcp && exec node_modules/.bin/tsc --noEmit -p tsconfig.json'
         language: system
         pass_filenames: false
-        files: ^cutroom-mcp/
+        files: ^(cutroom-mcp|skills)/
         stages: [pre-push]
       - id: mcp-vitest
         name: vitest (cutroom-mcp unit)
         entry: bash -c 'cd cutroom-mcp && exec node_modules/.bin/vitest run'
         language: system
         pass_filenames: false
-        files: ^cutroom-mcp/
+        files: ^(cutroom-mcp|skills)/
         stages: [pre-push]
       # The frontend's /api types are what openapi.json generates (the server's contract test keeps that file equal to
       # the code). A changed or new file under generated/ fails; so CI runs `npm run gen:api` and compares.
@@ -263,7 +263,7 @@ repos:
         language: system
         pass_filenames: false
         # Also what those tests read: the release number, the documented installer URLs and the compose files.
-        files: ^(opencutroom\.sh|setup-opencutroom\.sh|scripts/common\.sh|scripts/test/fresh_install\.sh|tests/shell/.*\.sh|\.env\.example|VERSION|README\.md|docs-site/docs/.*|docker-compose[^/]*\.yml|\.pre-commit-config\.yaml)$
+        files: ^(opencutroom\.sh|setup-opencutroom\.sh|scripts/common\.sh|scripts/test/fresh_install\.sh|scripts/e2e\.sh|scripts/test/round\.sh|frontend/e2e/support/browser\.Dockerfile|tests/shell/.*\.sh|\.env\.example|VERSION|README\.md|docs-site/docs/.*|docker-compose[^/]*\.yml|\.pre-commit-config\.yaml)$
       # One release number in every manifest and lock file; the image is built, checked and pushed as intended.
       - id: release-scripts-test
         name: VERSION agrees everywhere and is bumped whole, scripts/build-push.sh and the image contents check (fake docker)

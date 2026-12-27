@@ -28,6 +28,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Signing out waits for the server's answer, so the request is no longer cut off.
+- A mix opens after the edits before it are saved; muting keeps the clip's level; Insert reuses the sound track; SRT
+  files without index lines import; several other timeline, player, transcript and chat fixes.
+- Setup checks the system and Docker Compose version, removes the GPU overlay where Docker sees no GPU, shows the
+  log when a start fails, and names a locally built image `<version>-local`.
+- Long tool results to the assistant drop whole entries and keep the next-page cursor.
 - A sound, take or gap job stays on the mix it was started from (or, from the assistant, the mix of its request), even
   when another mix is opened before it ends.
 - `opencutroom.sh` finds Claude Code again after it updated itself.

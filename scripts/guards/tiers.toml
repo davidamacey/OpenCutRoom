@@ -12,7 +12,7 @@ markers = []
 [tier.e2e]
 description = "Playwright against a throwaway stack: every user journey, failing on console errors and failed requests. The live-assistant and live-hearth specs run only with E2E_ASSISTANT=1 and E2E_HEARTH=1."
 runs = "scripts/e2e.sh"
-needs = ["Docker", "frontend npm install", "Playwright Chromium (npx playwright install chromium)", "ffprobe (optional: MP4 length)", "a model key and Hearth for the live specs"]
+needs = ["Docker (the browser runs in an image scripts/e2e.sh builds)", "engine/prepare.sh run once", "frontend npm install", "a model key and Hearth for the live specs"]
 paths = ["frontend/e2e/**"]
 markers = []
 

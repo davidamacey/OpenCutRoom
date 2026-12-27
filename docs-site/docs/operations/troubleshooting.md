@@ -42,6 +42,10 @@ The port listens on `127.0.0.1` unless `CUTROOM_BIND_ADDR` says otherwise. See [
 
 Each card in **Settings** says **Connected**, **Not set up** or **Unreachable** with the reason. In Docker, check that the suite compose file is in use.
 
+## A black source monitor
+
+"This file cannot be played" means neither the preview copy nor the original plays in this browser. Try another browser, or wait for the preview copy and reopen the file.
+
 ## Captions or graphics fail to render
 
 The headless browser that draws them needs its sandbox. In Docker, keep the security options of `docker-compose.yml`. On the desktop, see [desktop](../installation/desktop.md#differences-from-the-web-app).
