@@ -1,5 +1,5 @@
 // One job as the page follows it: start it, poll it until it ends (more slowly after a lost answer), cancel it.
-import { errorMessage } from '#lib/api/http.js';
+import { ApiError, errorMessage } from '#lib/api/http.js';
 import { cancelJob, getJob, isFinished, type Job } from '#lib/api/jobs.js';
 
 const POLL_MS = 1000;
@@ -94,6 +94,8 @@ export class JobFollower {
     } catch (e) {
       this.error = errorMessage(e);
       this.#failures += 1;
+      // The server has no such job (it was removed): no later answer will end it.
+      if (e instanceof ApiError && e.status === 404) this.job = null;
     }
     this.#later();
   }
