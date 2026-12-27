@@ -6,11 +6,17 @@ import { engine } from '#lib/engine/client.js';
 import { openVersionStream } from '#lib/player/stream.js';
 import { item } from '#lib/review/itemFixture.js';
 import { mountUi } from '#lib/test/mountUi.js';
+import type { TimelineController } from '#lib/timeline/controller.svelte.js';
 import Editor from './Editor.svelte';
 
 // The other panels have their own tests.
 vi.mock('#lib/components/chat/ChatPanel.svelte', () => ({ default: () => {} }));
-vi.mock('#lib/components/timeline/Timeline.svelte', () => ({ default: () => {} }));
+const held = vi.hoisted(() => ({ timeline: null as TimelineController | null }));
+// Stands in the timeline's place to hand the editor's own controller to the tests.
+vi.mock('#lib/components/timeline/Timeline.svelte', async () => {
+  const { timelineController } = await import('#lib/editor/shared.js');
+  return { default: () => void (held.timeline = timelineController()) };
+});
 vi.mock('#lib/components/transcript/TranscriptPanel.svelte', () => ({ default: () => {} }));
 vi.mock('#lib/player/stream.js', () => ({ openVersionStream: vi.fn() }));
 vi.mock('#lib/engine/client.js', () => ({
@@ -107,6 +113,40 @@ describe('Editor', () => {
     await vi.waitFor(() =>
       expect(root.querySelector('video[aria-label="Before the edit"]')).toBeNull()
     );
+  });
+
+  it('drops a clip from the selection once a new version no longer has it', async () => {
+    const gone = { ...emptyTimeline('p'), version: 'v3' };
+    const root = mountUi(Editor as never, { projectId: 'p' });
+    await vi.waitFor(() => expect(held.timeline?.base?.version).toBe('v2'));
+    const { session } = held.timeline!;
+    const clipId = head.tracks[0]!.clips[0]!.id;
+    session.selectedClipIds = [clipId];
+    flushSync();
+    expect(session.selectedClipIds).toEqual([clipId]);
+    api.workspace.mockResolvedValue({ project: session.project, timeline: gone } as never);
+    await session.refresh();
+    flushSync();
+    expect(session.selectedClipIds).toEqual([]);
+    expect(root.isConnected).toBe(true);
+  });
+
+  it('asks before the tab closes only while an edit is saving', async () => {
+    mountUi(Editor as never, { projectId: 'p' });
+    await vi.waitFor(() => expect(held.timeline?.base?.version).toBe('v2'));
+    const leave = () => {
+      const event = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    expect(leave()).toBe(false);
+    let finish = () => {};
+    const saving = held.timeline!.inTurn(() => new Promise<void>((resolve) => (finish = resolve)));
+    expect(leave()).toBe(true);
+    await Promise.resolve();
+    finish();
+    await saving;
+    await vi.waitFor(() => expect(leave()).toBe(false));
   });
 
   it('closes Before/After on Escape', async () => {

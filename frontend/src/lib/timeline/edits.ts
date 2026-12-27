@@ -65,8 +65,8 @@ export function removeOps(timeline: Timeline, ids: readonly string[]): TimelineO
 
 /**
  * Remove time and close it up. With clips selected: the stretches they play, on their own tracks and on tracks with
- * nothing across the stretch, so a music bed, a title above or the A-roll under B-roll is not cut. With none selected:
- * the marked range, from every track that is not locked.
+ * nothing across the stretch, so a music bed, a title above or the A-roll under B-roll is not cut; nothing when they are
+ * gone. With none selected: the marked range, from every track that is not locked.
  */
 export function rippleDeleteOps(
   timeline: Timeline,
@@ -74,7 +74,7 @@ export function rippleDeleteOps(
   range: TimeRange | null
 ): TimelineOp[] {
   const picked = allClips(timeline).filter((c) => ids.includes(c.id));
-  if (!picked.length) {
+  if (!ids.length) {
     if (!range || range.end - range.start <= EPSILON) return [];
     // A locked track keeps its time; the others close up.
     const open = timeline.tracks.filter((t) => !t.locked).map((t) => t.id);

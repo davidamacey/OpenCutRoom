@@ -200,6 +200,14 @@ export class TimelineController {
     this.selectedGap = { trackId, ...gap, on: this.base };
   }
 
+  /** Drop the selected clips the timeline no longer has: an undo or the assistant's edit took them. */
+  pruneSelection(): void {
+    const { base, session } = this;
+    if (!base) return;
+    const left = session.selectedClipIds.filter((id) => findClipLocation(base, id));
+    if (left.length < session.selectedClipIds.length) session.selectedClipIds = left;
+  }
+
   clearSelection(): void {
     this.session.selectedClipIds = [];
     this.selectedGap = null;

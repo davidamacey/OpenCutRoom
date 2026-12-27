@@ -64,7 +64,8 @@ focus it and press Up or Down, to give the timeline more or less room.
 
 What you do yourself is saved straight to the timeline. It starts no chat and asks for no review: undo takes it back.
 Work as fast as you like: an edit made while the one before it is still saving shows at once and is saved after it,
-in order, each its own undo step. If one can't be saved, a message says why.
+in order, each its own undo step. If one can't be saved, a message says why. If you close or reload the tab while an
+edit is still saving, the browser asks first.
 
 An edit made at a place in time (ripple delete, closing a gap, a split, a trim, a move, a placed file, a marker, a
 speed change) is also dropped, with a message, when an edit before it was not saved and the clips are no longer where
