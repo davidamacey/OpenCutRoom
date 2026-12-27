@@ -11,49 +11,57 @@ in [`06_next_steps.md`](06_next_steps.md). Do the sections in order.
 - Engine: Scarlet v0.1.1666 with patches `0001` to `0016` (`opencutroom/fixes-v0.1.1666` in the Scarlet checkout).
 - A new engine migrates the library's database. Back up before updating an install: `./opencutroom.sh backup`.
 
-## 1. Known bugs, not yet fixed
+## 1. Known limits
 
-Each fix starts with a test seen to fail.
+Nothing below blocks normal use. Anything taken up starts with a test seen to fail.
 
-### 1.1 Pictures that should be blurred (privacy, do first)
+### 1.1 Pictures with a blur box (optional, owner undecided)
 
 - **What:** `cutroom` leaves a picture with a blur box out of its own contact sheets
   (`crates/cutroom-suite/src/op/pictures.rs`, `crates/cutroom-suite/src/overview.rs`). The engine's own frame tools
-  know nothing of the boxes, so the assistant can still see a pulled original through them.
-- **Where:** `GET /projects/:id/versions/:version/frame` (`apps/server/src/routes/renders.ts`), `contact-sheet` and
-  `timeline-pictures` (`routes/inspection.ts`), the frame tool in `packages/mcp/src/inspection-tools.ts`. List any other
-  route that returns pixels before fixing.
-- **Choose first:** blur at pull time (the model and the film both get the blurred file) or keep the boxes beside the
-  media and apply them in an engine patch for model-facing pictures only. Ask the owner which: the first also blurs the
-  finished film.
-- **Done when:** a test pulls an item with a box and no route or tool a model can call returns it unblurred.
-- **Until then:** the privacy promise holds for `cutroom`'s own tools only. `docs-site/docs/integrations/suite.md` says so.
+  know nothing of the boxes, so the assistant can see a pulled original through them.
+- **Owner, 2026-12-27:** not to be done now, and possibly not at all: blurred pictures could change what the assistant
+  understands of a shot, and so the edit.
+- **If taken up:** keep the boxes beside the media and apply them in an engine patch to model-facing pictures only
+  (`routes/renders.ts` frame, `routes/inspection.ts`, `packages/mcp/src/inspection-tools.ts`). Blurring at pull time
+  would also blur the finished film.
+- **Meanwhile:** the privacy promise holds for `cutroom`'s own tools only. `docs-site/docs/integrations/suite.md`
+  says so.
 
-### 1.2 Limits by design (features if wanted, not bugs)
+### 1.2 Limits by design
 
 - A run of the "Make a video" box resumes only in the same browser.
 - Saved grade stills are kept in the browser.
+- A change you ask the assistant for is made at once; **Reject** takes it back. Only its suggestions wait for approval.
+- A further cut next to a kept one is listed in the same **Review** card, which still reads **Kept**. This is how the
+  engine groups neighbouring cuts; what **Reject** takes back on such a card has not been checked.
 
-Fixed on 2026-12-27: a camera switch keeps the camera's grade, a restart no longer repeats a library draft, the engine's
-context note matches Claude Code 2.1.323 (the app itself guesses no size), and the engine's remux test passes with
-FFmpeg 9.1.
+## 2. Tried against the real thing
 
-## 2. Not yet tried against the real thing
+On 2026-12-27, against the running web app:
 
-Each needs a running service and, where it sends footage to a model, the owner's test key. Record the result here.
+- **The assistant** (a cloud model, by API key): a requested cut, then **Keep**, and a cut, then **Reject**
+  (`frontend/e2e/live-assistant.spec.ts`).
+- **Hearth**: a picture generated into a new project (`frontend/e2e/live-hearth.spec.ts`).
+- **The new screens** at 1440x900: media bin, colour, export, settings, editor. On a phone only the projects page.
+
+This found and fixed five faults: a mounted Claude Code was not found; **Keep** seemed to do nothing; an empty project
+could not generate; a saved default model showed as blank; two media filters were cut off.
+
+Still to try. Each needs a running service and, where it sends footage to a model, the owner's test key.
 
 | Check | How | Pass |
 | --- | --- | --- |
-| OpenProcessor library | set it up in Settings; pull an album, ask for an overview, add reel music | facts and sheets appear; unconfirmed names do not |
+| OpenProcessor library | create an API key in OpenProcessor, set it in Settings; pull an album, ask for an overview, add reel music | facts and sheets appear; unconfirmed names do not |
 | Draft from a sentence, send footage | with the write key and `CUTROOM_OP_FILMS_DIR` | one memory; the sent files are analysed |
-| OpenTranscribe audio engine | `scripts/test/suite_live.sh` | words with times and speakers; missing features say why |
+| OpenTranscribe audio engine | start the shared engine, then `scripts/test/suite_live.sh` | words with times and speakers; missing features say why |
 | Sound facts | same engine | laughter and pauses listed; clean-up and loudness wait for the engine's release |
 | A local model | choose one in Settings | the context limit is passed; answers are capped |
 | Last-frame gap fill | needs Hearth to offer capability `last-frame` | off until then |
-| The new panels by eye | open media bin, colour, cameras, titles, scopes, export, make box | usable at 1440x900 and on a phone |
+| Cameras, titles, scopes and the make box by eye | with two cameras of one event | usable at 1440x900 and on a phone |
 | Desktop packages | `scripts/build_desktop.sh`, `scripts/build_desktop.ps1` | each installer driven on its own OS |
 
-## 3. Features left, in order
+## 3. Features left (all optional), in order
 
 1. **Sound in the editor** (lane cards in the suite's sound generation plan, section 10): `gen-sound` (generation kind
    and Hearth client in `crates/cutroom-gen`, tools `generate_music` and `generate_sound_effect`), `sound-page`,
@@ -72,9 +80,9 @@ These live in their own repos, with their own plans (media generation and shared
 
 | Item | State | Next |
 | --- | --- | --- |
-| Speech playback fix in Hearth's chat (a bug fix) | built and tested on a throwaway stack, not deployed | merge the two `lane/audio-player` branches, back up the chat database, rebuild, confirm a file plays |
+| Playback of speech, music and sounds in Hearth's chat | fixed and deployed 2026-12-27; speech checked in a browser, the sound tool by unit tests only | ask for a sound in a chat and play it |
 | Cloned voices read aloud | likely broken (from the code, untried) | lane H8 |
-| OpenSpeakers sign-in (security), job links, drafts | built on `lane/speech`, not merged; integration and fresh-install tests not run | give Hearth and OpenCutRoom the token first |
+| OpenSpeakers sign-in (security), job links, drafts | built on `lane/speech`, not merged; on hold by the owner | when taken up, give Hearth and OpenCutRoom the token first |
 | Shared PostgreSQL server, backups | built in OpenSuite; no app joined | choose a backup disk, then the OpenSoundRoom pilot |
 | Music and sound settings page, create page, sharing | planned | media generation plan |
 
