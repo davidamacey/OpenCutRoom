@@ -98,6 +98,8 @@ The assistant needs a sign-in, an API key or a local model, set in Settings. Cla
 
 Final Cut handoff folders go in `handoff` under the data folder.
 
+On Linux and macOS only you can open the data folder (mode 0700): it holds the keys of your services. The app sets this at each start.
+
 The file browser shows your Videos (macOS: Movies), Pictures, Desktop and Downloads folders, read-only, not your whole home folder. To change that, choose "Edit media folders" in the menu, edit the list (one folder a line, for example an external drive) and start the app again.
 
 ## Settings from the environment
