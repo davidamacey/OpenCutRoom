@@ -7,6 +7,7 @@
   import NarrationDialog from '#lib/components/voice/NarrationDialog.svelte';
   import type { TimelineController } from '#lib/timeline/controller.svelte.js';
   import type { Tool } from '#lib/timeline/drag.js';
+  import { replaceWithSource } from '#lib/timeline/fit.js';
   import { keyHint } from '#lib/timeline/keyboard.js';
 
   let { controller, srtUrl }: { controller: TimelineController; srtUrl: string | null } = $props();
@@ -21,6 +22,7 @@
   ];
   const selection = $derived(controller.session.selectedClipIds.length > 0);
   const range = $derived(controller.session.range);
+  const source = $derived(!!controller.session.sourceMediaId);
   let narrating = $state(false);
 </script>
 
@@ -94,6 +96,24 @@
       {(range.end - range.start).toFixed(2)} s marked
     </button>
   {/if}
+  <button
+    type="button"
+    class="btn-sm"
+    title="Put the source in the selected clip's place, keeping its length and effects"
+    disabled={!source || !selection}
+    onclick={() => replaceWithSource(controller, 'replace')}
+  >
+    Replace
+  </button>
+  <button
+    type="button"
+    class="btn-sm"
+    title="Play the marked source in the time of the selected clip, gap or range, by changing its speed"
+    disabled={!source || (!selection && !controller.selectedGap && !range)}
+    onclick={() => replaceWithSource(controller, 'fit')}
+  >
+    Fit to fill
+  </button>
   <button
     type="button"
     class="btn-sm"

@@ -8,6 +8,7 @@
   import Kbd from '#lib/components/ui/Kbd.svelte';
   import { engine } from '#lib/engine/client.js';
   import { toggleBeats } from '#lib/timeline/beats.js';
+  import { replaceWithSource } from '#lib/timeline/fit.js';
   import type { TimelineController } from '#lib/timeline/controller.svelte.js';
   import { keyFor } from '#lib/timeline/keyboard.js';
   import { detachSoundOps } from '#lib/timeline/linked.js';
@@ -55,6 +56,7 @@
             },
           ]
         : []),
+      ...replaceItems(clipId),
       ...beatItem(clipId),
       ...shotItem(clipId),
       {
@@ -74,6 +76,24 @@
         label: 'Delete and close up',
         combo: keyFor('rippleDelete'),
         run: () => void controller.run('rippleDelete'),
+      },
+    ];
+  }
+
+  /** The file open in the source monitor takes the clip's place. */
+  function replaceItems(clipId: string): Item[] {
+    const media = base && findClipLocation(base, clipId)?.clip.kind === 'media';
+    if (!media || !controller.session.sourceMediaId) return [];
+    return [
+      {
+        id: 'replace',
+        label: 'Replace with the source',
+        run: () => void replaceWithSource(controller, 'replace', clipId),
+      },
+      {
+        id: 'fit-fill',
+        label: 'Fit to fill with the source',
+        run: () => void replaceWithSource(controller, 'fit', clipId),
       },
     ];
   }

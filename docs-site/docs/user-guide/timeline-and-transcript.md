@@ -36,6 +36,18 @@ ends. **X** marks the range of the clip under the playhead (the selected one, el
 clears the marks. **F** (or **Shift+F**, Final Cut's Reveal in Browser) is match frame: it opens that clip's file in
 the source monitor at the frame under the playhead.
 
+## Replace and fit to fill
+
+Open a file in the source monitor and mark it with **I** and **O** if you want only part of it. Then select a clip and
+choose **Replace** or **Fit to fill** in the toolbar, or in the clip's right-click menu. Both keep the clip's place,
+length and effects, replace the linked sound of the same recording with it, and are one undo step.
+
+- **Replace** plays the new file from its in mark at the clip's speed. The out mark is not used. A file too short for
+  the clip is refused.
+- **Fit to fill** changes the speed so that the whole marked stretch plays in the clip's time, and takes off a speed
+  ramp or freeze frame. It also fills a selected gap, or a marked range, when no clip is selected. A speed outside
+  0.1x to 32x is refused.
+
 ## Split at shot changes
 
 Right-click a video clip and choose **Split at shot changes**. The engine reads the picture in the stretch the clip
