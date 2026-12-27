@@ -14,7 +14,8 @@ Narration and the sound tools need different services.
 - **Clean-up and separation** use the OpenTranscribe audio engine, the one that transcribes. Give its address and
   secret on the OpenTranscribe card under **Settings > Suite connections**. The engine reads the sound from a folder that it and OpenCutRoom
   both mount: see [sound clean-up and separation](../configuration/environment-variables.md#sound-clean-up-and-separation).
-  The engine has to offer these two calls; one that does not is reported in the app.
+  The engine has to offer these two calls; one that does not is reported in the app. `./setup-opencutroom.sh` sets up
+  the engine and the folder ([suite integrations](../integrations/suite.md#opentranscribe-engine)).
 
 ## Narrate
 

@@ -33,7 +33,7 @@ The desktop app is for Linux, Windows and macOS; see [its guide](docs-site/docs/
 
 One line, without a clone (it needs `curl`). It downloads the release's compose files and scripts into `./opencutroom`
 (or the folder `OPENCUTROOM_DIR` names), writes `.env` with a new password, makes the data and footage folders, checks
-Docker, the GPU, the disk and the suite network, and pulls the published image:
+Docker, the GPU and the disk, offers the suite services that are running, and pulls the published image:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/davidamacey/OpenCutRoom/v0.1.1/setup-opencutroom.sh | bash
@@ -72,11 +72,11 @@ needs a model: set one up under **Settings**. See [your first project](docs-site
 `COMPOSE_FILE` in `.env` names the compose files in use; setup offers the first two when it finds them:
 
 ```bash
-COMPOSE_FILE=docker-compose.yml:docker-compose.gpu.yml:docker-compose.suite.yml
+COMPOSE_FILE=docker-compose.yml:docker-compose.gpu.yml:docker-compose.openprocessor.yml
 ```
 
 - `docker-compose.gpu.yml` adds NVENC encoding.
-- `docker-compose.suite.yml` joins an existing Docker network to reach [OpenProcessor](https://github.com/davidamacey/OpenProcessor), Hearth, the [OpenTranscribe](https://github.com/attevon-llc/OpenTranscribe) engine and OpenSpeakers. See [suite integrations](docs-site/docs/integrations/suite.md).
+- `./setup-opencutroom.sh` finds [OpenProcessor](https://github.com/davidamacey/OpenProcessor) and an [OpenTranscribe](https://github.com/attevon-llc/OpenTranscribe) engine that are running and joins them when you say so, or runs an engine of its own; Hearth and OpenSpeakers are given in Settings. See [suite integrations](docs-site/docs/integrations/suite.md).
 - `docker-compose.openwebui.yml` joins Open WebUI's network for the [tool server](docs-site/docs/integrations/open-webui.md).
 
 Every file is described in [compose files](docs-site/docs/configuration/compose-files.md).

@@ -13,7 +13,7 @@ When `start` fails it prints the app's last 30 log lines; `./opencutroom.sh logs
 - **SELinux refuses the folders:** `sudo chcon -Rt container_file_t <data folder> <media folder>`.
 - **The GPU is gone:** run setup again; it takes `docker-compose.gpu.yml` out of `COMPOSE_FILE`. With a card that Docker cannot use, it links the NVIDIA Container Toolkit guide.
 - **"no .env here":** run `./setup-opencutroom.sh` first.
-- **"set it in .env":** `CUTROOM_DATA_DIR` or `CUTROOM_MEDIA_DIR` is missing, or `docker-compose.audio.yml` is in use without its two folders.
+- **"set it in .env":** `CUTROOM_DATA_DIR` or `CUTROOM_MEDIA_DIR` is missing, or an optional compose file is in use without the settings [it needs](../configuration/compose-files.md#optional-additions).
 - **"set CUTROOM_PASSWORD" in the logs:** no password is set, in `CUTROOM_PASSWORD` or `CUTROOM_PASSWORD_FILE`.
 - **A `_FILE` "could not be read":** the path is inside the container and must name a small file there. Comment the variable out if you do not use it.
 - **"Claude Code is not at …":** `docker-compose.claude.yml` mounts your Claude Code, and the file in `CLAUDE_CODE_HOST_BIN` is gone. Claude Code deletes old versions as it updates itself. `./opencutroom.sh` and setup look for the present one on your `PATH`; if you see this, install Claude Code again or take that file out of `COMPOSE_FILE`. If the app does not come back after a reboot, `./opencutroom.sh start` repairs the path.
@@ -21,7 +21,8 @@ When `start` fails it prints the app's last 30 log lines; `./opencutroom.sh logs
 - **Permission errors under `/data`:** user 1000 can't write to the data folder. Run the `install -d -o 1000 -g 1000 -m 700` line that setup printed.
 - **`frontend/build` is missing:** `docker-compose.override.yml` (development) serves the page from your checkout; run `npm run build` in `frontend/` first, or use `./setup-opencutroom.sh --build`.
 - **The build fails while fetching the engine:** the image build downloads the pinned source, so the host needs network access.
-- **The suite network is missing:** create it, start the other app first, or leave `docker-compose.suite.yml` out of `COMPOSE_FILE`.
+- **A suite or engine network is missing:** start the other app first, or run setup again with `--openprocessor none` or `--audio-engine none`.
+- **"No such image" for the engine:** `ENGINE_IMAGE` names an image that is no longer on this computer. Build or load it again, or run setup with `--audio-engine none`.
 
 ## It is unhealthy or still starting
 
@@ -40,7 +41,14 @@ The port listens on `127.0.0.1` unless `CUTROOM_BIND_ADDR` says otherwise. See [
 
 ## Suite services
 
-Each card in **Settings** says **Connected**, **Not set up** or **Unreachable** with the reason. In Docker, check that the suite compose file is in use.
+Each card in **Settings**, and `./opencutroom.sh health`, says **Ready**, **Partly ready**, **Off** or **Not set up** with what to do, and why each ability is missing.
+
+- **"Nothing answers at that address":** the service is down, or the app is not on its network. Run setup again, or give an address the container can reach.
+- **"It did not accept the key":** make a new key in that app and save it, or replace the file in the data folder's `secrets/` and restart.
+- **"The key does not have the … scope":** make a key with the [scopes it needs](../integrations/suite.md#openprocessor).
+- **"Something else answers there":** the address is another service's, or an OpenProcessor older than 0.7.0.
+- **"The engine could not read the shared folder":** `CUTROOM_AUDIO_SHARE_HOST_DIR` must be the folder the engine mounts at `CUTROOM_AUDIO_ENGINE_SHARE_DIR`.
+- **A model is missing** with our own engine: `./opencutroom.sh engine-models --list`, then install it.
 
 ## A black source monitor
 

@@ -1,29 +1,128 @@
 # Suite integrations
 
-OpenCutRoom can use other self-hosted apps. Each is optional. Set its address and key in **Settings**, or give first values in `.env` (see [environment variables](../configuration/environment-variables.md)). The server holds the keys; the browser never gets them.
+OpenCutRoom can use other self-hosted apps. Each is optional: without them the editor still opens, cuts and exports, and each feature that needs one says why it is off.
 
-**Test** on the OpenProcessor, Hearth, OpenTranscribe and OpenSpeakers cards tries what is typed before you save it, and saves nothing. It says whether the service answers and takes the key. A saved key is sent only to the address it was saved with, so type the key again to test a new address, and again when you save one: saving a new address without it removes the saved key.
+| Service | What it adds | Without it |
+| --- | --- | --- |
+| [OpenProcessor](#openprocessor) | projects from albums, memories, moment search and named people; finished films into the library | you add footage from the media folder |
+| [OpenTranscribe engine](#opentranscribe-engine) | transcripts with word times, speakers, sound clean-up and separation | see below |
+| [Hearth](#hearth) | image and video generation | no generation |
+| [OpenSpeakers](#openspeakers) | voices and narration | no narration |
+
+## Setting them up
+
+In Docker, `./setup-opencutroom.sh` shows what is running and asks before it joins anything. It only reads other projects' containers: it never starts, stops or changes one. With `--yes`, or with nobody to ask, it joins only what you name:
+
+```bash
+./setup-opencutroom.sh --openprocessor auto --audio-engine shared
+```
+
+| Option | Takes |
+| --- | --- |
+| `--openprocessor` | `auto` (the only one running), a container name, an address, or `none` |
+| `--audio-engine` | `shared`, `own` or `none` |
+
+You can also set an address and key in **Settings**, or first values in `.env` (see [environment variables](../configuration/environment-variables.md#suite-services)). What you save in Settings wins. The server holds the keys; the browser never gets them.
+
+## What works now
+
+Each card in **Settings** says **Ready**, **Partly ready**, **Off** or **Not set up**, with one sentence that says what to do, and lists every ability with why it is missing. `./opencutroom.sh health` prints the same from a terminal. An answer is kept for a minute, so a service that comes back is picked up without a restart.
+
+**Test** checks what is typed before you save it, and saves nothing. A saved key is sent only to the address it was saved with, so type the key again to test a new address, and again when you save one: saving a new address without it removes the saved key.
 
 An address on this computer or your own network is always reached directly. For one on the internet, OpenCutRoom uses the standard proxy variables when they are set: see [behind a web proxy](../configuration/environment-variables.md#behind-a-web-proxy).
 
-In Docker, use `docker-compose.suite.yml` to share a network with them (setup offers it when the network exists). See [installation](../installation/install.md#gpu-encoding-and-suite-services).
-
 ## OpenProcessor
 
-[OpenProcessor](https://github.com/davidamacey/OpenProcessor) is the photo and video library. With it you can start a project from an album, a memory, a search for a moment or a named person, open a project from a library link, and send finished films back.
+[OpenProcessor](https://github.com/davidamacey/OpenProcessor) is the photo and video library. With it you can start a project from an album, a memory, a search for a moment or a named person, open a project from a library link, and send finished films back. Version 0.7.0 or newer is needed.
 
-The key is a person's OpenProcessor API key. Reading needs the `library.read` and `curation.read` scopes; sending films needs `curation.write`. For films to be picked up, register the films folder as a source in OpenProcessor.
+Setup joins the network OpenProcessor's API is on (`docker-compose.openprocessor.yml`), or takes an address. It asks for the keys without showing them and keeps each in a file in the data folder's `secrets/`, readable only by the app's user.
 
-What comes across is limited: place names, never coordinates, and only people somebody has named. Only the items you pick are copied.
+| Key | Scopes | Used for |
+| --- | --- | --- |
+| read key (a person's API key) | `library.read`, `curation.read`; `curation.write` to send films | browsing, searching, people, pulling, films |
+| write key (optional) | `library.write`, `curation.write` | only what a button press writes to the library; without it nothing writes |
 
-## OpenTranscribe
+| Ability | Needs |
+| --- | --- |
+| Library | `library.read` |
+| People and memories | `curation.read` |
+| Finished films into the library | `curation.write` on the read key |
+| Writing to the library | the write key |
 
-[OpenTranscribe](https://github.com/attevon-llc/OpenTranscribe)'s engine gives transcripts with a time for every word, which cutting by text and captions use. Give its address and its secret. While it does not answer, the engine keeps its own transcription, and the app asks again by itself, at least every five minutes. Clearing the address stops sound being sent there, and the engine goes back to its own transcription.
+For films to be picked up, register the films folder as a source in OpenProcessor.
+
+What comes across is limited: place names, never coordinates, and only people somebody has named and not hidden. What the assistant knows about library media comes from OpenProcessor; without it, videos are still measured by the editing engine. Only the items you pick are copied.
+
+## OpenTranscribe engine
+
+[OpenTranscribe](https://github.com/attevon-llc/OpenTranscribe)'s engine gives transcripts with a time for every word, which cutting by text and captions use. It also finds who speaks, and cleans up and separates a clip's sound.
+
+The web image cannot transcribe by itself. Without an engine, transcription is left to the editing engine, which needs a transcription program that the image does not hold.
+
+Speakers are found once over the whole recording, so one person keeps one name through a long file. Without the engine, the editing engine finds them itself.
+
+Sound clean-up and separation read the sound from a folder that the engine and OpenCutRoom both mount (`docker-compose.audio.yml`). Setup chooses one of three:
+
+### A shared engine
+
+For an engine that several apps use, running on this computer on its shared network (`ot-engine-shared`, or `CUTROOM_ENGINE_NETWORK`):
+
+```bash
+./setup-opencutroom.sh --audio-engine shared
+```
+
+OpenCutRoom joins as the client `opencutroom`, with its own secret and its own scratch folder. Setup takes the secret file the engine's operator gave you (`SETUP_ENGINE_SECRET_FILE`, or it asks), or makes a new one and prints the `[[auth.clients]]` stanza for the operator to add. The secret is never printed, and the engine's internal secret is never used.
+
+A named client uses the engine's gRPC address and the shared folder for everything, transcripts too: the folder has to work from both sides.
+
+### Our own engine
+
+One engine beside the app (`docker-compose.engine.yml`), on a network of the two with no way out to the internet, with no published port, a read-only root and no added rights. It is offered when `ENGINE_IMAGE` names an engine image on this computer: build or load one first; setup pulls none.
+
+```bash
+ENGINE_IMAGE=<your engine image> ./setup-opencutroom.sh --audio-engine own
+./opencutroom.sh engine-models
+```
+
+It needs the image, about 10 GB of disk for its models, and a graphics card with 8 GB of memory or more, or the CPU, which is much slower. Setup asks which card (`SETUP_ENGINE_GPU` with `--yes`). The models folder (`./engine-models`, or `CUTROOM_ENGINE_MODELS_DIR`) is outside the data folder, so backups leave it out and a restore does not replace it.
+
+`./opencutroom.sh engine-models` installs models:
+
+| Command | Does |
+| --- | --- |
+| `engine-models --list` | every model set with its size, what it does, its licence and whether it is installed |
+| `engine-models` | installs what transcripts and speakers need, after asking |
+| `engine-models <set or capability>...` | installs what is named, for example `noise_removal` |
+| `--yes` | downloads without asking; it accepts no licence |
+| `--accept-licence <token>` | accepts exactly that licence, as `--list` prints it; the engine records who accepted it |
+
+A set with a licence to accept, or whose use is restricted (non-commercial, research only, custom terms), is installed only when you name it. Run `./opencutroom.sh restart` afterwards.
+
+### No engine
+
+`--audio-engine none` takes the engine out. Sound features stay off.
+
+### What the engine can do
+
+| Ability | Used for |
+| --- | --- |
+| Words, word times | transcripts, cutting by text, captions |
+| Speakers | who is speaking |
+| Noise removal | **Clean** on a clip's sound |
+| Voice and music separation | **Separate** on a clip's sound |
+| Loudness, sound events, noise level, pace and pauses, stretches of sound, emotion | listed; nothing in the app uses them yet |
+
+Which of these work depends on the engine's version and the models installed. An engine can also be given by address in Settings, with its internal secret. While it does not answer, the editing engine keeps its own transcription, and the app asks again by itself, at least every five minutes. Clearing the address stops sound being sent there.
 
 ## Hearth
 
-Hearth is the gateway to the image and video models. It powers [generation](../user-guide/generating.md). Which models exist is read from it.
+Hearth is the gateway to the image and video models. It powers [generation](../user-guide/generating.md). Which models exist is read from it. Pictures are made only at Hearth's own gateway addresses (`http://hearth-gateway:8000`, or port 8032 on this computer); at another address only video is ready.
 
-## Sound and narration
+## OpenSpeakers
 
-Narration uses OpenSpeakers. Give its address on the **OpenSpeakers** card in Settings; the Narrate dialog and the assistant's voice tools work once it answers and has a voice ready. OpenSpeakers has no keys of its own, so leave the key empty unless something in front of it asks for one. Cleaning up and separating a clip's sound uses the OpenTranscribe audio engine, which has to offer those calls (the app says so if it does not) and reads the sound from a shared folder: see [sound clean-up and separation](../configuration/environment-variables.md#sound-clean-up-and-separation).
+Narration uses OpenSpeakers. Give its address on the **OpenSpeakers** card in Settings; the Narrate dialog and the assistant's voice tools work once it answers and has a voice ready. OpenSpeakers has no keys of its own, so leave the key empty unless something in front of it asks for one.
+
+## One network for all of them
+
+If the services share one Docker network, name it in `CUTROOM_SUITE_NETWORK`; setup then offers `docker-compose.suite.yml`. Services can also be reached by any address the container can reach.
