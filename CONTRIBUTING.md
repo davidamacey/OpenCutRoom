@@ -66,6 +66,7 @@ python3 -m venv .venv
 .venv/bin/pip install pre-commit ruff
 .venv/bin/pre-commit install
 ./setup-opencutroom.sh --dev           # .env for development (debug logs, the page from frontend/build)
+(cd frontend && npm run build)         # before the first start: the development overlay mounts frontend/build
 ```
 
 ### Checks

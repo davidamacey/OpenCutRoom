@@ -12,7 +12,7 @@ cd opencutroom
 ./opencutroom.sh update
 ```
 
-The address names the release: replace its tag with the one you are moving to. `./opencutroom.sh update` pulls the published image of the installed release and restarts.
+The address names the release: replace its tag with the one you are moving to. `./opencutroom.sh update` pulls the published image of the installed release, also when an image with that tag is already on your computer, and restarts.
 
 ## A clone with the published image
 
@@ -34,7 +34,7 @@ git pull
 ./opencutroom.sh update
 ```
 
-`update` rebuilds the image from the checkout, with newer base images, and starts it. The editing engine is rebuilt when its pin (`engine/scarlet.pin`) changed. To move to a tagged release instead of the newest commit, check out its tag as above, then run `./opencutroom.sh update`.
+`update` rebuilds the image from the checkout, with newer base images, and starts it. Builds are tagged `<VERSION>-local`; an image you built under the plain tag before this can be removed with `docker image rm davidamacey/opencutroom:<VERSION>`. The editing engine is rebuilt when its pin (`engine/scarlet.pin`) changed. To move to a tagged release instead of the newest commit, check out its tag as above, then run `./opencutroom.sh update`.
 
 ## What is kept
 

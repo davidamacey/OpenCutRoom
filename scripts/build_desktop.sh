@@ -29,6 +29,9 @@ tauri_cli="@tauri-apps/cli@2.13.1"
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$repo/.claude/tmp/cargo-target/desktop}"
 jobs="${CARGO_BUILD_JOBS:-4}"
 
+# shellcheck source=scripts/common.sh
+source "$repo/scripts/common.sh"
+
 die() {
     echo "build_desktop: $*" >&2
     exit 1
@@ -114,8 +117,8 @@ fi
 [[ -s $scarlet/build/scarlet-engine ]] || die "the single-file engine was not built"
 
 step "frontend and cutroom-mcp"
-[[ -d $repo/frontend/node_modules ]] || (cd "$repo/frontend" && npm ci)
-[[ -d $repo/cutroom-mcp/node_modules ]] || (cd "$repo/cutroom-mcp" && npm ci)
+npm_ci_if_changed "$repo/frontend"
+npm_ci_if_changed "$repo/cutroom-mcp"
 (cd "$repo/frontend" && npm run build)
 
 step "stage resources"

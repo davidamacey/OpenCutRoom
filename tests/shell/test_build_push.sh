@@ -68,7 +68,7 @@ run_in() {
     : > "$CALLS"
     status=0
     output="$(env "${vars[@]}" bash "$project/$script" "$@" 2>&1 < /dev/null)" || status=$?
-    calls="$(grep -vE '^docker (info|compose version)$' "$CALLS" || true)"
+    calls="$(grep -vE '^docker (info|compose version( --short)?)$' "$CALLS" || true)"
 }
 push() { run_in scripts/build-push.sh "$@"; }
 contents() { run_in scripts/release/check_image_contents.sh "$@"; }

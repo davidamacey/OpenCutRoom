@@ -4,6 +4,14 @@ Start with `./opencutroom.sh health` and `./opencutroom.sh logs`. Running `./set
 
 ## It does not start
 
+When `start` fails it prints the app's last 30 log lines; `./opencutroom.sh logs` shows the rest.
+
+- **"needs Linux on x86_64":** the web app's image is built for that only. Use the [desktop app](../installation/desktop.md) elsewhere.
+- **"Docker Compose … is too old":** [update Compose](https://docs.docker.com/compose/install/) to 2.24.4 or newer.
+- **"your user is not allowed to use Docker":** add it to the `docker` group, then sign out and in again. "The Docker daemon is not reachable" means it is not running.
+- **Rootless Docker:** not supported, as the app's user 1000 is mapped to another user. Use the system's daemon (`docker context use default`).
+- **SELinux refuses the folders:** `sudo chcon -Rt container_file_t <data folder> <media folder>`.
+- **The GPU is gone:** run setup again; it takes `docker-compose.gpu.yml` out of `COMPOSE_FILE`. With a card that Docker cannot use, it links the NVIDIA Container Toolkit guide.
 - **"no .env here":** run `./setup-opencutroom.sh` first.
 - **"set it in .env":** `CUTROOM_DATA_DIR` or `CUTROOM_MEDIA_DIR` is missing, or `docker-compose.audio.yml` is in use without its two folders.
 - **"set CUTROOM_PASSWORD" in the logs:** no password is set, in `CUTROOM_PASSWORD` or `CUTROOM_PASSWORD_FILE`.

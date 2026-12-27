@@ -3,13 +3,14 @@
 # names are the sibling apps' (openaudio.sh, openspeakers.sh) for the same actions.
 set -euo pipefail
 
+# Where the user ran this: a path they give is relative to it.
+CALLER_DIR="$PWD"
 cd "$(dirname "${BASH_SOURCE[0]}")"
 # shellcheck source=scripts/common.sh
 source scripts/common.sh
 
 # The image's tag (docker-compose.yml), for the build and for every later command that names the image.
-VERSION="$(cat VERSION)"
-export VERSION
+export_image_tag
 
 SERVICE=app
 # Left out of a backup: scratch that Scarlet and Chrome remake, caches under HOME, and what an interrupted restore left.
@@ -81,7 +82,12 @@ start() {
         --build) args+=(--build) ;;
         *) die "unknown option for start: $1 (the mode is COMPOSE_FILE in .env)" ;;
     esac
-    docker compose "${args[@]}"
+    if ! docker compose "${args[@]}"; then
+        # The reason (a password, the data folder) is in the app's log, not in what Compose says.
+        log_error "OpenCutRoom did not start. The app's last log lines:"
+        docker compose logs --no-color --tail 30 "$SERVICE" >&2 || true
+        die "What they mean: https://davidamacey.github.io/OpenCutRoom/docs/operations/troubleshooting"
+    fi
     access_info
 }
 
@@ -128,7 +134,7 @@ update() {
     if uses_published_images; then
         # VERSION names one release, the one of this checkout: this fetches its image again.
         log_info "Image of release $VERSION (the VERSION file). For a newer release, check out its tag first."
-        docker compose pull
+        docker compose pull --policy always
     else
         # Built from this checkout: pulling would replace the build.
         docker compose build --pull
@@ -174,12 +180,29 @@ in_container() {
     docker compose run --rm --no-deps -T --entrypoint "$1" "$SERVICE" "${@:2}"
 }
 
+# check_backup_room: ask before a backup that may not fit, so the app is not stopped for one that then fails. The data
+# folder is measured uncompressed, in a container, as only user 1000 may read it all.
+check_backup_room() {
+    local size free
+    size="$(in_container du -sk --exclude=/data/tmp --exclude=/data/home/.cache '--exclude=/data/.restore-*' /data \
+        2> /dev/null | awk 'END { print $1 }')" || size=""
+    free="$(df -Pk backups | awk 'NR == 2 { print $4 }')"
+    if [[ ! "$size" =~ ^[0-9]+$ || ! "$free" =~ ^[0-9]+$ ]]; then
+        log_warn "Could not measure the data folder or the free space"
+        return 0
+    fi
+    ((free < size)) || return 0
+    confirm "Only $((free / 1024)) MB free for backups, and the data folder is $((size / 1024)) MB before compression. \
+Go on?" || die "not enough free space for the backup; nothing was changed"
+}
+
 backup() {
     require_start
     data_dir > /dev/null
     local file
     mkdir -p backups
     chmod 700 backups
+    check_backup_room
     file="backups/opencutroom_$(date +%Y%m%d_%H%M%S)"
     PARTIAL_FILE="$file.tar.gz.part"
     stop_app
@@ -189,6 +212,9 @@ backup() {
     (
         umask 077
         cp .env "$file.env"
+        # The release that made the backup, for going back to it. A comment, so the file is still an .env.
+        [[ -z "$(tail -c 1 "$file.env")" ]] || echo >> "$file.env"
+        echo "# OpenCutRoom $(cat VERSION)" >> "$file.env"
     )
     log_success "Backup written to $file.tar.gz, with .env as $file.env (it holds the password: keep both private)"
     resume_app
@@ -246,6 +272,7 @@ replace_data() {
 restore() {
     require_start
     local file="${1:-}" dir listing status=0
+    [[ -z "$file" || "$file" == /* ]] || file="$CALLER_DIR/$file"
     [[ -f "$file" ]] || die "usage: ./opencutroom.sh restore FILE (a .tar.gz made by backup)"
     # The whole archive is read before anything is touched: a cut-off file fails here, like any other wrong file.
     listing="$(tar -tzf "$file")" || die "$file is not a whole .tar.gz; nothing was changed"

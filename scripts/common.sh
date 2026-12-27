@@ -153,17 +153,44 @@ write_setting() {
     set_env_value "$key" "$value"
 }
 
-require_docker() {
-    command -v docker > /dev/null 2>&1 || die "docker is not installed: https://docs.docker.com/get-docker/"
-    docker info > /dev/null 2>&1 || die "the Docker daemon is not reachable; start it and try again"
-    docker compose version > /dev/null 2>&1 || die "the 'docker compose' plugin is not installed"
+# The overlays' !reset and !override need this Compose
+# (https://docs.docker.com/reference/compose-file/merge/#replace-value).
+MIN_COMPOSE="2.24.4"
+
+# require_compose: the plugin is there and new enough. A version that is not x.y.z is let through.
+require_compose() {
+    local version have want
+    version="$(docker compose version --short 2> /dev/null)" || die "the 'docker compose' plugin is not installed"
+    [[ "$version" =~ ^v?([0-9]+)\.([0-9]+)\.([0-9]+) ]] || return 0
+    have=$((10#${BASH_REMATCH[1]} * 1000000 + 10#${BASH_REMATCH[2]} * 1000 + 10#${BASH_REMATCH[3]}))
+    [[ "$MIN_COMPOSE" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+) ]]
+    want=$((10#${BASH_REMATCH[1]} * 1000000 + 10#${BASH_REMATCH[2]} * 1000 + 10#${BASH_REMATCH[3]}))
+    ((have >= want)) || die "Docker Compose $version is too old: $MIN_COMPOSE or newer is needed \
+(https://docs.docker.com/compose/install/)"
 }
 
-# An NVIDIA card with a working driver, and Docker able to hand it to a container.
+# Sets DOCKER_INFO, so `docker info` is read once.
+require_docker() {
+    command -v docker > /dev/null 2>&1 || die "docker is not installed: https://docs.docker.com/get-docker/"
+    if ! DOCKER_INFO="$(docker info 2>&1)"; then
+        [[ "$DOCKER_INFO" != *"permission denied"* ]] || die "your user is not allowed to use Docker: add it to the \
+docker group (sudo usermod -aG docker \$USER), then sign out and in again"
+        die "the Docker daemon is not reachable; start it and try again"
+    fi
+    require_compose
+}
+
+# An NVIDIA card with a working driver.
+has_nvidia_card() {
+    command -v nvidia-smi > /dev/null 2>&1 && nvidia-smi > /dev/null 2>&1
+}
+
+# A card, and Docker able to hand it to a container. The whole of `docker info` is read before it is searched: piped
+# into `grep -q` under pipefail it can die of SIGPIPE, which reads as no GPU.
 has_gpu() {
-    command -v nvidia-smi > /dev/null 2>&1 \
-        && nvidia-smi > /dev/null 2>&1 \
-        && docker info 2> /dev/null | grep -qi nvidia
+    has_nvidia_card || return 1
+    [[ -n "${DOCKER_INFO:-}" ]] || DOCKER_INFO="$(docker info 2> /dev/null)" || return 1
+    grep -qi nvidia <<< "$DOCKER_INFO"
 }
 
 # project_name: this instance's compose project, which also prefixes its containers and volumes. Compose's
@@ -177,6 +204,28 @@ project_name() {
 # COMPOSE_FILE names the overlay of published images; otherwise the image is built from the checkout.
 uses_published_images() {
     [[ "${COMPOSE_FILE:-$(get_env_value COMPOSE_FILE)}" == *docker-compose.prod.yml* ]]
+}
+
+# npm_ci_if_changed DIR: `npm ci` in DIR unless its node_modules was made from this package-lock.json. The lock's
+# hash is kept inside node_modules, so it goes when they do. macOS has shasum, not sha256sum.
+npm_ci_if_changed() {
+    local dir="$1" hash stamp="$1/node_modules/.lock-sha256"
+    if command -v sha256sum > /dev/null 2>&1; then
+        hash="$(sha256sum < "$dir/package-lock.json")"
+    else
+        hash="$(shasum -a 256 < "$dir/package-lock.json")"
+    fi
+    [[ ! -f "$stamp" || "$(< "$stamp")" != "$hash" ]] || return 0
+    (cd "$dir" && npm ci) || die "npm ci failed in $dir"
+    echo "$hash" > "$stamp"
+}
+
+# export_image_tag: VERSION, the image's tag in docker-compose.yml. A build from the checkout gets "-local", so it
+# never stands in for the published image of the same release.
+export_image_tag() {
+    VERSION="$(cat VERSION)"
+    uses_published_images || VERSION+=-local
+    export VERSION
 }
 
 # repair_claude_path: with docker-compose.claude.yml in use, make CLAUDE_CODE_HOST_BIN name a file that exists. Claude

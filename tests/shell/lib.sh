@@ -29,7 +29,9 @@ check_contains() {
 # fake_docker DIR: put a `docker` on PATH that appends its arguments to $DOCKER_LOG, and a `nvidia-smi` that fails when
 # NO_GPU is set. The fake docker answers:
 #   compose ps ...          $DOCKER_PS
-#   info                    the NVIDIA runtime, unless NO_GPU is set
+#   info                    the NVIDIA runtime, unless NO_GPU or DOCKER_NO_NVIDIA is set, then $DOCKER_SECURITY's lines;
+#                           with DOCKER_INFO_ERROR set, that message on stderr and exit 1
+#   compose version --short $DOCKER_COMPOSE_VERSION (5.8.1)
 #   network inspect NAME    succeeds when NAME is a word of $DOCKER_NETWORKS
 #   compose ... run ...     prints $DOCKER_RUN_OUT, reads stdin into $DOCKER_RUN_IN; fails when DOCKER_RUN_FAIL is set
 fake_docker() {
@@ -39,7 +41,15 @@ fake_docker() {
 echo "$*" >> "$DOCKER_LOG"
 case "$*" in
     "compose ps"*) printf '%s\n' "${DOCKER_PS:-}" ;;
-    info) [[ -n "${NO_GPU:-}" ]] || echo " Runtimes: nvidia runc" ;;
+    info)
+        if [[ -n "${DOCKER_INFO_ERROR:-}" ]]; then
+            echo "$DOCKER_INFO_ERROR" >&2
+            exit 1
+        fi
+        [[ -n "${NO_GPU:-}${DOCKER_NO_NVIDIA:-}" ]] || echo " Runtimes: nvidia runc"
+        [[ -z "${DOCKER_SECURITY:-}" ]] || printf ' Security Options:\n  %s\n' "$DOCKER_SECURITY"
+        ;;
+    "compose version --short") echo "${DOCKER_COMPOSE_VERSION-5.8.1}" ;;
     "network inspect "*) [[ " ${DOCKER_NETWORKS:-} " == *" $3 "* ]] ;;
     "compose "*" run "* | "compose run "*)
         [[ -z "${DOCKER_RUN_FAIL:-}" ]] || exit 1

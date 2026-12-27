@@ -24,6 +24,7 @@ cat > "$tmp/bin/docker" << 'FAKE'
 case "$*" in
     "compose config --images") echo "davidamacey/opencutroom:${VERSION:-dev}" ;;
     "image inspect "*) [[ " ${DOCKER_IMAGES:-} " == *" $3 "* ]] ;;
+    "compose build") echo "$*" >> "$DOCKER_LOG" && echo "${VERSION:-}" > "$DOCKER_LOG.version" ;;
     "compose pull") echo "$*" >> "$DOCKER_LOG" && [[ -z "${DOCKER_PULL_FAIL:-}" ]] ;;
     *) exec "${0%/*}/docker.shared" "$@" ;;
 esac
@@ -39,7 +40,7 @@ version="$(cat "$ROOT/VERSION")"
 # Nothing of the developer's own settings reaches the runs.
 unset COMPOSE_FILE COMPOSE_PROJECT_NAME CUTROOM_PASSWORD CUTROOM_PASSWORD_FILE CUTROOM_DATA_DIR CUTROOM_MEDIA_DIR \
     CUTROOM_SUITE_NETWORK CUTROOM_GPU NO_GPU DOCKER_NETWORKS MIN_FREE_GB DOCKER_IMAGES DOCKER_PULL_FAIL VERSION \
-    OPENCUTROOM_DIR OPENCUTROOM_RAW_BASE CUTROOM_PORT CUTROOM_BIND_ADDR
+    OPENCUTROOM_DIR OPENCUTROOM_RAW_BASE CUTROOM_PORT CUTROOM_BIND_ADDR RUST_LOG ANTHROPIC_API_KEY
 
 # setup [VAR=VALUE...] -- [OPTIONS...]: a run with --yes; sets $status and $output (stdout and stderr).
 setup() {
@@ -123,6 +124,10 @@ check "twelve characters are enough" 0 "$status"
 rm -f "$env_file"
 setup NO_GPU=1 CUTROOM_PASSWORD=short CUTROOM_PASSWORD_FILE=/data/secrets/password -- --env-only
 check "a password file wins over the value, so its length is not checked" 0 "$status"
+setup NO_GPU=1 -- --env-only --new-password
+check "--new-password beside a password file is refused" 1 "$status"
+check_contains "which names the file setting" "CUTROOM_PASSWORD_FILE" "$output"
+check "and changes nothing" short "$(get_env_value CUTROOM_PASSWORD "$env_file")"
 
 # What comes from the shell is written so that it is read back as given (Compose would interpolate a $ and drop
 # what follows " #" in a bare value), and is named.
@@ -142,12 +147,34 @@ setup NO_GPU=1 CUTROOM_PASSWORD='ends-in-$-long-enough\' -- --env-only
 check "a value no quoting keeps is refused" 1 "$status"
 check_contains "and names the key" "CUTROOM_PASSWORD" "$output"
 rm -f "$env_file"
-setup NO_GPU=1 CUTROOM_PORT=6001 ANTHROPIC_API_KEY=not-a-real-key -- --env-only
-check_contains "the settings taken from the shell are named" "from your environment" "$output"
+# Without anyone to ask, only OpenCutRoom's own settings and the instance's name are stored: a key or a COMPOSE_FILE
+# exported for other work stays in the shell.
+setup NO_GPU=1 CUTROOM_PORT=6001 COMPOSE_PROJECT_NAME=second ANTHROPIC_API_KEY=not-a-real-key RUST_LOG=trace \
+    COMPOSE_FILE=other.yml -- --env-only
+check "a run with exported variables succeeds" 0 "$status"
 named="$(grep 'from your environment' <<< "$output" || true)"
-check_contains "the set one" "CUTROOM_PORT" "$named"
-check_contains "and the commented-out one" "ANTHROPIC_API_KEY" "$named"
-check "without their values" "" "$(grep -E 'not-a-real-key|6001' <<< "$named" || true)"
+check_contains "the stored ones are named" "CUTROOM_PORT" "$named"
+check_contains "the instance's name among them" "COMPOSE_PROJECT_NAME" "$named"
+skipped="$(grep 'Not written' <<< "$output" || true)"
+check_contains "and those left out" "ANTHROPIC_API_KEY" "$skipped"
+check_contains "also one .env.example does not comment out" "COMPOSE_FILE" "$skipped"
+check "the key is not stored" "" "$(get_env_value ANTHROPIC_API_KEY "$env_file")"
+check "nor the log level" "" "$(get_env_value RUST_LOG "$env_file")"
+check "and COMPOSE_FILE is the default's" docker-compose.yml:docker-compose.prod.yml "$(files)"
+check "without their values" "" "$(grep -E 'not-a-real-key|6001|other.yml' <<< "$output" || true)"
+# With a terminal they are named and asked for; Enter means no.
+asked() {
+    rm -f "$env_file"
+    mkdir -p "$tmp/asked/data" "$tmp/asked/media"
+    status=0
+    output="$(printf '%b' "$1" | NO_GPU=1 CUTROOM_DATA_DIR="$tmp/asked/data" CUTROOM_MEDIA_DIR="$tmp/asked/media" \
+        RUST_LOG=trace script -qec "bash '$project/setup-opencutroom.sh' --env-only" /dev/null 2>&1)" || status=$?
+}
+asked 'y\n'
+check_contains "exported variables are asked about" "RUST_LOG" "$output"
+check "yes stores them" trace "$(get_env_value RUST_LOG "$env_file")"
+asked '\n\n\n'
+check "Enter does not" "" "$(get_env_value RUST_LOG "$env_file")"
 
 # A footage folder the user names must exist: making it would hide an unmounted drive behind an empty folder.
 rm -f "$env_file"
@@ -221,6 +248,7 @@ check "a full run succeeds" 0 "$status"
 check "the GPU and suite files are added" \
     docker-compose.yml:docker-compose.gpu.yml:docker-compose.suite.yml "$(files)"
 check_contains "the image is built" "compose build" "$(cat "$DOCKER_LOG")"
+check "under a local build's own tag" "$version-local" "$(cat "$DOCKER_LOG.version")"
 setup DOCKER_NETWORKS=open-suite -- --build
 check "a second run adds nothing twice" \
     docker-compose.yml:docker-compose.gpu.yml:docker-compose.suite.yml "$(files)"
@@ -261,8 +289,11 @@ check "the suite network's name comes from .env" docker-compose.yml:docker-compo
 
 # A new .env takes COMPOSE_FILE from the environment, and --build, over the published default.
 rm -f "$env_file"
-setup NO_GPU=1 COMPOSE_FILE=docker-compose.yml:docker-compose.gpu.yml -- --env-only
-check "COMPOSE_FILE from the environment is not replaced" docker-compose.yml:docker-compose.gpu.yml "$(files)"
+typed_file="$(printf 'y\n' | NO_GPU=1 COMPOSE_FILE=docker-compose.yml:docker-compose.gpu.yml \
+    CUTROOM_DATA_DIR="$tmp/asked/data" CUTROOM_MEDIA_DIR="$tmp/asked/media" \
+    script -qec "bash '$project/setup-opencutroom.sh' --env-only" /dev/null > /dev/null 2>&1 && files)"
+check "COMPOSE_FILE from the environment, when agreed to, is not replaced" \
+    docker-compose.yml:docker-compose.gpu.yml "$typed_file"
 rm -f "$env_file"
 setup NO_GPU=1 -- --env-only --build
 check "a new .env with --build builds from the checkout" docker-compose.yml "$(files)"
@@ -323,6 +354,12 @@ for path in "${standalone[@]}"; do
 done
 check "every standalone file is there" "" "$missing"
 check "the list is not empty" yes "$( ((${#standalone[@]} > 0)) && echo yes || echo no)"
+# Every compose file the install pages tell a user to add came with them.
+named="$(cd "$ROOT/docs-site/docs/installation" && grep -ohE 'docker-compose(\.[a-z]+)?\.yml' ./*.md | sort -u)"
+check "the install pages name compose files" yes "$([[ -n "$named" ]] && echo yes)"
+for path in $named; do
+    check "a one-line install has $path" yes "$([[ -f "$tmp/install/$path" ]] && echo yes)"
+done
 # What the fetched compose files mount from the project folder came with them.
 for path in $(sed -n 's/.*"seccomp:\([^"]*\)".*/\1/p' "$ROOT/docker-compose.yml"); do
     check "the profile $path is there" yes "$([[ -f "$tmp/install/$path" ]] && echo yes)"
@@ -405,7 +442,7 @@ check "the documented installer URLs name the tag" \
 # one that is not named here is not found, so the run fails. A ceiling only goes down.
 declare -A ceiling=(
     [awk]=15 [chmod]=6 [comm]=1 [cp]=1 [df]=1 [grep]=1 [id]=1 [mkdir]=2 [mktemp]=4 [mv]=4 [openssl]=1 [paste]=1
-    [sed]=3 [sort]=2 [stat]=1 [touch]=4 [tr]=2
+    [sed]=3 [sort]=2 [stat]=1 [touch]=4 [tr]=1 [uname]=1
     # Root also gives the data folder to the app's user; without openssl, od makes the password.
     [chown]=1 [od]=0 [cat]=0 [dirname]=0
 )
@@ -442,6 +479,45 @@ while read -r key; do
     grep -qE "^[[:space:]]*(- )?$key(:|\$)|\\$\{${key}[}:?-]" "$ROOT"/docker-compose*.yml || unpassed+="$key "
 done < <(sed -n 's/^\(# \)\{0,1\}\(CUTROOM_[A-Z0-9_]*\)=.*/\2/p' "$ROOT/.env.example")
 check "every CUTROOM_ setting of .env.example reaches a compose file" "" "$unpassed"
+
+# Only Linux on x86_64 runs the image. WSL2 reports itself as Linux.
+mkdir -p "$tmp/uname"
+printf '#!/bin/bash\necho "$FAKE_UNAME"\n' > "$tmp/uname/uname"
+chmod +x "$tmp/uname/uname"
+for machine in "Darwin arm64" "Darwin x86_64" "Linux aarch64" "MINGW64_NT-10.0 x86_64"; do
+    rm -f "$env_file"
+    setup NO_GPU=1 PATH="$tmp/uname:$PATH" FAKE_UNAME="$machine" -- --env-only
+    check "$machine is refused" 1 "$status"
+    check_contains "and named ($machine)" "$machine" "$output"
+    check "before anything is written ($machine)" no "$([[ -e "$env_file" ]] && echo yes || echo no)"
+    piped "$tmp/cwd" PATH="$tmp/uname:$PATH" FAKE_UNAME="$machine" OPENCUTROOM_DIR="$tmp/refused" -- --yes
+    check "nothing is downloaded on $machine" no "$([[ -e "$tmp/refused" ]] && echo yes || echo no)"
+done
+setup NO_GPU=1 PATH="$tmp/uname:$PATH" FAKE_UNAME="Linux x86_64" -- --env-only
+check "Linux x86_64 is accepted" 0 "$status"
+
+# The GPU overlay follows the machine: removed when no GPU is left, and a card Docker cannot use gets the toolkit link.
+set_env_value COMPOSE_FILE docker-compose.yml:docker-compose.gpu.yml:docker-compose.suite.yml "$env_file"
+setup NO_GPU=1 -- --build
+check "without a GPU its overlay is taken out" docker-compose.yml:docker-compose.suite.yml "$(files)"
+check_contains "and it says so" "docker-compose.gpu.yml" "$output"
+setup DOCKER_NO_NVIDIA=1 -- --build
+check_contains "a working card without the toolkit gets the link" "container-toolkit/latest/install-guide" "$output"
+setup NO_GPU=1 -- --build
+check "no card, no link" "" "$(grep container-toolkit <<< "$output" || true)"
+
+# Rootless Docker maps user 1000 elsewhere and SELinux refuses an unlabelled folder: both are said, with the way out.
+mkdir -p "$tmp/selinux"
+printf '#!/bin/bash\necho "${FAKE_SELINUX:-Permissive}"\n' > "$tmp/selinux/getenforce"
+chmod +x "$tmp/selinux/getenforce"
+setup NO_GPU=1 PATH="$tmp/selinux:$PATH" -- --build
+check "a normal daemon gets neither warning" "" "$(grep -iE 'rootless|selinux' <<< "$output" || true)"
+setup NO_GPU=1 DOCKER_SECURITY=rootless PATH="$tmp/selinux:$PATH" -- --build
+check_contains "rootless Docker is named" "Rootless Docker" "$output"
+check_contains "with what to do" "rootless mode is not supported" "$output"
+setup NO_GPU=1 FAKE_SELINUX=Enforcing PATH="$tmp/selinux:$PATH" -- --build
+check_contains "SELinux enforcing is named" "SELinux" "$output"
+check_contains "with the label to give" "chcon -Rt container_file_t" "$output"
 
 # The disk check.
 setup NO_GPU=1 MIN_FREE_GB=100000000 -- --env-only
