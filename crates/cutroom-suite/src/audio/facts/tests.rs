@@ -234,6 +234,8 @@ struct Server {
     listener: Arc<Mutex<Result<Listener, String>>>,
     emotion: bool,
     jobs: Arc<Mutex<Started>>,
+    /// A job already waiting or running.
+    running: Arc<Mutex<Option<Value>>>,
 }
 
 impl SoundState for Server {
@@ -251,6 +253,10 @@ impl SoundState for Server {
 
     fn listener(&self) -> impl Future<Output = Result<Listener, String>> + Send {
         ready(self.listener.lock().unwrap().clone())
+    }
+
+    fn listening(&self, _: &str) -> impl Future<Output = Result<Option<Value>, SuiteError>> + Send {
+        ready(Ok(self.running.lock().unwrap().clone()))
     }
 
     fn start_sound_facts(
@@ -281,6 +287,7 @@ impl Room {
             listener: Arc::new(Mutex::new(Ok(Listener { key: "e1".into(), ..Listener::default() }))),
             emotion: false,
             jobs: Arc::default(),
+            running: Arc::default(),
         };
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
@@ -309,6 +316,19 @@ impl Room {
     fn jobs(&self) -> Started {
         std::mem::take(&mut self.server.jobs.lock().unwrap())
     }
+}
+
+#[tokio::test]
+async fn a_job_already_listening_is_shown_and_no_other_is_started() {
+    let room = Room::new().await;
+    *room.server.running.lock().unwrap() = Some(json!({ "id": "busy" }));
+    let (_, body) = room.get("").await;
+    assert_eq!((&body["job"]["id"], room.jobs()), (&json!("busy"), vec![]), "{body}");
+    // Nothing to hear: the job is about other recordings, so there is nothing to wait for.
+    room.heard("a").await;
+    room.heard("b").await;
+    let (_, body) = room.get("").await;
+    assert_eq!((body["job"].clone(), room.jobs()), (Value::Null, vec![]), "{body}");
 }
 
 #[tokio::test]

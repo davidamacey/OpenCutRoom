@@ -61,6 +61,9 @@ pub trait SoundState: Clone + Send + Sync + 'static {
     /// What the engine can do now, or why nothing can be heard.
     fn listener(&self) -> impl Future<Output = Result<Listener, String>> + Send;
 
+    /// The job of this kind waiting or running for the project, as the API shows it.
+    fn listening(&self, project: &str) -> impl Future<Output = Result<Option<Value>, SuiteError>> + Send;
+
     /// Queues a job that listens to these recordings, and looks for `phrases` in them, unless one is waiting or
     /// running; returns the job as the API shows it, `None` when the last one failed just now.
     fn start_sound_facts(
@@ -208,9 +211,11 @@ async fn sound_facts<S: SoundState>(state: &S, project: &str, asked: Asked) -> R
         return Ok(page);
     }
     let ids: Vec<String> = files.iter().map(|file| file.media_id.clone()).collect();
+    // Asked before what is kept is read: a job that ends in between has saved its facts by then.
+    let running = state.listening(project).await?;
     let kept = state.store().sound_analyses(project.to_owned(), &ids).await.map_err(stored)?;
     let kept: HashMap<&str, &SoundAnalysis> = kept.iter().map(|a| (a.media_id.as_str(), a)).collect();
-    listen(state, project, &files, &kept, &asked, &mut page).await?;
+    listen(state, project, &files, &kept, &asked, running, &mut page).await?;
 
     let facts: Vec<(&str, Facts)> =
         ids.iter().filter_map(|id| Some((id.as_str(), facts_of(kept.get(id.as_str())?)))).collect();
@@ -238,6 +243,7 @@ async fn listen<S: SoundState>(
     files: &[SoundFile],
     kept: &HashMap<&str, &SoundAnalysis>,
     asked: &Asked,
+    running: Option<Value>,
     page: &mut SoundFactsPage,
 ) -> Result<(), SuiteError> {
     let listener = state.listener().await;
@@ -264,7 +270,10 @@ async fn listen<S: SoundState>(
         .map(|file| file.media_id.clone())
         .collect();
     if now.is_some() && !due.is_empty() {
-        page.job = state.start_sound_facts(project, due, sounds.to_vec()).await?;
+        page.job = match running {
+            Some(job) => Some(job),
+            None => state.start_sound_facts(project, due, sounds.to_vec()).await?,
+        };
     }
     Ok(())
 }

@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use cutroom_core::{JobContext, JobFailure, JobKind, JobState, Jobs, Store, now_ms};
+use cutroom_core::{Job, JobContext, JobFailure, JobKind, JobState, Jobs, Store, now_ms};
 use cutroom_engine::ClientError;
 use cutroom_suite::SuiteError;
 use cutroom_suite::audio::facts::routes::{Listener, SoundFile, SoundState};
@@ -239,6 +239,15 @@ async fn run(
     Ok(json!({ "heard": heard }))
 }
 
+fn shown(job: &Job) -> Result<Value, SuiteError> {
+    serde_json::to_value(job).map_err(|error| SuiteError::Internal(error.to_string()))
+}
+
+async fn last_job(state: &AppState, project: &str) -> Result<Option<Job>, SuiteError> {
+    let last = state.store.recent_jobs_of_kinds(&[KIND], Some(project.to_owned()), 1).await.map_err(internal)?;
+    Ok(last.into_iter().next())
+}
+
 impl SoundState for AppState {
     fn store(&self) -> &Store {
         &self.store
@@ -278,18 +287,20 @@ impl SoundState for AppState {
         }
     }
 
+    async fn listening(&self, project: &str) -> Result<Option<Value>, SuiteError> {
+        let last = last_job(self, project).await?;
+        last.filter(|job| !job.state.is_finished()).map(|job| shown(&job)).transpose()
+    }
+
     async fn start_sound_facts(
         &self,
         project: &str,
         media: Vec<String>,
         phrases: Vec<String>,
     ) -> Result<Option<Value>, SuiteError> {
-        let shown = |job: cutroom_core::Job| {
-            serde_json::to_value(job).map(Some).map_err(|error| SuiteError::Internal(error.to_string()))
-        };
-        let last = self.store.recent_jobs_of_kinds(&[KIND], Some(project.to_owned()), 1).await.map_err(internal)?;
-        match last.into_iter().next() {
-            Some(job) if !job.state.is_finished() => return shown(job),
+        match last_job(self, project).await? {
+            // Another request got here first.
+            Some(job) if !job.state.is_finished() => return shown(&job).map(Some),
             Some(job) if job.state != JobState::Succeeded && now_ms() - job.updated_at < RETRY_MS => return Ok(None),
             _ => {}
         }
@@ -300,7 +311,7 @@ impl SoundState for AppState {
             .submit(KIND, Some(project.to_owned()), input, move |ctx| run(state, owner, media, phrases, ctx))
             .await;
         match job {
-            Ok(job) => shown(job),
+            Ok(job) => shown(&job).map(Some),
             // A full queue is no reason to refuse what is known already.
             Err(cutroom_core::Error::Busy(_)) => Ok(None),
             Err(error) => Err(internal(error)),
