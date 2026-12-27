@@ -93,7 +93,8 @@ pub struct Progress {
     pub current: Option<String>,
 }
 
-/// The engine calls a pull makes. The server implements it with its engine client; each call needs a timeout.
+/// What a pull asks of the server: the engine calls, each of which needs a timeout, and the record of what was
+/// imported.
 pub trait PullEngine: Sync {
     /// `POST /projects/{project}/media/import` with `{path, name, importId}`; returns the media id.
     fn import_media(
@@ -103,6 +104,10 @@ pub trait PullEngine: Sync {
         name: &str,
         import_id: &str,
     ) -> impl Future<Output = Result<String, SuiteError>> + Send;
+
+    /// The last of `result.items` is now in the project. Called after each one, so that a pull cut off later leaves a
+    /// record of what it did.
+    fn imported(&self, project: &str, result: &PullResult) -> impl Future<Output = ()> + Send;
 
     /// The project's working `Timeline` (`GET /projects/{project}?view=workspace`, field `timeline`).
     fn timeline(&self, project: &str) -> impl Future<Output = Result<Value, SuiteError>> + Send;
@@ -260,6 +265,7 @@ async fn copy_all<E: PullEngine>(
                 let source = SourceMedia { media_id: media_id.clone(), kind: detail.media_kind, aspect };
                 sources.insert(image_id, source);
                 result.items.push(PulledItem { media_id, source: privacy::detail(detail) });
+                ctx.engine.imported(ctx.project, result).await;
             }
             Err(SuiteError::Cancelled) => {
                 result.cancelled = true;

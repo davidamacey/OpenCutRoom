@@ -700,7 +700,7 @@ export type Job = {
    */
   project?: string | null;
   /**
-   * The body's answer once succeeded.
+   * The body's answer once succeeded. For a job that failed or was cancelled: what it had finished, if it says.
    */
   result?: unknown;
   /**
@@ -1422,7 +1422,7 @@ export type OpPerson = {
 };
 
 /**
- * Where one library item lives in cutroom, from the record a finished pull leaves.
+ * Where one library item lives in cutroom, from the record a pull leaves.
  */
 export type OpPullLink = {
   /**

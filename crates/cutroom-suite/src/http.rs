@@ -33,7 +33,7 @@ pub struct PullJob {
     pub request: PullRequest,
 }
 
-/// Where one library item lives in cutroom, from the record a finished pull leaves.
+/// Where one library item lives in cutroom, from the record a pull leaves.
 #[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
 #[schema(as = OpPullLink)]
 pub struct SuiteLink {
@@ -52,8 +52,8 @@ pub trait SuiteState: Clone + Send + Sync + 'static {
     /// A client built from the current settings; [`SuiteError::NotConfigured`] when there is no address.
     fn op_client(&self) -> impl Future<Output = Result<OpClient, SuiteError>> + Send;
 
-    /// Queue [`crate::run_pull`] as a durable job and return the job as the API shows it. When the job ends, each
-    /// item of its result is recorded so that [`SuiteState::pull_links`] finds it.
+    /// Queue [`crate::run_pull`] as a durable job and return the job as the API shows it. Each item is
+    /// recorded as it is imported, so that [`SuiteState::pull_links`] finds it however the job ends.
     fn submit_pull(&self, job: PullJob) -> impl Future<Output = Result<Value, SuiteError>> + Send;
 
     /// The records of pulls of one item, newest first, in projects that still exist.

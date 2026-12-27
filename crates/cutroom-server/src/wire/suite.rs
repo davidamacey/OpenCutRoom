@@ -6,7 +6,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use cutroom_core::store::suite_links::SuiteLink as StoredLink;
-use cutroom_core::{JobFailure, JobKind};
+use cutroom_core::{JobContext, JobFailure, JobKind, Partial, Store};
 use cutroom_engine::EngineClient;
 use cutroom_suite::{
     OpClient, OpConfig, PullContext, PullEngine, PullJob, PullResult, SuiteError, SuiteLink, SuiteState,
@@ -30,12 +30,26 @@ pub fn register(jobs: &cutroom_core::Jobs) {
     jobs.register(JobKind { name: PULL_KIND, concurrency: 1, timeout: Duration::from_secs(2 * 60 * 60) });
 }
 
-/// The engine calls a pull makes, over the server's engine client.
-pub struct PullClient<'a>(pub &'a EngineClient);
+/// What a pull asks of the server: the engine, over the server's client, and the record of what it imported.
+struct PullClient<'a> {
+    engine: &'a EngineClient,
+    store: &'a Store,
+    partial: &'a Partial,
+}
 
 #[expect(clippy::needless_pass_by_value, reason = "the shape `map_err` takes")]
 fn engine_error(error: cutroom_engine::ClientError) -> SuiteError {
     SuiteError::Engine(error.to_string())
+}
+
+impl PullClient<'_> {
+    /// Makes `result` what the job answers if it is stopped now.
+    fn keep(&self, result: &PullResult) {
+        match serde_json::to_value(result) {
+            Ok(value) => self.partial.set(value),
+            Err(error) => tracing::warn!(%error, "could not keep what a pull has done so far"),
+        }
+    }
 }
 
 impl PullEngine for PullClient<'_> {
@@ -48,7 +62,7 @@ impl PullEngine for PullClient<'_> {
     ) -> Result<String, SuiteError> {
         let body = json!({ "path": path.to_string_lossy(), "name": name, "importId": import_id });
         let answer: Value = self
-            .0
+            .engine
             .call(Method::POST, &format!("/projects/{project}/media/import"), Some(&body), ENGINE_CALL)
             .await
             .map_err(engine_error)?;
@@ -58,15 +72,32 @@ impl PullEngine for PullClient<'_> {
             .ok_or_else(|| SuiteError::Engine("the engine's import answer named no media".into()))
     }
 
+    /// Links the item, so the library view can say "already in project X", and keeps the result so far.
+    async fn imported(&self, project: &str, result: &PullResult) {
+        let Some(item) = result.items.last() else { return };
+        let link = StoredLink {
+            project: project.to_owned(),
+            media_id: item.media_id.clone(),
+            service: SERVICE.to_owned(),
+            remote_id: item.source.image_id.clone(),
+            op_project: Some(result.op_project.clone()),
+            created_at: 0,
+        };
+        if let Err(error) = self.store.upsert_suite_links(vec![link]).await {
+            tracing::warn!(%error, "could not record a pulled item");
+        }
+        self.keep(result);
+    }
+
     async fn timeline(&self, project: &str) -> Result<Value, SuiteError> {
         let path = format!("/projects/{project}?view=workspace");
-        let mut answer: Value = self.0.call(Method::GET, &path, None, ENGINE_CALL).await.map_err(engine_error)?;
+        let mut answer: Value = self.engine.call(Method::GET, &path, None, ENGINE_CALL).await.map_err(engine_error)?;
         Ok(answer["timeline"].take())
     }
 
     async fn propose_change(&self, project: &str, body: &Value) -> Result<(), SuiteError> {
         let path = format!("/projects/{project}/changes");
-        let _: Value = self.0.call(Method::POST, &path, Some(body), ENGINE_CALL).await.map_err(engine_error)?;
+        let _: Value = self.engine.call(Method::POST, &path, Some(body), ENGINE_CALL).await.map_err(engine_error)?;
         Ok(())
     }
 }
@@ -78,28 +109,20 @@ fn op_client(settings: &cutroom_core::Settings) -> Result<OpClient, SuiteError> 
     OpClient::new(&OpConfig { base_url, api_key })
 }
 
-/// Records where each pulled item went, so the library view can say "already in project X".
-async fn record(state: &AppState, project: &str, result: &PullResult) {
-    let links = result
-        .items
-        .iter()
-        .map(|item| StoredLink {
-            project: project.to_owned(),
-            media_id: item.media_id.clone(),
-            service: SERVICE.to_owned(),
-            remote_id: item.source.image_id.clone(),
-            op_project: Some(result.op_project.clone()),
-            created_at: 0,
-        })
-        .collect();
-    if let Err(error) = state.store.upsert_suite_links(links).await {
-        tracing::warn!(%error, "could not record the pulled items");
-    }
-}
-
-async fn run(state: AppState, job: PullJob, ctx: cutroom_core::JobContext) -> Result<Value, JobFailure> {
+async fn run(state: AppState, job: PullJob, ctx: JobContext) -> Result<Value, JobFailure> {
     let client = op_client(&state.settings.get()).map_err(JobFailure::from)?;
     let imports = state.config.data_dir.join("imports");
+    let engine = PullClient { engine: &state.engine_client, store: &state.store, partial: &ctx.partial };
+    pull(&client, &engine, &imports, &job, &ctx).await
+}
+
+async fn pull(
+    client: &OpClient,
+    engine: &PullClient<'_>,
+    imports: &Path,
+    job: &PullJob,
+    ctx: &JobContext,
+) -> Result<Value, JobFailure> {
     let progress = ctx.progress.clone();
     let report = move |p: cutroom_suite::Progress| {
         #[expect(clippy::cast_precision_loss, reason = "item counts are far below 2^52")]
@@ -108,17 +131,10 @@ async fn run(state: AppState, job: PullJob, ctx: cutroom_core::JobContext) -> Re
     };
     let cancel = ctx.cancel.clone();
     let cancelled = move || cancel.is_cancelled();
-    let engine = PullClient(&state.engine_client);
-    let pull = PullContext {
-        client: &client,
-        engine: &engine,
-        imports: &imports,
-        project: &job.project_id,
-        progress: &report,
-        cancelled: &cancelled,
-    };
+    let pull =
+        PullContext { client, engine, imports, project: &job.project_id, progress: &report, cancelled: &cancelled };
     let result = cutroom_suite::run_pull(pull, &job.request).await.map_err(JobFailure::from)?;
-    record(&state, &job.project_id, &result).await;
+    engine.keep(&result);
     serde_json::to_value(&result).map_err(JobFailure::from)
 }
 
@@ -164,5 +180,109 @@ impl SuiteState for AppState {
                 image_id: link.remote_id,
             })
             .collect())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use axum::extract::Path as Id;
+    use axum::routing::{get, post};
+    use axum::{Json, Router};
+    use cutroom_core::{Job, JobState, Jobs, Secret};
+    use cutroom_engine::{EngineHandle, EngineReady, EngineStatus};
+    use cutroom_suite::PullRequest;
+    use tokio::sync::{Notify, watch};
+
+    use super::*;
+
+    async fn serve(app: Router) -> u16 {
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move { axum::serve(listener, app).await });
+        port
+    }
+
+    /// A library in which every id is a photo.
+    async fn library() -> OpClient {
+        let detail = |Id(id): Id<String>| async move {
+            Json(json!({ "image_id": id, "media_kind": "photo", "file_name": "a.jpg", "file_size_bytes": 1,
+                "capture": { "taken_local": format!("2026-01-01T00:00:0{id}") } }))
+        };
+        let app = Router::new()
+            .route("/curation/projects/family/library/photos/{id}", get(detail))
+            .route("/curation/projects/family/images/{id}/file", get(|| async { "x" }));
+        let base_url = format!("http://127.0.0.1:{}", serve(app).await);
+        OpClient::new(&OpConfig { base_url, api_key: None }).unwrap()
+    }
+
+    /// An engine that imports photos 1 and 2 and never answers about photo 3, which it tells `stuck`.
+    async fn engine(stuck: Arc<Notify>) -> (EngineClient, watch::Sender<EngineStatus>) {
+        let import = move |Json(body): Json<Value>| {
+            let stuck = Arc::clone(&stuck);
+            async move {
+                let name = body["name"].as_str().unwrap_or_default().to_owned();
+                if name.contains("_3.") {
+                    stuck.notify_one();
+                    std::future::pending::<()>().await;
+                }
+                Json(json!({ "media": { "id": format!("media {name}") } }))
+            }
+        };
+        let port = serve(Router::new().route("/api/projects/p1/media/import", post(import))).await;
+        let ready = EngineReady { port, editor_token: Secret::new("editor"), version: None };
+        let (status, handle) = watch::channel(EngineStatus::Ready(ready));
+        (EngineClient::new(EngineHandle::from_receiver(handle), reqwest::Client::new()), status)
+    }
+
+    async fn ended(jobs: &Jobs, id: uuid::Uuid) -> Job {
+        let poll = async {
+            loop {
+                let job = jobs.get(id).await.unwrap();
+                if job.state.is_finished() {
+                    return job;
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        };
+        // The body does not hear the cancel, so it gets its whole grace.
+        tokio::time::timeout(2 * cutroom_core::jobs::CANCEL_GRACE, poll).await.expect("the pull did not end")
+    }
+
+    #[tokio::test]
+    async fn a_pull_cut_off_at_its_third_item_keeps_the_record_of_two() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("t.sqlite")).await.unwrap();
+        let jobs = Jobs::start(store.clone(), 4).await.unwrap();
+        register(&jobs);
+        let stuck = Arc::new(Notify::new());
+        let (client, (engine, _status)) = (library().await, engine(Arc::clone(&stuck)).await);
+        let request = PullRequest {
+            op_project: Some("family".into()),
+            item_ids: ["1", "2", "3"].map(str::to_owned).to_vec(),
+            ..PullRequest::default()
+        };
+        let pulling = PullJob { project_id: "p1".into(), request };
+        let (records, imports) = (store.clone(), dir.path().join("imports"));
+        let body = |ctx: JobContext| async move {
+            let engine = PullClient { engine: &engine, store: &records, partial: &ctx.partial };
+            pull(&client, &engine, &imports, &pulling, &ctx).await
+        };
+        let job = jobs.submit(PULL_KIND, Some("p1".into()), Value::Null, body).await.unwrap();
+        tokio::time::timeout(Duration::from_secs(10), stuck.notified()).await.expect("no third import");
+        jobs.cancel(job.id).await.unwrap();
+
+        let job = ended(&jobs, job.id).await;
+        assert_eq!(job.state, JobState::Cancelled);
+        let mut linked = Vec::new();
+        for id in ["1", "2", "3"] {
+            linked.push(store.suite_links_of(SERVICE.into(), id.into(), 5).await.unwrap().len());
+        }
+        assert_eq!(linked, [1, 1, 0]);
+        let kept = job.result.expect("the job says nothing of what it copied");
+        let copied: Vec<_> =
+            kept["items"].as_array().unwrap().iter().map(|i| i["source"]["image_id"].clone()).collect();
+        assert_eq!(copied, ["1", "2"]);
     }
 }

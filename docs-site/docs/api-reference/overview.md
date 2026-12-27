@@ -28,7 +28,7 @@ rm -f "$jar"; unset PW
 ## Conventions
 
 - Lists are paged with a cursor, never an offset, and have an upper bound on their size.
-- Long work (renders, generation, transcription, exports) starts a job and answers at once; follow it with `GET /api/jobs/{id}` and stop it with `POST /api/jobs/{id}/cancel`.
+- Long work (renders, generation, transcription, exports) starts a job and answers at once; follow it with `GET /api/jobs/{id}` and stop it with `POST /api/jobs/{id}/cancel`. A library pull that is stopped or runs out of time still lists, in the job's `result`, the items it had copied.
 - When too many jobs are waiting, a route that starts one answers 429 with a `Retry-After` header in seconds and starts nothing (the export routes answer 503 with the same header).
 - Keys are write-only: they are never in an answer.
 - Answers are compressed (brotli or gzip, as the `Accept-Encoding` header asks), on `/api` and `/engine` alike. Video, sound, pictures, raw bytes and range answers are sent as they are.

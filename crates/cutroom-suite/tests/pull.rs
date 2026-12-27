@@ -37,6 +37,10 @@ impl PullEngine for FakeEngine {
         ready(Ok(format!("media-{}", imported.len())))
     }
 
+    fn imported(&self, _: &str, _: &PullResult) -> impl Future<Output = ()> + Send {
+        ready(())
+    }
+
     fn timeline(&self, _: &str) -> impl Future<Output = Result<Value, SuiteError>> + Send {
         let empty = || json!({"tracks": [{"id": "v1", "kind": "video", "clips": []}]});
         ready(Ok(self.timeline.clone().unwrap_or_else(empty)))

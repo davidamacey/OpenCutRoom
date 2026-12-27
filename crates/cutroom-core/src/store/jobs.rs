@@ -19,7 +19,7 @@ pub enum JobState {
     Succeeded,
     /// Finished with an error, or `cutroom` stopped before it finished.
     Failed,
-    /// Stopped on request; any result was discarded.
+    /// Stopped on request.
     Cancelled,
 }
 
@@ -81,7 +81,7 @@ pub struct Job {
     pub progress: f64,
     /// A short line about the current step.
     pub message: Option<String>,
-    /// The body's answer once succeeded.
+    /// The body's answer once succeeded. For a job that failed or was cancelled: what it had finished, if it says.
     pub result: Option<serde_json::Value>,
     /// One sentence for the user once failed.
     pub error: Option<String>,
@@ -171,7 +171,7 @@ fn job_by_key(conn: &rusqlite::Connection, key: i64) -> Result<Job> {
 pub struct JobOutcome {
     /// Succeeded, failed or cancelled.
     pub state: JobState,
-    /// The answer (succeeded only).
+    /// The answer, or what a job that did not succeed had finished.
     pub result: Option<serde_json::Value>,
     /// The user-facing sentence (failed only).
     pub error: Option<String>,

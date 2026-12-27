@@ -30,8 +30,9 @@
 //!   run as failed (bodies are not resumed).
 //! - At most `concurrency` bodies of a kind run at once; the rest wait queued. At most `max_pending` jobs are queued or
 //!   running in total; beyond that [`Jobs::submit`] answers [`Error::Busy`].
-//! - Cancel triggers the body's token, gives it [`CANCEL_GRACE`] to stop, then drops it; the result is discarded and
-//!   the job ends `cancelled`. A body that runs past its kind's timeout is stopped the same way and fails.
+//! - Cancel triggers the body's token, gives it [`CANCEL_GRACE`] to stop, then drops it; what it returns is discarded
+//!   and the job ends `cancelled`. A body that runs past its kind's timeout is stopped the same way and fails. Either
+//!   way the job's result is what the body last gave [`Partial`], if anything.
 //! - A panic in a body fails that job only.
 //! - The first end recorded for a job stands: a cancel that arrives as it finishes does not replace its result.
 //! - Progress is written at most every [`PROGRESS_INTERVAL`].
@@ -82,6 +83,8 @@ pub struct JobContext {
     pub input: serde_json::Value,
     /// Reports progress.
     pub progress: Progress,
+    /// Keeps what the job has finished so far.
+    pub partial: Partial,
     /// Cancelled when the user cancels the job or `cutroom` stops.
     pub cancel: CancellationToken,
 }
@@ -97,6 +100,22 @@ impl Progress {
     pub fn set(&self, fraction: f64, message: impl Into<Option<String>>) {
         let message = message.into();
         self.tx.send_replace((fraction, message));
+    }
+}
+
+/// What a job has finished so far. It becomes the job's result when the job is cancelled, runs past its time or fails;
+/// a job that succeeds answers with what its body returns.
+#[derive(Clone, Debug, Default)]
+pub struct Partial(Arc<Mutex<Option<serde_json::Value>>>);
+
+impl Partial {
+    /// Keeps `result` in place of the one kept before.
+    pub fn set(&self, result: serde_json::Value) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(result);
+    }
+
+    fn take(&self) -> Option<serde_json::Value> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).take()
     }
 }
 
@@ -400,9 +419,17 @@ where
     }
     let (tx, rx) = watch::channel((0.0, None));
     let flusher = tokio::spawn(flush_progress(inner.store.clone(), key, rx));
-    let ctx = JobContext { id, project, input, progress: Progress { tx: Arc::new(tx) }, cancel: token.clone() };
+    let partial = Partial::default();
+    let ctx = JobContext {
+        id,
+        project,
+        input,
+        progress: Progress { tx: Arc::new(tx) },
+        partial: partial.clone(),
+        cancel: token.clone(),
+    };
     let mut handle = tokio::spawn(body(ctx));
-    let outcome = tokio::select! {
+    let mut outcome = tokio::select! {
         joined = &mut handle => match joined {
             Ok(Ok(result)) if !token.is_cancelled() => {
                 JobOutcome { state: JobState::Succeeded, result: Some(result), error: None }
@@ -427,6 +454,9 @@ where
         }
     };
     drop(permit);
+    if outcome.state != JobState::Succeeded {
+        outcome.result = partial.take();
+    }
     if tokio::time::timeout(PROGRESS_INTERVAL * 4, flusher).await.is_err() {
         tracing::warn!(job = %id, "progress writer did not stop in time");
     }
@@ -666,6 +696,35 @@ mod tests {
         let done = wait_finished(&jobs, job.id).await;
         assert_eq!(done.state, JobState::Failed);
         assert!(done.error.unwrap_or_default().contains("longer than"));
+    }
+
+    #[tokio::test]
+    async fn a_job_that_does_not_succeed_keeps_what_it_had_finished() {
+        let (jobs, _dir) = jobs(8).await;
+        jobs.register(JobKind { name: "slow", concurrency: 1, timeout: Duration::from_millis(50) });
+        let until_told = |ctx: JobContext| async move {
+            ctx.partial.set(serde_json::json!(["a"]));
+            ctx.partial.set(serde_json::json!(["a", "b"]));
+            ctx.cancel.cancelled().await;
+            Ok(serde_json::json!("discarded"))
+        };
+        let cancelled = jobs.submit("k", None, serde_json::Value::Null, until_told).await.unwrap();
+        while jobs.get(cancelled.id).await.unwrap().state != JobState::Running {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        jobs.cancel(cancelled.id).await.unwrap();
+        let timed_out = jobs.submit("slow", None, serde_json::Value::Null, until_told).await.unwrap();
+        let failing = |ctx: JobContext| async move {
+            ctx.partial.set(serde_json::json!(["a", "b"]));
+            Err(JobFailure::new("The third did not work."))
+        };
+        let failed = jobs.submit("k", None, serde_json::Value::Null, failing).await.unwrap();
+        for (id, state) in
+            [(cancelled.id, JobState::Cancelled), (timed_out.id, JobState::Failed), (failed.id, JobState::Failed)]
+        {
+            let job = wait_finished(&jobs, id).await;
+            assert_eq!((job.state, job.result), (state, Some(serde_json::json!(["a", "b"]))));
+        }
     }
 
     #[tokio::test]
