@@ -3,34 +3,12 @@
  * the sound service off. The fake listens in the test runner, which shares the app's network.
  */
 import { createServer, type Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import type { Page } from '@playwright/test';
 import { openEditor, openReview, panel } from './support/editor';
+import { clicks, withHearth } from './support/hearth';
 import { expect, test } from './support/test';
 
 const SECONDS = 8;
-const RATE = 8000;
-
-/** A click every half second, as a 16-bit mono WAV. */
-function clicks(): Buffer {
-  const samples = SECONDS * RATE;
-  const wav = Buffer.alloc(44 + samples * 2);
-  wav.write('RIFF', 0);
-  wav.writeUInt32LE(36 + samples * 2, 4);
-  wav.write('WAVEfmt ', 8);
-  wav.writeUInt32LE(16, 16);
-  wav.writeUInt16LE(1, 20);
-  wav.writeUInt16LE(1, 22);
-  wav.writeUInt32LE(RATE, 24);
-  wav.writeUInt32LE(RATE * 2, 28);
-  wav.writeUInt16LE(2, 32);
-  wav.writeUInt16LE(16, 34);
-  wav.write('data', 36);
-  wav.writeUInt32LE(samples * 2, 40);
-  for (let i = 0; i < samples; i++)
-    if (i % (RATE / 2) < 80) wav.writeInt16LE(i % 8 < 4 ? 20_000 : -20_000, 44 + i * 2);
-  return wav;
-}
 
 const LICENCE = { id: 'Fake-1.0', url: 'https://example.org/licence', home_use_only: true };
 
@@ -70,26 +48,9 @@ function fakeHearth(off: boolean): Server {
           : { status: 'succeeded', progress: 1, outputs: [output] }
       );
     else if (route === 'GET /v1/sound/outputs/out1')
-      response.writeHead(200, { 'Content-Type': 'audio/wav' }).end(clicks());
+      response.writeHead(200, { 'Content-Type': 'audio/wav' }).end(clicks(SECONDS));
     else json(404, { detail: 'no such route' });
   });
-}
-
-async function withHearth(page: Page, off: boolean, run: () => Promise<void>): Promise<void> {
-  const server = fakeHearth(off);
-  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
-  const { port } = server.address() as AddressInfo;
-  const data = { hearth_url: `http://127.0.0.1:${port}`, hearth_key: 'e2e' };
-  try {
-    await expect(await page.request.patch('/api/settings', { data })).toBeOK();
-    await run();
-  } finally {
-    await page.goto('about:blank');
-    const cleared = { hearth_url: null, hearth_key: null };
-    await expect(await page.request.patch('/api/settings', { data: cleared })).toBeOK();
-    server.closeAllConnections();
-    server.close();
-  }
 }
 
 async function soundTab(page: Page, path: string): Promise<void> {
@@ -98,7 +59,7 @@ async function soundTab(page: Page, path: string): Promise<void> {
 }
 
 test('a sound is asked for, heard, added, reviewed and kept', async ({ page, cut }) => {
-  await withHearth(page, false, async () => {
+  await withHearth(page, fakeHearth(false), async () => {
     await soundTab(page, cut.path);
     await expect(page.getByText('home use only').first()).toBeVisible();
     await expect(page.getByLabel('Length (seconds)')).not.toHaveValue('30');
@@ -129,7 +90,7 @@ test('with the sound service off, the page says why and pictures stay', async ({
   page,
   project,
 }) => {
-  await withHearth(page, true, async () => {
+  await withHearth(page, fakeHearth(true), async () => {
     await soundTab(page, project.path);
     await expect(page.getByText('Fake music: its status feed is not reachable')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Generate', exact: true })).toBeDisabled();
