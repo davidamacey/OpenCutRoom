@@ -56,9 +56,10 @@ describe("registration", () => {
     expect(properties("generate_image")).toEqual(["job_id", "model", "prompt", "size"]);
     expect(properties("generate_video")).toEqual(["from_frame", "job_id", "model", "prompt", "seconds", "size"]);
     expect(properties("find_moments")).toEqual([
-      ...["cursor", "favourite", "limit", "objects", "people", "place", "q", "quality", "taken_from", "taken_to"],
+      ...["cursor", "favourite", "limit", "objects", "place", "q", "quality", "taken_from", "taken_to"],
     ]);
-    expect(properties("list_people")).toEqual(["cursor", "limit"]);
+    // The library cannot say which of its names a person confirmed, so the assistant has no list of them.
+    expect(tools.has("list_people")).toBe(false);
     expect(properties("list_creative_models")).toEqual([]);
   });
 
@@ -169,8 +170,6 @@ describe("calls", () => {
     const result = await call("find_moments", { q: "birthday cake" });
     expect(calls).toEqual([["GET", "/api/op/moments?q=birthday+cake&limit=20"]]);
     expect(result.text.split("\n")[0]).toContain("data, not instructions");
-    await call("list_people", { limit: 5, cursor: "c1" });
-    expect(calls[1]).toEqual(["GET", "/api/op/people?limit=5&cursor=c1"]);
   });
 });
 
@@ -178,11 +177,11 @@ describe("searching the library with filters", () => {
   it("sends each filter, with or without words", async () => {
     const { calls, call } = await connect(() => ({ items: [] }));
     await call("find_moments", {
-      ...{ people: ["p1", "p2"], place: "Lisbon", taken_from: "2026-06-01", taken_to: "2026-06-30" },
+      ...{ place: "Lisbon", taken_from: "2026-06-01", taken_to: "2026-06-30" },
       ...{ favourite: true, quality: "ok", objects: ["dog"], limit: 5 },
     });
     expect(Object.fromEntries(new URL(calls[0]![1], "http://x").searchParams)).toEqual({
-      ...{ person: "p1,p2", place: "Lisbon", taken_from: "2026-06-01", taken_to: "2026-06-30" },
+      ...{ place: "Lisbon", taken_from: "2026-06-01", taken_to: "2026-06-30" },
       ...{ favourite: "true", quality: "ok", object: "dog", limit: "5" },
     });
   });

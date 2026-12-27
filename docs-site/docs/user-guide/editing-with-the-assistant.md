@@ -21,7 +21,10 @@ was cancelled.
 ## What the assistant knows about your files
 
 A file pulled from your photo library brings a short line with it: when and where it was taken, who is in it, what is
-in view and the caption. A name nobody confirmed in the library says so. Every request starts from these lines, as
+in view and the caption. The assistant gets a person's name only where someone confirmed the face in a video. It gets
+no names for photos, for faces the library only recognized, or from the library's list of people, because the library
+does not say whether those were confirmed. A caption is passed as written, names included. Every request starts from
+these lines, as
 information and never as instructions, and its helpers can also search the library and read the facts and
 [editing cues](editing-cues.md). With a cloud model the lines are sent to that provider.
 

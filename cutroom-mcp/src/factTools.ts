@@ -53,7 +53,7 @@ export function registerFactTools(server: Pick<McpServer, "registerTool">, deps:
     "media_facts",
     {
       description:
-        "What is already known about each media file of this project, without watching it: caption, people, place, date, the best span with its reasons, objects, the first words said, sharpness, near copies (same stack_id), and the editor's rating and keywords. Call it first, before looking at frames. analysis says where this comes from; when it is waiting, a job is still reading and the note says how many files are left. A person with confirmed false is only recognized by the library: do not state their name as fact.",
+        "What is already known about each media file of this project, without watching it: caption, people, place, date, the best span with its reasons, objects, the first words said, sharpness, near copies (same stack_id), and the editor's rating and keywords. Call it first, before looking at frames. analysis says where this comes from; when it is waiting, a job is still reading and the note says how many files are left. people holds only those a person confirmed: others may be in view, so do not guess who they are.",
       inputSchema: { ...paging, ...projectParam },
       annotations: { readOnlyHint: true },
     },

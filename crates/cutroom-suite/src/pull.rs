@@ -121,7 +121,7 @@ pub trait PullEngine: Sync {
 pub struct PulledItem {
     /// Engine media id.
     pub media_id: String,
-    /// What the library knows about it (place name and named people only).
+    /// What the library knows about it, the place by name and nobody named.
     pub source: ItemDetail,
 }
 
@@ -248,15 +248,6 @@ async fn copy_all<E: PullEngine>(
     result: &mut PullResult,
 ) -> Result<HashMap<String, SourceMedia>, SuiteError> {
     let folder = ctx.imports.join(ctx.project);
-    // Without the list of people who may be named, the footage is copied and nobody is named.
-    let visible = if planned.iter().any(|detail| !detail.people.is_empty()) {
-        ctx.client.visible_people(&result.op_project).await.unwrap_or_else(|error| {
-            tracing::warn!(%error, "pulled items name nobody: the library's people could not be read");
-            BTreeSet::new()
-        })
-    } else {
-        BTreeSet::new()
-    };
     tokio::fs::create_dir_all(&folder).await?;
     let total = planned.len();
     let mut sources = HashMap::new();
@@ -273,7 +264,9 @@ async fn copy_all<E: PullEngine>(
                 let aspect = detail.width.zip(detail.height).and_then(|(w, h)| (h > 0.0).then(|| w / h));
                 let source = SourceMedia { media_id: media_id.clone(), kind: detail.media_kind, aspect };
                 sources.insert(image_id, source);
-                result.items.push(PulledItem { media_id, source: privacy::detail(detail, &visible) });
+                // The assistant reads this record, and no name on a photo's or a video's own list is confirmed.
+                let source_facts = privacy::detail(detail, &BTreeSet::new());
+                result.items.push(PulledItem { media_id, source: source_facts });
                 ctx.engine.imported(ctx.project, result).await;
             }
             Err(SuiteError::Cancelled) => {

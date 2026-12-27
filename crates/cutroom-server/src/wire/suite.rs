@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use std::path::Path;
 use std::time::Duration;
 
-use cutroom_core::store::suite_links::{LibraryFacts, PersonSeen, SuiteLink as StoredLink};
+use cutroom_core::store::suite_links::{LibraryFacts, SuiteLink as StoredLink};
 use cutroom_core::{JobContext, JobFailure, JobKind, JobState, Jobs, Partial, Store, now_ms};
 use cutroom_engine::{ClientError, EngineClient};
 use cutroom_suite::facts::LIBRARY_SERVICE as SERVICE;
@@ -60,11 +60,9 @@ fn read_error(error: ClientError) -> SuiteError {
 
 /// What a pull already knows of an item. The library is asked for the rest when the facts are first read.
 fn pulled_facts(item: &ItemDetail) -> LibraryFacts {
-    let people = item.people.iter().map(|name| PersonSeen { name: name.clone(), confirmed: false });
     LibraryFacts {
         file_name: Some(item.file_name.clone()),
         caption: item.caption.clone(),
-        people: people.collect(),
         place: item.place.clone(),
         taken_local: item.taken_local.clone(),
         ..LibraryFacts::default()

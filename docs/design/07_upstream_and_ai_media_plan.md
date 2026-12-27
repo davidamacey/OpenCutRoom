@@ -46,7 +46,7 @@ Sizes are my judgement of the output an agent has to write: S about 30,000 token
 | D9 | **macOS and Windows packages:** someone must install and drive each on its own system | One attended session after wave 4, unsigned, and say so | desktop session |
 | D10 | **Offer our Scarlet fixes upstream?** | One at a time, asked each time. Start with `ocr/preview-blur`, then the portrait contact sheet | nothing here |
 
-**Confirmed people** (06 §9, audit U-2) no longer waits for OpenProcessor when the item is a video: `videos/{id}/face_tracks` gives each track a state, `confirmed` among them. `library-facts` uses it. The short people lists of a video and of a photo still carry no state, so a name from there counts as unconfirmed.
+**Confirmed people** (06 §9, audit U-2) no longer waits for OpenProcessor when the item is a video: `videos/{id}/face_tracks` gives each track a state, `confirmed` among them. `library-facts` uses it. The short people lists of a video and of a photo, and the library's person list, carry no state, so a name from there is never sent to the model: the signed-in user may see it on the page, the assistant gets confirmed names only and has no `list_people` tool or people filter in `find_moments`.
 
 ## 3. Waves
 
@@ -246,7 +246,7 @@ Read first: `CLAUDE.md`, this section, your card, then the ledger rows with your
 | D | `rules/database.md` on SQLite: SQL only in `cutroom-core/src/store/`, keyset paging, new migration at the end, index per query | query-plan test, migration test |
 | S | `rules/svelte.md`: runes, `#lib`, tokens, no second copy of something in `ui/` | svelte-check, eslint, design-rule scan, vitest |
 | H | shell and Docker rules | shellcheck, shfmt, `tests/shell/`, compose-config hook |
-| P | privacy: place names not coordinates, confirmed people (a name without a state counts as unconfirmed and says so), library and service text marked untrusted, footage leaves only when picked | unit tests named in the card |
+| P | privacy: place names not coordinates, confirmed people only to the model (a name without a state is not sent), library and service text marked untrusted, footage leaves only when picked | unit tests named in the card |
 | V | every assistant change to the timeline is a proposal the editor keeps, revises or rejects; never `autoApprove` from Rust or MCP | a test that the request body has no `autoApprove` |
 | E | Scarlet's own rules and tests, a header saying why the patch exists | Scarlet's tests, `export_patches.sh`, `check_copies.sh` |
 
@@ -807,7 +807,7 @@ Runs **alone**, when at least #1908 and #1909 have merged upstream. Repeat the `
 | N8 | upstream pull requests of our fixes | excluded until the owner says yes to each (D10) |
 | N9a | LTX-2 licence | D7 |
 | N9b | OpenProcessor write access | decided yes (D2); `op-write` in wave 3, its buttons in `make-page` |
-| N9c | confirmed people | video: `library-facts`, from the face tracks' state. Names in OpenProcessor's short people lists carry no state, so they count as unconfirmed |
+| N9c | confirmed people | video: `library-facts`, from the face tracks' state. Names in OpenProcessor's people lists carry no state, so they are not sent to the model |
 
 ### 7.6 Upstream: merged since our pin
 

@@ -181,7 +181,11 @@ pub async fn known(store: &Store, project: &str, media: Vec<EngineMedia>) -> Res
     let kept = store.media_facts(project.to_owned(), &ids).await.map_err(stored)?;
     let mut kept: HashMap<String, MediaFacts> = kept.into_iter().map(|k| (k.media_id.clone(), k)).collect();
     let join = |media: EngineMedia| {
-        let library = linked.remove(&media.id);
+        // Everything built from this goes to the assistant's model, which gets a name only when a person confirmed it.
+        let library = linked.remove(&media.id).map(|mut linked| {
+            linked.facts.people.retain(|person| person.confirmed);
+            linked
+        });
         let analysis = library.as_ref().and_then(|l| l.facts.analysis.clone());
         let kept = kept.remove(&media.id).unwrap_or_default();
         Known {
@@ -284,7 +288,7 @@ pub struct MediaFactsItem {
     pub file_name: Option<String>,
     /// Caption.
     pub caption: Option<String>,
-    /// Named people. `confirmed` only when a person said so.
+    /// Named people a person confirmed; others are left out.
     pub people: Vec<PersonSeen>,
     /// Name of the place, never coordinates.
     pub place: Option<String>,

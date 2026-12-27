@@ -4115,7 +4115,7 @@
             "items": {
               "$ref": "#/components/schemas/PersonSeen"
             },
-            "description": "Named people. `confirmed` only when a person said so."
+            "description": "Named people a person confirmed; others are left out."
           },
           "place": {
             "type": [
@@ -6030,7 +6030,7 @@
             "items": {
               "$ref": "#/components/schemas/PersonSeen"
             },
-            "description": "Named people in view. `confirmed` only when a person said so."
+            "description": "Named people in view a person confirmed; others are left out."
           },
           "place": {
             "type": [

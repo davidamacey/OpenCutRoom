@@ -60,7 +60,6 @@ describe.each([
 ])("results for %s", (agent, limit) => {
   it.each([
     ["find_moments", { q: "cake", limit: 200 }],
-    ["list_people", { limit: 200 }],
     ["media_facts", { limit: 200 }],
     ["shot_candidates", { limit: 200 }],
     ["list_voices", { limit: 200 }],

@@ -12,7 +12,7 @@ are recorded in [`00_plan.md`](00_plan.md) §10.
   - Docs at <https://davidamacey.github.io/OpenCutRoom/>.
 - **Checks:** every release-round tier passed on the 0.1.1 commits, and a fresh install from the published release
   passed. CI, the image workflow and the docs workflow are green on `main`.
-- **Engine:** Scarlet v0.1.1666 plus 13 patches (`engine/patches/0001`–`0013`), exported from the Scarlet branch
+- **Engine:** Scarlet v0.1.1666 plus 14 patches (`engine/patches/0001`–`0014`), exported from the Scarlet branch
   `opencutroom/fixes-v0.1.1666`. Moved from v0.1.1538 on 2026-12-26; 0.1.1 shipped the old tag. The `ocr/<lane>` branches
   stay on the old tag.
 - **Owner decisions:** all of release plan D1–D14 are settled, except D7 and D8 (below). Code signing waits (D9,
@@ -103,8 +103,9 @@ goes upstream without the owner's OK.** Ask first, one pull request at a time.
 - **D7:** LTX-2 weights licence, clause 20, before generation features are promoted beyond home use.
 - **D8:** OpenProcessor write access for library ingest: a person's key with `library.write`, or a service-token
   scope.
-- **Confirmed people (audit U-2):** OpenProcessor sends no "confirmed" flag, so "only confirmed people" cannot be
-  enforced. This needs a field on OpenProcessor's side first.
+- **Confirmed people (audit U-2):** enforced since 2026-12-26: only a name a video's face track calls confirmed
+  reaches the assistant's model. The library's person list and a photo's people carry no flag, so those names are not
+  sent. A field on OpenProcessor's side would bring back the people list and the people filter for the assistant.
 
 ## How to resume
 

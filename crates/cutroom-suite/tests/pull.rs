@@ -111,6 +111,8 @@ async fn copies_oldest_first_and_reuses_complete_files() {
     item(&server, "b", photo("b", "2026-06-12T09:00:00", 4), b"bbbb").await;
     item(&server, "a", photo("a", "2026-06-10T14:32:00", 3), b"aaa").await;
     get(&server, &format!("{LIBRARY}/photos/lost"), ResponseTemplate::new(404)).await;
+    let people = json!({"people": [{"person_id": "p1", "name": "Ana", "hidden": false}]});
+    get(&server, &format!("{LIBRARY}/people"), ok(people)).await;
     let (engine, imports) = (FakeEngine::default(), scratch("reuse"));
 
     let result = pull(&server, &engine, &imports, items(&["b", "lost", "a"]), NEVER).await.unwrap();
@@ -120,6 +122,8 @@ async fn copies_oldest_first_and_reuses_complete_files() {
     assert_eq!(result.failed.len(), 1);
     assert_eq!(result.items[0].source.place.as_deref(), Some("Lisbon"));
     let record = serde_json::to_string(&result).unwrap();
+    // A photo's names carry no confirmation, and the assistant reads this record.
+    assert!(!record.contains("Ana"), "{record}");
     assert!(!record.contains("location") && !record.contains(imports.to_str().unwrap()), "{record}");
     assert!(engine.proposals.lock().unwrap().is_empty(), "picked items alone make no timeline");
 

@@ -113,7 +113,8 @@ async fn project(dir: &Path, op: Option<OpClient>) -> State {
     State { store, op, engine: Arc::new(engine), started, told, puts }
 }
 
-/// The library as release 0.7.0 answers, with coordinates and a hidden person where it has them.
+/// The library as release 0.7.0 answers, with coordinates and a hidden person where it has them. Ana's face was
+/// confirmed by a person, Rui's only recognized, and Sam is named on the picture with no state at all.
 #[cfg(test)]
 async fn library() -> MockServer {
     let server = MockServer::start().await;
@@ -121,7 +122,8 @@ async fn library() -> MockServer {
         "capture": {"taken_local": "2026-06-14T10:12:00", "has_location": true,
             "location": {"latitude": 38.7223, "longitude": -9.1393}},
         "place": {"label": "Lisbon, Portugal", "point": {"key": "point:1", "name": "38.7223"}},
-        "people": [{"person_id": "ana", "name": "Ana"}, {"person_id": "hid", "name": "Hidden"}],
+        "people": [{"person_id": "ana", "name": "Ana"}, {"person_id": "hid", "name": "Hidden"},
+            {"person_id": "sam", "name": "Sam"}],
         "annotations": {"favourite": true}, "near_dup_group_id": "stack-1"});
     get(&server, &format!("{LIBRARY}/photos/v1"), ok(detail)).await;
     let video = json!({"image_id": "v1", "file_name": "beach.mp4", "duration_s": 9.0,
@@ -134,16 +136,21 @@ async fn library() -> MockServer {
         "trim": null});
     get(&server, &format!("{LIBRARY}/videos/v1"), ok(video)).await;
     let people = json!({"image_id": "v1", "note": "", "people": [
-        {"person_id": "ana", "name": "Ana", "cover_url": "/c", "spans": [{"start_s": 1.0, "end_s": 5.0, "words": ""}]}]});
+        {"person_id": "ana", "name": "Ana", "cover_url": "/c", "spans": [{"start_s": 1.0, "end_s": 5.0, "words": ""}]},
+        {"person_id": "rui", "name": "Rui", "cover_url": "/c", "spans": [{"start_s": 6.0, "end_s": 8.0, "words": ""}]}]});
     get(&server, &format!("{LIBRARY}/videos/v1/people"), ok(people)).await;
     let tracks = json!({"image_id": "v1", "note": "", "next_cursor": null, "tracks": [
         {"track_no": 1, "start_s": 1.0, "end_s": 5.0, "exemplar_face_id": "f", "person_id": "ana",
-         "state": "confirmed"}]});
+         "state": "confirmed"},
+        {"track_no": 2, "start_s": 2.0, "end_s": 6.0, "exemplar_face_id": "g", "person_id": "rui",
+         "state": "assigned"}]});
     get(&server, &format!("{LIBRARY}/videos/v1/face_tracks"), ok(tracks)).await;
     let vtt = ResponseTemplate::new(200)
         .set_body_raw("WEBVTT\n\n00:02.000 --> 00:03.000\n<v Ana>Look at the dog\n", "text/vtt");
     get(&server, &format!("{LIBRARY}/videos/v1/captions/say.vtt"), vtt).await;
-    let visible = json!({"people": [{"person_id": "ana", "name": "Ana", "hidden": false}], "next_cursor": null});
+    let named = |id: &str, name: &str| json!({"person_id": id, "name": name, "hidden": false});
+    let visible =
+        json!({"people": [named("ana", "Ana"), named("rui", "Rui"), named("sam", "Sam")], "next_cursor": null});
     get(&server, &format!("{LIBRARY}/people"), ok(visible)).await;
     server
 }
@@ -204,7 +211,7 @@ async fn the_first_read_starts_a_job_that_fills_the_facts_in() {
     let own = &body["items"][2];
     assert_eq!((&own["analysis"]["source"], &own["sharpness"]), (&json!("measured"), &json!(1.0)));
     assert_eq!((&own["cuts"], &own["face_spans"]), (&json!(1), &json!(1)));
-    for secret in ["38.7223", "9.1393", "Hidden", "point"] {
+    for secret in ["38.7223", "9.1393", "Hidden", "point", "Rui", "Sam"] {
         assert!(!body.to_string().contains(secret), "{secret} in {body}");
     }
 }
@@ -301,6 +308,7 @@ async fn shots_are_ranked_and_what_nobody_looked_at_is_named() {
     for (query, found) in [
         ("person=ana&object=dog&place=lisbon&favourite=true", 1),
         ("person=Rui", 0),
+        ("q=Sam", 0),
         ("min_rating=1", 0),
         ("q=look+dog", 1),
         ("media=own", 2),

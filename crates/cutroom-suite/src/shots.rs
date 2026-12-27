@@ -83,7 +83,7 @@ pub struct Shot {
     pub score: f64,
     /// Why, best first.
     pub reasons: Vec<String>,
-    /// Named people in view. `confirmed` only when a person said so.
+    /// Named people in view a person confirmed; others are left out.
     pub people: Vec<PersonSeen>,
     /// Kinds of object in view.
     pub objects: Vec<String>,
@@ -291,20 +291,14 @@ fn scored(known: &Known, source: Source, found: &VideoAnalysis, start: Start) ->
     if photo {
         people = facts.map(|f| f.people.clone()).unwrap_or_default();
     }
-    // Confirmed people come first in the analysis of each person, so a name keeps the better of the two.
-    for Seen { what, spans } in &found.people {
+    for Seen { what, spans } in found.people.iter().filter(|seen| seen.what.confirmed) {
         if spans.iter().any(|s| overlap(*s, span) > 0.0) && !people.iter().any(|p| p.name == what.name) {
             people.push(what.clone());
         }
     }
     for person in people.iter().take(3) {
-        let (more, reason) = if person.confirmed {
-            (0.1, format!("{} in view", person.name))
-        } else {
-            (0.05, format!("Probably {} in view", person.name))
-        };
-        score += more;
-        reasons.push(reason);
+        score += 0.1;
+        reasons.push(format!("{} in view", person.name));
     }
     let in_view = |o: &&Seen<String>| o.spans.iter().any(|s| overlap(*s, span) > 0.0);
     let objects: Vec<String> = found.objects.iter().filter(in_view).map(|o| o.what.clone()).collect();
@@ -527,9 +521,9 @@ mod tests {
         assert_eq!(spans(&found), [(20.0, 28.0), (40.0, 45.0)]);
         assert_eq!(found[0].reasons, ["Sharp pictures", "Ana in view"]);
         assert_eq!((found[0].score, found[0].source), (0.9, Source::Library));
-        // Recognized, not confirmed: the words say so too.
-        assert_eq!(found[1].reasons, ["Probably Rui in view"]);
-        assert_eq!(found[1].people, [PersonSeen { name: "Rui".into(), confirmed: false }]);
+        // Rui's face was only recognized: the name is not passed on.
+        assert_eq!(found[1].reasons, Vec::<String>::new());
+        assert_eq!(found[1].people, []);
         assert_eq!(found[1].objects, ["dog"]);
     }
 
@@ -538,7 +532,8 @@ mod tests {
         let said = shots(&beach(), "birthday HAPPY");
         assert_eq!(spans(&said), [(48.75, 51.75)]);
         assert_eq!(said[0].words.as_deref(), Some("Happy birthday"));
-        assert_eq!(shots(&beach(), "lisbon rui").len(), 1);
+        assert_eq!(shots(&beach(), "lisbon ana").len(), 1);
+        assert_eq!(shots(&beach(), "lisbon rui"), []);
         assert_eq!(shots(&beach(), "paris"), []);
     }
 
@@ -547,6 +542,7 @@ mod tests {
         let mut video = beach();
         let found = video.analysis.as_mut().unwrap();
         let ana = |start_s| Span { start_s, end_s: start_s + 9.0 };
+        found.people[1].what.confirmed = true;
         found.people[0].spans = vec![ana(0.0), ana(10.0), ana(30.0), ana(50.0)];
         let asked = Wanted { people: vec!["rui".into()], ..Wanted::default() };
         let found = of_media(&video, Source::Library, &[], &[], PER_MEDIA, &asked);

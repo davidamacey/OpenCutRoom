@@ -1032,7 +1032,7 @@ export type MediaFactsItem = {
    */
   objects: Array<string>;
   /**
-   * Named people. `confirmed` only when a person said so.
+   * Named people a person confirmed; others are left out.
    */
   people: Array<PersonSeen>;
   /**
@@ -2211,7 +2211,7 @@ export type Shot = {
    */
   objects: Array<string>;
   /**
-   * Named people in view. `confirmed` only when a person said so.
+   * Named people in view a person confirmed; others are left out.
    */
   people: Array<PersonSeen>;
   /**

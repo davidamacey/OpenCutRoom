@@ -138,7 +138,6 @@ Choose the OpenAPI crate (`utoipa`, or `aide` on `schemars`) and the migration c
   - `generate_image`
   - `generate_video` (text, or image-to-video from a timeline frame)
   - `find_moments` (OpenProcessor)
-  - `list_people` (OpenProcessor)
 
   A generated file comes back as a media id, so the model places it with Scarlet's own timeline tools, and the result
   is a normal Change the user reviews.
@@ -426,8 +425,8 @@ Reused unchanged from Scarlet: about 215k lines without tests.
     - Go: the image ships `scarlet-artifacts` (Go standard library), so `go.txt` is in `/app/licenses` and the image
       check requires it; the desktop's Go notice is in `scarlet-net.txt`.
     - Code signing of the desktop builds waits; unsigned builds say so in the release notes.
-11. **[D]** `find_moments` and `list_people` may return library captions, places and names to any agent, cloud models
-    included (2026-12-24, audit U-1). The editor chose the library; the results are marked as untrusted data.
+11. **[D]** `find_moments` may return library captions and places to any agent, cloud models included (2026-12-24,
+    audit U-1). Names go only for people a person confirmed, so there is no `list_people` tool (2026-12-26, audit U-2). The editor chose the library; the results are marked as untrusted data.
 12. **[D]** Jobs and renders, 2026-12-24: finished job records are pruned after 90 days (takes are kept); a film render
     stops when it makes no progress for 30 minutes, not after a fixed 5 h 30, with a 48 h ceiling.
 13. **[D]** Blur and other pixel-sized effects render at preview size in previews only, scaled to look the same as the

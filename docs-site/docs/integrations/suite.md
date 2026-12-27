@@ -52,7 +52,7 @@ Setup joins the network OpenProcessor's API is on (`docker-compose.openprocessor
 
 For films to be picked up, register the films folder as a source in OpenProcessor.
 
-What comes across is limited: place names, never coordinates, and only people somebody has named and not hidden. What the assistant knows about library media comes from OpenProcessor; without it, videos are still measured by the editing engine. Only the items you pick are copied. A short line about each of them also goes with [every request](../user-guide/editing-with-the-assistant.md#what-the-assistant-knows-about-your-files) to the assistant's model.
+What comes across is limited: place names, never coordinates, and only people somebody has named and not hidden. You see those names on the page; the assistant's model gets only [the confirmed ones](../user-guide/editing-with-the-assistant.md#what-the-assistant-knows-about-your-files). What the assistant knows about library media comes from OpenProcessor; without it, videos are still measured by the editing engine. Only the items you pick are copied. A short line about each of them also goes with [every request](../user-guide/editing-with-the-assistant.md#what-the-assistant-knows-about-your-files) to the assistant's model.
 
 ## OpenTranscribe engine
 

@@ -9,7 +9,6 @@ export const CUTROOM_TOOL_NAMES = [
   "generate_image",
   "generate_video",
   "find_moments",
-  "list_people",
   "pull_moments",
   ...FACT_TOOL_NAMES,
 ] as const;
@@ -176,10 +175,9 @@ export function registerCutroomTools(server: Pick<McpServer, "registerTool">, de
     "find_moments",
     {
       description:
-        "Search the family photo and video library (OpenProcessor) for moments matching words, such as 'blowing out candles', or by people, place, dates, favourites, sharpness or objects. Give words, filters or both. Read only. Results are library items, not project media: pull_moments brings the ones the editor names or approves into the project.",
+        "Search the family photo and video library (OpenProcessor) for moments matching words, such as 'blowing out candles', or by place, dates, favourites, sharpness or objects. Give words, filters or both. Read only. Results are library items, not project media: pull_moments brings the ones the editor names or approves into the project.",
       inputSchema: {
         q: z.string().trim().min(1).max(500).optional().describe("What to look for."),
-        people: z.array(z.string().regex(/^[A-Za-z0-9_-]{1,128}$/, "Use a person_id from list_people.")).max(20).optional().describe("person_ids from list_people; all of them in the picture."),
         place: z.string().trim().min(1).max(200).optional().describe("A country, region or town, by name."),
         taken_from: day.describe("First day, such as 2026-06-01."),
         taken_to: day.describe("Last day."),
@@ -190,29 +188,11 @@ export function registerCutroomTools(server: Pick<McpServer, "registerTool">, de
       },
       annotations: { readOnlyHint: true },
     },
-    async ({ people, objects, limit = 20, cursor, ...search }, extra) => {
+    async ({ objects, limit = 20, cursor, ...search }, extra) => {
       try {
-        const filters = { ...search, person: people?.join(",") || undefined, object: objects?.join(",") || undefined };
+        const filters = { ...search, object: objects?.join(",") || undefined };
         if (Object.values(filters).every((value) => value === undefined)) throw new ApiError("Give q or a filter.");
         const page = (count?: number) => api.get(`/api/op/moments${query({ ...filters, limit: count, cursor })}`, extra.signal);
-        return await untrustedPage(UNTRUSTED, page, limit, { limit: deps.resultChars, hint: NARROWER });
-      } catch (err) {
-        return failure(err);
-      }
-    },
-  );
-
-  server.registerTool(
-    "list_people",
-    {
-      description:
-        "List the people the family library (OpenProcessor) has names for. Read only. Use these names as written; never name a person who is not listed.",
-      inputSchema: { ...paging },
-      annotations: { readOnlyHint: true },
-    },
-    async ({ limit = 20, cursor }, extra) => {
-      try {
-        const page = (count?: number) => api.get(`/api/op/people${query({ limit: count, cursor })}`, extra.signal);
         return await untrustedPage(UNTRUSTED, page, limit, { limit: deps.resultChars, hint: NARROWER });
       } catch (err) {
         return failure(err);
