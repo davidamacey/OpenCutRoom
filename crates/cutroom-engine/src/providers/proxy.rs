@@ -2,6 +2,11 @@
 //! Studio. It forwards every request to [`Providers::local_model`] as it is set now, and adds `input_modalities` to
 //! each model of `GET /v1/models` that lists none, so a vLLM model that takes pictures is offered the picture tools
 //! (the owner's web host did the same: Scarlet `feat/web-host`, `webhost/serve.mjs`, `SCARLET_LOCAL_INPUTS`).
+//!
+//! It also shortens the answer a `POST /v1/messages` asks for to a quarter of the model's context, when the owner gave
+//! one. Claude Code asks 32000 tokens of a model it doesn't know (code.claude.com/docs/en/env-vars,
+//! `CLAUDE_CODE_MAX_OUTPUT_TOKENS`), which a small context can't hold beside the request; that variable would shorten
+//! Claude's own answers too, so it is done here.
 
 use axum::Router;
 use axum::body::Body;
@@ -16,6 +21,11 @@ use crate::forward;
 
 /// Largest model list read to rewrite.
 const LIST_MAX: usize = 4 * 1024 * 1024;
+/// Largest request read to shorten its answer (the Messages API itself takes 32 MB).
+const MESSAGE_MAX: usize = 64 * 1024 * 1024;
+/// The least thinking budget a request may ask for
+/// (platform.claude.com/docs/en/build-with-claude/extended-thinking).
+const LEAST_THINKING: u64 = 1024;
 
 #[derive(Clone)]
 struct Proxy {
@@ -48,6 +58,30 @@ fn with_inputs(mut list: Value, target: &LocalModelTarget) -> Value {
     list
 }
 
+/// The longest answer `model` is asked for: a quarter of its context, `None` when that is unknown.
+fn answer_cap(target: &LocalModelTarget, model: &str) -> Option<u64> {
+    let context = target.models.get(model).and_then(|own| own.context_tokens).or(target.context_tokens)?;
+    Some(u64::from(context / 4).max(1))
+}
+
+/// `message` with its answer no longer than the model's cap, or `None` when it is sent as it came.
+fn capped(mut message: Value, target: &LocalModelTarget) -> Option<Value> {
+    let cap = answer_cap(target, message.get("model")?.as_str()?)?;
+    if message.get("max_tokens")?.as_u64()? <= cap {
+        return None;
+    }
+    message["max_tokens"] = json!(cap);
+    // Thinking is part of the answer and must stay below it.
+    if message.pointer("/thinking/budget_tokens").and_then(Value::as_u64).is_some_and(|budget| budget >= cap) {
+        if cap > LEAST_THINKING {
+            message["thinking"]["budget_tokens"] = json!(cap - 1);
+        } else {
+            message.as_object_mut()?.remove("thinking");
+        }
+    }
+    Some(message)
+}
+
 async fn forward_request(State(proxy): State<Proxy>, request: Request) -> Response {
     let Some(target) = proxy.providers.local_model() else {
         return (StatusCode::SERVICE_UNAVAILABLE, "No local model is set up.").into_response();
@@ -55,7 +89,20 @@ async fn forward_request(State(proxy): State<Proxy>, request: Request) -> Respon
     let path = request.uri().path_and_query().map_or("/", |p| p.as_str()).to_owned();
     let list = request.method() == Method::GET && request.uri().path() == "/v1/models";
     let (parts, body) = request.into_parts();
-    let headers = forward::request_headers(&parts.headers, &[]);
+    let mut headers = forward::request_headers(&parts.headers, &[]);
+    let sized = target.context_tokens.is_some() || target.models.values().any(|own| own.context_tokens.is_some());
+    // Only a request that may be shortened is read whole; every other body streams through.
+    let body = if sized && parts.method == Method::POST && parts.uri.path() == "/v1/messages" {
+        let Ok(sent) = axum::body::to_bytes(body, MESSAGE_MAX).await else {
+            return StatusCode::PAYLOAD_TOO_LARGE.into_response();
+        };
+        let shortened = serde_json::from_slice(&sent).ok().and_then(|message| capped(message, &target));
+        let sent = shortened.map_or(sent, |message| message.to_string().into());
+        headers.insert(header::CONTENT_LENGTH, sent.len().into());
+        Body::from(sent)
+    } else {
+        body
+    };
     let url = format!("{}{path}", target.url.trim_end_matches('/'));
     let reply = match forward::send(proxy.http.to(&target.url), parts.method, &url, headers, body).await {
         Ok(reply) => reply,
@@ -110,6 +157,31 @@ mod tests {
         providers.update(serde_json::from_value(patch).unwrap()).await.unwrap();
         let http = Clients::build(|builder| builder).unwrap();
         (serve(model_proxy(providers, http.clone())).await, http)
+    }
+
+    #[tokio::test]
+    async fn an_answer_longer_than_a_models_context_allows_is_shortened() {
+        let echo = Router::new().fallback(|body: String| async { body });
+        let dir = tempfile::tempdir().unwrap();
+        let patch =
+            json!({"local": {"models": {"small": {"context_tokens": 32_768}, "tiny": {"context_tokens": 4_096}}}});
+        let (proxy, http) = proxied(dir.path(), echo, patch).await;
+        let send = async |body: Value| -> Value {
+            let request = http.direct().post(format!("{proxy}/v1/messages?beta=true")).json(&body);
+            request.send().await.unwrap().json().await.unwrap()
+        };
+        let thinking = |budget: u32| json!({"type": "enabled", "budget_tokens": budget});
+        let asked = json!({"model": "small", "max_tokens": 32_000, "thinking": thinking(31_999), "messages": []});
+        let got = send(asked).await;
+        assert_eq!((got["max_tokens"].as_u64(), &got["thinking"]), (Some(8_192), &thinking(8_191)));
+        assert_eq!(got["messages"], json!([]));
+        // No room for the least thinking a request may ask for.
+        let got = send(json!({"model": "tiny", "max_tokens": 32_000, "thinking": thinking(2_000)})).await;
+        assert_eq!((got["max_tokens"].as_u64(), got.get("thinking")), (Some(1_024), None));
+        // Under the cap, or of unknown length: as it was sent.
+        for body in [json!({"model": "small", "max_tokens": 100}), json!({"model": "other", "max_tokens": 32_000})] {
+            assert_eq!(send(body.clone()).await, body);
+        }
     }
 
     #[tokio::test]
