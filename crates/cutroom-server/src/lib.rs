@@ -228,6 +228,7 @@ pub async fn serve_behind_gate(
 ) -> Result<(), ServeError> {
     let config = Arc::new(config);
     let store = Store::open(&config.database_path()).await?;
+    cutroom_core::sweep::sweep(&config.data_dir).await;
     let jobs = Jobs::start(store.clone(), MAX_PENDING_JOBS).await?;
     wire::register_jobs(&jobs);
     let (http, engine_http) = clients()?;
@@ -348,6 +349,27 @@ mod tests {
         assert!(!server.is_finished(), "the open request got no time to finish");
         tokio::time::timeout(Duration::from_secs(10), &mut server).await.expect("still serving").unwrap().unwrap();
         request.abort();
+    }
+
+    /// A voice job killed half way leaves its copy of the recording behind.
+    #[tokio::test]
+    async fn a_start_removes_what_a_killed_run_left() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("data");
+        let left = data.join("voice/work/.tmpAbc/source");
+        std::fs::create_dir_all(left.parent().unwrap()).unwrap();
+        std::fs::write(&left, b"forty gigabytes").unwrap();
+        let text = data.display().to_string();
+        let config = Config::from_lookup(|key| match key {
+            "CUTROOM_PASSWORD" => Some("a-long-password".into()),
+            "CUTROOM_DATA" => Some(text.clone()),
+            "CUTROOM_AGENT" => Some("off".into()),
+            _ => None,
+        })
+        .unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        serve(config, listener, std::future::ready(())).await.unwrap();
+        assert!(!left.exists(), "the scratch file is still there");
     }
 
     /// The rules the image gives Claude Code (docker/README.md) are a fixed file, so a store, token or key that moves or is

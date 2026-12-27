@@ -20,6 +20,7 @@ pub mod page;
 pub mod paths;
 pub mod settings;
 pub mod store;
+pub mod sweep;
 mod time;
 
 pub use config::{Config, EngineProgram, Secret};
