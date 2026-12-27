@@ -1,6 +1,6 @@
 # Open WebUI
 
-Open WebUI can ask OpenCutRoom what it is doing, and start an edit or a film export. It is not a second editor: edits are still reviewed, kept or rejected in OpenCutRoom.
+Open WebUI can ask OpenCutRoom what it is doing, make a project, copy files you picked from your photo library, and start an edit, a reel or a film export. It is not a second editor: edits are still reviewed, kept or rejected in OpenCutRoom.
 
 OpenCutRoom serves this as an OpenAPI tool server under `/tools`. Open WebUI's page on these servers is [OpenAPI Tool Servers](https://docs.openwebui.com/features/tools/openapi-servers); the steps below follow it.
 
@@ -32,7 +32,7 @@ The answer holds the key (`cutk_...`). It is shown this once: only a hash of it 
 | Scope | May |
 | --- | --- |
 | `read` | list projects, see status and exports, get links |
-| `read+run` | the same, and start edit requests and film exports |
+| `read+run` | the same, and make projects, search the photo library, copy items from it, and start edits, reels and film exports |
 
 `GET /api/tools/keys` lists keys (name, scope, last four characters, last use). `DELETE /api/tools/keys/{id}` revokes one; it stops working at once. At most 50 keys exist.
 
@@ -52,7 +52,7 @@ For a look-only setup, either use a `read` key, or put only these names in the *
 
 ## The tools
 
-After **Verify Connection**, these six appear:
+After **Verify Connection**, these ten appear (`(run)` needs a `read+run` key):
 
 | Tool | Takes | Answers |
 | --- | --- | --- |
@@ -62,8 +62,23 @@ After **Verify Connection**, these six appear:
 | `cutroom_start_edit` (run) | `project_id`, `instruction` (up to 4000 characters), `skill` (optional) | the request's id and state; the same request twice starts once |
 | `cutroom_export_film` (run) | `project_id`, `quality`: `compressed`, `high` (default) or `original` | the export job; one film per project at a time |
 | `cutroom_open_link` | `project_id` | the editor and export page addresses |
+| `cutroom_create_project` (run) | `name`, `request_id` | the new project's id and link |
+| `cutroom_find_library` (run) | `search` words and/or `from`, `to` days; `library`, `limit` (1 to 20) (optional) | the library's name, and each item's id, file name and date |
+| `cutroom_pull_items` (run) | `project_id`, `ids` (1 to 20), `library` (optional), `request_id` | the copy job |
+| `cutroom_start_reel` (run) | `project_id`, `instruction`, `request_id` | the request's id |
 
-Things to ask: "What is OpenCutRoom working on?", "Make a vertical short from the lake project", "Is my export done?"
+Things to ask: "What is OpenCutRoom working on?", "Make a vertical short from the lake project", "Is my export done?", "Make a reel of our July days at the lake".
+
+### From a sentence to a reel
+
+1. `cutroom_find_library` with what you are after. The chat shows you the list of names and dates.
+2. You say which ones, or yes to all. The model is told to wait for that; nothing is copied before.
+3. `cutroom_create_project`, then `cutroom_pull_items`. Copying takes a while; `cutroom_project_status` shows it.
+4. `cutroom_start_reel` once the files are in (it refuses while they are still being copied). The assistant uses the `prompt-reel` skill, and its edits wait for you in OpenCutRoom.
+
+The photo library must be set up under Settings > Suite ([suite](suite.md)). The yes is asked for by the tools' descriptions; OpenCutRoom cannot check that the chat model asked you.
+
+A `request_id` is any new id of 8 to 64 letters, digits or dashes. A call repeated with the same one, by a retry or a model trying again, answers as before and starts nothing. The same id with other values is refused. Ids are remembered for 7 days, per key.
 
 Notes:
 
@@ -78,15 +93,16 @@ What the Open WebUI chat model receives, and so what leaves your machine if that
 
 - project names, file names, lengths and counts;
 - short excerpts (at most 140 characters) of edit descriptions, requests and questions. These can quote words said in your footage;
-- job states and finished file names.
+- job states and finished file names;
+- from a library search, up to 20 file names with their capture dates. No places, people, captions or transcripts.
 
 It never receives video, sound or pictures, full transcripts, file paths, or coordinates. Absolute paths, keys and long decimal numbers are replaced in the excerpts.
 
-What it sends: the words of an edit request go to the assistant model of that project. A chat model can be talked into calling a tool by text it has read (a web page, a document). Keep a `read` key where that matters; with `read+run`, the worst it can do is queue edit proposals and film exports, which you can reject or delete. Nothing is deleted or published by these tools.
+What it sends: the words of an edit request go to the assistant model of that project. A chat model can be talked into calling a tool by text it has read (a web page, a document). Keep a `read` key where that matters; with `read+run`, the worst it can do is read names and dates from your photo library, make projects, copy library originals into them, and queue edit proposals and film exports, which you can reject or delete. Nothing is deleted or published by these tools.
 
 ## Limits and errors
 
-Each key may make 30 looking calls at once (then one per second) and 5 starting calls (then one per minute). A project holds at most 10 unfinished requests before the tools refuse another. Errors come back as one sentence in `{"error": {"code", "message"}}`.
+Each key may make 30 looking calls at once (then one per second; a library search counts as looking) and 5 starting calls (then one per minute; a repeated call counts too). A project holds at most 10 unfinished requests before the tools refuse another. Errors come back as one sentence in `{"error": {"code", "message"}}`.
 
 | You see | Do |
 | --- | --- |
