@@ -20,7 +20,7 @@ use crate::{
     error::GenError,
     jobs::{GenJob, GenParams, JobDeps},
     provider::{Catalog, GenModel, GenerationProvider, PollPolicy},
-    takes::{Take, TakesStore, chosen, use_patch},
+    takes::{Take, TakesStore, use_patch},
 };
 
 /// The newest version of the mix open in the editor.
@@ -211,7 +211,7 @@ async fn takes<S: GenState>(
             None
         }
     };
-    let chosen = chosen(&page.items, shown.as_deref());
+    let chosen = state.takes().in_use(project, query.clip, shown).await?;
     let items = page.items.into_iter().map(|take| TakeView { chosen: chosen == Some(take.id), take }).collect();
     Ok(Json(TakesPage { items, next_cursor: page.next_cursor }))
 }

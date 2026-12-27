@@ -133,6 +133,26 @@ async fn takes_are_paged_marked_and_used_through_a_change() {
     assert!(server.takes.take(added.id).await.unwrap().used_at.is_some());
 }
 
+/// Clip `a` shows `m1`, which is not on the first page; the take there was used before it.
+#[tokio::test]
+async fn one_take_is_chosen_over_all_pages() {
+    let (url, server, _) = start(true).await;
+    server.takes.insert(take(Some("a"), "m1")).await.unwrap();
+    let used = server.takes.insert(take(Some("a"), "m9")).await.unwrap();
+    server.takes.mark_used(used.id).await.unwrap();
+    let client = reqwest::Client::new();
+    let mut chosen = Vec::new();
+    let mut at = format!("{url}/api/projects/p1/takes?clip=a&limit=1");
+    loop {
+        let (_, page) = call(client.get(&at)).await;
+        let items = page["items"].as_array().unwrap();
+        chosen.extend(items.iter().filter(|t| t["chosen"] == true).map(|t| t["media_id"].clone()));
+        let Some(cursor) = page["next_cursor"].as_str() else { break };
+        at = format!("{url}/api/projects/p1/takes?clip=a&limit=1&cursor={cursor}");
+    }
+    assert_eq!(chosen, ["m1"]);
+}
+
 #[tokio::test]
 async fn another_projects_take_cannot_be_used() {
     let (url, server, log) = start(true).await;
