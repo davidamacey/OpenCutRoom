@@ -140,8 +140,41 @@ CREATE TABLE media_facts (
 ) STRICT;
 ";
 
+/// What the audio engine found in a recording: one analysis per media item, and its moments.
+const V9: &str = "
+CREATE TABLE sound_analyses (
+    id INTEGER PRIMARY KEY,
+    project TEXT NOT NULL,                 -- the engine's project id
+    media_id TEXT NOT NULL,                -- the engine's media id
+    file_key TEXT NOT NULL,                -- the recording: its file, size, time and track
+    engine_key TEXT NOT NULL,              -- the audio engine's version, models and what it offered
+    facts TEXT NOT NULL,                   -- JSON: about the file as a whole
+    created_at INTEGER NOT NULL,
+    UNIQUE (project, media_id)             -- sound_facts::DELETE_ANALYSIS, SET_FACTS, OF_MEDIA
+) STRICT;
+-- sound_facts::BY_FILE: WHERE file_key = ? AND engine_key = ?
+CREATE INDEX sound_analyses_file ON sound_analyses (file_key, engine_key);
+
+CREATE TABLE sound_moments (
+    id INTEGER PRIMARY KEY,
+    public_id TEXT NOT NULL UNIQUE,        -- sound_facts::CURSOR
+    analysis_id INTEGER NOT NULL REFERENCES sound_analyses (id) ON DELETE CASCADE,
+    project TEXT NOT NULL,
+    media_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    label TEXT NOT NULL,
+    start_s REAL NOT NULL,
+    end_s REAL NOT NULL,
+    score REAL NOT NULL CHECK (score >= 0 AND score <= 1)
+) STRICT;
+-- sound_facts::PAGE: WHERE project = ? AND (score, id) < (?, ?) ORDER BY score DESC, id DESC
+CREATE INDEX sound_moments_project ON sound_moments (project, score, id);
+-- sound_facts::MOMENTS_OF_ANALYSIS, and the foreign key (ON DELETE CASCADE)
+CREATE INDEX sound_moments_analysis ON sound_moments (analysis_id);
+";
+
 fn migrations() -> Migrations<'static> {
-    Migrations::new([V1, V2, V3, V4, V5, V6, V7, V8].map(M::up).to_vec())
+    Migrations::new([V1, V2, V3, V4, V5, V6, V7, V8, V9].map(M::up).to_vec())
 }
 
 /// Brings `conn`'s schema to the latest version.
