@@ -13,7 +13,7 @@ class RefusedSocket {
   onmessage: ((m: unknown) => void) | null = null;
   onclose: (() => void) | null = null;
   constructor() {
-    queueMicrotask(() => this.onclose?.());
+    queueMicrotask(() => (this.readyState === 1 ? this.onopen?.() : this.onclose?.()));
   }
   send() {}
   close() {}
@@ -33,6 +33,21 @@ afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
+
+/** Opens at once, and says when it is closed. */
+class OpenSocket extends RefusedSocket {
+  static made: OpenSocket[] = [];
+  readyState = 1;
+  closed = false;
+  constructor() {
+    super();
+    OpenSocket.made.push(this);
+    this.close = () => {
+      this.closed = true;
+      queueMicrotask(() => this.onclose?.());
+    };
+  }
+}
 
 async function failOpens(times: number) {
   // A fresh socket manager each time: the module holds one for the page.
@@ -56,5 +71,26 @@ describe('EngineEvents', () => {
     vi.mocked(authSession).mockResolvedValue({ signed_in: true, mode: 'password' });
     await failOpens(4);
     expect(toLogin).not.toHaveBeenCalled();
+  });
+
+  it('stays closed while paused, and connects again on resume', async () => {
+    OpenSocket.made = [];
+    vi.stubGlobal('WebSocket', OpenSocket);
+    vi.resetModules();
+    const { engineEvents } = await import('./events.svelte.js');
+    engineEvents.on(() => {});
+    await vi.runOnlyPendingTimersAsync();
+    expect(engineEvents.connected).toBe(true);
+
+    engineEvents.pause();
+    engineEvents.subscribe('prj_1');
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(OpenSocket.made.map((s) => s.closed)).toEqual([true]);
+    expect(engineEvents.connected).toBe(false);
+
+    engineEvents.resume();
+    await vi.runOnlyPendingTimersAsync();
+    expect(OpenSocket.made).toHaveLength(2);
+    expect(engineEvents.connected).toBe(true);
   });
 });

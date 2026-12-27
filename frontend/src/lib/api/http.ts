@@ -18,7 +18,12 @@ export class ApiError extends Error {
   }
 }
 
+/** A sign-out is under way or done: `logout` says where the page goes, and nothing else may take it away. */
+let signingOut = false;
+
+/** Leaves for the login page, to come back here afterwards. */
 export function toLogin(): void {
+  if (signingOut) return;
   if (window.location.pathname === '/login') return;
   window.location.assign(loginPath(window.location.pathname + window.location.search));
 }
@@ -90,7 +95,10 @@ export const apiPost = <T>(path: string, body?: unknown, options?: RequestOption
 /** A failure as a sentence for the page. */
 export const errorMessage = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-/** Start a session. A wrong password is an `ApiError` with status 401, not a redirect. */
+/**
+ * Start a session. A wrong password is an `ApiError` with status 401, not a redirect. The caller leaves the page next,
+ * so the answer is read to its end first, even an empty one: a page that goes earlier aborts the request.
+ */
 export async function login(password: string): Promise<void> {
   const response = await fetch(`${ORIGIN}/auth/login`, {
     method: 'POST',
@@ -99,6 +107,7 @@ export async function login(password: string): Promise<void> {
     signal: AbortSignal.timeout(LOGIN_TIMEOUT_MS),
   });
   if (!response.ok) throw await failure(response);
+  await response.text();
 }
 
 /** `GET /auth/session`: whether this browser is signed in, and how this server is signed in to. */
@@ -117,15 +126,27 @@ export async function authSession(): Promise<AuthSession> {
 
 /**
  * End this browser's session on the server, then go where its answer says: the home gate's sign-out, when it names one,
- * else the login page.
+ * else the login page. The session ends before the answer arrives, so the page's other requests may be refused
+ * meanwhile; those do not leave for the login page, which would drop the answer.
  */
 export async function logout(): Promise<void> {
-  const response = await fetch(`${ORIGIN}/auth/logout`, {
-    method: 'POST',
-    signal: AbortSignal.timeout(LOGIN_TIMEOUT_MS),
-  });
-  if (!response.ok) throw await failure(response);
-  const next =
-    response.status === 200 ? ((await response.json()) as LogoutView).redirect : '/login';
-  window.location.assign(next);
+  signingOut = true;
+  try {
+    const response = await fetch(`${ORIGIN}/auth/logout`, {
+      method: 'POST',
+      signal: AbortSignal.timeout(LOGIN_TIMEOUT_MS),
+    });
+    if (!response.ok) throw await failure(response);
+    const body = await response.text();
+    // Back can show this page again as it was left: signed in to look at, and still signing out.
+    window.addEventListener('pageshow', (event) => {
+      if (event.persisted) window.location.reload();
+    });
+    window.location.assign(
+      response.status === 200 ? (JSON.parse(body) as LogoutView).redirect : '/login'
+    );
+  } catch (e) {
+    signingOut = false;
+    throw e;
+  }
 }

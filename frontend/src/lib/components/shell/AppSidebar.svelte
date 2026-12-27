@@ -1,6 +1,7 @@
 <script lang="ts">
   import { page } from '$app/state';
   import { errorMessage, logout, type AuthSession } from '#lib/api/http.js';
+  import { engineEvents } from '#lib/engine/events.svelte.js';
   import { currentEntry, NAV } from '#lib/navEntries.js';
   import { toast } from '#lib/stores/toast.svelte.js';
   import Icon from '../ui/Icon.svelte';
@@ -14,9 +15,11 @@
 
   async function signOut() {
     signingOut = true;
+    engineEvents.pause();
     try {
       await logout();
     } catch (e) {
+      engineEvents.resume();
       toast.error(errorMessage(e));
       signingOut = false;
     }

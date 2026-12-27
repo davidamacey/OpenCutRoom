@@ -56,7 +56,7 @@ E2E_ASSISTANT=1 scripts/e2e.sh       # also the assistant, with the model key fr
 E2E_HEARTH=1 scripts/e2e.sh          # also generation, with the Hearth settings from .env
 ```
 
-The script needs Docker, the frontend's `npm install`, Playwright's Chromium (`cd frontend && npx playwright install chromium`) and a host user with id 1000. It starts its own stack with a new password, an empty data folder and the clips in `frontend/e2e/fixtures/` as media, runs the tests, then stops the stack and deletes the data. The report is in `.claude/tmp/e2e/report/` and the stack's log in `.claude/tmp/e2e/stack.log`. With `ffprobe` installed, the export test also measures the length of the MP4 it downloads.
+The script needs Docker, `engine/prepare.sh` run once, the frontend's `npm install` and a host user with id 1000. The browser is in a container too ([why](testing.md#browser-tests)); its image, about 2.5 GB, is downloaded and built the first time and after a Playwright update. The script starts its own stack with a new password, an empty data folder and the clips in `frontend/e2e/fixtures/` as media, runs the tests, then stops the stack and deletes the data. The report is in `.claude/tmp/e2e/report/` and the stack's log in `.claude/tmp/e2e/stack.log`.
 
 | Setting | Meaning |
 | --- | --- |
@@ -65,4 +65,3 @@ The script needs Docker, the frontend's `npm install`, Playwright's Chromium (`c
 | `E2E_ASSISTANT`, `E2E_HEARTH` | `1` adds the specs that need a language model or Hearth, and the matching Compose file. |
 | `E2E_ENV_FILE` | The env file those two read (default `.env`). Docker Compose reads it; the script does not. |
 | `CUTROOM_SUITE_NETWORK` | The Docker network Hearth is on, for `E2E_HEARTH=1` (default `open-suite`). |
-| `E2E_CHANNEL` | `chrome` uses an installed Chrome instead of Playwright's Chromium. |
