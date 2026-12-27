@@ -247,6 +247,65 @@ async fn facts_come_in_pages_of_the_projects_own_order() {
 }
 
 #[tokio::test]
+async fn shots_are_ranked_and_what_nobody_looked_at_is_named() {
+    let (dir, server) = (tempfile::tempdir().unwrap(), library().await);
+    let state = project(dir.path(), Some(common::client(&server))).await;
+    let base = serve(state.clone()).await;
+    let http = reqwest::Client::new();
+    let shots = |query: &str| call(http.get(format!("{base}/shots?{query}")));
+
+    let (status, body) = shots("").await;
+    assert_eq!((status, body["items"].as_array().map(Vec::len)), (200, Some(0)), "{body}");
+    assert_eq!(body["without_analysis"][2], json!({"media_id": "own", "name": "own", "why": "Still to be read."}));
+    assert_eq!(body["job"]["id"], "job-1");
+
+    fill(&state, dir.path()).await.unwrap();
+    let (_, body) = shots("").await;
+    let best = &body["items"][0];
+    assert_eq!((&best["media_id"], &best["start_s"], &best["end_s"]), (&json!("m-v1"), &json!(2.0), &json!(6.0)));
+    assert_eq!(best["people"], json!([{"name": "Ana", "confirmed": true}]));
+    assert_eq!((&best["words"], &best["objects"]), (&json!("Look at the dog"), &json!(["dog"])));
+    // One of the stack, then the two shots of the measured video.
+    let from: Vec<_> = body["items"].as_array().unwrap().iter().map(|i| i["media_id"].as_str().unwrap()).collect();
+    assert_eq!(from, ["m-v1", "own", "own"]);
+
+    let (_, first) = shots("limit=1").await;
+    let (_, second) = shots(&format!("limit=1&cursor={}", first["next_cursor"].as_str().unwrap())).await;
+    assert_eq!(second["items"][0], body["items"][1]);
+
+    for (query, found) in [
+        ("person=ana&object=dog&place=lisbon&favourite=true", 1),
+        ("person=Rui", 0),
+        ("min_rating=1", 0),
+        ("q=look+dog", 1),
+        ("media=own", 2),
+    ] {
+        assert_eq!(shots(query).await.1["items"].as_array().unwrap().len(), found, "{query}");
+    }
+    assert_eq!(shots("media=elsewhere").await.0, 404);
+}
+
+#[tokio::test]
+async fn one_video_is_searched_by_the_library_itself() {
+    let (dir, server) = (tempfile::tempdir().unwrap(), library().await);
+    let state = project(dir.path(), Some(common::client(&server))).await;
+    fill(&state, dir.path()).await.unwrap();
+    let base = serve(state).await;
+    let ask = async || {
+        call(reqwest::Client::new().get(format!("{base}/shots?media=m-v1&q=somebody+dancing"))).await.1["items"].take()
+    };
+    // Without the library's answer, nothing kept is about it.
+    assert_eq!(ask().await, json!([]));
+    let moments = json!({"image_id": "v1", "note": "", "q": "somebody dancing", "moments": [
+        {"t_s": 4.0, "time_words": "0:04", "start_s": 3.0, "end_s": 7.0, "why": "picture",
+         "why_words": "What is in the picture matches.", "frame": null}]});
+    get(&server, &format!("{LIBRARY}/videos/v1/moments"), ok(moments)).await;
+    let found = ask().await;
+    assert_eq!((&found[0]["start_s"], &found[0]["end_s"]), (&json!(3.0), &json!(7.0)));
+    assert_eq!(found[0]["reasons"][0], "What is in the picture matches.");
+}
+
+#[tokio::test]
 async fn a_rating_and_keywords_are_kept_for_media_of_the_project() {
     let dir = tempfile::tempdir().unwrap();
     let base = serve(project(dir.path(), None).await).await;

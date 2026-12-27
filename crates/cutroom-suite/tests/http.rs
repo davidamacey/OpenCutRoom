@@ -275,6 +275,7 @@ fn every_route_is_in_the_openapi_document() {
             "/api/projects/{pid}/media-facts",
             "/api/projects/{pid}/media/{mid}/marks",
             "/api/projects/{pid}/pull",
+            "/api/projects/{pid}/shots",
         ]
     );
 }

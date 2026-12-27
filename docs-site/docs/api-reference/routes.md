@@ -99,6 +99,7 @@ Each route that starts work answers `202` with the job. See [narration and sound
 | `GET /api/projects/{pid}/media-facts` | What is known about the project's media: caption, people, place, date, best span, objects, sharpness, rating. The first read starts a job that fills in what is missing. |
 | `PUT /api/projects/{pid}/media/{mid}/marks` | Sets the rating (0 to 5) and keywords of a media item. |
 | `POST /api/projects/{pid}/pull` | Copies the picked library items into the project; starts a job. |
+| `GET /api/projects/{pid}/shots` | The spans worth using, best first, with the score, the reasons, people, objects and words; near copies give one. Names the videos without an analysis. |
 
 ## Exports
 

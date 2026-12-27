@@ -17,6 +17,7 @@ mod net;
 pub mod op;
 pub mod privacy;
 pub mod pull;
+pub mod shots;
 mod timeline;
 pub mod voice;
 

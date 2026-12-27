@@ -21,7 +21,7 @@ use crate::measure::EngineReads;
 use crate::op::{Filter, OpClient, Page, Quality, wire};
 use crate::privacy::{self, List};
 use crate::pull::PullRequest;
-use crate::{SuiteError, facts};
+use crate::{SuiteError, facts, shots};
 
 const DEFAULT_LIMIT: u32 = 50;
 const MAX_LIMIT: u32 = 200;
@@ -101,6 +101,7 @@ pub fn router<S: SuiteState>() -> OpenApiRouter<S> {
         .route("/api/op/links", get(links::<S>))
         .route("/api/projects/{pid}/pull", post(pull::<S>))
         .merge(facts::router())
+        .merge(shots::router())
 }
 
 /// The query of every list: paging plus the filters the routes use.
