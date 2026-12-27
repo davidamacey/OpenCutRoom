@@ -151,9 +151,23 @@ struct SidecarRender<'a> {
     quality: Quality,
 }
 
+/// Refuses a films folder that is not a full path or is among the originals. The operator's own (`configured`) may sit
+/// inside a media folder.
+///
+/// # Errors
+///
+/// [`ExportError::NotConfigured`].
+pub async fn check_films_dir(
+    films: &Path,
+    media_roots: &[PathBuf],
+    configured: Option<&Path>,
+) -> Result<(), ExportError> {
+    let keep = Keep { media_roots, exempt: configured, outside: None };
+    check_output_dir(films, keep, "films").await
+}
+
 async fn check(inputs: &FilmInputs) -> Result<(), ExportError> {
-    let keep = Keep { media_roots: &inputs.media_roots, exempt: inputs.configured_films_dir.as_deref(), outside: None };
-    check_output_dir(&inputs.films_dir, keep, "films").await?;
+    check_films_dir(&inputs.films_dir, &inputs.media_roots, inputs.configured_films_dir.as_deref()).await?;
     let id = &inputs.job_id;
     // A UUID has no `_`.
     if !safe_segment(id) || id.contains('_') {

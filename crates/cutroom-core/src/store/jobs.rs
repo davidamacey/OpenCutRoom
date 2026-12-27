@@ -114,6 +114,9 @@ pub(crate) const BY_KEY: &str = select_jobs!("WHERE id = ?1");
 pub(crate) const RECENT_OF_KIND: &str = select_jobs!("WHERE kind = ?1 ORDER BY id DESC LIMIT ?2");
 pub(crate) const RECENT_OF_KIND_IN_PROJECT: &str =
     select_jobs!("WHERE project = ?3 AND kind = ?1 ORDER BY id DESC LIMIT ?2");
+/// The columns of `select_jobs!`, then `input`.
+pub(crate) const RECENT_WITH_INPUT: &str = "SELECT public_id, kind, project, state, progress, message, result, error, created_at, updated_at, id, input \
+     FROM jobs WHERE kind = ?1 ORDER BY id DESC LIMIT ?2";
 // The state list is the partial index's own, so that the planner can use it.
 pub(crate) const UNFINISHED_IN_PROJECT: &str =
     select_jobs!("WHERE project = ?1 AND state IN ('queued', 'running') ORDER BY id DESC LIMIT ?2");
@@ -265,6 +268,27 @@ impl Store {
         self.run(move |c| Ok(c.execute(FAIL_UNFINISHED, params![reason, now_ms()])?)).await
     }
 
+    /// The newest `limit` jobs of `kind`, each with what it was submitted with, newest first. An input that cannot be
+    /// read is `null`.
+    ///
+    /// # Errors
+    /// [`Error::Db`].
+    pub async fn recent_jobs_with_input(
+        &self,
+        kind: &'static str,
+        limit: u32,
+    ) -> Result<Vec<(Job, serde_json::Value)>> {
+        self.run(move |c| {
+            Ok(c.prepare_cached(RECENT_WITH_INPUT)?
+                .query_map(params![kind, limit], |row| {
+                    let input: String = row.get(11)?;
+                    Ok((job_from_row(row)?, serde_json::from_str(&input).unwrap_or_default()))
+                })?
+                .collect::<rusqlite::Result<Vec<_>>>()?)
+        })
+        .await
+    }
+
     /// The newest `limit` jobs of any of `kinds`, newest first, in one project or in all. `kinds` is a short fixed
     /// list: each one is its own indexed read, so jobs of other kinds, however many are newer, are never walked.
     ///
@@ -370,7 +394,11 @@ mod tests {
 
     #[test]
     fn jobs_of_a_kind_are_read_from_their_index_without_sorting() {
-        for (sql, index) in [(RECENT_OF_KIND, "jobs_kind_id"), (RECENT_OF_KIND_IN_PROJECT, "jobs_project_kind_id")] {
+        for (sql, index) in [
+            (RECENT_OF_KIND, "jobs_kind_id"),
+            (RECENT_OF_KIND_IN_PROJECT, "jobs_project_kind_id"),
+            (RECENT_WITH_INPUT, "jobs_kind_id"),
+        ] {
             plan_uses(sql, index);
             let plan = query_plan(&test_support::connection(), sql);
             assert!(!plan.iter().any(|l| l.contains("TEMP B-TREE")), "{sql}: {plan:?}");
