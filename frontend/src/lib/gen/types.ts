@@ -2,7 +2,7 @@
 // `cutroom-core` does. `npm run gen:api` types replace these once the routes are in openapi.json.
 
 export type ModelKind = 'image' | 'video';
-export type Capability = 't2v' | 'i2v' | 'image' | 'image_edit';
+export type Capability = 't2v' | 'i2v' | 'last_frame' | 'image' | 'image_edit';
 
 export interface GenModel {
   id: string;
