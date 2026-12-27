@@ -52,6 +52,19 @@
   }
 </script>
 
+{#snippet linkForm()}
+  <form class="flex flex-wrap items-center gap-2" onsubmit={link}>
+    <label class="text-meta text-fg-2" for="{fieldId}-file">OpenTranscribe file id</label>
+    <input
+      id="{fieldId}-file"
+      class="input min-w-0 flex-1"
+      autocomplete="off"
+      bind:value={fileUuid}
+    />
+    <button type="submit" class="btn-sm" disabled={!fileUuid.trim()}>Link</button>
+  </form>
+{/snippet}
+
 {#if list && list.state !== 'off'}
   <section class="flex flex-col gap-2 border-t border-line pt-2" aria-label="Editing cues">
     <div class="flex flex-wrap items-center gap-2">
@@ -100,21 +113,11 @@
 
     {#if list.state === 'not_set_up'}
       <p class="text-meta text-fg-2">
-        Add the OpenTranscribe backend and a service token in <a class="underline" href="/settings">
-          Settings
-        </a>.
+        Cues appear once the audio engine has heard this file. For OpenTranscribe's, add its backend
+        and a service token in <a class="underline" href="/settings">Settings</a>.
       </p>
     {:else if list.state === 'unlinked'}
-      <form class="flex flex-wrap items-center gap-2" onsubmit={link}>
-        <label class="text-meta text-fg-2" for="{fieldId}-file">OpenTranscribe file id</label>
-        <input
-          id="{fieldId}-file"
-          class="input min-w-0 flex-1"
-          autocomplete="off"
-          bind:value={fileUuid}
-        />
-        <button type="submit" class="btn-sm" disabled={!fileUuid.trim()}>Link</button>
-      </form>
+      {@render linkForm()}
     {:else if list.state === 'withheld'}
       <p class="text-meta text-fg-2" role="status">
         OpenTranscribe holds the cues back until its redaction check has finished.
@@ -153,13 +156,17 @@
       {:else}
         <p class="text-meta text-fg-3">No cues match the filter.</p>
       {/if}
-      <button
-        type="button"
-        class="btn-sm btn-ghost self-start"
-        onclick={() => void run(() => cueStore.unlink(session.projectId, mediaId))}
-      >
-        Unlink the OpenTranscribe file
-      </button>
+      {#if list.file_uuid}
+        <button
+          type="button"
+          class="btn-sm btn-ghost self-start"
+          onclick={() => void run(() => cueStore.unlink(session.projectId, mediaId))}
+        >
+          Unlink the OpenTranscribe file
+        </button>
+      {:else}
+        {@render linkForm()}
+      {/if}
     {/if}
     {#if failed || error}
       <p class="text-meta break-words text-danger-text" role="alert">{error || failed}</p>

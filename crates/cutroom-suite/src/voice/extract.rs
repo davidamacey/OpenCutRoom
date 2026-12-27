@@ -86,6 +86,13 @@ fn speech_arguments(input: &Path, heard: Heard) -> Vec<OsString> {
     args
 }
 
+fn sound_arguments(input: &Path, heard: Heard) -> Vec<OsString> {
+    let mut args = read(input).to_vec();
+    args.extend(map(heard, Some(CLOCK)));
+    args.extend(["-map_metadata", "-1", "-c:a", "pcm_s16le", "-rf64", "auto"].map(OsString::from));
+    args
+}
+
 /// Writes `length` seconds from `start` of `input`'s sound to `out` (WAV).
 ///
 /// # Errors
@@ -100,6 +107,20 @@ pub async fn window(
     cancel: &CancellationToken,
 ) -> Result<(), VoiceError> {
     run(ffmpeg, input, window_arguments(input, start, length, heard), out, cancel).await
+}
+
+/// Writes all of `input`'s sound to `out` (WAV) on the same clock, at the rate and channels it was recorded with.
+///
+/// # Errors
+/// As [`window`].
+pub async fn sound(
+    ffmpeg: &Path,
+    input: &Path,
+    out: &Path,
+    heard: Heard,
+    cancel: &CancellationToken,
+) -> Result<(), VoiceError> {
+    run(ffmpeg, input, sound_arguments(input, heard), out, cancel).await
 }
 
 /// Writes all of `input`'s sound to `out` as speech recognition reads it: 16 kHz, mono (WAV).
@@ -173,6 +194,13 @@ mod tests {
         assert!(line.contains("-ss 10.000000 -t 4.500000 -protocol_whitelist file -i in.mov"), "{line}");
         assert!(line.contains("[0:a:0][0:a:1]amix=inputs=2:normalize=0:duration=longest[heard]"), "{line}");
         assert!(line.ends_with("-c:a pcm_s24le") && !line.contains("-ar "), "{line}");
+    }
+
+    #[test]
+    fn the_sound_as_recorded_keeps_its_rate_and_channels() {
+        let line = line(&sound_arguments(Path::new("in.mov"), Heard::One(1)));
+        assert!(line.contains("-map 0:a:1 -af aresample=first_pts=0 "), "{line}");
+        assert!(!line.contains("-ar ") && !line.contains("-ac ") && !line.contains("-ss"), "{line}");
     }
 
     #[test]

@@ -185,10 +185,11 @@ impl FakeEngine {
         Ok(std::fs::read_dir(self.share())?.count())
     }
 
-    /// Every call so far but `Capacity`.
+    /// Every call so far but the questions about the engine itself (`Capacity`, `ListModelSets`).
     #[must_use]
     pub fn calls(&self) -> Vec<Call> {
-        lock(&self.state.calls).iter().filter(|call| call.method != "Capacity").cloned().collect()
+        let asked = |call: &&Call| !matches!(call.method, "Capacity" | "ListModelSets");
+        lock(&self.state.calls).iter().filter(asked).cloned().collect()
     }
 
     /// The methods of [`Self::calls`].

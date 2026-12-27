@@ -9,6 +9,8 @@ use uuid::Uuid;
 use wiremock::matchers::{header, method, path, query_param, query_param_is_missing};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
+use cutroom_core::store::sound_facts::{SoundAnalysis, SoundMoment};
+
 use super::client::MAX_EVENT_PAGES;
 use super::{CueError, CueSettings, CuesState, TranscribeBackend, router};
 
@@ -113,9 +115,18 @@ async fn refusals_and_missing_files_are_told_apart() {
 struct State {
     settings: CueSettings,
     links: Arc<Mutex<HashMap<(String, String), String>>>,
+    heard: Option<(SoundAnalysis, Vec<SoundMoment>)>,
 }
 
 impl CuesState for State {
+    fn heard(
+        &self,
+        _: String,
+        _: String,
+    ) -> impl Future<Output = Result<Option<(SoundAnalysis, Vec<SoundMoment>)>, CueError>> + Send {
+        ready(Ok(self.heard.clone()))
+    }
+
     fn cue_settings(&self) -> impl Future<Output = CueSettings> + Send {
         ready(self.settings.clone())
     }
@@ -209,4 +220,74 @@ async fn bad_requests_are_refused_before_any_call() {
     let (status, _) =
         call(http.put(format!("{base}/api/projects/p1/media/m1/cues/link")).json(&json!({"file_uuid": "x"}))).await;
     assert_eq!(status, 400);
+}
+
+/// What the engine heard: a laugh the library also has, a long pause, and a guess at an emotion.
+fn heard() -> (SoundAnalysis, Vec<SoundMoment>) {
+    let moment = |kind: &str, label: &str, start_s: f64, end_s: f64| SoundMoment {
+        kind: kind.into(),
+        label: label.into(),
+        start_s,
+        end_s,
+        score: 0.8,
+    };
+    let analysis = SoundAnalysis {
+        project: "p1".into(),
+        media_id: "m1".into(),
+        file_key: "f".into(),
+        engine_key: "e".into(),
+        facts: json!({ "skipped": [{ "part": "noise", "reason": "no room" }] }),
+    };
+    let moments = vec![
+        moment("pause", "long pause", 50.0, 54.0),
+        moment("laughter", "laughter", 12.5, 14.0),
+        moment("emotion", "happy", 1.0, 2.0),
+    ];
+    (analysis, moments)
+}
+
+fn named(body: &Value) -> Vec<(&str, f64)> {
+    let items = body["items"].as_array().unwrap().iter();
+    items.map(|c| (c["code"].as_str().unwrap(), c["start"].as_f64().unwrap())).collect()
+}
+
+#[tokio::test]
+async fn cues_appear_without_a_backend_token() {
+    let settings = CueSettings { enabled: true, ..CueSettings::default() };
+    let base = serve(State { settings, heard: Some(heard()), ..State::default() }).await;
+    let url = format!("{base}/api/projects/p1/media/m1/cues");
+    let (status, body) = call(reqwest::Client::new().get(&url)).await;
+    assert_eq!((status, &body["state"], &body["file_uuid"]), (200, &json!("ready"), &Value::Null), "{body}");
+    assert_eq!(named(&body), [("laughter", 12.5), ("long_pause", 50.0)], "emotion is off by default");
+    assert_eq!(body["slots"], json!([{ "slot": "noise", "state": "skipped", "reason": "no room" }]));
+    let (_, body) = call(reqwest::Client::new().get(format!("{url}?from=40"))).await;
+    assert_eq!(named(&body), [("long_pause", 50.0)]);
+}
+
+#[tokio::test]
+async fn a_linked_file_adds_what_the_engine_did_not_hear() {
+    let server = backend().await;
+    let settings = CueSettings {
+        enabled: true,
+        emotion: true,
+        backend_url: Some(server.uri()),
+        backend_token: Some(TOKEN.into()),
+    };
+    let state = State { settings: settings.clone(), heard: Some(heard()), ..State::default() };
+    state.links.lock().unwrap().insert(("p1".into(), "m1".into()), FILE.into());
+    let base = serve(state.clone()).await;
+    let url = format!("{base}/api/projects/p1/media/m1/cues");
+    let (_, body) = call(reqwest::Client::new().get(&url)).await;
+    let laughs: Vec<_> = named(&body).into_iter().filter(|(code, _)| *code == "laughter").collect();
+    assert_eq!(laughs, [("laughter", 12.5)], "the library's laugh at the same moment is left out: {body}");
+    assert!(named(&body).iter().any(|(code, _)| *code == "applause"), "{body}");
+    assert_eq!(body["file_uuid"], FILE);
+
+    // A library that does not answer does not hide what the engine heard.
+    let gone = CueSettings { backend_url: Some("http://127.0.0.1:1".into()), ..settings };
+    let base = serve(State { settings: gone, ..state }).await;
+    let (status, body) = call(reqwest::Client::new().get(format!("{base}/api/projects/p1/media/m1/cues"))).await;
+    assert_eq!((status, &body["state"]), (200, &json!("ready")), "{body}");
+    let library = body["slots"].as_array().unwrap().iter().find(|s| s["slot"] == "library").unwrap();
+    assert_eq!(library["state"], "failed");
 }

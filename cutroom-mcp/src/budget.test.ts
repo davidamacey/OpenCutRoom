@@ -30,6 +30,9 @@ function answers(agent: string, asked: string[]) {
       const items = Array.from({ length: 2_000 }, (_, i) => ({ kind: "event", code: "laughter", start: i, end: i + 1, origin: "m" }));
       return json({ state: "ready", items, slots: [], emotion: "off", truncated: false });
     }
+    if (url.pathname.endsWith("/sound-facts")) {
+      return json({ files: ["m1: -18 LUFS"], items: long(limit), next_cursor: `after-${limit}`, job: null });
+    }
     return json({ items: long(limit), next_cursor: `after-${limit}` });
   });
 }
@@ -64,6 +67,7 @@ describe.each([
     ["shot_candidates", { limit: 200 }],
     ["list_voices", { limit: 200 }],
     ["list_music", { limit: 200 }],
+    ["sound_facts", { limit: 200 }],
     ["list_creative_models", {}],
   ])("%s fits, parses and keeps a cursor that matches what it shows", async (name, args) => {
     const { call } = await connect(agent);

@@ -26,6 +26,9 @@ pub enum SuiteError {
     /// The request to cutroom is not acceptable.
     #[error("{0}")]
     BadRequest(String),
+    /// The request names a kind of thing there is none of.
+    #[error("{0}")]
+    UnknownKind(String),
     /// There is no such thing in cutroom.
     #[error("{0}")]
     NotFound(String),
@@ -80,6 +83,7 @@ impl SuiteError {
             Self::NotConfigured => (StatusCode::CONFLICT, "op_not_configured"),
             Self::BadBaseUrl => (StatusCode::CONFLICT, "op_bad_url"),
             Self::BadRequest(_) => (StatusCode::BAD_REQUEST, "bad_request"),
+            Self::UnknownKind(_) => (StatusCode::UNPROCESSABLE_ENTITY, "unknown_kind"),
             Self::NotFound(_) => (StatusCode::NOT_FOUND, "not_found"),
             Self::Upstream { status, code, .. } => {
                 let status = match status {

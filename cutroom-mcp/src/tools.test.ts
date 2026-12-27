@@ -9,6 +9,7 @@ import { ApiError, type CutroomApi } from "./api.js";
 import { CUE_TOOL_NAMES } from "./cueTools.js";
 import { LIBRARY_PULL_TOOL_NAME } from "./libraryPullTools.js";
 import { CUTROOM_TOOL_NAMES, registerCutroomTools } from "./tools.js";
+import { SOUND_TOOL_NAMES } from "./soundTools.js";
 import { VOICE_TOOL_NAMES } from "./voiceTools.js";
 
 type Call = [method: string, path: string, body?: unknown];
@@ -200,6 +201,7 @@ describe("shipped skills", () => {
     ...SCARLET_TOOL_NAMES,
     ...CUTROOM_TOOL_NAMES,
     ...CUE_TOOL_NAMES,
+    ...SOUND_TOOL_NAMES,
     ...VOICE_TOOL_NAMES,
     LIBRARY_PULL_TOOL_NAME,
   ]);

@@ -14,6 +14,7 @@ pub mod media_facts;
 pub mod migrations;
 pub mod sessions;
 pub mod settings;
+pub mod sound_facts;
 pub mod suite_links;
 pub mod takes;
 pub mod transcribe_links;

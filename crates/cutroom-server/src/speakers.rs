@@ -15,8 +15,8 @@ use std::time::{Duration, UNIX_EPOCH};
 use cutroom_core::id::safe_segment;
 use cutroom_core::{JobContext, JobFailure, JobKind, Jobs};
 use cutroom_engine::ClientError;
-use cutroom_suite::audio::{self, EngineConfig, EngineError, Recording, Turn};
-use cutroom_suite::voice::extract::heard;
+use cutroom_suite::audio::{Ability, EngineError, Turn};
+use cutroom_suite::voice::extract::{Heard, heard};
 use jiff::Timestamp;
 use reqwest::Method;
 use serde::Deserialize;
@@ -25,6 +25,7 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
 use crate::state::AppState;
+use crate::wire::sound::{Hearing, Wanted, words};
 
 const KIND: &str = "speakers";
 /// The longest one recording may take, with its waits.
@@ -34,7 +35,7 @@ const LOOK_ACTIVE: Duration = Duration::from_secs(10);
 const LOOK_IDLE: Duration = Duration::from_secs(30);
 /// How long a project is looked into after something happened in it.
 const WATCHED: Duration = Duration::from_secs(600);
-const CALL: Duration = Duration::from_secs(20);
+pub(crate) const CALL: Duration = Duration::from_secs(20);
 
 /// One recording at a time: they share the engine's graphics card.
 pub fn register(jobs: &Jobs) {
@@ -69,9 +70,13 @@ struct Listing {
 /// A file of a project, as Scarlet lists it (`packages/timeline/src/mediaSchema.ts`).
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Media {
-    id: String,
+pub(crate) struct Media {
+    pub(crate) id: String,
     path: String,
+    #[serde(default)]
+    kind: Option<String>,
+    #[serde(default)]
+    missing: bool,
     #[serde(default)]
     storage: Option<String>,
     #[serde(default)]
@@ -99,6 +104,11 @@ struct LastTranscription {
 }
 
 impl Media {
+    /// A file that is there and can be heard: not a picture.
+    pub(crate) fn has_sound(&self) -> bool {
+        !self.missing && self.kind.as_deref() != Some("image") && safe_segment(&self.id)
+    }
+
     /// The track Scarlet hears speakers on (`recordingSpeakers.ts`, `speakerAudio`).
     fn track(&self) -> Option<Value> {
         match &self.voice_roles {
@@ -217,14 +227,25 @@ async fn start(state: &AppState, project: &str, media: &str) -> cutroom_core::Re
     state.jobs.submit(KIND, id, input, body).await.map(drop)
 }
 
-/// The turns of a recording, and which file was heard: Scarlet refuses turns of a file or track that has changed since.
-async fn listen(
-    state: &AppState,
-    project: &str,
-    media: &Media,
-    ctx: &JobContext,
-) -> Result<(Vec<Turn>, Value), EngineError> {
-    let config = EngineConfig::from_settings(&state.settings.get()).ok_or(EngineError::NotConfigured)?;
+/// The media of a project. `project` has been checked to be an id.
+pub(crate) async fn media_list(state: &AppState, project: &str) -> Result<Vec<Media>, ClientError> {
+    let path = format!("/projects/{project}/media");
+    let listed: Listing = state.engine_client.call(Method::GET, &path, None, CALL).await?;
+    Ok(listed.media)
+}
+
+/// A recording's file as it is on disk now.
+pub(crate) struct Opened {
+    pub(crate) media_id: String,
+    pub(crate) file: PathBuf,
+    pub(crate) heard: Heard,
+    /// What Scarlet checks turns against: its size, time and track.
+    stamp: Value,
+    /// Names the recording: its file, size, time and track.
+    pub(crate) file_key: String,
+}
+
+pub(crate) async fn open(state: &AppState, project: &str, media: &Media) -> std::io::Result<Opened> {
     let folder = state.config.engine_data_dir().join("projects").join(project).join("media");
     let file = media.file(&folder).await?;
     let found = tokio::fs::metadata(&file).await?;
@@ -234,15 +255,34 @@ async fn listen(
     if let Some(track) = &track {
         stamp["audioTrack"] = track.clone();
     }
-    let recording = Recording {
-        ffmpeg: &state.config.ffmpeg,
-        file: &file,
-        heard: heard(track.as_ref(), media.audio_streams.len()),
-        work_dir: &state.config.data_dir.join("speakers"),
-    };
+    let file_key = format!("{}\n{stamp}", file.display());
+    let heard = heard(track.as_ref(), media.audio_streams.len());
+    Ok(Opened { media_id: media.id.clone(), file, heard, stamp, file_key })
+}
+
+/// The turns of a recording, and which file was heard: Scarlet refuses turns of a file or track that has changed since.
+/// Its sound facts come from the same job.
+async fn listen(
+    state: &AppState,
+    project: &str,
+    media: &Media,
+    ctx: &JobContext,
+) -> Result<(Vec<Turn>, Value), EngineError> {
+    let opened = open(state, project, media).await?;
+    let hearing = Hearing::connect(state).await?;
+    if let Some(reason) = hearing.engine().missing(Ability::Speakers) {
+        return Err(EngineError::Missing(reason));
+    }
+    // The words only add pauses and pace to the facts; the speakers do not wait on them.
+    let spoken = words(state, project, &media.id).await.unwrap_or_else(|error| {
+        tracing::warn!(%error, "could not read a transcript for its sound facts");
+        Vec::new()
+    });
     let progress = ctx.progress.clone();
     let report = move |fraction: f64, step: &str| progress.set(fraction, Some(step.to_owned()));
-    Ok((audio::speakers(&config, recording, &report, &ctx.cancel).await?, stamp))
+    let wanted = Wanted { words: &spoken, speakers: true };
+    let turns = hearing.keep(state, project, &opened, wanted, &report, &ctx.cancel).await?;
+    Ok((turns.unwrap_or_default(), opened.stamp))
 }
 
 /// Whether Scarlet's own analysis is the ordinary answer to this, and not a fault to report.

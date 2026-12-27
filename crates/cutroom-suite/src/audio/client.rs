@@ -147,7 +147,7 @@ impl Engine {
     }
 
     /// Why work through the shared folder cannot be done; `None` when it can.
-    fn no_jobs(&self) -> Option<&'static str> {
+    pub(super) fn no_jobs(&self) -> Option<&'static str> {
         if self.wire.is_none() {
             Some("The audio engine's gRPC address does not answer.")
         } else if self.config.share.is_none() {
@@ -201,7 +201,7 @@ impl Engine {
     /// # Errors
     /// [`EngineError`], also for an engine that does not say.
     pub async fn installed_models(&self) -> Result<Vec<String>, EngineError> {
-        let mut admin = AdminServiceClient::new(self.wire()?).max_decoding_message_size(MAX_MESSAGE);
+        let mut admin = self.admin()?;
         let mut request = Request::new(ListModelSetsRequest {});
         request.set_timeout(REQUEST);
         let answer = admin.list_model_sets(request).await.map_err(|status| EngineError::from_status(&status))?;
@@ -212,6 +212,15 @@ impl Engine {
     fn wire(&self) -> Result<Wire, EngineError> {
         let missing = || EngineError::Missing("The audio engine's gRPC address does not answer.".into());
         self.wire.clone().ok_or_else(missing)
+    }
+
+    /// The version the engine names.
+    pub(super) fn version(&self) -> Option<&str> {
+        self.offers.version.as_deref()
+    }
+
+    pub(super) fn admin(&self) -> Result<AdminServiceClient<Wire>, EngineError> {
+        Ok(AdminServiceClient::new(self.wire()?).max_decoding_message_size(MAX_MESSAGE))
     }
 
     pub(super) fn jobs(&self) -> Result<JobsServiceClient<Wire>, EngineError> {

@@ -76,6 +76,16 @@ impl EngineError {
     }
 }
 
+/// The meaning of `ffmpeg` not giving the sound of a recording.
+pub(super) fn extract_error(error: VoiceError) -> EngineError {
+    match error {
+        VoiceError::Cancelled => EngineError::Cancelled,
+        VoiceError::Io(error) => EngineError::Io(error),
+        VoiceError::Extract(message) => EngineError::Extract(message),
+        other => EngineError::Extract(other.to_string()),
+    }
+}
+
 impl From<EngineError> for VoiceError {
     fn from(error: EngineError) -> Self {
         match error {
