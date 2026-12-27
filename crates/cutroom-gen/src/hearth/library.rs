@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use super::{
     HearthProvider, MAX_STATUS, SHORT, UPLOAD, http,
     http::{one_line, whole_line},
-    sound::{Accepted, Job, Licence, Measured, extension, unusable},
+    sound::{Accepted, Job, Measured, WireLicence, extension, unusable},
 };
 use crate::{
     error::GenError,
@@ -52,7 +52,7 @@ struct Item {
     preview_url: Option<String>,
     seconds: Option<f64>,
     bpm: Option<f64>,
-    licence: Licence,
+    licence: WireLicence,
     #[serde(default)]
     attribution: String,
 }

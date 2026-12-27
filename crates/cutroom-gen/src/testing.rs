@@ -24,7 +24,7 @@ use crate::{
         BoxFuture, Capability, Catalog, GenModel, GenerationProvider, ImageRequest, ModelKind, Picture, Polled, Shown,
         SoundProgress, SoundState, VideoRequest, VideoState,
     },
-    sound::{MadeSound, SoundLicence, SoundLimits, SoundOption, SoundRequest, TempoRange},
+    sound::{Licence, MadeSound, SoundLimits, SoundOption, SoundRequest, TempoRange},
     takes::{NewTake, Take, TakePage, TakesStore},
 };
 
@@ -216,7 +216,7 @@ fn sound(id: &str, capability: Capability, (min, max): (f64, f64), accepts: &[So
 
 /// A library sound under CC BY.
 fn library_sound(attribution: &str) -> LibrarySound {
-    let licence = SoundLicence {
+    let licence = Licence {
         id: "CC-BY-4.0".into(),
         url: Some("https://creativecommons.org/licenses/by/4.0/".into()),
         home_use_only: false,
@@ -240,8 +240,8 @@ fn library_sound(attribution: &str) -> LibrarySound {
     }
 }
 
-fn licence() -> SoundLicence {
-    SoundLicence { id: "MIT".into(), url: Some("https://example.org/licence".into()), home_use_only: true }
+fn licence() -> Licence {
+    Licence { id: "MIT".into(), url: Some("https://example.org/licence".into()), home_use_only: true }
 }
 
 fn model(id: &str, kind: ModelKind, capabilities: &[Capability]) -> GenModel {

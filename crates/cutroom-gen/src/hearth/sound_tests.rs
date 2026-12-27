@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use super::*;
 use crate::{
     provider::Polled,
-    sound::{SoundKind, SoundLicence, SoundRequest},
+    sound::{Licence, SoundKind, SoundRequest},
     testing::{Folder, Seen, serve},
 };
 
@@ -103,7 +103,7 @@ async fn a_job_is_read_with_what_it_waits_for_and_what_it_made() {
 async fn a_sound_without_a_licence_is_refused_and_a_link_is_a_web_address() {
     let (hearth, _) = provider(|_| job("succeeded", "javascript:alert(1)").to_string().into_response()).await;
     let state = hearth.sound_state(JOB).await.unwrap();
-    let plain = SoundLicence { id: "MIT".into(), url: None, home_use_only: false };
+    let plain = Licence { id: "MIT".into(), url: None, home_use_only: false };
     assert!(matches!(&state, Polled::Done(made) if made[0].licence == plain), "{state:?}");
     let mut bare = job("succeeded", "");
     bare["outputs"][0]["origin"].as_object_mut().unwrap().remove("licence");

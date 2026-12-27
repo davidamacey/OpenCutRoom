@@ -3418,7 +3418,7 @@
             "description": "The line its licence asks for on the closing card, also kept with the file."
           },
           "licence": {
-            "$ref": "#/components/schemas/SoundLicence",
+            "$ref": "#/components/schemas/Licence",
             "description": "Its terms, also kept with the file."
           },
           "media_id": {
@@ -4705,8 +4705,8 @@
           "licence": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/SoundLicence",
-                "description": "The terms its sounds are under (sound only)."
+                "$ref": "#/components/schemas/Licence",
+                "description": "The terms it is under; none when its server does not say."
               },
               {
                 "type": "null"
@@ -5124,7 +5124,7 @@
             "description": "Its id there."
           },
           "licence": {
-            "$ref": "#/components/schemas/SoundLicence",
+            "$ref": "#/components/schemas/Licence",
             "description": "Its terms."
           },
           "page_url": {
@@ -5186,6 +5186,31 @@
               "null"
             ],
             "description": "Pass as `cursor` for more."
+          }
+        }
+      },
+      "Licence": {
+        "type": "object",
+        "description": "The terms a model or a sound is under.",
+        "required": [
+          "id",
+          "home_use_only"
+        ],
+        "properties": {
+          "home_use_only": {
+            "type": "boolean",
+            "description": "Not for anything published or sold."
+          },
+          "id": {
+            "type": "string",
+            "description": "Its short name, such as `MIT`."
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its text, a web address."
           }
         }
       },
@@ -8317,31 +8342,6 @@
           }
         }
       },
-      "SoundLicence": {
-        "type": "object",
-        "description": "The terms a sound is under.",
-        "required": [
-          "id",
-          "home_use_only"
-        ],
-        "properties": {
-          "home_use_only": {
-            "type": "boolean",
-            "description": "Not for anything published or sold."
-          },
-          "id": {
-            "type": "string",
-            "description": "Its short name, such as `MIT`."
-          },
-          "url": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Its text, a web address."
-          }
-        }
-      },
       "SoundLimits": {
         "type": "object",
         "description": "What a sound model can be asked for, as its server says.",
@@ -8541,7 +8541,7 @@
             "description": "Every version made."
           },
           "licence": {
-            "$ref": "#/components/schemas/SoundLicence",
+            "$ref": "#/components/schemas/Licence",
             "description": "The terms the sounds are under; also kept with each file."
           },
           "media_id": {
@@ -8965,6 +8965,17 @@
             ],
             "description": "BCP-47 code, when known."
           },
+          "licence": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/VoiceLicence",
+                "description": "The terms of its model; none when `OpenSpeakers` does not say."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "max_chars": {
             "type": "integer",
             "description": "Longest text the model speaks in one request.",
@@ -9017,6 +9028,38 @@
               "null"
             ],
             "description": "Why it cannot, as a sentence for the user."
+          }
+        }
+      },
+      "VoiceLicence": {
+        "type": "object",
+        "description": "The licence of the model behind a voice.",
+        "required": [
+          "id",
+          "non_commercial"
+        ],
+        "properties": {
+          "credit": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A line its publisher asks to be shown."
+          },
+          "id": {
+            "type": "string",
+            "description": "Its name, such as `Apache-2.0`."
+          },
+          "non_commercial": {
+            "type": "boolean",
+            "description": "The model may not be used for commercial work."
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its text, a web address, when known."
           }
         }
       },

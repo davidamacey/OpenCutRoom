@@ -10,7 +10,7 @@ use utoipa::ToSchema;
 use crate::{
     error::GenError,
     library::{AddSound, ImportState, ImportedSound, LibrarySounds, SoundSearch},
-    sound::{MadeSound, SoundLicence, SoundLimits, SoundRequest},
+    sound::{Licence, MadeSound, SoundLimits, SoundRequest},
 };
 
 /// A boxed future, so a provider can be used as `Arc<dyn GenerationProvider>`.
@@ -79,8 +79,8 @@ pub struct GenModel {
     pub max_seconds: Option<f64>,
     /// What a sound model can be asked for, as its server says (sound only).
     pub limits: Option<SoundLimits>,
-    /// The terms its sounds are under (sound only).
-    pub licence: Option<SoundLicence>,
+    /// The terms it is under; none when its server does not say.
+    pub licence: Option<Licence>,
 }
 
 /// The models of a generation server at one moment.

@@ -183,7 +183,7 @@ export function registerCutroomTools(
     'list_creative_models',
     {
       description:
-        'List the image, video and sound generation models available now, with their state and capabilities, and for sound models their limits and licence. Call it before generating when the choice of model matters.',
+        'List the image, video and sound generation models available now, with their state, capabilities and licence, and for sound models their limits. Call it before generating when the choice of model matters. Tell the editor when the model you use is `home_use_only`.',
       inputSchema: {},
       annotations: { readOnlyHint: true },
     },

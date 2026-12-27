@@ -1,6 +1,7 @@
 // cutroom's voice routes (crates/cutroom-suite/src/voice/routes.rs); each start answers with a job.
 // Voice names and service messages are shown as text only.
 import { apiGet } from '#lib/api/http.js';
+import type { VoiceLicence } from '#lib/api/generated/types.gen.js';
 import { startJob } from '#lib/api/jobs.js';
 import { API_BASE } from '#lib/api/transport.js';
 
@@ -16,6 +17,8 @@ export interface Voice {
   saved: boolean;
   /** Longest text the model speaks in one request. */
   max_chars: number;
+  /** The terms of its model, when OpenSpeakers says. */
+  licence?: VoiceLicence | null;
 }
 
 export interface Capability {

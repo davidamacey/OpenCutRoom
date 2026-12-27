@@ -10,7 +10,7 @@ use super::{HearthProvider, MAX_STATUS, SHORT, UPLOAD, http::one_line};
 use crate::{
     error::GenError,
     provider::{Polled, SoundProgress, SoundState},
-    sound::{MadeSound, SoundKind, SoundLicence, SoundRequest},
+    sound::{Licence, MadeSound, SoundKind, SoundRequest},
 };
 
 /// The gateway's own limit for one file.
@@ -46,7 +46,7 @@ struct Output {
 #[derive(Deserialize)]
 struct Origin {
     revision: String,
-    licence: Licence,
+    licence: WireLicence,
     seed: Option<u32>,
 }
 
@@ -58,15 +58,15 @@ pub(super) struct Measured {
 
 /// A licence as the service writes it.
 #[derive(Deserialize)]
-pub(super) struct Licence {
+pub(super) struct WireLicence {
     id: String,
     url: Option<String>,
     #[serde(default)]
     home_use_only: bool,
 }
 
-impl From<Licence> for SoundLicence {
-    fn from(licence: Licence) -> Self {
+impl From<WireLicence> for Licence {
+    fn from(licence: WireLicence) -> Self {
         // The page shows it as a link, so it must be a web address.
         let is_web = |url: &String| Url::parse(url).is_ok_and(|url| matches!(url.scheme(), "http" | "https"));
         Self { id: one_line(&licence.id), url: licence.url.filter(is_web), home_use_only: licence.home_use_only }

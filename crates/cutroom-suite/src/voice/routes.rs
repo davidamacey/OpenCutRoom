@@ -249,6 +249,7 @@ mod tests {
             language: None,
             saved: false,
             max_chars: 10,
+            licence: None,
         }
     }
 

@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 
 use super::provider::{Progress, Speech, Voice};
-use super::{Secret, VoiceError, http};
+use super::{Secret, VoiceError, VoiceLicence, http};
 
 const SERVICE: &str = "OpenSpeakers";
 /// `GenerateRequest.text` takes at most this many characters.
@@ -49,11 +49,17 @@ struct Model {
     status: String,
     #[serde(default)]
     max_text_chars: Option<usize>,
+    #[serde(default)]
+    license: Option<String>,
 }
 
 impl Model {
     fn usable(&self) -> bool {
         self.enabled && self.status != "offline" && safe_dotted_segment(&self.id)
+    }
+
+    fn licence(&self) -> Option<VoiceLicence> {
+        self.license.as_deref().and_then(VoiceLicence::named)
     }
 
     fn max_chars(&self) -> usize {
@@ -144,12 +150,24 @@ impl OpenSpeakers {
         Ok(reply.map_err(|e| VoiceError::transport(SERVICE, e))?.status())
     }
 
+    async fn models(&self) -> Result<Vec<Model>, VoiceError> {
+        http::json(SERVICE, self.request(Method::GET, "/api/models", http::REQUEST)).await
+    }
+
+    /// The terms of `model`; none when the server does not say.
+    ///
+    /// # Errors
+    /// [`VoiceError`] when the server does not answer.
+    pub async fn licence(&self, model: &str) -> Result<Option<VoiceLicence>, VoiceError> {
+        Ok(self.models().await?.iter().find(|m| m.id == model).and_then(Model::licence))
+    }
+
     /// Every voice that can speak now, sorted by model and voice id.
     ///
     /// # Errors
     /// [`VoiceError`] when the server does not answer.
     pub async fn voices(&self) -> Result<Vec<Voice>, VoiceError> {
-        let models: Vec<Model> = http::json(SERVICE, self.request(Method::GET, "/api/models", http::REQUEST)).await?;
+        let models = self.models().await?;
         let usable: Vec<&Model> = models.iter().filter(|m| m.usable()).take(MAX_MODELS).collect();
         let mut voices = Vec::new();
         for model in &usable {
@@ -163,6 +181,7 @@ impl OpenSpeakers {
                 language: v.language,
                 saved: false,
                 max_chars: model.max_chars(),
+                licence: model.licence(),
             }));
         }
         let saved: SavedList = http::json(SERVICE, self.request(Method::GET, "/api/voices", http::REQUEST)).await?;
@@ -180,6 +199,7 @@ impl OpenSpeakers {
                 language: voice.reference_language,
                 saved: true,
                 max_chars: model.max_chars(),
+                licence: model.licence(),
             });
         }
         voices.sort_by(|a, b| (&a.model, &a.id).cmp(&(&b.model, &b.id)));

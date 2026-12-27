@@ -7,7 +7,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 
-use super::{EngineAudio, OpenSpeakers, VoiceConfig, VoiceError};
+use super::{EngineAudio, OpenSpeakers, VoiceConfig, VoiceError, VoiceLicence};
 pub use crate::audio::Progress;
 
 /// A voice of one model.
@@ -27,6 +27,8 @@ pub struct Voice {
     pub saved: bool,
     /// Longest text the model speaks in one request.
     pub max_chars: usize,
+    /// The terms of its model; none when `OpenSpeakers` does not say.
+    pub licence: Option<VoiceLicence>,
 }
 
 /// Words to speak.
@@ -108,6 +110,9 @@ pub trait AudioProvider: Send + Sync {
 
     /// Every voice that can speak now, sorted by model and voice id.
     fn voices(&self) -> impl Future<Output = Result<Vec<Voice>, VoiceError>> + Send;
+
+    /// The terms of a voice model; none when it does not say.
+    fn licence(&self, model: &str) -> impl Future<Output = Result<Option<VoiceLicence>, VoiceError>> + Send;
 
     /// Writes `speech` to `out` (WAV).
     fn narrate(
@@ -192,6 +197,10 @@ impl AudioProvider for SuiteAudio {
 
     async fn voices(&self) -> Result<Vec<Voice>, VoiceError> {
         self.speakers()?.voices().await
+    }
+
+    async fn licence(&self, model: &str) -> Result<Option<VoiceLicence>, VoiceError> {
+        self.speakers()?.licence(model).await
     }
 
     async fn narrate(

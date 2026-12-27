@@ -76,6 +76,74 @@ FFmpeg (ffmpeg and ffprobe):
 Claude Code is not shipped: the assistant uses a copy the user installs (docker-compose.claude.yml, or the desktop
   app's PATH), under Anthropic's own terms, https://code.claude.com/docs/en/legal-and-compliance.
 
+================================================================================================================
+AI models OpenCutRoom can use (none is shipped with it)
+================================================================================================================
+The models run in the services a user connects (Hearth, OpenSpeakers, the OpenTranscribe engine, OpenProcessor), which
+may offer only some of these, or others. Published weights are not always open source. The licences were read on their
+publishers' pages on 2026-12-27; the linked page is what counts. Settings > About shows the same list.
+
+Pictures and video (Hearth):
+- LTX-2.5 (Lightricks): LTX-2.x Community License Agreement. Not open source. Organisations with a yearly revenue
+   of 10 million US dollars or more need a paid licence for commercial use.
+   https://github.com/Lightricks/LTX-2/blob/main/LICENSE-2_x
+- FLUX.3 Image Klein (Black Forest Labs): FLUX Kommunity License. Not open source. Non-commercial use; commercial
+   use of its pictures only below a yearly revenue of 5 million US dollars.
+   https://huggingface.co/black-forest-labs/flux-3-image-klein/blob/main/LICENSE.md
+- FLUX.2 dev and FLUX.2 klein 9B (Black Forest Labs): FLUX Non-Commercial License. Not open source. The model may
+   be run for non-commercial purposes only.
+   https://github.com/black-forest-labs/flux2/blob/main/model_licenses/LICENSE-FLUX-NON-COMMERICAL
+- FLUX.2 klein 4B (Black Forest Labs): Apache-2.0. Open source.
+   https://huggingface.co/black-forest-labs/FLUX.2-klein-4B
+- Qwen-Image 2512 (Qwen): Apache-2.0. Open source. https://huggingface.co/Qwen/Qwen-Image-2512
+
+Music and sound effects (Hearth):
+- ACE-Step 1.5 XL turbo (ACE-Step): MIT. Open source. https://huggingface.co/ACE-Music/acestep-v15-xl-turbo
+- MOSS-SoundEffect v2.0 (OpenMOSS): Apache-2.0. Open source.
+   https://huggingface.co/OpenMOSS-Team/MOSS-SoundEffect-v2.0
+
+Voices (OpenSpeakers):
+- Kokoro 82M (hexgrad): Apache-2.0. Open source. https://huggingface.co/hexgrad/Kokoro-82M
+- Qwen3-TTS (Qwen): Apache-2.0. Open source. https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice
+- Orpheus 3B (Canopy Labs): Apache-2.0. Open source. https://huggingface.co/canopylabs/orpheus-3b-0.1-ft
+- CosyVoice 2 (FunAudioLLM): Apache-2.0. Open source. https://huggingface.co/FunAudioLLM/CosyVoice2-0.5B
+- Parler-TTS mini (Parler-TTS): Apache-2.0. Open source. https://huggingface.co/parler-tts/parler-tts-mini-v1
+- Dia 1.6B (Nari Labs): Apache-2.0. Open source. https://huggingface.co/nari-labs/Dia-1.6B-0626
+- VibeVoice (Microsoft): MIT. Open source. https://huggingface.co/microsoft/VibeVoice-Realtime-0.5B
+- Chatterbox (Resemble AI): MIT. Open source. https://huggingface.co/ResembleAI/chatterbox
+- F5-TTS (SWivid): CC-BY-NC-4.0. Not open source. Non-commercial use only. Versions for other languages have
+   licences of their own. https://huggingface.co/SWivid/F5-TTS
+- Fish Audio S2 Pro (Fish Audio): Fish Audio Research License. Not open source. Research and non-commercial use
+   only; commercial use needs a licence from Fish Audio. Built with Fish Audio
+   https://huggingface.co/fishaudio/s2-pro/blob/main/LICENSE.md
+
+Transcripts and sound tools (OpenTranscribe engine):
+- Parakeet TDT 0.6B v2 and v3 (NVIDIA): CC-BY-4.0. Open licence, credit required. Speech recognition by Parakeet
+   TDT, © NVIDIA Corporation, CC BY 4.0, converted to another file format.
+   https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3
+- pyannote speaker-diarization-community-1 (pyannote.audio): CC-BY-4.0. Open licence, credit required. Speakers
+   found with speaker-diarization-community-1 by pyannote.audio (Hervé Bredin and others), with speaker embeddings
+   by WeSpeaker, CC BY 4.0, converted to another file format.
+   https://huggingface.co/pyannote/speaker-diarization-community-1
+- Whisper (OpenAI): MIT. Open source. https://huggingface.co/openai/whisper-large-v3-turbo
+- SAM Audio (Meta): SAM License. Not open source. Commercial use is not ruled out; military, nuclear and weapons
+   uses are. https://github.com/facebookresearch/sam-audio/blob/main/LICENSE
+
+Photo and video library (OpenProcessor):
+- InsightFace face models (InsightFace): Non-commercial research only. Not open source. The project's code is MIT;
+   the trained models are not. https://github.com/deepinsight/insightface#license
+- SAM 3 (Meta): SAM License. Not open source. Commercial use is not ruled out; military, nuclear and weapons uses
+   are. https://github.com/facebookresearch/sam3/blob/main/LICENSE
+- Perception Encoder (PE-Core) (Meta): Apache-2.0. Open source. https://huggingface.co/facebook/PE-Core-L14-336
+- MobileCLIP2 (Apple): Apple Machine Learning Research Model License. Not open source. Research use only.
+   https://huggingface.co/apple/MobileCLIP2-S2
+
+Creative Commons licence texts: https://creativecommons.org/licenses/by/4.0/ and
+https://creativecommons.org/licenses/by-nc/4.0/. pyannote's pipeline asks for these citations: Plaquet and Bredin,
+"Powerset multi-class cross entropy loss for neural speaker diarization", INTERSPEECH 2023; Wang et al., "Wespeaker: A
+research and production oriented speaker embedding learning toolkit", ICASSP 2023; Landini et al., "Bayesian HMM
+clustering of x-vector sequences (VBx) in speaker diarization", Computer Speech & Language, 2022.
+
 ----------------------------------------------------------------------------------------------------------------
 Scarlet licence
 ----------------------------------------------------------------------------------------------------------------
