@@ -71,6 +71,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- A film of a mix that is not open in the editor is drawn with that mix's own cut, size and frame rate. Before, it
+  took the open mix's and was refused when the two differed.
 - The suite and generation clients use `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY`; home-network addresses always go direct.
 - Jobs: a cancelled queued job never runs, a finished job keeps its first result, a stopped pull keeps what it imported,
   a full queue answers 429 with `Retry-After`, and leftover temporary files are swept at start.

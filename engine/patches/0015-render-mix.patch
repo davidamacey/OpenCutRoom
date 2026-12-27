@@ -1,0 +1,72 @@
+Scarlet fixes from lane render-mix, merged into opencutroom/fixes-v0.1.1666 at f5a0ad9e5.
+Commits:
+  e8ed4e95d fix(server): draw the mix a render names with ?branch=
+---
+diff --git a/apps/server/src/branchAspectRender.test.ts b/apps/server/src/branchAspectRender.test.ts
+index c1c3da24e..a7052351b 100644
+--- a/apps/server/src/branchAspectRender.test.ts
++++ b/apps/server/src/branchAspectRender.test.ts
+@@ -110,3 +110,42 @@ it("renders 16:9 on main and 9:16 on a vertical version within the same project
+   expect(backMain.status).toBe(200);
+   expect(backMain.json.project.settings).toMatchObject({ aspect: "16:9", width: 320, height: 180 });
+ });
++
++it("draws the mix ?branch= names, with its head and settings, while another mix is open", async () => {
++  const project = workspace.ctx.repos.projects.insert(
++    createProject("Trailer", { aspect: "16:9", width: 320, height: 180, fps: 30 }),
++    true,
++  );
++  workspace.ctx.paths.ensureProject(project.id);
++  await execFileAsync(resolveFfmpeg(), [
++    "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc2=duration=1:size=320x180:rate=30",
++    "-c:v", "libx264", "-pix_fmt", "yuv420p", join(workspace.ctx.paths.media(project.id), "clip.mp4"),
++  ]);
++  workspace.ctx.repos.projects.putMedia(
++    project.id,
++    { id: "clip_1", name: "clip.mp4", kind: "video", path: "clip.mp4", duration: 1, width: 320, height: 180, fps: 30, hasAudio: false },
++    "ready",
++  );
++  const cut = (end: number) => storeVersion(workspace.ctx, project.id,
++    timelineFromKeepRanges(project.id, "clip_1", [{ start: 0, end }]), { parent: null }).version;
++  const long = cut(1);
++  const short = cut(0.5);
++  workspace.ctx.repos.projects.update(project.id, { head: long });
++  await api("POST", `/projects/${project.id}/branches`,
++    { name: "Shorts", from: short, expectedHead: long, expectedBranch: "main", settings: { aspect: "9:16" } });
++  const back = await api("POST", `/projects/${project.id}/branches`,
++    { name: "main", expectedHead: short, expectedBranch: "Shorts" });
++  expect(back.json.project).toMatchObject({ branch: "main", head: long });
++
++  const asked = await api("POST", `/projects/${project.id}/renders?branch=Shorts`, { kind: "export", quality: "delivery" });
++  expect(asked.status).toBe(201);
++  expect(asked.json.render).toMatchObject({ version: short, projectSettings: { width: 180, height: 320 } });
++  const render = await waitForRender(asked.json.render.id);
++  const probe = await workspace.ctx.render.probeMedia(join(workspace.ctx.paths.renders(project.id), render.path));
++  expect(probe).toMatchObject({ width: 180, height: 320 });
++
++  // A mix that isn't there is refused, never drawn as the open one.
++  const gone = await api("POST", `/projects/${project.id}/renders?branch=Teaser`, { kind: "export", quality: "delivery" });
++  expect(gone).toMatchObject({ status: 409, json: { error: { code: "branch_deleted" } } });
++  expect(workspace.ctx.repos.projects.header(project.id)!.branch).toBe("main");
++});
+diff --git a/apps/server/src/routes/renders.ts b/apps/server/src/routes/renders.ts
+index df7fa8697..338da94f7 100644
+--- a/apps/server/src/routes/renders.ts
++++ b/apps/server/src/routes/renders.ts
+@@ -447,7 +447,8 @@ export function renderRoutes(ctx: Ctx) {
+     const body = await jsonBody(c, RenderRequest);
+     const id = c.req.param("id");
+     const attempt = requestAttempt(c.req.raw);
+-    const branch = branchForAttempt(ctx, id, attempt);
++    // `?branch=` draws another mix than the open one, with its own head and settings.
++    const branch = c.req.query("branch") || branchForAttempt(ctx, id, attempt);
+     const project = resolveBranchHeader(ctx, id, branch);
+     const head = project.head && ctx.repos.versions.exists(project.id, project.head) ? project.head : ctx.db.transaction(() => {
+       requireProjectEditAttempt(ctx, attempt, project.id);
+diff --git a/changelog/2026-12-27-render-named-mix.md b/changelog/2026-12-27-render-named-mix.md
+new file mode 100644
+index 000000000..d49cc5a32
+--- /dev/null
++++ b/changelog/2026-12-27-render-named-mix.md
+@@ -0,0 +1 @@
++- A render asked for a mix that is not open in the editor is drawn with that mix’s own cut, shape and frame rate.
