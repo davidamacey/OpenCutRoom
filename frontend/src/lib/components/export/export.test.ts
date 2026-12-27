@@ -10,6 +10,7 @@ import CustomExport from './CustomExport.svelte';
 import FilmExport from './FilmExport.svelte';
 import HandoffExport from './HandoffExport.svelte';
 import Interchange from './Interchange.svelte';
+import PlatformSetup from './PlatformSetup.svelte';
 import StillExport from './StillExport.svelte';
 import { resultLines, resultWarnings } from './results.js';
 
@@ -457,5 +458,40 @@ describe('CaptionLinks', () => {
     const el = open('0:08.000', '0:02.000');
     expect(links(el)).toEqual([]);
     expect(el.textContent).toContain('the end must come after the start');
+  });
+});
+
+describe('PlatformSetup', () => {
+  it('says what a platform sets, with its page, before anything changes', () => {
+    const el = mountUi(PlatformSetup, { projectId: 'p1', onchange: vi.fn() });
+    const select = el.querySelector<HTMLSelectElement>('select')!;
+    expect([...select.options].map((o) => o.label)).toEqual([
+      'YouTube',
+      'Shorts',
+      'Reels',
+      'TikTok',
+    ]);
+    select.value = 'shorts';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    flushSync();
+
+    expect(el.textContent).toContain('9:16, 1080x1920, -14 LUFS');
+    expect(el.querySelector('a[target="_blank"]')?.getAttribute('href')).toBe(
+      'https://support.google.com/youtube/answer/15424877'
+    );
+    expect(el.querySelector('button')?.textContent).toContain('Set up the Shorts mix');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('says why when the mix could not be set up, and reads nothing again', async () => {
+    fetchMock.mockResolvedValue(answer({ error: { code: 'x', message: 'no such video' } }, 404));
+    const onchange = vi.fn();
+    const el = mountUi(PlatformSetup, { projectId: 'p1', onchange });
+
+    el.querySelector<HTMLButtonElement>('button')!.click();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(el.querySelector('[role="alert"]')).not.toBeNull();
+    expect(onchange).not.toHaveBeenCalled();
   });
 });
