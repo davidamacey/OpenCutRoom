@@ -9,6 +9,7 @@ source "$ROOT/scripts/common.sh"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 env_file="$tmp/.env"
+export DOCKER_LOG="$tmp/docker.log"
 
 cat > "$env_file" << 'ENV'
 # CUTROOM_BIND_ADDR=0.0.0.0
@@ -43,4 +44,46 @@ check "a password is 48 hex characters" yes "$([[ "$one" =~ ^[0-9a-f]{48}$ ]] &&
 check "and new each time" yes "$([[ "$one" != "$two" ]] && echo yes)"
 
 check "the default instance name" opencutroom "$(cd "$tmp" && COMPOSE_PROJECT_NAME="" project_name)"
+# docker() and nvidia-smi as programs: require_docker asks `command -v`.
+fake_docker "$tmp/bin"
+
+# docker info is read once, whole: `docker info | grep -q` under pipefail lost the answer when grep left first and
+# docker info died of SIGPIPE.
+cat > "$tmp/bin/docker" << 'FAKE'
+#!/bin/bash
+case "$*" in
+    info)
+        echo " Runtimes: nvidia runc"
+        sleep 0.2
+        echo " Server Version: 29"
+        ;;
+    "compose version --short") echo "${DOCKER_COMPOSE_VERSION-5.8.1}" ;;
+esac
+FAKE
+check "a GPU is found while docker info is still writing" yes \
+    "$( (DOCKER_INFO="" && has_gpu) 2> /dev/null && echo yes || echo no)"
+
+# require_with [VAR=VALUE...]: require_docker in its own shell; sets $status and $output.
+require_with() {
+    status=0
+    output="$(env "$@" bash -c 'set -euo pipefail; source "$1"; require_docker' _ "$ROOT/scripts/common.sh" 2>&1)" \
+        || status=$?
+}
+# The overlays use !reset and !override, which Compose 2.24.4 added.
+for version in 2.24.4 v2.30.0 5.8.1; do
+    require_with DOCKER_COMPOSE_VERSION="$version"
+    check "Compose $version is new enough" 0 "$status"
+done
+for version in 2.24.3 v2.20.0-desktop.1 1.29.2; do
+    require_with DOCKER_COMPOSE_VERSION="$version"
+    check "Compose $version is too old" 1 "$status"
+    check_contains "and says the one needed" "2.24.4" "$output"
+done
+fake_docker "$tmp/bin"
+require_with DOCKER_INFO_ERROR="permission denied while trying to connect to the Docker daemon socket"
+check "no access to the daemon fails" 1 "$status"
+check_contains "and is told apart" "not allowed" "$output"
+check_contains "with the way out" "docker group" "$output"
+require_with DOCKER_INFO_ERROR="Cannot connect to the Docker daemon. Is the docker daemon running?"
+check_contains "a daemon that is not running is to be started" "start it" "$output"
 finish

@@ -77,7 +77,7 @@ run() {
     : > "$DOCKER_LOG.version"
     status=0
     output="$(env "${vars[@]}" bash "$project/opencutroom.sh" "$@" 2>&1 < /dev/null)" || status=$?
-    calls="$(grep -vE '^(info|compose version)$' "$DOCKER_LOG" || true)"
+    calls="$(grep -vE '^(info|compose version( --short)?)$' "$DOCKER_LOG" || true)"
 }
 
 run -- start

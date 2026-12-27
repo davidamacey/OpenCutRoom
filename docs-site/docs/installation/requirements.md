@@ -2,7 +2,8 @@
 
 ## Web app
 
-- A Linux x86_64 machine with Docker Engine and the Compose plugin.
+- A Linux x86_64 machine with Docker Engine and Docker Compose 2.24.4 or newer. Setup stops on any other system or processor. Windows with WSL2 counts as Linux, but it has not been tested.
+- The system's Docker daemon, not rootless mode. With SELinux enforcing, the data and media folders may need the `container_file_t` label; setup prints the command.
 - `git` and `bash`. The image build fetches and builds the editing engine, so it needs network access.
 - A folder for OpenCutRoom's data that user 1000 can write to, and a folder of footage, which is mounted read-only.
 - Disk space for renders and generated files. They grow with your projects.

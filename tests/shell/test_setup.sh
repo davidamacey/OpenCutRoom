@@ -407,7 +407,7 @@ check "the documented installer URLs name the tag" \
 # one that is not named here is not found, so the run fails. A ceiling only goes down.
 declare -A ceiling=(
     [awk]=15 [chmod]=6 [comm]=1 [cp]=1 [df]=1 [grep]=1 [id]=1 [mkdir]=2 [mktemp]=4 [mv]=4 [openssl]=1 [paste]=1
-    [sed]=3 [sort]=2 [stat]=1 [touch]=4 [tr]=2
+    [sed]=3 [sort]=2 [stat]=1 [touch]=4 [tr]=1 [uname]=1
     # Root also gives the data folder to the app's user; without openssl, od makes the password.
     [chown]=1 [od]=0 [cat]=0 [dirname]=0
 )
@@ -444,6 +444,45 @@ while read -r key; do
     grep -qE "^[[:space:]]*(- )?$key(:|\$)|\\$\{${key}[}:?-]" "$ROOT"/docker-compose*.yml || unpassed+="$key "
 done < <(sed -n 's/^\(# \)\{0,1\}\(CUTROOM_[A-Z0-9_]*\)=.*/\2/p' "$ROOT/.env.example")
 check "every CUTROOM_ setting of .env.example reaches a compose file" "" "$unpassed"
+
+# Only Linux on x86_64 runs the image. WSL2 reports itself as Linux.
+mkdir -p "$tmp/uname"
+printf '#!/bin/bash\necho "$FAKE_UNAME"\n' > "$tmp/uname/uname"
+chmod +x "$tmp/uname/uname"
+for machine in "Darwin arm64" "Darwin x86_64" "Linux aarch64" "MINGW64_NT-10.0 x86_64"; do
+    rm -f "$env_file"
+    setup NO_GPU=1 PATH="$tmp/uname:$PATH" FAKE_UNAME="$machine" -- --env-only
+    check "$machine is refused" 1 "$status"
+    check_contains "and named ($machine)" "$machine" "$output"
+    check "before anything is written ($machine)" no "$([[ -e "$env_file" ]] && echo yes || echo no)"
+    piped "$tmp/cwd" PATH="$tmp/uname:$PATH" FAKE_UNAME="$machine" OPENCUTROOM_DIR="$tmp/refused" -- --yes
+    check "nothing is downloaded on $machine" no "$([[ -e "$tmp/refused" ]] && echo yes || echo no)"
+done
+setup NO_GPU=1 PATH="$tmp/uname:$PATH" FAKE_UNAME="Linux x86_64" -- --env-only
+check "Linux x86_64 is accepted" 0 "$status"
+
+# The GPU overlay follows the machine: removed when no GPU is left, and a card Docker cannot use gets the toolkit link.
+set_env_value COMPOSE_FILE docker-compose.yml:docker-compose.gpu.yml:docker-compose.suite.yml "$env_file"
+setup NO_GPU=1 -- --build
+check "without a GPU its overlay is taken out" docker-compose.yml:docker-compose.suite.yml "$(files)"
+check_contains "and it says so" "docker-compose.gpu.yml" "$output"
+setup DOCKER_NO_NVIDIA=1 -- --build
+check_contains "a working card without the toolkit gets the link" "container-toolkit/latest/install-guide" "$output"
+setup NO_GPU=1 -- --build
+check "no card, no link" "" "$(grep container-toolkit <<< "$output" || true)"
+
+# Rootless Docker maps user 1000 elsewhere and SELinux refuses an unlabelled folder: both are said, with the way out.
+mkdir -p "$tmp/selinux"
+printf '#!/bin/bash\necho "${FAKE_SELINUX:-Permissive}"\n' > "$tmp/selinux/getenforce"
+chmod +x "$tmp/selinux/getenforce"
+setup NO_GPU=1 PATH="$tmp/selinux:$PATH" -- --build
+check "a normal daemon gets neither warning" "" "$(grep -iE 'rootless|selinux' <<< "$output" || true)"
+setup NO_GPU=1 DOCKER_SECURITY=rootless PATH="$tmp/selinux:$PATH" -- --build
+check_contains "rootless Docker is named" "Rootless Docker" "$output"
+check_contains "with what to do" "rootless mode is not supported" "$output"
+setup NO_GPU=1 FAKE_SELINUX=Enforcing PATH="$tmp/selinux:$PATH" -- --build
+check_contains "SELinux enforcing is named" "SELinux" "$output"
+check_contains "with the label to give" "chcon -Rt container_file_t" "$output"
 
 # The disk check.
 setup NO_GPU=1 MIN_FREE_GB=100000000 -- --env-only

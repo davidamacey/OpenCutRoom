@@ -99,6 +99,16 @@ parse_args() {
     done
 }
 
+# Only Linux on x86_64 runs the image (WSL2 reports itself as Linux). Checked before anything is downloaded or written.
+check_platform() {
+    local machine
+    machine="$(uname -sm)"
+    [[ "$machine" != "Linux x86_64" ]] || return 0
+    echo "OpenCutRoom's web app needs Linux on x86_64; this is $machine." \
+        "The desktop app runs on other systems: https://github.com/davidamacey/OpenCutRoom/releases" >&2
+    exit 1
+}
+
 # The sources the image is built from: a clone has them, a one-line install does not.
 has_source() {
     [[ -f Dockerfile ]]
@@ -280,7 +290,8 @@ report_unused() {
     local unused
     unused="$(comm -23 \
         <(sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p' .env | sort -u) \
-        <(example_keys | sort -u) | tr '\n' ' ')"
+        <(example_keys | sort -u))"
+    unused="${unused//$'\n'/ }"
     [[ -z "${unused// /}" ]] || log_warn "Settings in .env that .env.example does not name: $unused"
 }
 
@@ -350,6 +361,25 @@ check_disk() {
     fi
 }
 
+# Two Docker setups in which the app cannot use its data folder: say so, and what to do.
+check_docker_host() {
+    if grep -qx ' *rootless' <<< "$DOCKER_INFO"; then
+        log_warn "Rootless Docker: the app's user $APP_UID is another user on this computer, so it cannot write your"
+        log_warn "data folder. rootless mode is not supported: use the system's Docker (docker context use default)."
+    fi
+    if command -v getenforce > /dev/null 2>&1 && [[ "$(getenforce)" == Enforcing ]]; then
+        log_warn "SELinux is enforcing: if the app is refused its folders, label them:"
+        log_warn "  sudo chcon -Rt container_file_t \"$(get_env_value CUTROOM_DATA_DIR)\" \"$(get_env_value CUTROOM_MEDIA_DIR)\""
+    fi
+}
+
+# remove_overlay FILE: take FILE out of COMPOSE_FILE.
+remove_overlay() {
+    local files
+    files="$(compose_files | grep -vxF "$1" | paste -sd: -)"
+    set_env_value COMPOSE_FILE "$files"
+}
+
 check_gpu() {
     if has_gpu; then
         if has_overlay docker-compose.gpu.yml; then
@@ -360,6 +390,15 @@ check_gpu() {
         fi
     else
         log_info "No NVIDIA GPU available to Docker: renders use the CPU."
+        if has_nvidia_card; then
+            log_info "There is an NVIDIA card: install the NVIDIA Container Toolkit, then run setup again:"
+            log_info "https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html"
+        fi
+        # Compose refuses to start an app that asks for a GPU that is not there.
+        if has_overlay docker-compose.gpu.yml; then
+            remove_overlay docker-compose.gpu.yml
+            log_warn "Removed docker-compose.gpu.yml from COMPOSE_FILE"
+        fi
     fi
 }
 
@@ -437,6 +476,7 @@ setup_image() {
 
 main() {
     parse_args "$@"
+    check_platform
     locate_project
     setup_env
     setup_folders
@@ -447,6 +487,7 @@ main() {
     log_header "Docker"
     require_docker
     log_success "Docker and the compose plugin"
+    check_docker_host
     check_gpu
     check_claude
     check_suite
