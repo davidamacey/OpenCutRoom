@@ -385,6 +385,7 @@ version = "0.1.1"
 dependencies = [
  "axum",
  "cutroom-core",
+ "cutroom-suite",
  "futures-util",
  "jiff",
  "nix",

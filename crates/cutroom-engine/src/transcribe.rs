@@ -6,13 +6,26 @@
 //! ([`AdapterConfig`]). The audio goes to `POST /v1/audio/transcriptions` as `verbose_json` with word and segment
 //! times (contracts/suite.md §3); the answer (seconds) is written as whisper.cpp JSON (milliseconds), one entry per
 //! segment, one token per word with a leading space.
+//!
+//! A named client of a shared engine has no HTTP route there, so its audio goes as a job ([`cutroom_suite::audio`]).
+//! Scarlet stops an adapter with `SIGKILL`, which leaves no time to cancel a job or to remove the sound from the shared
+//! folder. So the work is done by a second process ([`supervise`]) that ends itself properly once the first is gone.
 
 use std::path::{Path, PathBuf};
+use std::process::Stdio;
 use std::time::Duration;
 
 use cutroom_core::net::Clients;
+use cutroom_suite::audio::proto::JobResult;
+use cutroom_suite::audio::{Ability, Engine, EngineConfig, EngineError, Listening};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use tokio_util::sync::CancellationToken;
+
+/// The model name for the engine's own choice.
+const DEFAULT_MODEL: &str = "whisper-1";
+/// Marks the second process. Only this program passes it.
+const WORKER: &str = "--worker";
 
 /// What `cutroom` writes for the adapter (the file passed as `-m`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -23,6 +36,9 @@ pub struct AdapterConfig {
     pub key: Option<String>,
     /// Model id; default `whisper-1`.
     pub model: Option<String>,
+    /// How to reach a shared engine as one of its named clients; `url` and `key` are not used then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub named: Option<EngineConfig>,
 }
 
 /// The engine's arguments.
@@ -40,6 +56,10 @@ pub struct AdapterArgs {
     pub prompt: Option<String>,
     /// `-pp`: print `progress = N%` to stderr.
     pub progress: bool,
+    /// This is the process [`supervise`] started.
+    pub worker: bool,
+    /// The arguments as they came.
+    pub given: Vec<String>,
 }
 
 /// Why the adapter failed (printed to stderr; the engine shows it).
@@ -68,6 +88,12 @@ pub enum TranscribeError {
     /// A file could not be read or written.
     #[error("{0}")]
     Io(String),
+    /// A job failed.
+    #[error(transparent)]
+    Engine(#[from] EngineError),
+    /// The process that does the work failed; it said why.
+    #[error("the transcription stopped")]
+    Worker,
 }
 
 /// Parses the engine's arguments.
@@ -75,9 +101,10 @@ pub enum TranscribeError {
 /// # Errors
 /// [`TranscribeError::Args`] for an unknown flag or a missing value, input or output.
 pub fn parse_args<I: IntoIterator<Item = String>>(args: I) -> Result<AdapterArgs, TranscribeError> {
+    let given: Vec<String> = args.into_iter().collect();
     let mut out = AdapterArgs::default();
     let (mut input, mut output) = (None, None);
-    let mut args = args.into_iter();
+    let mut args = given.iter().cloned();
     while let Some(flag) = args.next() {
         let mut value = || args.next().ok_or_else(|| TranscribeError::Args(format!("{flag} needs a value")));
         match flag.as_str() {
@@ -90,12 +117,14 @@ pub fn parse_args<I: IntoIterator<Item = String>>(args: I) -> Result<AdapterArgs
                 value()?;
             }
             "-pp" => out.progress = true,
+            WORKER => out.worker = true,
             "-ojf" | "-np" | "--no-gpu" => {}
             other => return Err(TranscribeError::Args(format!("unknown flag {other}"))),
         }
     }
     out.input = input.ok_or_else(|| TranscribeError::Args("-f INPUT.wav is required".into()))?;
     out.output_prefix = output.ok_or_else(|| TranscribeError::Args("-of PREFIX is required".into()))?;
+    out.given = given;
     Ok(out)
 }
 
@@ -134,6 +163,21 @@ fn ms(seconds: f64) -> i64 {
     }
 }
 
+/// One entry of whisper.cpp's JSON; a word is its text, start and end in seconds.
+fn entry<'a>(text: &str, start: f64, end: f64, words: impl Iterator<Item = (&'a str, f64, f64)>) -> serde_json::Value {
+    let token = |(word, start, end): (&str, f64, f64)| json!({ "text": format!(" {}", word.trim()), "offsets": { "from": ms(start), "to": ms(end) } });
+    json!({
+        "text": text,
+        "offsets": { "from": ms(start), "to": ms(end) },
+        "tokens": words.map(token).collect::<Vec<_>>(),
+    })
+}
+
+fn whisper(language: &str, model: &str, entries: &[serde_json::Value]) -> serde_json::Value {
+    let language = if language.is_empty() { "en" } else { language };
+    json!({ "result": { "language": language, "model": model }, "transcription": entries })
+}
+
 /// Turns an `OpenTranscribe` `verbose_json` answer (seconds) into whisper.cpp JSON (milliseconds). A word belongs to
 /// the last segment that starts at or before it.
 ///
@@ -141,31 +185,24 @@ fn ms(seconds: f64) -> i64 {
 /// [`TranscribeError::Answer`] when the answer does not parse.
 pub fn to_whisper_json(answer: &[u8], model: &str) -> Result<serde_json::Value, TranscribeError> {
     let verbose: Verbose = serde_json::from_slice(answer).map_err(|e| TranscribeError::Answer(e.to_string()))?;
-    let mut words = verbose.words.into_iter().peekable();
+    let mut words = verbose.words.iter().peekable();
     let mut entries = Vec::with_capacity(verbose.segments.len());
     for (i, segment) in verbose.segments.iter().enumerate() {
         let next_start = verbose.segments.get(i + 1).map(|s| s.start);
-        let mut tokens = Vec::new();
-        while let Some(word) = words.peek() {
-            if next_start.is_some_and(|next| word.start >= next) {
-                break;
-            }
-            tokens.push(json!({
-                "text": format!(" {}", word.word.trim()),
-                "offsets": { "from": ms(word.start), "to": ms(word.end) },
-            }));
-            words.next();
-        }
-        entries.push(json!({
-            "text": segment.text,
-            "offsets": { "from": ms(segment.start), "to": ms(segment.end) },
-            "tokens": tokens,
-        }));
+        let own = std::iter::from_fn(|| words.next_if(|word| next_start.is_none_or(|next| word.start < next)));
+        let own = own.map(|word| (word.word.as_str(), word.start, word.end));
+        entries.push(entry(&segment.text, segment.start, segment.end, own));
     }
-    Ok(json!({
-        "result": { "language": verbose.language.unwrap_or_else(|| "en".to_owned()), "model": model },
-        "transcription": entries,
-    }))
+    Ok(whisper(verbose.language.as_deref().unwrap_or_default(), model, &entries))
+}
+
+/// The same from a job's result, whose segments hold their own words.
+fn job_to_whisper_json(result: &JobResult, model: &str) -> serde_json::Value {
+    let entries = result.segments.iter().map(|segment| {
+        let words = segment.words.iter().map(|word| (word.word.as_str(), word.start_s, word.end_s));
+        entry(&segment.text, segment.start_s, segment.end_s, words)
+    });
+    whisper(&result.language, model, &entries.collect::<Vec<_>>())
 }
 
 fn read_config(path: Option<&Path>) -> Result<AdapterConfig, TranscribeError> {
@@ -180,13 +217,82 @@ fn read_config(path: Option<&Path>) -> Result<AdapterConfig, TranscribeError> {
 /// [`TranscribeError`].
 pub async fn run(args: AdapterArgs) -> Result<(), TranscribeError> {
     let config = read_config(args.config.as_deref())?;
-    let model = config.model.clone().unwrap_or_else(|| "whisper-1".to_owned());
+    if config.named.is_some() && !args.worker {
+        let program = std::env::current_exe().map_err(|e| TranscribeError::Io(e.to_string()))?;
+        return supervise(&program, &args.given).await;
+    }
+    let model = config.model.clone().unwrap_or_else(|| DEFAULT_MODEL.to_owned());
     let report = |percent: u8| {
         if args.progress {
             eprintln!("progress = {percent}%");
         }
     };
     report(0);
+    let whisper = match &config.named {
+        Some(named) => by_job(named, &args, &model, &report).await?,
+        None => over_http(&config, &args, &model, &report).await?,
+    };
+    let mut out = args.output_prefix.clone().into_os_string();
+    out.push(".json");
+    let text = serde_json::to_vec(&whisper).map_err(|e| TranscribeError::Answer(e.to_string()))?;
+    tokio::fs::write(&out, text).await.map_err(|e| TranscribeError::Io(format!("{}: {e}", out.to_string_lossy())))?;
+    report(100);
+    Ok(())
+}
+
+/// Runs `program transcribe` with the arguments `given` and waits for it. Its stdin is a pipe that nothing is written
+/// to: it closes when this process ends, however it ends, and that tells the other to stop.
+async fn supervise(program: &Path, given: &[String]) -> Result<(), TranscribeError> {
+    let mut worker = tokio::process::Command::new(program)
+        .arg("transcribe")
+        .args(given)
+        .arg(WORKER)
+        .stdin(Stdio::piped())
+        .spawn()
+        .map_err(|e| TranscribeError::Io(e.to_string()))?;
+    // Taken out, or `wait` closes it.
+    let _alive = worker.stdin.take();
+    let status = worker.wait().await.map_err(|e| TranscribeError::Io(e.to_string()))?;
+    if status.success() { Ok(()) } else { Err(TranscribeError::Worker) }
+}
+
+/// Cancels `cancel` when stdin ends. On a thread of its own: tokio's stdin would keep the process from ending.
+fn stop_with_parent(cancel: CancellationToken) {
+    std::thread::spawn(move || {
+        let ended = std::io::copy(&mut std::io::stdin().lock(), &mut std::io::sink());
+        tracing::debug!(?ended, "the process this one works for is gone");
+        cancel.cancel();
+    });
+}
+
+async fn by_job(
+    named: &EngineConfig,
+    args: &AdapterArgs,
+    model: &str,
+    report: &(impl Fn(u8) + Send + Sync),
+) -> Result<serde_json::Value, TranscribeError> {
+    let cancel = CancellationToken::new();
+    stop_with_parent(cancel.clone());
+    let progress = |fraction: f64, _: &str| {
+        #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "clamped to 5 to 95")]
+        report(fraction.mul_add(90.0, 5.0).clamp(5.0, 95.0) as u8);
+    };
+    let engine = Engine::connect(named).await?;
+    let listening = Listening {
+        wav: &args.input,
+        language: args.language.as_deref(),
+        prompt: args.prompt.as_deref(),
+        model: Some(model).filter(|model| *model != DEFAULT_MODEL),
+    };
+    Ok(job_to_whisper_json(&engine.words(listening, &progress, &cancel).await?, model))
+}
+
+async fn over_http(
+    config: &AdapterConfig,
+    args: &AdapterArgs,
+    model: &str,
+    report: &(impl Fn(u8) + Send + Sync),
+) -> Result<serde_json::Value, TranscribeError> {
     let http = cutroom_core::net::client_builder(&config.url)
         .connect_timeout(Duration::from_secs(10))
         // The engine's own deadline for a job is 6 h (contracts/suite.md §3).
@@ -198,7 +304,7 @@ pub async fn run(args: AdapterArgs) -> Result<(), TranscribeError> {
         .mime_str("audio/wav")?;
     let mut form = reqwest::multipart::Form::new()
         .part("file", file)
-        .text("model", model.clone())
+        .text("model", model.to_owned())
         .text("response_format", "verbose_json")
         .text("timestamp_granularities[]", "word")
         .text("timestamp_granularities[]", "segment");
@@ -222,13 +328,7 @@ pub async fn run(args: AdapterArgs) -> Result<(), TranscribeError> {
         let message = parsed["error"]["message"].as_str().unwrap_or("no message").to_owned();
         return Err(TranscribeError::Refused { status: status.as_u16(), message });
     }
-    let whisper = to_whisper_json(&body, &model)?;
-    let mut out = args.output_prefix.clone().into_os_string();
-    out.push(".json");
-    let text = serde_json::to_vec(&whisper).map_err(|e| TranscribeError::Answer(e.to_string()))?;
-    tokio::fs::write(&out, text).await.map_err(|e| TranscribeError::Io(format!("{}: {e}", out.to_string_lossy())))?;
-    report(100);
-    Ok(())
+    to_whisper_json(&body, model)
 }
 
 /// What the `OpenTranscribe` engine at `config` answers to `GET /v1/models`, within a few seconds. The route needs
@@ -247,13 +347,29 @@ pub async fn models_status(http: &Clients, config: &AdapterConfig) -> Result<req
     Ok(request.send().await?.status())
 }
 
-/// Whether the `OpenTranscribe` engine at `config` answers (`GET /v1/models`, 200) within a few seconds.
+/// Whether the `OpenTranscribe` engine at `config` takes this app's audio: `GET /v1/models` answers 200 within a few
+/// seconds, or, for a named client, the engine lists transcription.
 pub async fn healthy(http: &Clients, config: &AdapterConfig) -> bool {
+    if let Some(named) = &config.named {
+        return match Engine::connect(named).await {
+            Ok(engine) => engine.missing(Ability::Words).is_none_or(|why| {
+                tracing::info!(%why, "the OpenTranscribe engine cannot transcribe for this client");
+                false
+            }),
+            Err(error) => {
+                tracing::info!(%error, "the OpenTranscribe engine cannot be used");
+                false
+            }
+        };
+    }
     matches!(models_status(http, config).await, Ok(status) if status.is_success())
 }
 
 #[cfg(test)]
 mod tests {
+    use cutroom_suite::audio::fixtures::FakeEngine;
+    use cutroom_suite::audio::proto::{Segment, Word};
+
     use super::*;
 
     fn args(list: &[&str]) -> Result<AdapterArgs, TranscribeError> {
@@ -277,6 +393,50 @@ mod tests {
         assert!(args(&["-f", "/a.wav", "-of", "/o", "-x"]).is_err());
         assert!(args(&["-f", "/a.wav"]).is_err());
         assert!(args(&["-f"]).is_err());
+    }
+
+    #[test]
+    fn a_jobs_result_reads_like_the_http_answer() {
+        let word = |word: &str, start_s, end_s| Word { word: word.into(), start_s, end_s, probability: 0.9 };
+        let segment = |text: &str, start_s, end_s, words| Segment { text: text.into(), start_s, end_s, words };
+        let result = JobResult {
+            language: "de".into(),
+            segments: vec![
+                segment(" hallo du", 0.0, 1.0, vec![word(" hallo", 0.0, 0.4), word(" du", 0.45, 0.9)]),
+                segment(" ja", 1.2, 2.0, Vec::new()),
+            ],
+            ..JobResult::default()
+        };
+        let out = job_to_whisper_json(&result, "m");
+        assert_eq!(out["result"], json!({ "language": "de", "model": "m" }));
+        assert_eq!(
+            out["transcription"][0]["tokens"][1],
+            json!({ "text": " du", "offsets": { "from": 450, "to": 900 } })
+        );
+        assert_eq!(
+            out["transcription"][1],
+            json!({ "text": " ja", "offsets": { "from": 1200, "to": 2000 }, "tokens": [] })
+        );
+    }
+
+    #[tokio::test]
+    async fn a_named_client_is_healthy_when_the_engine_lists_transcription() {
+        let http = Clients::build(|builder| builder).unwrap();
+        let fake = FakeEngine::start(&["jobs.asr"]).unwrap();
+        let named = EngineConfig { client: Some("opencutroom".into()), ..fake.config() };
+        let config = AdapterConfig { url: named.http_url.clone(), key: None, model: None, named: Some(named) };
+        assert!(healthy(&http, &config).await);
+        fake.script().features.clear();
+        assert!(!healthy(&http, &config).await);
+        fake.script().secret = Some("another".into());
+        assert!(!healthy(&http, &config).await);
+    }
+
+    #[test]
+    fn a_config_from_before_named_clients_is_read() {
+        let old: AdapterConfig = serde_json::from_str(r#"{"url":"http://e","key":"k","model":null}"#).unwrap();
+        assert_eq!(old.named, None);
+        assert!(!serde_json::to_string(&old).unwrap().contains("named"));
     }
 
     #[test]

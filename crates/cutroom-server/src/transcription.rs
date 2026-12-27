@@ -18,6 +18,7 @@ use cutroom_core::net::Clients;
 use cutroom_core::{Config, Settings};
 use cutroom_engine::EngineClient;
 use cutroom_engine::transcribe::{self, AdapterConfig};
+use cutroom_suite::audio::EngineConfig;
 use reqwest::Method;
 use serde_json::{Value, json};
 
@@ -43,10 +44,14 @@ pub fn adapter_config_path(config: &Config) -> PathBuf {
 }
 
 fn adapter_config(settings: &Settings) -> Option<AdapterConfig> {
+    let named = EngineConfig::from_settings(settings).filter(|engine| engine.client.is_some());
+    // A client's key belongs to the named engine alone, not to the HTTP route.
+    let key = settings.transcribe_key.as_ref().filter(|_| named.is_none());
     Some(AdapterConfig {
         url: settings.transcribe_url.clone()?,
-        key: settings.transcribe_key.as_ref().map(|k| k.expose().to_owned()),
+        key: key.map(|k| k.expose().to_owned()),
         model: settings.transcribe_model.clone(),
+        named,
     })
 }
 
@@ -216,6 +221,27 @@ mod tests {
         fn patches(&self) -> Vec<Value> {
             self.patches.lock().unwrap().clone()
         }
+    }
+
+    #[test]
+    fn a_named_clients_secret_stays_in_its_file() {
+        let settings = Settings {
+            transcribe_url: Some("http://ot-engine:8710".into()),
+            transcribe_key: Some(Secret::new("internal")),
+            ..Settings::default()
+        };
+        let own = adapter_config(&settings).unwrap();
+        assert_eq!((own.key.as_deref(), own.named), (Some("internal"), None));
+        let settings = Settings {
+            transcribe_client: Some("opencutroom".into()),
+            transcribe_client_secret_file: Some("/run/engine-client".into()),
+            transcribe_key: None,
+            ..settings
+        };
+        let client = adapter_config(&settings).unwrap();
+        let named = client.named.unwrap();
+        assert_eq!((client.key, named.key), (None, None));
+        assert_eq!(named.secret_file, Some("/run/engine-client".into()));
     }
 
     fn on_adapter(program: &str, model: &Path) -> Value {
