@@ -26,6 +26,7 @@ import Gauge from '@lucide/svelte/icons/gauge';
 import GripVertical from '@lucide/svelte/icons/grip-vertical';
 import Info from '@lucide/svelte/icons/info';
 import Keyboard from '@lucide/svelte/icons/keyboard';
+import Spline from '@lucide/svelte/icons/spline';
 import Languages from '@lucide/svelte/icons/languages';
 import Library from '@lucide/svelte/icons/library';
 import Link2 from '@lucide/svelte/icons/link-2';
@@ -92,6 +93,7 @@ export const ICONS = {
   'grip-vertical': GripVertical,
   info: Info,
   keyboard: Keyboard,
+  spline: Spline,
   languages: Languages,
   library: Library,
   'link-2': Link2,

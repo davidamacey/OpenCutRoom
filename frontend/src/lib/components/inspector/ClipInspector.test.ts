@@ -474,6 +474,69 @@ describe('ClipInspector', () => {
     expect(options(curve)).toContainEqual(['expoIn', 'Exponential in']);
   });
 
+  it('shapes a key’s curve with bezier handles, and lists a key trimmed off the start', async () => {
+    const el = open(
+      ['b'],
+      withEffects([
+        {
+          type: 'vignette',
+          params: {},
+          enabled: true,
+          keyframes: { amount: [{ time: -1, value: 0.9, ease: 'linear' }] },
+        },
+      ])
+    );
+    const list = el.querySelector<HTMLElement>('ul[aria-label="Vignette Amount keys"]')!;
+    expect(list.textContent).toContain('-0:01.000');
+    change(list.querySelector('select')!, 'custom');
+    expect((await sent()).keyframes.amount[0].ease).toEqual([0.25, 0.25, 0.75, 0.75]);
+  });
+
+  it('draws a bezier key’s curve and moves a handle with the arrow keys', async () => {
+    const el = open(
+      ['b'],
+      withEffects([
+        {
+          type: 'vignette',
+          params: {},
+          enabled: true,
+          keyframes: { amount: [{ time: 0, value: 0.9, ease: [0.5, 0, 0.5, 1] }] },
+        },
+      ])
+    );
+    const list = el.querySelector<HTMLElement>('ul[aria-label="Vignette Amount keys"]')!;
+    expect(list.querySelector('select')!.value).toBe('custom');
+    button(list, 'Shape the curve after 0:00.000')!.click();
+    flushSync();
+    const handle = list.querySelector('[data-handle="0"]')!;
+    handle.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
+    handle.dispatchEvent(new KeyboardEvent('keyup', { key: 'ArrowUp', bubbles: true }));
+    expect((await sent()).keyframes.amount[0].ease).toEqual([0.5, 0.05, 0.5, 1]);
+  });
+
+  it('keys the crop of a moving clip, and its mask', async () => {
+    const moving = TimelineSchema.parse(
+      timeline([
+        track('v1', 'video', [
+          media('b', 4, 10, 14, {
+            mask: { shape: 'circle', radius: 0.5 },
+            keyframes: [{ time: 0, transform: { x: 0 } }],
+          } as never),
+        ]),
+      ])
+    );
+    const el = open(['b'], moving);
+    press(el, 'Key the crop here');
+    await vi.waitFor(() => expect(fake.engine.proposeChangeSummary).toHaveBeenCalled());
+    expect(saved().ops[0].patch.keyframes[1]).toMatchObject({
+      time: 1,
+      transform: { cropLeft: 0, cropBottom: 0 },
+    });
+    press(el, 'Add a mask key here');
+    await vi.waitFor(() => expect(fake.engine.proposeChangeSummary).toHaveBeenCalledTimes(2));
+    expect(saved(1).ops[0].patch.keyframes.at(-1).mask).toMatchObject({ radius: 0.5 });
+  });
+
   it('adds an equaliser band to a clip’s sound', async () => {
     const el = open(['song']);
     tab(el, 'Sound');

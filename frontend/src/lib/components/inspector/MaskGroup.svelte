@@ -1,11 +1,21 @@
-<!-- The clip's mask: a wipe line, a circle or a rectangle that shows part of the picture. -->
+<!--
+  The clip's mask: a wipe line, a circle or a rectangle that shows part of the picture, and the keyframes that move it.
+-->
 <script lang="ts">
-  import { ClipMask, MaskShape } from '@scarlet/timeline';
+  import { ClipMask, EASE_PRESETS, MaskShape } from '@scarlet/timeline';
   import type { Inspector } from '#lib/inspector/inspector.svelte.js';
+  import {
+    maskAt,
+    maskKeyOps,
+    maskKeys,
+    removeMaskKeyOps,
+    withoutMaskKeys,
+  } from '#lib/inspector/keys.js';
   import type { NumberSpec } from '#lib/inspector/numbers.js';
-  import { clipOps } from '#lib/inspector/ops.js';
+  import { clipOps, keyEaseOps } from '#lib/inspector/ops.js';
   import type { Placed } from '#lib/inspector/targets.js';
   import Group from './Group.svelte';
+  import KeyList from './KeyList.svelte';
   import NumberField from './NumberField.svelte';
   import Toggle from './Toggle.svelte';
 
@@ -13,6 +23,9 @@
 
   const clip = $derived(placed.clip);
   const mask = $derived(clip.mask);
+  const time = $derived(inspector.localTime(clip.id));
+  const keys = $derived(maskKeys(clip));
+  const now = $derived(keys.length ? maskAt(clip, time ?? 0) : mask);
 
   type Key =
     'progress' | 'angle' | 'centerX' | 'centerY' | 'radius' | 'x' | 'y' | 'width' | 'height';
@@ -50,11 +63,23 @@
   };
   const feather = field('feather', 'Soft edge', 0, 0.5, 0);
 
+  // Keys hold one shape's settings, so they go with the shape.
   const set = (next: ClipMask | undefined) =>
     void inspector.apply(
-      (t) => clipOps(t, clip.id, () => ({ mask: next })),
+      (t) =>
+        clipOps(t, clip.id, () => ({
+          mask: next,
+          ...(keys.length && next?.shape !== mask?.shape && { keyframes: withoutMaskKeys(clip) }),
+        })),
       next ? 'Set the mask' : 'Remove the mask'
     );
+
+  /** A setting of a mask that moves is a key at the playhead. */
+  function change(key: Field['key'], value: number) {
+    if (!keys.length) return set({ ...mask!, [key]: value });
+    if (time === null) return;
+    void inspector.apply((t) => maskKeyOps(t, clip.id, time, { [key]: value }), 'Set a mask key');
+  }
 
   function choose(shape: string) {
     if (!shape) return set(undefined);
@@ -81,14 +106,34 @@
       <NumberField
         label={f.label}
         range={f}
-        value={mask[f.key] ?? f.fallback}
-        onchange={(v) => set({ ...mask, [f.key]: v })}
+        value={now?.[f.key] ?? f.fallback}
+        disabled={!!keys.length && time === null}
+        onchange={(v) => change(f.key, v)}
       />
     {/each}
     <Toggle
       label="Show the other side"
       checked={mask.invert}
       onchange={(invert) => set({ ...mask, invert })}
+    />
+    <button
+      type="button"
+      class="btn-sm self-start"
+      disabled={time === null}
+      onclick={() =>
+        time !== null &&
+        void inspector.apply((t) => maskKeyOps(t, clip.id, time), 'Add a mask key')}
+    >
+      Add a mask key here
+    </button>
+    <KeyList
+      label="Mask keys"
+      keys={keys.map((k) => ({ time: k.time, ease: k.ease, text: 'mask' }))}
+      eases={EASE_PRESETS}
+      onremove={(at) =>
+        void inspector.apply((t) => removeMaskKeyOps(t, clip.id, at), 'Remove a mask key')}
+      onease={(at, ease) =>
+        void inspector.apply((t) => keyEaseOps(t, clip.id, at, ease), 'Change a curve')}
     />
   {/if}
 </Group>

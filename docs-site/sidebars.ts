@@ -32,6 +32,7 @@ const sidebars: SidebarsConfig = {
         'user-guide/colour',
         'user-guide/editing-with-the-assistant',
         'user-guide/timeline-and-transcript',
+        'user-guide/keyframes',
         'user-guide/editing-by-transcript',
         'user-guide/multicam',
         'user-guide/editing-cues',

@@ -121,7 +121,7 @@
     onremove={(at) => setKey(at, null, `Remove a ${spoken} key`)}
     onease={(at, ease) => {
       const key = keyAt(keys, at);
-      if (key) setKey(at, key.value, 'Change a curve', ease as KeyframeEase);
+      if (key) setKey(at, key.value, 'Change a curve', ease);
     }}
     onmove={time === null
       ? undefined

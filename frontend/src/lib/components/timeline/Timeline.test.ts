@@ -4,6 +4,7 @@ import { flushSync } from 'svelte';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mountUi } from '#lib/test/mountUi.js';
 import { TimelineController } from '#lib/timeline/controller.svelte.js';
+import { rebind, resetAll } from '#lib/timeline/shortcutGroups.js';
 import { asset, caption, media, timeline, track } from '#lib/timeline/testFixtures.js';
 import Timeline from './Timeline.svelte';
 
@@ -351,6 +352,17 @@ describe('Timeline', () => {
     const input = el.appendChild(document.createElement('input'));
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true }));
     expect(fake.engine.proposeChangeSummary).not.toHaveBeenCalled();
+  });
+
+  it('runs a changed key, but not while typing', async () => {
+    rebind('blade', 'h');
+    const el = mountUi(Timeline as never);
+    const input = el.appendChild(document.createElement('input'));
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'h', bubbles: true }));
+    expect(fake.engine.proposeChangeSummary).not.toHaveBeenCalled();
+    key('h');
+    await vi.waitFor(() => expect(fake.engine.proposeChangeSummary).toHaveBeenCalled());
+    resetAll();
   });
 
   it('leaves Delete to the media bin when focus is there', async () => {

@@ -1,5 +1,6 @@
 // The player's keys, in one table that both handles the key and lists it in the shortcuts sheet.
-import type { KeyPress, Shortcut } from '#lib/timeline/keyboard.js';
+import { matchKeys, type KeyPress } from '#lib/keys.js';
+import { keysOf } from '#lib/timeline/keymap.svelte.js';
 
 export type PlayerCommand =
   | 'toggle'
@@ -14,61 +15,35 @@ export type PlayerCommand =
   | 'end';
 
 interface Binding {
-  key: string;
-  shift?: boolean;
   command: PlayerCommand;
-  /** As `formatKey` spells it. */
-  shown: string;
+  /** As `formatKey` spells them. */
+  keys: string[];
+  /** False: only without Shift. */
+  shift?: false;
   label: string;
 }
 
 const BINDINGS: Binding[] = [
-  { key: ' ', command: 'toggle', shown: 'space', label: 'Play or pause' },
-  { key: 'j', command: 'j', shown: 'j', label: 'Play backwards, faster each press' },
-  { key: 'k', command: 'k', shown: 'k', label: 'Stop' },
-  { key: 'l', command: 'l', shown: 'l', label: 'Play forwards, faster each press' },
-  {
-    key: 'arrowleft',
-    shift: false,
-    command: 'frameBack',
-    shown: 'arrowleft',
-    label: 'Back one frame',
-  },
-  {
-    key: 'arrowright',
-    shift: false,
-    command: 'frameForward',
-    shown: 'arrowright',
-    label: 'Forward one frame',
-  },
-  {
-    key: 'arrowleft',
-    shift: true,
-    command: 'secondBack',
-    shown: 'shift+arrowleft',
-    label: 'Back one second',
-  },
-  {
-    key: 'arrowright',
-    shift: true,
-    command: 'secondForward',
-    shown: 'shift+arrowright',
-    label: 'Forward one second',
-  },
-  { key: 'home', command: 'start', shown: 'home', label: 'Go to the start' },
-  { key: 'end', command: 'end', shown: 'end', label: 'Go to the end' },
+  { command: 'toggle', keys: ['space'], label: 'Play or pause' },
+  { command: 'j', keys: ['j'], label: 'Play backwards, faster each press' },
+  { command: 'k', keys: ['k'], label: 'Stop' },
+  { command: 'l', keys: ['l'], label: 'Play forwards, faster each press' },
+  { command: 'frameBack', keys: ['arrowleft'], shift: false, label: 'Back one frame' },
+  { command: 'frameForward', keys: ['arrowright'], shift: false, label: 'Forward one frame' },
+  { command: 'secondBack', keys: ['shift+arrowleft'], label: 'Back one second' },
+  { command: 'secondForward', keys: ['shift+arrowright'], label: 'Forward one second' },
+  { command: 'start', keys: ['home'], label: 'Go to the start' },
+  { command: 'end', keys: ['end'], label: 'Go to the end' },
 ];
 
-export function playerCommand(press: KeyPress): PlayerCommand | null {
-  if (press.ctrlKey || press.metaKey || press.altKey) return null;
-  const key = press.key.toLowerCase();
-  return (
-    BINDINGS.find((b) => b.key === key && (b.shift === undefined || b.shift === press.shiftKey))
-      ?.command ?? null
-  );
-}
+export const playerCommand = (press: KeyPress): PlayerCommand | null =>
+  matchKeys(
+    press,
+    BINDINGS.map((b) => ({ ...b, keys: keysOf(b.command, b.keys) }))
+  )?.command ?? null;
 
-/** What the shortcuts sheet lists for the player. */
-export const PLAYER_SHORTCUTS: readonly Pick<Shortcut, 'keys' | 'label'>[] = BINDINGS.map(
-  ({ shown, label }) => ({ keys: [shown], label })
-);
+/** The player's commands with their own keys, before any change. */
+export const PLAYER_SHORTCUTS: readonly (Binding & { id: PlayerCommand })[] = BINDINGS.map((b) => ({
+  ...b,
+  id: b.command,
+}));
