@@ -6,7 +6,7 @@
   import FilmExport from '#lib/components/export/FilmExport.svelte';
   import HandoffExport from '#lib/components/export/HandoffExport.svelte';
   import Interchange from '#lib/components/export/Interchange.svelte';
-  import { timesFrom } from '#lib/components/export/options.js';
+  import { filmChoices, timesFrom } from '#lib/components/export/options.js';
   import StillExport from '#lib/components/export/StillExport.svelte';
   import EmptyState from '#lib/components/ui/EmptyState.svelte';
   import ErrorState from '#lib/components/ui/ErrorState.svelte';
@@ -25,10 +25,15 @@
   let to = $derived(times.to);
 
   async function load(id: string) {
-    const workspace = await engine.workspace(id);
+    const [workspace, { branches }] = await Promise.all([
+      engine.workspace(id),
+      engine.branches(id),
+    ]);
+    const project = workspace.project as Project;
     return {
-      project: workspace.project as Project,
+      project,
       timeline: workspace.timeline as Timeline | null,
+      others: filmChoices(branches, project.branch ?? MAIN_MIX),
     };
   }
 
@@ -40,7 +45,7 @@
 </script>
 
 <PageShell title="Export">
-  <PageHeader title="Export" description="The current version of the mix open in the editor.">
+  <PageHeader title="Export" description="The current version of the video.">
     {#snippet actions()}
       <a class="btn" href="/p/{projectId}"><Icon name="arrow-left" /> Back to the editor</a>
     {/snippet}
@@ -48,17 +53,20 @@
 
   {#await loading}
     <Skeleton />
-  {:then { project, timeline }}
+  {:then { project, timeline, others }}
     {#if timeline && timeline.tracks.some((track) => track.clips.length > 0)}
       {const mix = $derived(project.branch ?? MAIN_MIX)}
+      {const shape = $derived(
+        project.settings.aspect ?? `${project.settings.width}x${project.settings.height}`
+      )}
       <p class="mb-3 text-body break-words text-fg-2">
         {project.name}: the {mixLabel({ name: mix })} mix,
-        {project.settings.aspect ?? `${project.settings.width}x${project.settings.height}`}. Switch
-        mixes in the editor to export another.
+        {shape}. Films can be made of several mixes at once; switch mixes in the editor for the
+        other files.
       </p>
       {#key projectId}
         <div class="card-grid items-start">
-          <FilmExport {projectId} version={timeline.version} />
+          <FilmExport {projectId} version={timeline.version} {mix} {shape} {others} />
           <CustomExport
             {projectId}
             version={timeline.version}

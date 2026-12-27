@@ -1,5 +1,7 @@
-// cutroom's export routes, each answering with a job (`#lib/api/jobs.js`; every text in one is shown as text), and
+// cutroom's export routes, each answering with jobs (`#lib/api/jobs.js`; every text in one is shown as text), and
 // the engine's file addresses its client has no method for.
+import type { FilmBody } from '#lib/api/generated/types.gen.js';
+import { apiPost } from '#lib/api/http.js';
 import { startJob, type Job } from '#lib/api/jobs.js';
 import { engine } from '#lib/engine/client.js';
 
@@ -8,10 +10,14 @@ export type { Job };
 
 const exportsPath = (projectId: string) => `/projects/${encodeURIComponent(projectId)}/exports`;
 
-export const startFilm = (
-  projectId: string,
-  body: { version: string; quality: Quality; ingest: boolean }
-) => startJob(`${exportsPath(projectId)}/film`, body);
+/** A job for each mix asked for, in order; `not_queued` names those a full queue did not take. */
+export interface FilmsStarted {
+  jobs: Job[];
+  not_queued: string[];
+}
+
+export const startFilms = (projectId: string, body: FilmBody) =>
+  apiPost<FilmsStarted>(`${exportsPath(projectId)}/film`, body);
 
 export const startHandoff = (
   projectId: string,

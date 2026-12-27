@@ -11,7 +11,7 @@ import FilmExport from './FilmExport.svelte';
 import HandoffExport from './HandoffExport.svelte';
 import Interchange from './Interchange.svelte';
 import StillExport from './StillExport.svelte';
-import { resultLines } from './results.js';
+import { resultLines, resultWarnings } from './results.js';
 
 const job = (over: Partial<Job> = {}) =>
   ({ id: 'j1', state: 'queued', progress: 0, ...over }) as Job;
@@ -83,6 +83,170 @@ describe('resultLines', () => {
   });
 });
 
+describe('the report of a film', () => {
+  const figures = {
+    duration: 10,
+    frames: 300,
+    width: 1920,
+    height: 1080,
+    fps: 30,
+    sampleRate: 48000,
+    audioChannels: 2,
+    integratedLufs: -14,
+    truePeakDbtp: -1,
+  };
+  const matches = { duration: true, frames: true, size: true, fps: true, sound: true };
+  const none = { count: 0, seconds: 0, longest: [] };
+  const film = (report: object) => ({
+    film: 'T.mp4',
+    bytes: 1,
+    ingest: { state: 'not_requested' },
+    report,
+  });
+  const ready = (over: object = {}) =>
+    film({
+      state: 'ready',
+      file: figures,
+      settings: figures,
+      matches,
+      black: none,
+      frozen: none,
+      ...over,
+    });
+
+  it('says a file that matches its mix was checked, with no warning', () => {
+    expect(resultWarnings(ready())).toEqual([]);
+    expect(resultLines(ready())).toContain(
+      'Checked: the length, picture and sound of the file match the mix.'
+    );
+  });
+
+  it('warns of each thing the file has that its mix does not ask for', () => {
+    const result = ready({
+      file: { ...figures, width: 1280, height: 720, integratedLufs: -19.4, truePeakDbtp: 0.3 },
+      matches: { ...matches, size: false, integratedLufs: false, truePeakDbtp: false },
+      black: { count: 2, seconds: 3.5, longest: [] },
+    });
+
+    expect(resultWarnings(result)).toEqual([
+      'The picture is 1280x720; the mix is 1920x1080.',
+      'The loudness is -19.4 LUFS; the mix asks for -14 LUFS.',
+      'The true peak is 0.3 dBTP, over the mix limit of -1 dBTP.',
+      '2 stretches of black, 3.5 s in all.',
+    ]);
+    expect(resultLines(result).join(' ')).not.toContain('Checked');
+  });
+
+  it('warns when the file could not be measured, whole or in part', () => {
+    expect(
+      resultWarnings(film({ state: 'unavailable', problem: 'This file couldn’t be read.' }))
+    ).toEqual(['The file was not checked: This file couldn’t be read.']);
+    expect(resultWarnings(ready({ problem: 'The loudness couldn’t be measured.' }))).toEqual([
+      'The loudness couldn’t be measured.',
+    ]);
+    expect(resultWarnings(film({ state: 'measuring' }))).toEqual([
+      'The file was not checked: the engine was still measuring it.',
+    ]);
+  });
+
+  it('notes held pictures without calling them a fault', () => {
+    const result = ready({ frozen: { count: 1, seconds: 2, longest: [] } });
+    expect(resultWarnings(result)).toEqual([]);
+    expect(resultLines(result)).toContain(
+      '1 stretch holds still, 2 s in all, as stills and freeze frames do.'
+    );
+  });
+});
+
+describe('FilmExport of several mixes', () => {
+  const others = [
+    { name: '9:16', head: 'v9', shape: '9:16' },
+    { name: 'Teaser', head: null, shape: '16:9' },
+  ];
+  const mounted = async () => {
+    const el = mountUi(FilmExport, {
+      projectId: 'p1',
+      version: 'v7',
+      mix: 'main',
+      shape: '16:9',
+      others,
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    return el;
+  };
+  const mixBox = (el: HTMLElement, name: string) =>
+    [...el.querySelectorAll('fieldset label')]
+      .find((label) => label.textContent?.includes(name))!
+      .querySelector<HTMLInputElement>('input')!;
+  const exportButton = (el: HTMLElement) =>
+    el.querySelector<HTMLButtonElement>('button.btn-primary')!;
+  const posted = () => {
+    const post = fetchMock.mock.calls.find(([, init]) => init?.method === 'POST')!;
+    return JSON.parse(String(post[1]?.body)) as { mixes: unknown };
+  };
+
+  it('asks for each ticked mix at its own version, and follows a job for each', async () => {
+    fetchMock.mockImplementation(async (url, init) => {
+      if (String(url).endsWith('/api/settings')) return answer({});
+      if (init?.method === 'POST')
+        return answer({ jobs: [job({ id: 'a' }), job({ id: 'b' })], not_queued: [] }, 202);
+      const id = String(url).split('/').at(-1)!;
+      return answer(job({ id, state: 'running' }));
+    });
+    const el = await mounted();
+    expect(mixBox(el, 'Main (16:9)').checked).toBe(true);
+    expect(mixBox(el, 'Teaser').disabled).toBe(true);
+    mixBox(el, '9:16').click();
+    flushSync();
+    expect(exportButton(el).textContent).toContain('Export 2 films');
+    exportButton(el).click();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(posted().mixes).toEqual([
+      { mix: 'main', version: 'v7' },
+      { mix: '9:16', version: 'v9' },
+    ]);
+    const films = [...el.querySelectorAll('[role="group"][aria-label^="Film of"]')];
+    expect(films.map((f) => f.getAttribute('aria-label'))).toEqual([
+      'Film of Main',
+      'Film of 9:16',
+    ]);
+    // Each has its own cancel.
+    films[1]!.querySelector<HTMLButtonElement>('button')!.click();
+    await vi.advanceTimersByTimeAsync(0);
+    const cancels = fetchMock.mock.calls
+      .map(([url]) => String(url))
+      .filter((u) => u.includes('cancel'));
+    expect(cancels).toEqual([`${location.origin}/api/jobs/b/cancel`]);
+  });
+
+  it('names the mixes a full queue did not take', async () => {
+    fetchMock.mockImplementation(async (url) =>
+      String(url).endsWith('/api/settings')
+        ? answer({})
+        : answer({ jobs: [job({ state: 'succeeded' })], not_queued: ['9:16'] }, 202)
+    );
+    const el = await mounted();
+    mixBox(el, '9:16').click();
+    flushSync();
+    exportButton(el).click();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(el.querySelector('[role="alert"]')?.textContent).toContain('Not queued: 9:16.');
+  });
+
+  it('asks for nothing when no mix is ticked', async () => {
+    fetchMock.mockImplementation(async () => answer({}));
+    const el = await mounted();
+    mixBox(el, 'Main').click();
+    flushSync();
+    exportButton(el).click();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST')).toEqual([]);
+  });
+});
+
 describe('FilmExport', () => {
   const library = {
     openprocessor_url: 'http://op:8000',
@@ -94,7 +258,9 @@ describe('FilmExport', () => {
   /** Mounts the card against these settings and returns what an export then posts. */
   async function exportWith(settings: object, before: (el: HTMLElement) => void = () => {}) {
     fetchMock.mockImplementation(async (url) =>
-      String(url).endsWith('/api/settings') ? answer(settings) : answer({ job: job() }, 202)
+      String(url).endsWith('/api/settings')
+        ? answer(settings)
+        : answer({ jobs: [job()], not_queued: [] }, 202)
     );
     const el = mountUi(FilmExport, { projectId: 'p1', version: 'v7' });
     await vi.advanceTimersByTimeAsync(0);
@@ -113,7 +279,11 @@ describe('FilmExport', () => {
       el.querySelector<HTMLButtonElement>('[data-value="original"]')!.click()
     );
     expect(box(el).checked).toBe(true);
-    expect(body).toEqual({ version: 'v7', quality: 'original', ingest: true });
+    expect(body).toEqual({
+      mixes: [{ mix: 'main', version: 'v7' }],
+      quality: 'original',
+      ingest: true,
+    });
   });
 
   it('keeps the film out of the library when the box is cleared', async () => {

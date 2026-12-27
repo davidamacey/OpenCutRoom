@@ -6,6 +6,7 @@ import {
   downloadName,
   exportQuery,
   exportRequest,
+  filmChoices,
   offers,
   PRESETS,
   stillFrame,
@@ -124,5 +125,21 @@ describe('files', () => {
     expect(stillFrame(1.019, 30, 10)).toBe(30);
     expect(stillFrame(99, 30, 10)).toBe(299);
     expect(stillFrame(-1, 30, 10)).toBe(0);
+  });
+});
+
+describe('the mixes a film can be made of', () => {
+  it('lists every mix but the open one, with its saved version and shape', () => {
+    const mix = (name: string, settings: object, head: string | null) => ({ name, head, settings });
+    const listed = [
+      mix('main', { aspect: '16:9', width: 1920, height: 1080 }, 'a'),
+      mix('9:16', { aspect: '9:16', width: 1080, height: 1920 }, null),
+      mix('Old', { width: 640, height: 480 }, 'c'),
+    ];
+
+    expect(filmChoices(listed as never, 'main')).toEqual([
+      { name: '9:16', head: null, shape: '9:16' },
+      { name: 'Old', head: 'c', shape: '640x480' },
+    ]);
   });
 });
