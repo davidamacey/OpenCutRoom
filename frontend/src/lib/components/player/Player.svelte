@@ -63,6 +63,10 @@
   $effect(() => {
     session.sideBySide = split;
   });
+  $effect(() => {
+    const { direction, rate } = player.shuttle;
+    session.shuttleRate = direction < 0 ? -rate : rate;
+  });
   // One picture plays at a time: the programme stops when the source takes over.
   $effect(() => {
     if (covered || sourceHasKeys(session)) untrack(() => player.pause());

@@ -1,8 +1,8 @@
 <!--
   The editor of one project: media on the left, the player in the middle, the assistant, the transcript, quick edits,
-  the clip inspector and the review on the right, the mixes bar and the timeline below. On a wide screen it fills the
-  window and each panel scrolls on its own; a bar between the upper panels and the timeline resizes them. The page
-  makes a fresh one per project.
+  the clip inspector, the cameras and the review on the right, the mixes bar and the timeline below. On a wide screen
+  it fills the window and each panel scrolls on its own; a bar between the upper panels and the timeline resizes them.
+  The page makes a fresh one per project.
 -->
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
@@ -10,6 +10,7 @@
   import ChatPanel from '#lib/components/chat/ChatPanel.svelte';
   import { exportQuery } from '#lib/components/export/options.js';
   import MediaBin from '#lib/components/media/MediaBin.svelte';
+  import MulticamPanel from '#lib/components/multicam/MulticamPanel.svelte';
   import Player from '#lib/components/player/Player.svelte';
   import QuickActions from '#lib/components/quick/QuickActions.svelte';
   import ReviewList from '#lib/components/review/ReviewList.svelte';
@@ -27,6 +28,7 @@
   import { engine } from '#lib/engine/client.js';
   import { engineEvents } from '#lib/engine/events.svelte.js';
   import { TimelineController } from '#lib/timeline/controller.svelte.js';
+  import { readAngles } from '#lib/multicam/angles.js';
   import { groupItems, listedItems } from '#lib/review/items.js';
   import { provideReview, ReviewState } from '#lib/review/review.svelte.js';
   import { parseEditorLink } from '#lib/suite/pick.js';
@@ -43,11 +45,17 @@
   const waiting = $derived(
     chat.loading ? 0 : groupItems(listedItems(review.items, chat.data.changes)).needs_review.length
   );
+  /** The camera viewer has a use: synced cameras to cut between, or two videos to sync. */
+  const cameras = $derived(
+    (session.project?.media ?? []).filter((m) => m.kind === 'video').length > 1 ||
+      (timeline.base !== null && readAngles(timeline.base).length > 0)
+  );
   const sideTabs = $derived([
     { id: 'chat', label: 'Assistant' },
     { id: 'transcript', label: 'Transcript' },
     { id: 'quick', label: 'Quick edits' },
     { id: 'clip', label: 'Clip' },
+    ...(cameras ? [{ id: 'cameras', label: 'Cameras' }] : []),
     { id: 'review', label: 'Review', ...(waiting && { count: waiting, attention: true }) },
   ]);
   /** The timeline's share of the height below the header, in percent. */
@@ -156,6 +164,7 @@
           <div class="h-full" hidden={session.panel !== 'transcript'}><TranscriptPanel /></div>
           <div class="h-full" hidden={session.panel !== 'quick'}><QuickActions /></div>
           <div class="h-full" hidden={session.panel !== 'clip'}><ClipInspector /></div>
+          <div class="h-full" hidden={session.panel !== 'cameras'}><MulticamPanel /></div>
           <div class="h-full" hidden={session.panel !== 'review'}><ReviewList /></div>
         </div>
       </div>
