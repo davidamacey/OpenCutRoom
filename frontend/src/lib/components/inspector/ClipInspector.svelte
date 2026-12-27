@@ -5,6 +5,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import TakeSwitcher from '#lib/components/takes/TakeSwitcher.svelte';
+  import EditTitle from '#lib/components/titles/EditTitle.svelte';
   import Tabs from '#lib/components/ui/Tabs.svelte';
   import CleanAudioAction from '#lib/components/voice/CleanAudioAction.svelte';
   import { editorSession } from '#lib/editor/session.svelte.js';
@@ -77,6 +78,7 @@
       {:else if tab === 'picture'}
         <PictureSection {inspector} {placed} />
         {#if placed}
+          <EditTitle clipId={placed.clip.id} />
           <TakeSwitcher clipId={placed.clip.id} />
         {/if}
       {:else if tab === 'transition'}

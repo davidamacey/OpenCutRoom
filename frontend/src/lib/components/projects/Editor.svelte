@@ -15,6 +15,7 @@
   import QuickActions from '#lib/components/quick/QuickActions.svelte';
   import ReviewList from '#lib/components/review/ReviewList.svelte';
   import Timeline from '#lib/components/timeline/Timeline.svelte';
+  import TitleButton from '#lib/components/titles/TitleButton.svelte';
   import TranscriptPanel from '#lib/components/transcript/TranscriptPanel.svelte';
   import ClipInspector from '#lib/components/inspector/ClipInspector.svelte';
   import MixesBar from '#lib/components/mixes/MixesBar.svelte';
@@ -116,6 +117,7 @@
       <Icon name="arrow-left" />
     </a>
     <h1 class="min-w-0 flex-1 truncate text-title font-semibold">{session.project?.name ?? ''}</h1>
+    <TitleButton />
     <a href="/p/{projectId}/generate" class="btn-sm btn-ghost">Generate</a>
     <a
       href="/p/{projectId}/export?{exportQuery(session.playhead, session.range)}"
