@@ -7,7 +7,7 @@ Every test file belongs to a tier in `scripts/guards/tiers.toml`; a hook fails w
 | unit | `cargo test --workspace --locked`, `npx vitest run` in `frontend/` and `cutroom-mcp/`, `engine/prepare_test.sh`, `docker/entrypoint_test.sh`, `tests/shell/test_*.sh` | nothing running, no network |
 | e2e | Playwright in `frontend/e2e/`, run by `scripts/e2e.sh` on its own stack ([how](development.md#end-to-end-tests)) | Docker, `engine/prepare.sh` run once, `npm install` in `frontend/` |
 | perf | the editor's perf run in `frontend/e2e/perf/`, by hand ([below](#perf-run)) | a running stack, a production build, Playwright's Chromium, ffmpeg |
-| release | `scripts/test/round.sh --expect-head <sha>`: [the release round](#release-round) | Docker, Trivy, `engine/prepare.sh` run once, `.venv`, ports 5673, 5674 and 6673 |
+| release | `scripts/test/round.sh --expect-head <sha>`: [the release round](#release-round) | Docker, Trivy, `engine/prepare.sh` run once, `.venv`, ports 5694, 5674 and 6673 |
 
 ## Release round
 
@@ -19,10 +19,10 @@ Every test file belongs to a tier in `scripts/guards/tiers.toml`; a hook fails w
 | precommit | both hook stages on every file: format, lint, the guards, type checks, the unit tier, `cargo deny`, docs-vs-code |
 | frontend | `npm ci`, check, tests and build in `frontend/`; the same in `cutroom-mcp/` |
 | docs | `npm ci`, typecheck and build in `docs-site/` |
-| images | `scripts/build-push.sh --no-push` (build, contents check, Trivy gate), then a Trivy configuration scan of the tree and a Grype report that never fails the tier |
-| stack | `./opencutroom.sh start` and `./opencutroom.sh health` |
+| images | `scripts/build-push.sh --no-push --no-latest`: only the commit tag (build, contents check, Trivy gate), then a Trivy configuration scan of the tree and a Grype report that never fails the tier |
+| stack | `./opencutroom.sh start` and `./opencutroom.sh health` on its own instance (port 5694) from that tag; a running instance and its image tags are left alone |
 | e2e | `scripts/e2e.sh`, on its own stack from the built image (port 5674) |
-| fresh | `scripts/test/fresh_install.sh`: the one-line installer in a new folder on port 6673, with and without the GPU, then health, sign-in, backup, restore and purge |
+| fresh | `scripts/test/fresh_install.sh`: the one-line installer in a new folder on port 6673, with and without the GPU, an update from inside the folder, a plain `docker compose`, then health, sign-in, backup, restore and purge |
 | desktop | `scripts/build_desktop.sh` (the Linux packages); only with `ROUND_DESKTOP=1` |
 
 ## Shell tests
