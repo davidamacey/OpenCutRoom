@@ -11,7 +11,7 @@
   import { selectedMediaClip } from '#lib/voice/voices.js';
   import ErrorState from '../ui/ErrorState.svelte';
   import Icon from '../ui/Icon.svelte';
-  import JobProgress from './JobProgress.svelte';
+  import Proposed from './Proposed.svelte';
 
   let {
     session = editorSession(),
@@ -25,7 +25,7 @@
   let can = $state<Capabilities | null>(null);
   let loadError = $state<string | null>(null);
   let prompt = $state('');
-  let done = $state(false);
+  let done = $state<string | null>(null);
   const run = new JobFollower();
 
   const clip = $derived(selectedMediaClip(session.timeline, session.selectedClipIds));
@@ -43,8 +43,10 @@
   onDestroy(() => run.stop());
 
   async function propose(begin: Parameters<JobFollower['run']>[0]) {
-    done = false;
-    if (await run.run(begin)) done = true;
+    done = null;
+    if (await run.run(begin)) {
+      done = 'The new sound waits in Review. Keep it to put it in the cut.';
+    }
   }
 
   const mix = $derived(session.project?.branch);
@@ -96,14 +98,6 @@
       </div>
     {/if}
 
-    <JobProgress {run} />
-    {#if done}
-      <div class="flex flex-wrap items-center gap-2" role="status">
-        <p class="text-body">The new sound waits in Review. Keep it to put it in the cut.</p>
-        <button type="button" class="btn-sm" onclick={() => (session.panel = 'review')}>
-          Open Review
-        </button>
-      </div>
-    {/if}
+    <Proposed {run} {done} {session} />
   {/if}
 </section>

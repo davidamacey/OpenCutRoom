@@ -64,6 +64,9 @@ export const startNarration = (projectId: string, words: Words, at: number, bran
   start(`${project(projectId)}/narrate`, { ...words, at, branch });
 export const startClean = (projectId: string, clipId: string, branch?: string) =>
   start(`${project(projectId)}/clean`, { clip_id: clipId, branch });
+/** Cuts bars out of a song so that it plays `seconds`, or to the end of the picture. */
+export const startFit = (projectId: string, clipId: string, seconds?: number, branch?: string) =>
+  start(`${project(projectId)}/fit`, { clip_id: clipId, target_s: seconds, branch });
 export const startSeparate = (
   projectId: string,
   clipId: string,

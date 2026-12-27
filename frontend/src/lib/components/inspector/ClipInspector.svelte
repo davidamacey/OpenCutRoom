@@ -8,6 +8,7 @@
   import EditTitle from '#lib/components/titles/EditTitle.svelte';
   import Tabs from '#lib/components/ui/Tabs.svelte';
   import CleanAudioAction from '#lib/components/voice/CleanAudioAction.svelte';
+  import FitMusicAction from '#lib/components/voice/FitMusicAction.svelte';
   import { editorSession } from '#lib/editor/session.svelte.js';
   import { timelineController } from '#lib/editor/shared.js';
   import { engine } from '#lib/engine/client.js';
@@ -75,6 +76,7 @@
       {#if tab === 'sound'}
         <SoundSection {inspector} {placed} />
         <CleanAudioAction />
+        <FitMusicAction />
       {:else if tab === 'picture'}
         <PictureSection {inspector} {placed} />
         {#if placed}

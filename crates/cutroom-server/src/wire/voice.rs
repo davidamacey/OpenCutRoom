@@ -5,7 +5,9 @@ use std::time::Duration;
 
 use cutroom_core::{JobFailure, JobKind};
 use cutroom_suite::audio::EngineConfig;
-use cutroom_suite::voice::{self, ProjectEngineAddress, SpeakersConfig, VoiceConfig, VoiceError, VoiceJob, VoiceState};
+use cutroom_suite::voice::{
+    self, ProjectEngine, ProjectEngineAddress, SpeakersConfig, VoiceConfig, VoiceError, VoiceJob, VoiceState,
+};
 use serde_json::Value;
 
 use crate::state::AppState;
@@ -38,6 +40,20 @@ pub fn config(state: &AppState) -> VoiceConfig {
     }
 }
 
+/// Scarlet's editing engine, for a job that reads a timeline and proposes a change to it.
+pub(crate) fn editor(state: &AppState) -> Result<ProjectEngine, VoiceError> {
+    ProjectEngine::new(config(state).project_engine.ok_or(VoiceError::NotConfigured("The editing engine"))?)
+}
+
+/// A queued job as the API shows it, or why it was not queued.
+pub(crate) fn shown(queued: cutroom_core::Result<cutroom_core::Job>) -> Result<Value, VoiceError> {
+    match queued {
+        Ok(job) => serde_json::to_value(job).map_err(|e| VoiceError::Internal(e.to_string())),
+        Err(cutroom_core::Error::Busy(why)) => Err(VoiceError::Busy(why.to_owned())),
+        Err(other) => Err(VoiceError::Internal(other.to_string())),
+    }
+}
+
 async fn run(state: AppState, job: VoiceJob, ctx: cutroom_core::JobContext) -> Result<Value, JobFailure> {
     let progress = ctx.progress.clone();
     let report = move |fraction: f64, step: &str| progress.set(fraction, Some(step.to_owned()));
@@ -53,11 +69,6 @@ impl VoiceState for AppState {
         let input = serde_json::to_value(&job).map_err(|e| VoiceError::Internal(e.to_string()))?;
         let project = job.project().map(str::to_owned);
         let state = self.clone();
-        let queued = self.jobs.submit(job.kind(), project, input, move |ctx| run(state, job, ctx)).await;
-        match queued {
-            Ok(job) => serde_json::to_value(job).map_err(|e| VoiceError::Internal(e.to_string())),
-            Err(cutroom_core::Error::Busy(why)) => Err(VoiceError::Busy(why.to_owned())),
-            Err(other) => Err(VoiceError::Internal(other.to_string())),
-        }
+        shown(self.jobs.submit(job.kind(), project, input, move |ctx| run(state, job, ctx)).await)
     }
 }

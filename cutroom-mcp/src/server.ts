@@ -4,6 +4,7 @@ import { agentCapabilities, ScarletClient, taskCapabilities } from "@scarlet/sha
 import { createApi } from "./api.js";
 import { registerCueTools } from "./cueTools.js";
 import { loadConfig } from "./config.js";
+import { registerMusicFitTools } from "./musicFitTools.js";
 import { registerMusicTools } from "./musicTools.js";
 import { registerReelTools } from "./reelTools.js";
 import { registerSoundTools } from "./soundTools.js";
@@ -38,6 +39,7 @@ export async function createCutroomServer(opts: CliOptions, env: NodeJS.ProcessE
     registerVoiceTools(server, { api, projectId, resultChars });
     registerCueTools(server, { api, projectId, resultChars });
     registerMusicTools(server, { api, projectId, resultChars });
+    registerMusicFitTools(server, { api, projectId, resultChars });
     registerSoundTools(server, { api, projectId, resultChars });
     registerReelTools(server, { api, projectId, resultChars });
     return server;
@@ -72,6 +74,7 @@ export async function createCutroomServer(opts: CliOptions, env: NodeJS.ProcessE
     registerCutroomTools(server, { api, projectId: opts.project, resultChars, images });
     registerVoiceTools(server, { api, projectId: opts.project, branch: task.context.branch, resultChars });
     registerMusicTools(server, { api, projectId: opts.project, resultChars });
+    registerMusicFitTools(server, { api, projectId: opts.project, branch: task.context.branch, resultChars });
     // Listening spends GPU time, so it is not for a check that may only read evidence.
     registerSoundTools(server, { api, projectId: opts.project, resultChars });
   }

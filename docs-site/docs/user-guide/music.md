@@ -38,6 +38,30 @@ card. The assistant sees both with every request.
 The library keeps a longer attribution text for some tracks but does not hand it out, so the line is made from the title
 and artist. Where the licence asks for a particular wording or a link, write it on the card yourself.
 
+## Fit a song to the video
+
+A song that is longer than the video can end properly instead of being cut off: whole bars come out of its middle, its
+intro and its ending stay, and nothing plays faster or slower.
+
+1. Put the song on a sound track, starting where you want it to start.
+2. Select it, open the **Clip** tab, then **Sound**.
+3. Leave **Length of the song** empty to end with the picture, or type a length in seconds, and press **Fit music**.
+4. The change waits in **Review**. **Keep** puts it in the cut.
+
+Or ask the assistant, for example "make the music end with the video", or type `/music-fit`. It can also fit and place a
+song that is in the project but not on the timeline yet.
+
+- The bars come from the editing engine, measured from the sound. The song makes one jump, from the start of one bar to
+  the start of a later one, with a crossfade of 0.06 seconds. It picks bars that are as loud as each other, takes out
+  whole groups of four where it can, and keeps four bars at either end when there is room.
+- The result is within half a bar of the length, so the music can run a little past the picture or end a little before
+  it. Trim it or add a fade if that matters.
+- The song plays on to the end of its file, also where you had trimmed its end. It starts where your clip starts.
+- Changed the video? Fit the song again: select either part. The earlier cut is undone first.
+- Level, fades, effects and level keys stay. The keys keep their place in the video.
+- It is refused, with the reason, when the song is too short, when its bars cannot be told from the sound (free tempo,
+  no clear first beat), when it plays at another speed, or when another clip on its track is in the way.
+
 ## Under speech
 
 **Music under speech** (`/music-under-speech`) dips the song while someone talks. When you move paragraphs in the

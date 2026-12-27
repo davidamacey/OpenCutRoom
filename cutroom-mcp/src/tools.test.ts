@@ -9,6 +9,7 @@ import { ApiError, type CutroomApi } from "./api.js";
 import { CUE_TOOL_NAMES } from "./cueTools.js";
 import { LIBRARY_PULL_TOOL_NAME } from "./libraryPullTools.js";
 import { CUTROOM_TOOL_NAMES, registerCutroomTools } from "./tools.js";
+import { MUSIC_FIT_TOOL_NAMES } from "./musicFitTools.js";
 import { MUSIC_TOOL_NAMES } from "./musicTools.js";
 import { REEL_TOOL_NAMES } from "./reelTools.js";
 import { SOUND_TOOL_NAMES } from "./soundTools.js";
@@ -216,11 +217,12 @@ describe("shipped skills", () => {
     ...SOUND_TOOL_NAMES,
     ...REEL_TOOL_NAMES,
     ...MUSIC_TOOL_NAMES,
+    ...MUSIC_FIT_TOOL_NAMES,
     ...VOICE_TOOL_NAMES,
     LIBRARY_PULL_TOOL_NAME,
   ]);
   const read = (name: string) => readFileSync(`${skills}/${name}/SKILL.md`, "utf8");
-  const ourArguments = new Set(["from_frame", "to_frame", "job_id", "project_id"]);
+  const ourArguments = new Set(["media_id", "clip_id", "from_frame", "to_frame", "job_id", "project_id"]);
 
   it.each(readdirSync(skills))("%s has Scarlet's header and names only real tools", (name) => {
     const body = read(name);
