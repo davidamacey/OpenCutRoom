@@ -10,8 +10,6 @@
     levelAt,
     levelKeyOps,
     mixLoudnessOps,
-    muteOps,
-    volumeOps,
   } from '#lib/inspector/ops.js';
   import type { Placed } from '#lib/inspector/targets.js';
   import EffectList from './EffectList.svelte';
@@ -46,13 +44,12 @@
       label="Volume (dB)"
       range={RANGES.volumeDb}
       value={dbFromGain(clip.volume)}
-      onchange={(db) => void inspector.apply((t) => volumeOps(t, clip.id, db), 'Set volume')}
+      onchange={(db) => void inspector.setVolume(clip.id, db)}
     />
     <Toggle
       label="Mute"
       checked={clip.volume === 0}
-      onchange={(muted) =>
-        void inspector.apply((t) => muteOps(t, clip.id, muted), muted ? 'Mute' : 'Unmute')}
+      onchange={(muted) => void inspector.mute(clip.id, muted)}
     />
     <div class="grid grid-cols-2 gap-2">
       <NumberField

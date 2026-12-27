@@ -200,6 +200,9 @@ other needs them.
 
 In the **Captions** tab, the background and the spoken word colour each have an opacity, set as a percentage like a clip's opacity.
 
+**Mute** keeps the clip's level: switch it off and the level is back. The page remembers it until you reload; after
+that, an unmuted clip plays at 0 dB and a message says so.
+
 ### Effects
 
 Under **Clean-up and sound effects**, switch on what a clip needs: voice clean-up, noise, click and sibilance removal, an equaliser with any number of bands, high-pass and low-pass filters, a compressor, an expander, a limiter, reverb and pan. Loudness targets, for one clip or the whole video, also take a true peak and a loudness range.

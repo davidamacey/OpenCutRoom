@@ -1,15 +1,20 @@
-// The inspector's state. Edits go through the timeline's own commit (check, save, refresh), one after another, each
-// built on the timeline the one before it left.
+// The inspector's state. Edits go through the timeline's own queue at once, each built on the timeline shown, which
+// holds the ones still saving.
 import { SvelteMap } from 'svelte/reactivity';
 import type { ScarletClient, TransitionPack, SavedLut } from '@scarlet/shared';
-import { clipEnd, type ProposedOp, type Timeline, type TimelineOp } from '@scarlet/timeline';
+import { clipEnd, type ProposedOp } from '@scarlet/timeline';
 import type { EditorSession } from '#lib/editor/session.svelte.js';
 import { engineError } from '#lib/engine/client.js';
 import { toast } from '#lib/stores/toast.svelte.js';
-import type { ControllerEngine, TimelineController } from '#lib/timeline/controller.svelte.js';
+import type {
+  ControllerEngine,
+  Edit,
+  TimelineController,
+} from '#lib/timeline/controller.svelte.js';
 import type { SaveResult } from '#lib/timeline/save.js';
 import { askColorMatch } from './colorMatch';
 import { clamp, RANGES } from './numbers';
+import { muteOps, volumeOps } from './ops';
 import { mediaClip, selectedMedia, targetClip, type Section } from './targets';
 
 export type InspectorEngine = ControllerEngine &
@@ -22,7 +27,8 @@ export class Inspector {
   packs = $state.raw<TransitionPack[]>([]);
   ducking = $state(false);
   readonly #errors = new SvelteMap<string, string>();
-  #queue: Promise<unknown> = Promise.resolve();
+  /** The level each clip had before it went silent, since the engine keeps a mute as a level of 0. */
+  readonly #levels = new SvelteMap<string, number>();
 
   readonly session: EditorSession;
   readonly timeline: TimelineController;
@@ -53,22 +59,31 @@ export class Inspector {
     return Math.round(Math.max(0, time) * 1000) / 1000;
   }
 
-  /** Save what `build` makes of the timeline as it is when the edit's turn comes. */
-  apply(build: (timeline: Timeline) => TimelineOp[], description: string): Promise<boolean> {
-    const run = this.#queue.then(async () => {
-      const base = this.timeline.base;
-      if (!base) return false;
-      let ops: TimelineOp[];
-      try {
-        ops = build(base);
-      } catch (e) {
-        toast.error(engineError(e));
-        return false;
-      }
-      return this.timeline.commit(ops, description);
-    });
-    this.#queue = run.catch(() => {});
-    return run;
+  /** Show what `edit` makes of the timeline now, and save it in its turn. */
+  apply(edit: Edit, description: string): Promise<boolean> {
+    return this.timeline.commit(edit, description);
+  }
+
+  #keepLevel(clipId: string): void {
+    const volume = this.timeline.base && mediaClip(this.timeline.base, clipId)?.clip.volume;
+    if (volume) this.#levels.set(clipId, volume);
+  }
+
+  setVolume(clipId: string, db: number): Promise<boolean> {
+    this.#keepLevel(clipId);
+    return this.apply((t) => volumeOps(t, clipId, db), 'Set volume');
+  }
+
+  /** Mute a clip, or give it the level it had before. One muted before the page was opened comes back at 0 dB. */
+  async mute(clipId: string, muted: boolean): Promise<void> {
+    if (muted) this.#keepLevel(clipId);
+    const level = this.#levels.get(clipId);
+    const saved = await this.apply(
+      (t) => muteOps(t, clipId, muted, level),
+      muted ? 'Mute' : 'Unmute'
+    );
+    if (saved && !muted && level === undefined)
+      toast.info('The level from before the mute is not known here, so the clip plays at 0 dB.');
   }
 
   async loadLibrary(): Promise<void> {
@@ -106,9 +121,7 @@ export class Inspector {
 
   /** Save steps the engine works out (`duckUnderSpeech`, `splitJoin`), after the edits before them. */
   propose(steps: ProposedOp[], description: string): Promise<SaveResult> {
-    const run = this.#queue.then(() => this.timeline.propose(steps, description));
-    this.#queue = run.catch(() => {});
-    return run;
+    return this.timeline.propose(steps, description);
   }
 
   /**

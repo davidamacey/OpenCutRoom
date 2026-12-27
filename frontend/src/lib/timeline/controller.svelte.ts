@@ -86,9 +86,15 @@ const SWITCH_WORDS: Record<TrackSwitch, [string, string]> = {
   solo: ['Unsolo', 'Solo'],
 };
 
+/** An edit as its ops, or as what makes them from a timeline. */
+export type Edit = TimelineOp[] | ((timeline: Timeline) => TimelineOp[]);
+
+const opsOf = (edit: Edit, timeline: Timeline): TimelineOp[] =>
+  typeof edit === 'function' ? edit(timeline) : edit;
+
 /** An edit shown and queued, not yet saved. */
 interface Pending {
-  ops: TimelineOp[];
+  edit: Edit;
   /** The mix it was made on. */
   mix: string;
   /** False on a video where the ops no longer mean what they did. */
@@ -446,8 +452,8 @@ export class TimelineController {
    * Check the ops here, show their result at once, and queue them for the engine. Resolves when the engine has saved
    * them, false when it refused (the user is told why). An edit made while another saves waits its turn.
    */
-  commit(ops: TimelineOp[], description: string): Promise<boolean> {
-    return this.edit(ops, description) ?? Promise.resolve(false);
+  commit(edit: Edit, description: string): Promise<boolean> {
+    return this.edit(edit, description) ?? Promise.resolve(false);
   }
 
   /**
@@ -455,15 +461,25 @@ export class TimelineController {
    * null when the ops are empty or do not apply, which is said here. `holds` is asked when their turn comes, false
    * when the ops no longer mean what they did, so nothing is saved (asked at once too, of the timeline shown). Ops
    * that name times get one by default: the video must still be laid out as `base` is now. A caller that aimed them
-   * on an earlier timeline, or can tell better, passes its own.
+   * on an earlier timeline, or can tell better, passes its own. An edit given as what makes its ops is made again on
+   * the timeline saved by then, so it brings nothing back of one before it that was refused.
    */
   edit(
-    ops: TimelineOp[],
+    edit: Edit,
     description: string,
-    holds = unmoved(this.base, ops)
+    aimed?: (timeline: Timeline) => boolean
   ): Promise<boolean> | null {
     const base = this.base;
-    if (!base || !ops.length) return null;
+    if (!base) return null;
+    let ops: TimelineOp[];
+    try {
+      ops = opsOf(edit, base);
+    } catch (e) {
+      toast.error(engineError(e));
+      return null;
+    }
+    if (!ops.length) return null;
+    const holds = aimed ?? unmoved(base, ops);
     // Aimed before a refusal and made after it.
     if (holds && !holds(base)) {
       toast.error(changedUnder(description));
@@ -476,7 +492,7 @@ export class TimelineController {
       toast.error(engineError(e, (id) => base.tracks.find((t) => t.id === id)?.name));
       return null;
     }
-    const entry: Pending = { ops, holds, mix: this.#mix() };
+    const entry: Pending = { edit, holds, mix: this.#mix() };
     this.#pending = [...this.#pending, entry];
     this.#optimistic = result;
     const write = this.#onThisMix(description, () => {
@@ -489,15 +505,19 @@ export class TimelineController {
       // Made on the edits before it; when one of those was refused, check it still fits the video as saved.
       if (holds && !holds(head))
         return Promise.resolve({ ok: false, message: changedUnder(description) });
+      let current: TimelineOp[];
       try {
-        applyOps(head, ops);
+        current = opsOf(edit, head);
+        applyOps(head, current);
       } catch (e) {
         return Promise.resolve({
           ok: false,
           message: `${description}: not saved. ${engineError(e)}`,
         });
       }
-      return saveOps(this.#engine, this.session.projectId, head.version, ops, description);
+      // The edits before it left nothing for it to change.
+      if (!current.length) return Promise.resolve({ ok: true });
+      return saveOps(this.#engine, this.session.projectId, head.version, current, description);
     });
     return this.#enqueue(entry, write).then((r) => r.ok);
   }
@@ -596,11 +616,11 @@ export class TimelineController {
     const head = this.#current();
     const pending = this.#pending.filter((p) => p.mix === this.#mix());
     if (!head || !pending.length) return null;
-    return pending.reduce((tl, { ops, holds }) => {
+    return pending.reduce((tl, { edit, holds }) => {
       try {
         // One already doomed is not shown, so the next edit is not aimed at it.
         if (holds && !holds(tl)) return tl;
-        return applyOps(tl, ops);
+        return applyOps(tl, opsOf(edit, tl));
       } catch {
         return tl;
       }
