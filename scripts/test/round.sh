@@ -15,10 +15,10 @@
 #   release  this script and fresh_install.sh (the fresh tier)
 # docs, images, stack and desktop are build and run steps with no test files of their own.
 #
-# The stack tier replaces the running instance's containers with the image the images tier built. e2e starts its own
-# throwaway stack from that image (port E2E_PORT, default 5674, beside the stack tier's 5673); fresh installs beside
-# both. ROUND_DESKTOP=1 adds the desktop tier (on Linux: the deb and the AppImage).
-# The images tier tags the image with the commit. A tier that runs the image (stack, e2e, fresh) is `blocked`, not run,
+# The stack tier starts its own throwaway instance (port ROUND_STACK_PORT, default 5694) from the image the images tier
+# built. e2e starts another from that image (port E2E_PORT, default 5674); fresh installs beside both. ROUND_DESKTOP=1 adds the desktop tier (on Linux: the deb and the AppImage).
+# The images tier tags the image with the commit and with nothing else: :VERSION and :latest, which a live instance's
+# .env runs, stay where they are (scripts/build-push.sh or the release's last build moves them). A tier that runs the image (stack, e2e, fresh) is `blocked`, not run,
 # unless the image was built from this commit; a red image check alone does not block it. A red tier is never retried
 # into green. Exit 0 only when every tier asked for ran and passed.
 set -uo pipefail
@@ -33,7 +33,7 @@ declare -A TIER_CMD=(
     [images]="build_images"
     [stack]="stack_tier"
     [e2e]='E2E_IMAGE_VERSION="$ROUND_TAG" E2E_PORT="${E2E_PORT:-5674}" scripts/e2e.sh'
-    [fresh]="scripts/test/fresh_install.sh"
+    [fresh]='FRESH_IMAGE_TAG="$ROUND_TAG" scripts/test/fresh_install.sh'
     [desktop]="scripts/build_desktop.sh"
 )
 ORDER=(precommit frontend docs images stack e2e fresh)
@@ -88,9 +88,13 @@ stack_tier() {
     local dir="$PWD/.claude/tmp/round-stack" rc=0
     mkdir -p "$dir/data" "$dir/media"
     export COMPOSE_PROJECT_NAME="opencutroom-round" CUTROOM_PORT="${ROUND_STACK_PORT:-5694}" CUTROOM_BIND_ADDR=127.0.0.1
-    # opencutroom.sh runs the VERSION file's image, which build_images tagged from this round's build. The password is
-    # the round's own: the checkout's .env need not hold one.
-    export CUTROOM_DATA_DIR="$dir/data" CUTROOM_MEDIA_DIR="$dir/media" COMPOSE_FILE=docker-compose.yml
+    # opencutroom.sh asks for the VERSION file's image, so an overlay names this round's instead. Background
+    # preparation is off, as in docker-compose.test.yml. The password is the round's own: the checkout's .env need not
+    # hold one.
+    printf 'services:\n  app:\n    image: %s\n    environment:\n      SCARLET_BACKGROUND_PREP: "0"\n' \
+        "$IMAGE:$ROUND_TAG" > "$dir/image.yml"
+    export CUTROOM_DATA_DIR="$dir/data" CUTROOM_MEDIA_DIR="$dir/media"
+    export COMPOSE_FILE="docker-compose.yml:$dir/image.yml"
     CUTROOM_PASSWORD="$(head -c 24 /dev/urandom | base64 | tr -d '/+=')"
     export CUTROOM_PASSWORD
     if grep -qx "$COMPOSE_PROJECT_NAME-app" <<< "$(docker ps -a --format '{{.Names}}')"; then
@@ -106,11 +110,8 @@ stack_tier() {
 # commit whether or not its checks passed. grype is a second opinion to read: it never fails the tier.
 build_images() {
     local rc=0
-    scripts/build-push.sh --no-push --version="$ROUND_TAG" || rc=1
+    scripts/build-push.sh --no-push --no-latest --version="$ROUND_TAG" || rc=1
     if docker image inspect "$IMAGE:$ROUND_TAG" > /dev/null 2>&1; then
-        # The tags the stack and the fresh install run.
-        docker tag "$IMAGE:$ROUND_TAG" "$IMAGE:$(< VERSION)" || rc=1
-        docker tag "$IMAGE:$ROUND_TAG" "$IMAGE:latest" || rc=1
         if command -v grype > /dev/null; then
             grype "$IMAGE:$ROUND_TAG" || echo "grype: no report"
         else
@@ -122,14 +123,8 @@ build_images() {
 }
 export -f build_images stack_tier
 
-image_id() { docker image inspect --format '{{.Id}}' "$1" 2> /dev/null; }
-
-# Whether the image the stack and the fresh install would run was built from this commit.
-built_here() {
-    local built
-    built="$(image_id "$IMAGE:$ROUND_TAG")"
-    [[ -n "$built" && "$(image_id "$IMAGE:latest")" == "$built" && "$(image_id "$IMAGE:$(< VERSION)")" == "$built" ]]
-}
+# Whether there is an image of this commit for the stack, e2e and the fresh install to run.
+built_here() { docker image inspect "$IMAGE:$ROUND_TAG" > /dev/null 2>&1; }
 
 check_preflight() {
     local tool free stamp

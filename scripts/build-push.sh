@@ -4,6 +4,7 @@
 #
 # Usage: ./scripts/build-push.sh [options]   (or ./opencutroom.sh push [options])
 #   --version=X.Y.Z    version tag, besides :latest (default: the VERSION file)
+#   --no-latest        leave :latest where it is (the release round, beside a live instance)
 #   --no-push          build and check only
 #   --help             this text
 # The image is <repository>/opencutroom; CUTROOM_REPOSITORY sets the repository (default davidamacey).
@@ -16,14 +17,15 @@ source scripts/common.sh
 image="${CUTROOM_REPOSITORY:-davidamacey}/opencutroom"
 
 main() {
-    local push=true version
+    local push=true latest=true version
     version="$(< VERSION)"
     while (($# > 0)); do
         case "$1" in
             --version=*) version="${1#*=}" ;;
             --no-push) push=false ;;
+            --no-latest) latest=false ;;
             --help | -h)
-                sed -n '2,9p' scripts/build-push.sh
+                sed -n '2,10p' scripts/build-push.sh
                 return 0
                 ;;
             *) die "unknown option: $1" ;;
@@ -37,17 +39,19 @@ main() {
 
     log_header "$image:$version"
     # The published image never holds Claude Code (Dockerfile, CLAUDE_CODE_VERSION); the contents check enforces it.
-    docker build --target runtime --build-arg CLAUDE_CODE_VERSION= --tag "$image:$version" --tag "$image:latest" .
+    local tags=("$image:$version") tag args=()
+    [[ "$latest" != true ]] || tags+=("$image:latest")
+    for tag in "${tags[@]}"; do args+=(--tag "$tag"); done
+    docker build --target runtime --build-arg CLAUDE_CODE_VERSION= "${args[@]}" .
     scripts/release/check_image_contents.sh "$image:$version"
     scripts/release/trivy_gate.sh image "$image:$version"
 
     if [[ "$push" != true ]]; then
-        log_success "Built and checked: $image:$version $image:latest"
+        log_success "Built and checked: ${tags[*]}"
         return 0
     fi
-    docker push "$image:$version"
-    docker push "$image:latest"
-    log_success "Pushed: $image:$version $image:latest"
+    for tag in "${tags[@]}"; do docker push "$tag"; done
+    log_success "Pushed: ${tags[*]}"
 }
 
 main "$@"

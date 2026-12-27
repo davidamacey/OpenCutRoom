@@ -107,6 +107,10 @@ push -- --version=9.8.7
 check "--version= names both tags" \
     "docker build --target runtime --build-arg CLAUDE_CODE_VERSION= --tag $image:9.8.7 --tag $image:latest ." "$(head -n1 <<< "$calls")"
 check "and pushes them" $'docker push '"$image:9.8.7"$'\ndocker push '"$image:latest" "$(pushed)"
+push -- --no-latest --version=9.8.7
+check "--no-latest names one tag" \
+    "docker build --target runtime --build-arg CLAUDE_CODE_VERSION= --tag $image:9.8.7 ." "$(head -n1 <<< "$calls")"
+check "and pushes only that" "docker push $image:9.8.7" "$(pushed)"
 push CUTROOM_REPOSITORY=someone -- --no-push
 check_contains "CUTROOM_REPOSITORY names the repository" "--tag someone/opencutroom:$version" "$calls"
 push -- --version=
@@ -275,4 +279,54 @@ stale "a patch changed since"
 prepare
 sed -i.bak 's/^commit=.*/commit=0000000000000000000000000000000000000000/' "$round/engine/scarlet.pin"
 stale "a pin moved since"
+# A round on a computer with a live instance, whose .env runs :VERSION: the round leaves :VERSION and :latest where they
+# were, and its stack and fresh install run the image tagged with the commit. The fake docker keeps the tags as files.
+mkdir -p "$round"/{scripts/release,.claude} "$tmp/tags" "$tmp/live"
+cp "$ROOT/scripts/build-push.sh" "$ROOT/scripts/common.sh" "$round/scripts/"
+cp "$ROOT/opencutroom.sh" "$ROOT/docker-compose.yml" "$round/"
+# opencutroom.sh wants a .env; the round sets every setting the stack needs itself.
+: > "$round/.env"
+printf '#!/bin/bash\n' > "$round/scripts/release/check_image_contents.sh"
+printf '#!/bin/bash\n' > "$round/scripts/release/trivy_gate.sh"
+printf '#!/bin/bash\necho "${FRESH_IMAGE_TAG:-unset}" > "%s"\n' "$tmp/fresh.tag" > "$round/scripts/test/fresh_install.sh"
+printf '#!/bin/bash\n' > "$tmp/tools/trivy"
+cat > "$tmp/tools/docker" << 'FAKE'
+#!/bin/bash
+# tag_file NAME: the file that holds NAME's image id.
+tag_file() { echo "$TAGS/${1##*/}"; }
+case "$1 $2" in
+    "build "*)
+        while (($# > 0)); do
+            [[ "$1" != --tag ]] || echo round > "$(tag_file "$2")"
+            shift
+        done
+        ;;
+    "tag "*) cp "$(tag_file "$2")" "$(tag_file "$3")" ;;
+    "image inspect") cat "$(tag_file "${*: -1}")" 2> /dev/null ;;
+    "compose up")
+        IFS=: read -r -a files <<< "$COMPOSE_FILE"
+        cat "${files[@]:1}" < /dev/null > "$TAGS/../stack.overlay"
+        ;;
+    "compose ps") echo "app running healthy" ;;
+esac
+FAKE
+chmod +x "$round"/scripts/release/*.sh "$round/scripts/test/fresh_install.sh" "$tmp/tools"/{docker,trivy}
+printf 'tag=v1\ncommit=%s\n' "$(git -C "$upstream" rev-parse 'v1^{commit}')" > "$round/engine/scarlet.pin"
+prepare
+commit_all "$round"
+live="opencutroom:$(< "$round/VERSION")"
+echo live > "$tmp/tags/$live"
+echo live > "$tmp/tags/opencutroom:latest"
+status=0
+output="$(env -u COMPOSE_FILE -u COMPOSE_PROJECT_NAME PATH="$tmp/tools:$PATH" TAGS="$tmp/tags" \
+    bash "$round/scripts/test/round.sh" --only images,stack,fresh --out "$tmp/live" 2>&1 < /dev/null)" || status=$?
+round_tag="$(< "$round/VERSION")-g$(git -C "$round" rev-parse HEAD | cut -c1-12)"
+check "the round passes" 0 "$status"
+check "and leaves :VERSION as it was" live "$(< "$tmp/tags/$live")"
+check "and :latest" live "$(< "$tmp/tags/opencutroom:latest")"
+check_contains "the stack runs the round's image" "image: davidamacey/opencutroom:$round_tag" \
+    "$(cat "$tmp/stack.overlay" 2> /dev/null)"
+check_contains "without background preparation" 'SCARLET_BACKGROUND_PREP: "0"' \
+    "$(cat "$tmp/stack.overlay" 2> /dev/null)"
+check "and so does the fresh install" "$round_tag" "$(cat "$tmp/fresh.tag" 2> /dev/null)"
 finish
