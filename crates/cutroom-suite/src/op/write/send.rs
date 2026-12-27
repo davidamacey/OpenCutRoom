@@ -36,7 +36,8 @@ const PHOTO_BATCH: usize = 16;
 /// A file the library saw change this recently is left for its next pass, so a copy is dated at least this old.
 const SETTLED: Duration = Duration::from_secs(60);
 /// What an unfinished send says.
-const STAYS: &str = "What is marked as sent has reached the library and stays there; only the wait ended.";
+const STAYS: &str = "The send did not finish. What is marked as sent was handed to the library and stays there; \
+    the library may also read copies already made in the films folder.";
 /// What a video the library has not listed says.
 const NOT_LISTED: &str = "The library has not listed it yet. It may still be reading it, hold the same file under \
     another name, or not have the films folder as a source.";
@@ -183,11 +184,10 @@ pub async fn send_footage<E: EngineReads>(
     let report = SendReport { op_project: request.op_project.clone(), items, note: Some(STAYS.to_owned()) };
     let mut send = Sending { ctx, report };
     let (videos, photos) = send.place_all().await?;
-    let new: HashSet<usize> = videos.iter().map(|(index, _)| *index).collect();
     send.ingest_videos(&videos).await?;
     send.ingest_photos(&photos).await?;
     send.look_up(&videos).await?;
-    send.analyse(&new).await?;
+    send.analyse().await?;
     send.report.note = None;
     send.tell(1.0);
     Ok(send.report)
@@ -234,6 +234,12 @@ impl<E: EngineReads> Sending<'_, E> {
         let item = &mut self.report.items[index];
         item.state = state;
         item.note = note.map(str::to_owned);
+    }
+
+    fn mark_sent(&mut self, placed: &[(usize, String)]) {
+        for (index, _) in placed {
+            self.report.items[*index].sent = true;
+        }
     }
 
     async fn pause(&self) -> Result<(), SuiteError> {
@@ -299,11 +305,7 @@ impl<E: EngineReads> Sending<'_, E> {
             match list {
                 Err(why) => self.mark(index, SendState::Refused, Some(why)),
                 Ok(list) => match self.place(file).await {
-                    Ok(at) => {
-                        list.push((index, at));
-                        // It is in the shared folder now, which the library may read at any time.
-                        self.report.items[index].sent = true;
-                    }
+                    Ok(at) => list.push((index, at)),
                     Err(NoPlace::Refused(why)) => self.mark(index, SendState::Refused, Some(why)),
                     Err(NoPlace::Failed(error)) => return Err(error),
                 },
@@ -402,6 +404,7 @@ impl<E: EngineReads> Sending<'_, E> {
                 Err(error) => return Err(error),
             }
         };
+        self.mark_sent(videos);
         self.tell(0.5);
         let mut polls = FailedPolls::default();
         loop {
@@ -428,6 +431,8 @@ impl<E: EngineReads> Sending<'_, E> {
     async fn ingest_photos(&mut self, photos: &Placed) -> Result<(), SuiteError> {
         let library = self.report.op_project.clone();
         for batch in photos.chunks(PHOTO_BATCH) {
+            // Before the request: one cut off half-way may have arrived.
+            self.mark_sent(batch);
             self.tell(0.7);
             let paths: Vec<&str> = batch.iter().map(|(_, at)| at.as_str()).collect();
             let answers = cancellable(self.ctx.cancel, self.ctx.writer.ingest_photos(&library, &paths)).await?;
@@ -494,8 +499,9 @@ impl<E: EngineReads> Sending<'_, E> {
         Ok(())
     }
 
-    /// Reads where each linked video's analysis stands, and asks for it for those this send brought in.
-    async fn analyse(&mut self, new: &HashSet<usize>) -> Result<(), SuiteError> {
+    /// Reads where each linked video's analysis stands, and asks for those not analysed yet. Asking again would start a
+    /// finished analysis over, so only videos without one, or waiting for one, are named.
+    async fn analyse(&mut self) -> Result<(), SuiteError> {
         let library = self.report.op_project.clone();
         let mut wanted = Vec::new();
         for index in 0..self.report.items.len() {
@@ -518,7 +524,7 @@ impl<E: EngineReads> Sending<'_, E> {
                 Some("analysing") => self.mark(index, SendState::Waiting, words.as_deref()),
                 _ => {
                     self.mark(index, SendState::Waiting, words.as_deref());
-                    if new.contains(&index) && !wanted.contains(&image) {
+                    if !wanted.contains(&image) {
                         wanted.push(image);
                     }
                 }

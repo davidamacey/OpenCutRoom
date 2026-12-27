@@ -10,6 +10,7 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use common::{KEY, LIBRARY, client, get, ok};
+use cutroom_core::store::suite_links::SuiteLink;
 use cutroom_core::{Secret, Store};
 use cutroom_suite::op::write::WriteClient;
 use cutroom_suite::op::write::send::{
@@ -423,4 +424,51 @@ async fn cancel_ends_the_wait_and_says_what_was_sent() {
     let last = seen.lock().unwrap().last().cloned().unwrap();
     assert!(last.items[0].sent, "{last:?}");
     assert!(last.note.unwrap().contains("stays"), "says what left");
+}
+
+#[tokio::test]
+async fn a_video_linked_by_an_earlier_send_and_never_analysed_is_asked_for() {
+    let server = MockServer::start().await;
+    knows_nothing_of_videos(&server).await;
+    takes_analysis(&server, 1).await;
+    let install = Install::new().await;
+    let media = json!([install.copy("med_a", "med_a.mov", "first")]);
+    let link = SuiteLink {
+        project: "p1".into(),
+        media_id: "med_a".into(),
+        service: "openprocessor".into(),
+        remote_id: "img-a".into(),
+        op_project: Some("family".into()),
+        created_at: 0,
+    };
+    install.store.upsert_suite_links(vec![link]).await.unwrap();
+
+    let items = sent(&server, &install, media, &["med_a"]).await;
+
+    assert_eq!((items[0].state, items[0].sent), (SendState::Waiting, false), "{items:?}");
+    let asked = bodies(&server, &format!("{LIBRARY}/videos/analyse")).await;
+    assert_eq!(asked, [json!({ "image_ids": ["img-a"] })]);
+}
+
+#[tokio::test]
+async fn a_video_no_run_was_started_for_is_not_said_to_be_sent() {
+    let server = MockServer::start().await;
+    write(format!("{PROJECT}/ingest/bulk"))
+        .respond_with(ResponseTemplate::new(409).set_body_json(json!({ "detail": { "error": "bulk_ingest_busy" } })))
+        .mount(&server)
+        .await;
+    let install = Install::new().await;
+    let media = json!([install.copy("med_a", "med_a.mov", "first")]);
+    let cancel = CancellationToken::new();
+    let seen = Mutex::default();
+    let stop = async {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        cancel.cancel();
+    };
+
+    let (ended, ()) = tokio::join!(send(&server, &install, media, &["med_a"], &cancel, &seen), stop);
+
+    assert!(matches!(ended, Err(SuiteError::Cancelled)), "{ended:?}");
+    let last = seen.lock().unwrap().last().cloned().unwrap();
+    assert!(!last.items[0].sent, "{last:?}");
 }
