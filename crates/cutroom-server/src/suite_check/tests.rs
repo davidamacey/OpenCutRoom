@@ -231,6 +231,29 @@ async fn a_shared_folder_that_is_not_there_takes_what_needs_it() {
 }
 
 #[tokio::test]
+async fn a_client_whose_secret_is_refused_is_sent_to_the_operator_not_to_the_key_field() {
+    let engine = FakeEngine::start(&FEATURES).unwrap();
+    engine.script().secret = Some("another".repeat(5));
+    let dir = tempfile::tempdir().unwrap();
+    let secret = dir.path().join("engine_client");
+    std::fs::write(&secret, "s".repeat(40)).unwrap();
+    let url = services().await;
+    let settings = Settings {
+        transcribe_url: Some(url.clone()),
+        audio_grpc_url: engine.config().grpc_url,
+        transcribe_client: Some("opencutroom".into()),
+        transcribe_client_secret_file: Some(secret.display().to_string()),
+        ..Settings::default()
+    };
+    let http = Clients::build(|builder| builder).unwrap();
+    let connection = SuiteConnection { url: Some(url), key: None };
+    let status = check(&http, &settings, SuiteService::Transcribe, connection).await;
+    assert_eq!((status.state, status.key_accepted), (Readiness::Off, Some(false)), "{status:?}");
+    assert!(status.message.contains("client secret") && status.message.contains("operator"), "{status:?}");
+    assert!(!status.message.contains("ssss"), "{status:?}");
+}
+
+#[tokio::test]
 async fn an_answer_is_kept_for_a_minute_and_a_change_of_settings_asks_at_once() {
     let url = services().await;
     let http = Clients::build(|builder| builder).unwrap();

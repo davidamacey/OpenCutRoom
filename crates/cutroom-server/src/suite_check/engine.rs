@@ -15,6 +15,8 @@ use super::{Found, SharedFolder, refused, same_address};
 /// Longest the engine takes to say what it offers, and the longest each further question takes.
 const CONNECT: Duration = Duration::from_secs(3);
 const ASK: Duration = Duration::from_millis(1500);
+const CLIENT_REFUSED: &str =
+    "It did not accept this app's client secret. Check the client's name and secret with the engine's operator.";
 const NOT_AN_ENGINE: &str = "Something else answers there. Give the address of the OpenTranscribe engine.";
 
 /// How to reach the engine at `url`: the saved gRPC address and client only for the saved address.
@@ -76,7 +78,7 @@ pub(super) async fn probe(http: &Clients, settings: &Settings, url: &str, key: O
     }
     let engine = match connected {
         Ok(engine) => engine,
-        Err(error) => return unconnected(&error, answered),
+        Err(error) => return unconnected(&error, answered, named),
     };
 
     let state = engine.state();
@@ -97,17 +99,23 @@ pub(super) async fn probe(http: &Clients, settings: &Settings, url: &str, key: O
         Http::Silent => withdraw(&mut found.abilities, &OVER_HTTP, "Its HTTP address does not answer."),
         Http::NotAsked => {}
     }
-    if let Some(share) = &config.share {
-        let folder = shared_folder(&engine, share).await;
+    // Together, so both fit in the time a check has.
+    let folder = async {
+        match &config.share {
+            Some(share) => Some(shared_folder(&engine, share).await),
+            None => None,
+        }
+    };
+    let (folder, models) = tokio::join!(folder, tokio::time::timeout(ASK, engine.installed_models()));
+    if let Some(folder) = folder {
         if !folder.writable_here || folder.readable_there == Some(false) {
-            let reason = folder.message.clone();
             let through_the_folder: Vec<Ability> =
                 Ability::ALL.into_iter().filter(|a| named || !OVER_HTTP.contains(a)).collect();
-            withdraw(&mut found.abilities, &through_the_folder, &reason);
+            withdraw(&mut found.abilities, &through_the_folder, &folder.message);
         }
         found.shared_folder = Some(folder);
     }
-    if let Ok(Ok(models)) = tokio::time::timeout(ASK, engine.installed_models()).await {
+    if let Ok(Ok(models)) = models {
         found.models = models;
     }
     found
@@ -127,9 +135,10 @@ enum Http {
 }
 
 /// What to say when no connection was made.
-fn unconnected(error: &EngineError, answered: Http) -> Found {
+fn unconnected(error: &EngineError, answered: Http, named: bool) -> Found {
     let something_there = matches!(answered, Http::Status(_));
     let (reached, key_accepted, message) = match error {
+        EngineError::KeyRefused if named => (true, Some(false), CLIENT_REFUSED.to_owned()),
         EngineError::KeyRefused => (true, Some(false), refused(true).to_owned()),
         EngineError::Unreachable(_) if something_there => (true, None, NOT_AN_ENGINE.to_owned()),
         EngineError::Unreachable(_) | EngineError::NotConfigured => {
