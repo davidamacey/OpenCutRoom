@@ -3,13 +3,15 @@
 //! - [`EngineConfig`] is how to reach it, from the settings; [`Engine::connect`] reads what it offers, and every call
 //!   refuses with the engine's reason what it does not.
 //! - Sound goes to the engine through a folder both mount and is removed after the call, however it ends.
-//! - [`speakers`] answers for a whole recording; [`Engine::words`] transcribes as a job, for a named client.
+//! - [`Engine::listen`] answers for a whole recording: who speaks when and what it sounds like, from one job
+//!   ([`facts`]); [`Engine::words`] transcribes as a job, for a named client.
 //! - [`check`] says what works now, for the settings page and setup.
 
 mod abilities;
 mod client;
 mod config;
 mod error;
+pub mod facts;
 mod files;
 #[cfg(any(test, feature = "test-support"))]
 pub mod fixtures;
@@ -27,7 +29,7 @@ pub use client::Engine;
 pub use config::{EngineConfig, Share};
 pub use error::EngineError;
 pub use media::Loudness;
-pub use speakers::{Recording, Turn, speakers};
+pub use speakers::{Recording, Turn};
 pub use state::{AbilityState, ServiceState};
 pub use words::Listening;
 

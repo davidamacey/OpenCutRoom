@@ -55,7 +55,9 @@ impl Tape {
     async fn speakers(&self, config: &EngineConfig, cancel: &CancellationToken) -> Result<Vec<Turn>, EngineError> {
         let (file, work_dir) = (self.path("tape.mov"), self.path("work"));
         let recording = Recording { ffmpeg: &self.ffmpeg, file: &file, heard: Heard::One(0), work_dir: &work_dir };
-        speakers(config, recording, silent(), cancel).await
+        let engine = Engine::connect(config).await?;
+        engine.require(Ability::Speakers)?;
+        Ok(engine.listen(recording, None, silent(), cancel).await?.turns.unwrap_or_default())
     }
 
     async fn denoise(&self, fake: &FakeEngine, cancel: &CancellationToken) -> Result<Vec<u8>, EngineError> {

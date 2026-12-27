@@ -73,6 +73,8 @@ pub(crate) const OF_MEDIA: &str = "SELECT project, media_id, file_key, engine_ke
      WHERE project = ?1 AND media_id IN (SELECT value FROM json_each(?2))";
 pub(crate) const BY_FILE: &str = "SELECT id, project, media_id, file_key, engine_key, facts FROM sound_analyses \
      WHERE file_key = ?1 AND engine_key = ?2 LIMIT 1";
+pub(crate) const OF_ONE: &str = "SELECT id, project, media_id, file_key, engine_key, facts FROM sound_analyses \
+     WHERE project = ?1 AND media_id = ?2";
 pub(crate) const MOMENTS_OF_ANALYSIS: &str =
     "SELECT kind, label, start_s, end_s, score FROM sound_moments WHERE analysis_id = ?1 ORDER BY id";
 pub(crate) const CURSOR: &str = "SELECT score, id FROM sound_moments WHERE public_id = ?1 AND project = ?2";
@@ -116,6 +118,21 @@ fn insert_moments(c: &Connection, id: i64, project: &str, media: &str, moments: 
         insert.execute(params![public, id, project, media, m.kind, m.label, m.start_s, m.end_s, m.score])?;
     }
     Ok(())
+}
+
+fn with_moments(
+    c: &Connection,
+    sql: &str,
+    values: &[&dyn rusqlite::ToSql],
+) -> Result<Option<(SoundAnalysis, Vec<SoundMoment>)>> {
+    let found =
+        c.prepare_cached(sql)?.query_row(values, |r| Ok((r.get::<_, i64>(0)?, analysis_at(r, 1)?))).optional()?;
+    let Some((id, row)) = found else { return Ok(None) };
+    let moments = c
+        .prepare_cached(MOMENTS_OF_ANALYSIS)?
+        .query_map(params![id], |r| moment_at(r, 0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(Some((parsed(row)?, moments)))
 }
 
 impl Store {
@@ -189,19 +206,19 @@ impl Store {
         file_key: String,
         engine_key: String,
     ) -> Result<Option<(SoundAnalysis, Vec<SoundMoment>)>> {
-        self.run(move |c| {
-            let found = c
-                .prepare_cached(BY_FILE)?
-                .query_row(params![file_key, engine_key], |r| Ok((r.get::<_, i64>(0)?, analysis_at(r, 1)?)))
-                .optional()?;
-            let Some((id, row)) = found else { return Ok(None) };
-            let moments = c
-                .prepare_cached(MOMENTS_OF_ANALYSIS)?
-                .query_map(params![id], |r| moment_at(r, 0))?
-                .collect::<rusqlite::Result<Vec<_>>>()?;
-            Ok(Some((parsed(row)?, moments)))
-        })
-        .await
+        self.run(move |c| with_moments(c, BY_FILE, params![file_key, engine_key])).await
+    }
+
+    /// The analysis of one media item, with all its moments.
+    ///
+    /// # Errors
+    /// [`Error::Db`], [`Error::Json`].
+    pub async fn sound_of_media(
+        &self,
+        project: String,
+        media_id: String,
+    ) -> Result<Option<(SoundAnalysis, Vec<SoundMoment>)>> {
+        self.run(move |c| with_moments(c, OF_ONE, params![project, media_id])).await
     }
 
     /// Moments of a project, best first.
@@ -318,6 +335,8 @@ mod tests {
         assert!(store.sound_of_file("fa2".into(), "e2".into()).await.unwrap().is_none(), "another engine");
         let (found, moments) = store.sound_of_file("fa2".into(), "e1".into()).await.unwrap().unwrap();
         assert_eq!((found.media_id.as_str(), moments.len()), ("a", 2));
+        assert_eq!(store.sound_of_media(p(), "a".into()).await.unwrap(), Some((found, moments)));
+        assert_eq!(store.sound_of_media("q".into(), "a".into()).await.unwrap(), None);
     }
 
     #[test]
@@ -329,6 +348,7 @@ mod tests {
             (SET_FACTS, "sqlite_autoindex_sound_analyses_1"),
             (OF_MEDIA, "sqlite_autoindex_sound_analyses_1"),
             (BY_FILE, "sound_analyses_file"),
+            (OF_ONE, "sqlite_autoindex_sound_analyses_1"),
             (MOMENTS_OF_ANALYSIS, "sound_moments_analysis"),
             (CURSOR, "sqlite_autoindex_sound_moments_1"),
             (PAGE, "sound_moments_project"),
