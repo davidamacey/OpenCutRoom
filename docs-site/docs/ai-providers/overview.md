@@ -28,6 +28,23 @@ The published image holds no agent program: Claude Code's licence may not allow 
 
 Then sign in to Claude, or set another provider, in **Settings**. The desktop app uses the Claude Code installed on your computer.
 
+## Context and compaction
+
+A long session is summarized ("compacted") before it outgrows the model's context. Claude Code knows how long its own
+models' context is, and takes 200,000 tokens for any other. If your server gives the local model less, say so, or long
+requests fail there. You can also have a session compacted sooner, at 100,000 tokens or more, to send less each turn.
+
+The settings page has no fields for these yet. Send them to [`PATCH /api/assistant`](../api-reference/routes.md), signed
+in as [the API overview](../api-reference/overview.md) says:
+
+| Setting | What |
+| --- | --- |
+| `{"local": {"context_tokens": 32768}}` | the context your server gives the local model. Changing the address or the model removes it, so send it again. |
+| `{"local": {"compact_tokens": 100000}}` | compact the local model's sessions at this size |
+| `{"claude": {"compact_tokens": 100000}}` | compact Claude's sessions at this size |
+
+`0` removes a setting.
+
 ## The default model
 
 You can pick it yourself. Left on **Automatic, local first**, a local model is used when one is set up, and a cloud model only when nothing local is. A cloud model is never chosen for you while a local one is set.

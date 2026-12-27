@@ -26,12 +26,36 @@ struct State {
     op: Option<OpClient>,
     engine: Arc<HashMap<String, Value>>,
     started: Arc<Mutex<usize>>,
+    /// What the engine keeps of each media item's library facts, and lists with it.
+    told: Arc<Mutex<HashMap<String, Value>>>,
+    /// Every body it was sent.
+    puts: Arc<Mutex<Vec<(String, Value)>>>,
 }
 
 #[cfg(test)]
 impl EngineReads for State {
     fn read(&self, path: &str) -> impl Future<Output = Result<Value, SuiteError>> + Send {
-        ready(self.engine.get(path).cloned().ok_or_else(|| SuiteError::NotFound(format!("no {path}"))))
+        let mut answer = self.engine.get(path).cloned();
+        if let Some(media) = answer.as_mut().and_then(|a| a["media"].as_array_mut()) {
+            let told = self.told.lock().unwrap();
+            for item in media {
+                if let Some(facts) = item["id"].as_str().and_then(|id| told.get(id)) {
+                    item["facts"] = facts.clone();
+                }
+            }
+        }
+        ready(answer.ok_or_else(|| SuiteError::NotFound(format!("no {path}"))))
+    }
+
+    fn put(&self, path: &str, body: &Value) -> impl Future<Output = Result<(), SuiteError>> + Send {
+        self.puts.lock().unwrap().push((path.to_owned(), body.clone()));
+        let media = path.split('/').nth(4).unwrap_or_default().to_owned();
+        let mut told = self.told.lock().unwrap();
+        match body["facts"].as_str() {
+            Some(facts) => told.insert(media, facts.into()),
+            None => told.remove(&media),
+        };
+        ready(Ok(()))
     }
 
     fn open(&self, _: &str) -> impl Future<Output = Result<reqwest::Response, SuiteError>> + Send {
@@ -85,7 +109,8 @@ async fn project(dir: &Path, op: Option<OpClient>) -> State {
         ("/projects/p1/media/m-gone/faces?wait=50", json!({"spans": [], "done": true})),
     ];
     let engine = engine.into_iter().map(|(path, answer)| (path.to_owned(), answer)).collect();
-    State { store, op, engine: Arc::new(engine), started: Arc::default() }
+    let (started, told, puts) = Default::default();
+    State { store, op, engine: Arc::new(engine), started, told, puts }
 }
 
 /// The library as release 0.7.0 answers, with coordinates and a hidden person where it has them.
@@ -320,4 +345,29 @@ async fn a_rating_and_keywords_are_kept_for_media_of_the_project() {
     assert_eq!(put("own", json!({"rating": 6})).await.0, 400);
     assert_eq!(put("own", json!({"rating": -1})).await.0, 400);
     assert_eq!(put("elsewhere", json!({"rating": 1})).await.0, 404);
+}
+
+#[tokio::test]
+async fn the_engine_is_told_what_the_library_knows_of_each_file() {
+    let (dir, server) = (tempfile::tempdir().unwrap(), library().await);
+    let state = project(dir.path(), Some(common::client(&server))).await;
+    fill(&state, dir.path()).await.unwrap();
+    let line = "Taken 2026-06-14 10:12. Place: Lisbon, Portugal. People: Ana. A favourite. In view: dog. \
+                Caption: At the beach.";
+    let told = vec![("/projects/p1/media/m-v1/facts".to_owned(), json!({"facts": line}))];
+    assert_eq!(*state.puts.lock().unwrap(), told, "only the file the library knows");
+
+    // What the engine already has is not sent again, and no job is started for it.
+    fill(&state, dir.path()).await.unwrap();
+    let base = serve(state.clone()).await;
+    let http = reqwest::Client::new();
+    call(http.get(format!("{base}/media-facts"))).await;
+    assert_eq!((state.puts.lock().unwrap().len(), *state.started.lock().unwrap()), (1, 0));
+
+    // The engine lost it, or the facts were read before anyone told it: the next look sends it.
+    state.told.lock().unwrap().clear();
+    let (_, body) = call(http.get(format!("{base}/media-facts"))).await;
+    assert_eq!((*state.started.lock().unwrap(), &body["job"]), (1, &Value::Null), "nothing is waiting to be read");
+    fill(&state, dir.path()).await.unwrap();
+    assert_eq!(state.puts.lock().unwrap().len(), 2);
 }

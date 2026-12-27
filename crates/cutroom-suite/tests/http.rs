@@ -28,6 +28,10 @@ impl EngineReads for State {
     fn open(&self, path: &str) -> impl Future<Output = Result<reqwest::Response, SuiteError>> + Send {
         ready(Err(SuiteError::NotFound(path.into())))
     }
+
+    fn put(&self, path: &str, _: &Value) -> impl Future<Output = Result<(), SuiteError>> + Send {
+        ready(Err(SuiteError::NotFound(path.into())))
+    }
 }
 
 #[cfg(test)]

@@ -55,6 +55,8 @@ pub struct ClaudeView {
     pub uses: ClaudeAuth,
     /// A subscription token from `claude setup-token` is saved.
     pub token_set: bool,
+    /// Sessions are compacted once they hold this many tokens; `None` leaves it to Claude Code.
+    pub compact_tokens: Option<u32>,
     /// The sign-in under way or last finished, if any.
     pub login: Option<LoginView>,
 }
@@ -88,6 +90,10 @@ pub struct LocalView {
     pub inputs: Vec<ModelInput>,
     /// Offered to the assistant.
     pub enabled: bool,
+    /// The context the server gives the model, in tokens; `None` leaves it to Claude Code, which takes 200000.
+    pub context_tokens: Option<u32>,
+    /// Sessions are compacted once they hold this many tokens; `None` leaves it to Claude Code.
+    pub compact_tokens: Option<u32>,
 }
 
 /// Ollama.
@@ -180,6 +186,8 @@ pub struct ClaudePatch {
     pub uses: Option<ClaudeAuth>,
     /// A subscription token from `claude setup-token`; `""` removes it.
     pub token: Option<String>,
+    /// Compact a session once it holds this many tokens, at least 100000; 0 leaves it to Claude Code.
+    pub compact_tokens: Option<u32>,
 }
 
 /// A change to a key.
@@ -222,6 +230,11 @@ pub struct LocalPatch {
     pub inputs: Option<Vec<ModelInput>>,
     /// Offer it to the assistant.
     pub enabled: Option<bool>,
+    /// The context the server gives the model, in tokens; 0 removes it. It goes with the model, so a new address or
+    /// model without it removes it.
+    pub context_tokens: Option<u32>,
+    /// Compact a session once it holds this many tokens, at least 100000; 0 leaves it to Claude Code.
+    pub compact_tokens: Option<u32>,
 }
 
 /// A change to the custom endpoint.

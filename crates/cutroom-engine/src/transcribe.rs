@@ -9,7 +9,7 @@
 //!
 //! A named client of a shared engine has no HTTP route there, so its audio goes as a job ([`cutroom_suite::audio`]).
 //! Scarlet stops an adapter with `SIGKILL`, which leaves no time to cancel a job or to remove the sound from the shared
-//! folder. So the work is done by a second process ([`supervise`]) that ends itself properly once the first is gone.
+//! folder. So the work is done by a second process that ends itself properly once the first is gone.
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -56,7 +56,7 @@ pub struct AdapterArgs {
     pub prompt: Option<String>,
     /// `-pp`: print `progress = N%` to stderr.
     pub progress: bool,
-    /// This is the process [`supervise`] started.
+    /// This is the second process, which does the work.
     pub worker: bool,
     /// The arguments as they came.
     pub given: Vec<String>,

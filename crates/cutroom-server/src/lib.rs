@@ -402,17 +402,7 @@ mod tests {
         let set = [("CUTROOM_PASSWORD", "a-long-password"), ("CUTROOM_DATA", "/data")];
         let config =
             Config::from_lookup(|k| set.iter().find(|(name, _)| *name == k).map(|(_, v)| (*v).into())).unwrap();
-        let mut files = vec![
-            config.engine_data_dir().join("access-token"),
-            config.engine_data_dir().join("desktop-session.json"),
-            config.agent_home.join("cutroom-mcp.json"),
-            config.agent_home.join("agent.json"),
-            config.data_dir.join("ai/providers.json"),
-            config.data_dir.join("ai/claude/.credentials.json"),
-        ];
-        for db in [config.database_path(), config.data_dir.join("tool_keys.sqlite")] {
-            files.extend(["", "-wal", "-shm"].map(|suffix| format!("{}{suffix}", db.display()).into()));
-        }
+        let files = assistant::private_files(&config);
         let deny = settings["permissions"]["deny"].as_array().unwrap();
         let credentials = &settings["sandbox"]["credentials"];
         let denied = |path: &str| json!({"path": path, "mode": "deny"});
@@ -420,8 +410,10 @@ mod tests {
             assert!(deny.contains(&json!(format!("Read(/{path})"))), "the file tools can read {path}");
             assert!(credentials["files"].as_array().unwrap().contains(&denied(path)), "the shell can read {path}");
         }
+        let [backups, secrets] = assistant::private_folders(&config);
+        assert!(credentials["files"].as_array().unwrap().contains(&denied(backups.to_str().unwrap())));
         // Where the gate's secret is mounted, and where .env.example puts the *_FILE secrets.
-        for folder in ["/run/secrets", "/data/secrets"] {
+        for folder in ["/run/secrets", secrets.to_str().unwrap()] {
             assert!(deny.contains(&json!(format!("Read(/{folder}/**)"))), "the file tools can read {folder}");
             assert!(credentials["files"].as_array().unwrap().contains(&denied(folder)), "the shell can read {folder}");
         }

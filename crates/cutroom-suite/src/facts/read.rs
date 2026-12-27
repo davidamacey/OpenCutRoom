@@ -1,4 +1,5 @@
-//! The job that fills in the facts: it asks the library about the items pulled from it and measures the other videos.
+//! The job that fills in the facts: it asks the library about the items pulled from it, measures the other videos, and
+//! tells the engine what the library knows of each file.
 
 use std::collections::{BTreeSet, HashMap};
 
@@ -45,7 +46,7 @@ pub struct FactsResult {
 }
 
 /// Fills in what is missing of a project's facts: at most 200 items from the library and 20 measured videos at a time,
-/// so that a job ends; the next look at the facts starts another one.
+/// so that a job ends; the next look at the facts starts another one. Then tells the engine about at most 200 of them.
 ///
 /// # Errors
 /// The library or the engine failing in a way every later item would meet too, or every single item failing.
@@ -97,10 +98,39 @@ pub async fn run_facts<E: EngineReads>(ctx: FactsContext<'_, E>) -> Result<Facts
             }
         }
     }
+    let told = tell(&ctx, &mut result, &mut last_error).await?;
     match last_error {
-        Some(error) if result.read + result.measured == 0 => Err(error),
+        Some(error) if result.read + result.measured + told == 0 => Err(error),
         _ => Ok(result),
     }
+}
+
+/// Sends the engine the lines it does not have, or has an older form of, and says how many it took.
+async fn tell<E: EngineReads>(
+    ctx: &FactsContext<'_, E>,
+    result: &mut FactsResult,
+    last_error: &mut Option<SuiteError>,
+) -> Result<usize, SuiteError> {
+    let media = project_media(ctx.tools.engine, ctx.project).await?;
+    let known = known(ctx.store, ctx.project, media).await?;
+    let behind = known.iter().filter_map(|item| Some((&item.media.id, item.untold()?)));
+    let mut told = 0;
+    for (media, body) in behind.take(MAX_READ) {
+        if ctx.tools.cancel.is_cancelled() {
+            return Err(SuiteError::Cancelled);
+        }
+        let path = format!("/projects/{}/media/{media}/facts", ctx.project);
+        match ctx.tools.engine.put(&path, &body).await {
+            Ok(()) => told += 1,
+            Err(error) if error.ends_a_pull() => return Err(error),
+            Err(error) => {
+                tracing::warn!(%media, %error, "the engine was not told what the library knows of a file");
+                result.failed += 1;
+                *last_error = Some(error);
+            }
+        }
+    }
+    Ok(told)
 }
 
 async fn save<E>(ctx: &FactsContext<'_, E>, linked: &LinkedFacts, facts: LibraryFacts) -> Result<(), SuiteError> {

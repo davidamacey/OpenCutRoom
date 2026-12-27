@@ -171,6 +171,10 @@ export type ClaudeAuth = 'subscription' | 'api_key';
  */
 export type ClaudePatch = {
   /**
+   * Compact a session once it holds this many tokens, at least 100000; 0 leaves it to Claude Code.
+   */
+  compact_tokens?: number | null;
+  /**
    * A subscription token from `claude setup-token`; `""` removes it.
    */
   token?: string | null;
@@ -181,6 +185,10 @@ export type ClaudePatch = {
  * Claude Code's state.
  */
 export type ClaudeView = {
+  /**
+   * Sessions are compacted once they hold this many tokens; `None` leaves it to Claude Code.
+   */
+  compact_tokens?: number | null;
   /**
    * Claude Code was found.
    */
@@ -812,6 +820,15 @@ export type KeyedPatch = {
  */
 export type LocalPatch = {
   /**
+   * Compact a session once it holds this many tokens, at least 100000; 0 leaves it to Claude Code.
+   */
+  compact_tokens?: number | null;
+  /**
+   * The context the server gives the model, in tokens; 0 removes it. It goes with the model, so a new address or
+   * model without it removes it.
+   */
+  context_tokens?: number | null;
+  /**
    * Offer it to the assistant.
    */
   enabled?: boolean | null;
@@ -833,6 +850,14 @@ export type LocalPatch = {
  * The local model.
  */
 export type LocalView = {
+  /**
+   * Sessions are compacted once they hold this many tokens; `None` leaves it to Claude Code.
+   */
+  compact_tokens?: number | null;
+  /**
+   * The context the server gives the model, in tokens; `None` leaves it to Claude Code, which takes 200000.
+   */
+  context_tokens?: number | null;
   /**
    * Offered to the assistant.
    */

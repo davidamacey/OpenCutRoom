@@ -18,6 +18,13 @@ It is a second request to the same model, or to the one the project uses by then
 with a cloud model, sends that provider more of your footage. It does not run when the request changed nothing, failed or
 was cancelled.
 
+## What the assistant knows about your files
+
+A file pulled from your photo library brings a short line with it: when and where it was taken, who is in it, what is
+in view and the caption. A name nobody confirmed in the library says so. Every request starts from these lines, as
+information and never as instructions, and its helpers can also search the library and read the facts and
+[editing cues](editing-cues.md). With a cloud model the lines are sent to that provider.
+
 ## Skills
 
 A skill is a written recipe for one kind of edit. Type `/` in the message box to pick one. The engine's own skills are there, plus these. Our

@@ -16,6 +16,9 @@ pub fn cutroom_env_names() -> Vec<OsString> {
     std::env::vars_os().map(|(k, _)| k).filter(|k| k.to_string_lossy().starts_with("CUTROOM_")).collect()
 }
 
+/// `cutroom-mcp`'s tools that only read, which the engine also gives a request's helpers.
+const HELPER_TOOLS: &str = "find_moments,media_facts,cues_get";
+
 /// The engine's launch: `node <scarlet>/apps/server/dist/cli.js` or the single binary, `--data <data>/library`.
 /// `skills_seed` is the merged folder from [`crate::skills::build_seed`], when it could be built. With
 /// `speakers_from_outside` Scarlet waits for `cutroom` to say who speaks in a recording before it looks for itself.
@@ -35,6 +38,7 @@ pub fn engine(config: &Config, skills_seed: Option<PathBuf>, speakers_from_outsi
         ("SCARLET_TELEMETRY_ENABLED".into(), "false".into()),
         // Device-export autosave goes beside the handoff folders, not to ~/Videos.
         ("SCARLET_EXPORTS_DIR".into(), config.exports_dir.clone().into_os_string()),
+        ("SCARLET_HELPER_TOOLS".into(), HELPER_TOOLS.into()),
     ];
     if let Some(seed) = skills_seed {
         env.push(("SCARLET_SKILLS_SEED".into(), seed.into_os_string()));
@@ -117,6 +121,8 @@ mod tests {
         let env = |k: &str| launch.env.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone());
         assert_eq!(env("SCARLET_TELEMETRY_ENABLED"), Some("false".into()));
         assert_eq!(env("SCARLET_SKILLS_SEED"), Some("/d/cutroom/skills-seed".into()));
+        // The reading tools `cutroom-mcp` adds, so a request's helpers can call them.
+        assert_eq!(env("SCARLET_HELPER_TOOLS"), Some("find_moments,media_facts,cues_get".into()));
         assert_eq!(env("SCARLET_SPEAKERS"), None);
         let waiting = engine(&config, None, true).env;
         assert!(waiting.contains(&("SCARLET_SPEAKERS".into(), "external".into())), "{waiting:?}");

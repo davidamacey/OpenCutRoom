@@ -7,7 +7,8 @@
 //! | `PUT /api/projects/{pid}/media/{mid}/marks` | the editor's rating and keywords |
 //!
 //! The first read of a project starts one bounded job ([`run_facts`]) that asks the library about items it was not asked
-//! about yet and measures videos the library does not have. Until it is done the answer says so.
+//! about yet and measures videos the library does not have. Until it is done the answer says so. The same job tells the
+//! engine a line about each file the library knows, for the summary every request starts from.
 
 use std::collections::{BTreeSet, HashMap};
 
@@ -20,7 +21,7 @@ use cutroom_core::store::media_facts::{MediaFacts, RATING_MAX};
 use cutroom_core::store::suite_links::{LibraryFacts, LinkedFacts, PersonSeen};
 use cutroom_core::{PageRequest, Store, now_ms};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
 use utoipa::{OpenApi, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
 
@@ -30,6 +31,7 @@ use crate::measure::{self, EngineReads, Measured};
 use crate::privacy::{Highlight, Span, SpeechLine, VideoAnalysis};
 
 mod read;
+mod summary;
 pub use read::{FactsContext, FactsResult, run_facts};
 
 /// The service name library items are recorded under.
@@ -62,6 +64,9 @@ pub struct EngineMedia {
     /// The file is gone.
     #[serde(default)]
     pub missing: bool,
+    /// The line about it that the engine shows a request.
+    #[serde(default)]
+    pub facts: Option<String>,
 }
 
 /// Every media item of a project, in the engine's order.
@@ -113,6 +118,15 @@ impl Known {
     /// The library's analysis, once it is finished.
     pub(crate) fn analysed(&self) -> Option<&VideoAnalysis> {
         self.analysis.as_ref().filter(|a| a.state == "done")
+    }
+
+    /// What to send the engine when it is behind on this item: its new line, or `null` to take the old one away.
+    fn untold(&self) -> Option<Value> {
+        let facts = self.facts()?;
+        let line = summary::summary(facts, self.analysed());
+        // Before the library was asked, what a pull knows is told and nothing is taken away.
+        let behind = line != self.media.facts && (line.is_some() || facts.read_at.is_some());
+        behind.then(|| json!({ "facts": line }))
     }
 
     /// `library`: there is a library to ask.
@@ -208,7 +222,15 @@ pub(crate) async fn load<S: SuiteState>(state: &S, project: &str) -> Result<Proj
     let now = now_ms();
     let known = known(state.store(), project, media).await?;
     let due = known.iter().filter(|k| k.due(library, now).is_some()).count();
-    let job = if due == 0 { None } else { state.start_facts(project).await? };
+    let job = if due > 0 {
+        state.start_facts(project).await?
+    } else {
+        // Only the engine is behind: nobody waits for that.
+        if known.iter().any(|k| k.untold().is_some()) {
+            state.start_facts(project).await?;
+        }
+        None
+    };
     let note = match (due, &job) {
         (0, _) if !library && known.iter().any(|k| k.library.is_some()) => {
             Some("The photo library is not set up, so what it said earlier may be out of date.".to_owned())
@@ -457,8 +479,6 @@ async fn mark<S: SuiteState>(
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
-
     use super::*;
 
     fn video(library: Option<LibraryFacts>, measured: Option<Measured>) -> Known {

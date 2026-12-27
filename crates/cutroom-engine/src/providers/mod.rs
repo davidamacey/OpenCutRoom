@@ -365,6 +365,7 @@ impl Providers {
                 plan: claude.plan,
                 uses: config.claude.uses,
                 token_set: config.claude.token.is_some(),
+                compact_tokens: config.claude.compact_tokens,
                 login: self.0.login.view(),
             },
             anthropic: KeyView {
@@ -377,6 +378,8 @@ impl Providers {
                 model: config.local.model.clone(),
                 inputs: config.local.inputs.clone(),
                 enabled: config.local.enabled,
+                context_tokens: config.local.context_tokens,
+                compact_tokens: config.local.compact_tokens,
             },
             ollama: OllamaView { url: config.ollama.url.clone(), enabled: config.ollama.enabled },
             custom: CustomView {

@@ -2650,6 +2650,15 @@
         "type": "object",
         "description": "A change to Claude Code's settings.",
         "properties": {
+          "compact_tokens": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Compact a session once it holds this many tokens, at least 100000; 0 leaves it to Claude Code.",
+            "minimum": 0
+          },
           "token": {
             "type": [
               "string",
@@ -2681,6 +2690,15 @@
           "token_set"
         ],
         "properties": {
+          "compact_tokens": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Sessions are compacted once they hold this many tokens; `None` leaves it to Claude Code.",
+            "minimum": 0
+          },
           "installed": {
             "type": "boolean",
             "description": "Claude Code was found."
@@ -3697,6 +3715,24 @@
         "type": "object",
         "description": "A change to the local model.",
         "properties": {
+          "compact_tokens": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Compact a session once it holds this many tokens, at least 100000; 0 leaves it to Claude Code.",
+            "minimum": 0
+          },
+          "context_tokens": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The context the server gives the model, in tokens; 0 removes it. It goes with the model, so a new address or\nmodel without it removes it.",
+            "minimum": 0
+          },
           "enabled": {
             "type": [
               "boolean",
@@ -3739,6 +3775,24 @@
           "enabled"
         ],
         "properties": {
+          "compact_tokens": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Sessions are compacted once they hold this many tokens; `None` leaves it to Claude Code.",
+            "minimum": 0
+          },
+          "context_tokens": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The context the server gives the model, in tokens; `None` leaves it to Claude Code, which takes 200000.",
+            "minimum": 0
+          },
           "enabled": {
             "type": "boolean",
             "description": "Offered to the assistant."
