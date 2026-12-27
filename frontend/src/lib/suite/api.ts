@@ -1,5 +1,6 @@
 // cutroom's suite routes. The OpenProcessor key stays on the server; the page only talks to `/api`.
 import { apiGet, apiPost } from '#lib/api/http.js';
+import type { Job } from '#lib/api/jobs.js';
 import { API_BASE } from '#lib/api/transport.js';
 import type {
   Album,
@@ -49,7 +50,7 @@ export const suite = {
   links: (asset: string, library: string | null) =>
     call<Page<SuiteLink>>(`/op/links${query({ asset, op_project: library })}`),
   pull: (project: string, request: PullRequest) =>
-    apiPost<{ job: unknown }>(`/projects/${id(project)}/pull`, request, { timeoutMs: TIMEOUT_MS }),
+    apiPost<{ job: Job }>(`/projects/${id(project)}/pull`, request, { timeoutMs: TIMEOUT_MS }),
 };
 
 export function thumbnailUrl(library: string, image: string): string {
