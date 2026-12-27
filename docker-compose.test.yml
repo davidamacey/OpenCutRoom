@@ -1,3 +1,4 @@
+# Test stacks: Scarlet's background preparation is off, so no speculative work competes with what a test waits for.
 # The AI tests (wave runs): the assistant uses an Anthropic API key from .env instead of a Claude sign-in.
 # Normal use signs in to Claude in Settings and leaves this file out. The value is never written here: Compose passes
 # ANTHROPIC_API_KEY through from .env or the shell, and leaves it unset when neither has it.
@@ -7,3 +8,4 @@ services:
     environment:
       - ANTHROPIC_API_KEY
       - ANTHROPIC_API_KEY_FILE
+      - SCARLET_BACKGROUND_PREP=0

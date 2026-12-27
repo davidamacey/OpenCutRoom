@@ -26,6 +26,6 @@ markers = []
 [tier.release]
 description = "The release round: the hooks of both stages, the builds, the image checks, the stack, e2e and a fresh install, on one pinned commit. Pending its first wave run."
 runs = "scripts/test/round.sh --expect-head <sha> (ROUND_DESKTOP=1 adds the desktop packages)"
-needs = ["docker", "trivy", "engine/prepare.sh run once", ".venv", "ports 5673, 5674 and 6673 free"]
+needs = ["docker", "trivy", "engine/prepare.sh run once", ".venv", "ports 5694, 5674 and 6673 free"]
 paths = ["scripts/test/**"]
 markers = []
