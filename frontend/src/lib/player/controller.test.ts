@@ -305,4 +305,39 @@ describe('PlayerController: edits while it plays', () => {
     expect(open).toHaveBeenCalledTimes(1);
     expect(stream.seek).toHaveBeenLastCalledWith(8);
   });
+
+  it('keeps playing backwards when a new version arrives during J', () => {
+    vi.useFakeTimers();
+    const { session, video, player } = playing(12);
+    player.press('j');
+    edit(session, (clips) => (clips[1]!.sourceOut = 15));
+    player.refresh();
+    expect(open).toHaveBeenCalledTimes(2);
+    expect(video.play).toHaveBeenCalledTimes(1);
+    expect(player.shuttle.direction).toBe(-1);
+    expect(player.playing).toBe(true);
+    const at = session.playhead;
+    vi.advanceTimersByTime(200);
+    expect(session.playhead).toBeCloseTo(at - 0.2);
+    vi.useRealTimers();
+  });
+
+  it('keeps playing backwards when J steps into a stream that a live edit left stale', () => {
+    vi.useFakeTimers();
+    const { session, video, player } = playing(12);
+    edit(session, (clips) => {
+      clips[0]!.sourceIn = 1;
+      clips[1]!.timelineIn = 19;
+    });
+    player.refresh();
+    shift = -1;
+    player.press('j');
+    vi.advanceTimersByTime(200);
+    expect(video.play).toHaveBeenCalledTimes(1);
+    expect(player.shuttle.direction).toBe(-1);
+    vi.advanceTimersByTime(200);
+    expect(session.playhead).toBeCloseTo(11.6);
+    player.dispose();
+    vi.useRealTimers();
+  });
 });

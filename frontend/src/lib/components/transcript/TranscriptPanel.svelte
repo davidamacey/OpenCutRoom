@@ -4,7 +4,7 @@
 -->
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
-  import type { Task, WsEvent } from '@scarlet/shared';
+  import { PENDING_STATES, type Task, type WsEvent } from '@scarlet/shared';
   import { carriesAudio, type MediaAsset, type Timeline } from '@scarlet/timeline';
   import { editorSession } from '#lib/editor/session.svelte.js';
   import { timelineController } from '#lib/editor/shared.js';
@@ -45,6 +45,10 @@
   let extending = $state(false);
   let error = $state<string | null>(null);
   let transcribing = $state<string[]>([]);
+  /** When each file's state was last told here, so a list read before then does not overrule it. */
+  const told: Record<string, number> = {};
+  let news = 0;
+  let listRead = 0;
   /** False once the engine says it has no transcriber. */
   let canTranscribe = $state(true);
 
@@ -121,21 +125,50 @@
     const off = engineEvents.on((raw) => {
       const event = raw as unknown as WsEvent;
       if (!('projectId' in event) || event.projectId !== session.projectId) return;
+      // Sent after every (re)subscribe: an end may have been missed while the socket was down.
+      if (event.type === 'project.subscribed') void readTranscriptions();
       if (event.type === 'task.updated' && event.task.kind === 'transcribe') {
         transcriptionChanged(event.task);
       }
     });
+    void readTranscriptions();
     return () => {
       off();
       release();
     };
   });
 
+  function setTranscribing(mediaId: string, running: boolean) {
+    transcribing = [...transcribing.filter((id) => id !== mediaId), ...(running ? [mediaId] : [])];
+  }
+
+  /** What the engine is transcribing now, so a reload or a lost connection shows it as it is. */
+  async function readTranscriptions() {
+    const read = ++listRead;
+    const since = news;
+    let tasks: Task[];
+    try {
+      ({ tasks } = await engine.tasks(session.projectId));
+    } catch {
+      // The events still say what starts and ends from now on.
+      return;
+    }
+    if (read !== listRead) return;
+    const seen: string[] = [];
+    // Newest first: a file's latest request is the one that counts.
+    for (const task of tasks) {
+      const mediaId = task.context.mediaId;
+      if (task.kind !== 'transcribe' || !mediaId || seen.includes(mediaId)) continue;
+      seen.push(mediaId);
+      if ((told[mediaId] ?? 0) <= since) setTranscribing(mediaId, PENDING_STATES.has(task.state));
+    }
+  }
+
   function transcriptionChanged(task: Task) {
     const mediaId = task.context.mediaId;
     if (!mediaId) return;
-    const running = !['done', 'failed', 'cancelled'].includes(task.state);
-    transcribing = [...transcribing.filter((id) => id !== mediaId), ...(running ? [mediaId] : [])];
+    told[mediaId] = ++news;
+    setTranscribing(mediaId, PENDING_STATES.has(task.state));
     if (task.state === 'failed')
       error = task.error ? engineError(task.error) : 'Transcription failed.';
     // The file now names its transcript: read it once, in case the engine sent no file update.
@@ -144,11 +177,12 @@
 
   async function transcribe(mediaId: string) {
     error = null;
-    transcribing = [...transcribing, mediaId];
+    told[mediaId] = ++news;
+    setTranscribing(mediaId, true);
     try {
       await engine.transcribe(mediaId);
     } catch (e) {
-      transcribing = transcribing.filter((id) => id !== mediaId);
+      setTranscribing(mediaId, false);
       error = engineError(e);
     }
   }

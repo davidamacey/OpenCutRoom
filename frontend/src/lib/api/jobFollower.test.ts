@@ -86,4 +86,18 @@ describe('JobFollower', () => {
     run.stop();
     await expect(pending).resolves.toBeNull();
   });
+
+  it('stops following a job the server no longer knows', async () => {
+    const gone = () => answer({ error: { code: 'not_found', message: 'No such job.' } }, 404);
+    fetchMock.mockImplementation(async () => gone());
+    const run = new JobFollower();
+
+    const done = run.run(async () => job({ state: 'running' }));
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    await expect(done).resolves.toBeNull();
+    expect(run.active).toBe(false);
+    expect(run.error).toBe('No such job.');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
 });

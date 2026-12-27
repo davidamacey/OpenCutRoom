@@ -24,6 +24,8 @@
   const asset = $derived(session.project?.media.find((m) => m.id === mediaId));
   /** The preview copy that failed to load, when the original is tried instead. */
   let noProxy = $state<string | null>(null);
+  /** Neither copy would play. */
+  let failed = $state(false);
   const src = $derived(
     engine.mediaFileUrl(mediaId, asset?.kind !== 'image' && noProxy !== mediaId)
   );
@@ -48,8 +50,17 @@
   });
   $effect(() => {
     const current = transport;
-    return () => current?.stop();
+    const detach = current?.attach();
+    return () => {
+      detach?.();
+      current?.stop();
+    };
   });
+
+  function onerror() {
+    if (noProxy === mediaId) failed = true;
+    else noProxy = mediaId;
+  }
 
   function onkeydown(e: KeyboardEvent) {
     if (!transport || !active || e.defaultPrevented || typingTarget(e.target)) return;
@@ -77,6 +88,7 @@
   $effect(() => {
     void mediaId;
     session.source.time = 0;
+    failed = false;
   });
   $effect(() => {
     // Registered again for each file, after the element has its new source, so a cued frame lands on that file.
@@ -108,7 +120,7 @@
         class="w-full max-w-md"
         bind:this={element}
         ontimeupdate={(e) => (session.source.time = e.currentTarget.currentTime)}
-        onerror={() => (noProxy = mediaId)}
+        {onerror}
       ></audio>
     </div>
   {:else}
@@ -120,10 +132,18 @@
       class="size-full object-contain"
       bind:this={element}
       ontimeupdate={(e) => (session.source.time = e.currentTarget.currentTime)}
-      onerror={() => (noProxy = mediaId)}
+      {onerror}
     >
       <track kind="captions" />
     </video>
+  {/if}
+  {#if failed}
+    <p
+      class="pointer-events-none absolute inset-x-4 top-1/2 text-center text-meta text-danger-text"
+      role="alert"
+    >
+      This file cannot be played in the browser.
+    </p>
   {/if}
   {#if marked && length > 0 && asset?.kind !== 'image'}
     <div class="pointer-events-none absolute inset-x-2 bottom-14 h-1 rounded-chip bg-surface-3">

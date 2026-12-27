@@ -164,7 +164,7 @@ Press **M** to add a note marker at the playhead. Press it again on a marker to 
 
 ## Transcript
 
-The **Transcript** tab shows the words of the cut or of one media file. Click a word to go there, search the text, or select words and choose **Cut** to remove them from the video. Word times need [transcription](../integrations/suite.md#opentranscribe). With none set up, **Transcribe** is off and links to **Settings**.
+The **Transcript** tab shows the words of the cut or of one media file. Click a word to go there, search the text, or select words and choose **Cut** to remove them from the video. Word times need [transcription](../integrations/suite.md#opentranscribe). With none set up, **Transcribe** is off and links to **Settings**. A transcription under way still shows as **Transcribing** after you reload the page.
 
 Where two tracks speak at once, each track's words are kept together under its name. **Cut** removes the time of the
 chosen words from every track, as it does elsewhere.

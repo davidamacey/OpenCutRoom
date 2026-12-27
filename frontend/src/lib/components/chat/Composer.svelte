@@ -56,12 +56,16 @@
   async function send() {
     const text = draft.trim();
     if (!text || sending || disabled) return;
+    const sent = draft;
     sending = true;
     error = null;
     try {
       await onsend(text);
-      draft = '';
-      caret = 0;
+      // Text typed while it was on its way is the next message.
+      if (draft === sent) {
+        draft = '';
+        caret = 0;
+      }
     } catch (e) {
       error = engineError(e);
     } finally {

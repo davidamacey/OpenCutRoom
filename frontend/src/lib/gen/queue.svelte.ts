@@ -13,6 +13,8 @@ export class GenQueue {
   #requests = $state.raw(readRequests(null));
   #timer: ReturnType<typeof setTimeout> | undefined;
   #stopped = false;
+  /** The newest read of the list; the answer to an older one is dropped. */
+  #read = 0;
 
   constructor(readonly projectId: string) {}
 
@@ -38,8 +40,11 @@ export class GenQueue {
 
   async refresh(): Promise<void> {
     clearTimeout(this.#timer);
+    const read = ++this.#read;
     try {
-      const next = generationJobs((await listJobs(this.projectId)).items, this.projectId);
+      const { items } = await listJobs(this.projectId);
+      if (read !== this.#read) return;
+      const next = generationJobs(items, this.projectId);
       for (const job of finished(this.jobs, next)) {
         toast.success(
           job.result?.change_id
@@ -50,6 +55,7 @@ export class GenQueue {
       this.jobs = next;
       this.error = null;
     } catch (e) {
+      if (read !== this.#read) return;
       this.error = errorMessage(e);
     }
     if (!this.#stopped && (this.error !== null || this.jobs.some(isActive))) {
