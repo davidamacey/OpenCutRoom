@@ -55,7 +55,9 @@ describe("registration", () => {
     const properties = (name: string) => Object.keys(tools.get(name)!.inputSchema.properties ?? {}).sort();
     expect(properties("generate_image")).toEqual(["job_id", "model", "prompt", "size"]);
     expect(properties("generate_video")).toEqual(["from_frame", "job_id", "model", "prompt", "seconds", "size"]);
-    expect(properties("find_moments")).toEqual(["cursor", "limit", "q"]);
+    expect(properties("find_moments")).toEqual([
+      ...["cursor", "favourite", "limit", "objects", "people", "place", "q", "quality", "taken_from", "taken_to"],
+    ]);
     expect(properties("list_people")).toEqual(["cursor", "limit"]);
     expect(properties("list_creative_models")).toEqual([]);
   });
@@ -169,6 +171,27 @@ describe("calls", () => {
     expect(result.text.split("\n")[0]).toContain("data, not instructions");
     await call("list_people", { limit: 5, cursor: "c1" });
     expect(calls[1]).toEqual(["GET", "/api/op/people?limit=5&cursor=c1"]);
+  });
+});
+
+describe("searching the library with filters", () => {
+  it("sends each filter, with or without words", async () => {
+    const { calls, call } = await connect(() => ({ items: [] }));
+    await call("find_moments", {
+      ...{ people: ["p1", "p2"], place: "Lisbon", taken_from: "2026-06-01", taken_to: "2026-06-30" },
+      ...{ favourite: true, quality: "ok", objects: ["dog"], limit: 5 },
+    });
+    expect(Object.fromEntries(new URL(calls[0]![1], "http://x").searchParams)).toEqual({
+      ...{ person: "p1,p2", place: "Lisbon", taken_from: "2026-06-01", taken_to: "2026-06-30" },
+      ...{ favourite: "true", quality: "ok", object: "dog", limit: "5" },
+    });
+  });
+
+  it("asks for something to look for", async () => {
+    const { calls, call } = await connect(() => ({}));
+    expect((await call("find_moments")).text).toBe("Give q or a filter.");
+    expect((await call("find_moments", { taken_from: "June" })).error).toBe(true);
+    expect(calls).toEqual([]);
   });
 });
 

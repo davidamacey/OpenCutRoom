@@ -1,5 +1,6 @@
 import { z } from "zod/v3";
 import { ApiError, jobDone, jobErrorText, jobFailed, jobWait, readJob, type CutroomApi, type Waiting } from "./api.js";
+import { FACT_TOOL_NAMES, registerFactTools } from "./factTools.js";
 import { registerLibraryPullTools } from "./libraryPullTools.js";
 import { failure, text, untrusted, untrustedPage, type McpServer } from "./results.js";
 
@@ -10,6 +11,7 @@ export const CUTROOM_TOOL_NAMES = [
   "find_moments",
   "list_people",
   "pull_moments",
+  ...FACT_TOOL_NAMES,
 ] as const;
 
 export interface ToolDeps {
@@ -30,7 +32,7 @@ const MODELS_UNTRUSTED =
 
 const NARROWER = "ask again with a smaller limit or a narrower search";
 
-function query(params: Record<string, string | number | undefined>): string {
+function query(params: Record<string, string | number | boolean | undefined>): string {
   const search = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) if (value !== undefined) search.set(key, String(value));
   const encoded = search.toString();
@@ -41,6 +43,8 @@ const paging = {
   limit: z.number().int().min(1).max(200).optional().describe("How many to return (default 20)."),
   cursor: z.string().max(1000).optional().describe("next_cursor from the previous answer, for the next page."),
 };
+
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Write a day as 2026-06-14.").optional();
 
 const size = z
   .string()
@@ -172,13 +176,25 @@ export function registerCutroomTools(server: Pick<McpServer, "registerTool">, de
     "find_moments",
     {
       description:
-        "Search the family photo and video library (OpenProcessor) for moments matching words, such as 'blowing out candles'. Read only. Results are library items, not project media: pull_moments brings the ones the editor names or approves into the project.",
-      inputSchema: { q: z.string().trim().min(1).max(500).describe("What to look for."), ...paging },
+        "Search the family photo and video library (OpenProcessor) for moments matching words, such as 'blowing out candles', or by people, place, dates, favourites, sharpness or objects. Give words, filters or both. Read only. Results are library items, not project media: pull_moments brings the ones the editor names or approves into the project.",
+      inputSchema: {
+        q: z.string().trim().min(1).max(500).optional().describe("What to look for."),
+        people: z.array(z.string().regex(/^[A-Za-z0-9_-]{1,128}$/, "Use a person_id from list_people.")).max(20).optional().describe("person_ids from list_people; all of them in the picture."),
+        place: z.string().trim().min(1).max(200).optional().describe("A country, region or town, by name."),
+        taken_from: day.describe("First day, such as 2026-06-01."),
+        taken_to: day.describe("Last day."),
+        favourite: z.boolean().optional().describe("true: only favourites."),
+        quality: z.enum(["ok", "low"]).optional().describe("ok leaves out blurred ones."),
+        objects: z.array(z.string().trim().min(1).max(100).regex(/^[^,]*$/, "Leave out commas.")).max(20).optional().describe("Kinds of object, such as dog; all of them in the picture."),
+        ...paging,
+      },
       annotations: { readOnlyHint: true },
     },
-    async ({ q, limit = 20, cursor }, extra) => {
+    async ({ people, objects, limit = 20, cursor, ...search }, extra) => {
       try {
-        const page = (count?: number) => api.get(`/api/op/moments${query({ q, limit: count, cursor })}`, extra.signal);
+        const filters = { ...search, person: people?.join(",") || undefined, object: objects?.join(",") || undefined };
+        if (Object.values(filters).every((value) => value === undefined)) throw new ApiError("Give q or a filter.");
+        const page = (count?: number) => api.get(`/api/op/moments${query({ ...filters, limit: count, cursor })}`, extra.signal);
         return await untrustedPage(UNTRUSTED, page, limit, { limit: deps.resultChars, hint: NARROWER });
       } catch (err) {
         return failure(err);
@@ -205,4 +221,5 @@ export function registerCutroomTools(server: Pick<McpServer, "registerTool">, de
   );
 
   registerLibraryPullTools(server, deps);
+  registerFactTools(server, deps);
 }
