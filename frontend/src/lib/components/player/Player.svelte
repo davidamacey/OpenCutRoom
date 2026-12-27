@@ -24,6 +24,7 @@
   import SafeZones from './SafeZones.svelte';
   import SourceMonitor from './SourceMonitor.svelte';
   import TimecodeField from './TimecodeField.svelte';
+  import TrimView from '#lib/components/timeline/TrimView.svelte';
 
   const session = editorSession();
   const review = reviewState();
@@ -154,6 +155,7 @@
     {:else if session.sourceMediaId}
       <SourceMonitor mediaId={session.sourceMediaId} {split} />
     {/if}
+    <TrimView />
   </div>
 
   <div

@@ -105,6 +105,8 @@ export class TimelineController {
   soundApart = $state(false);
   dragging = $state(false);
   snapLine = $state<number | null>(null);
+  /** The drag in hand, for what follows it (the two-up trim view). */
+  gesture = $state.raw<Gesture | null>(null);
   /** The gap picked, and the timeline it was picked on. */
   selectedGap = $state.raw<(TimeRange & { trackId: string; on: Timeline | null }) | null>(null);
   scrollLeft = $state(0);
@@ -479,6 +481,7 @@ export class TimelineController {
       on: null,
       made: [],
     };
+    this.gesture = this.#drag.gesture;
     this.dragging = true;
   }
 
@@ -552,6 +555,7 @@ export class TimelineController {
     if (!this.#drag) return;
     this.#drag = null;
     this.dragging = false;
+    this.gesture = null;
     this.snapLine = null;
     this.preview = null;
   }
