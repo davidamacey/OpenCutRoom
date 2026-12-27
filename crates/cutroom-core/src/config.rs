@@ -113,6 +113,10 @@ pub struct SeedSettings {
     pub transcribe_url: Option<String>,
     /// `CUTROOM_TRANSCRIBE_KEY`.
     pub transcribe_key: Option<Secret>,
+    /// `CUTROOM_TRANSCRIBE_CLIENT`: the name this app has as a client of a shared engine.
+    pub transcribe_client: Option<String>,
+    /// `CUTROOM_TRANSCRIBE_CLIENT_SECRET_FILE`: the file with that client's secret.
+    pub transcribe_client_secret_file: Option<String>,
     /// `CUTROOM_TRANSCRIBE_BACKEND_URL`: the `OpenTranscribe` backend (voice context for editing cues).
     pub transcribe_backend_url: Option<String>,
     /// `CUTROOM_TRANSCRIBE_BACKEND_TOKEN`: an `OpenTranscribe` service token with `media:read`.
@@ -233,6 +237,8 @@ impl Config {
                 hearth_key: get("CUTROOM_HEARTH_KEY").map(Secret::new),
                 transcribe_url: get("CUTROOM_TRANSCRIBE_URL"),
                 transcribe_key: get("CUTROOM_TRANSCRIBE_KEY").map(Secret::new),
+                transcribe_client: get("CUTROOM_TRANSCRIBE_CLIENT"),
+                transcribe_client_secret_file: get("CUTROOM_TRANSCRIBE_CLIENT_SECRET_FILE"),
                 transcribe_backend_url: get("CUTROOM_TRANSCRIBE_BACKEND_URL"),
                 transcribe_backend_token: get("CUTROOM_TRANSCRIBE_BACKEND_TOKEN").map(Secret::new),
                 op_project: get("CUTROOM_OP_PROJECT"),

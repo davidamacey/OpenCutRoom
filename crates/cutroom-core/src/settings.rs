@@ -32,6 +32,12 @@ pub struct Settings {
     pub transcribe_key: Option<Secret>,
     /// The transcription model id (default `whisper-1`, the engine's default).
     pub transcribe_model: Option<String>,
+    /// The name this app has as a client of a shared `OpenTranscribe` engine; `None` for an engine of its own, which
+    /// takes `transcribe_key`.
+    pub transcribe_client: Option<String>,
+    /// The file with that client's secret. Set on the server only: a change over the API could send any file's content
+    /// to any address.
+    pub transcribe_client_secret_file: Option<String>,
     /// Final Cut handoff: the server path prefix to replace.
     pub fcp_path_from: Option<String>,
     /// Final Cut handoff: what the Mac sees instead (for example `/Volumes/...`).
@@ -225,12 +231,15 @@ pub struct SuiteConnection {
     pub key: Option<Secret>,
 }
 
-/// Every address a key is sent to, with that key. The audio engine's gRPC address takes the transcribe key too.
-const KEYED_ADDRESSES: [(&str, &str); 6] = [
+/// Every address a key is sent to, with that key or the file that holds it. The audio engine's gRPC address takes the
+/// transcription keys too.
+const KEYED_ADDRESSES: [(&str, &str); 8] = [
     ("openprocessor_url", "openprocessor_key"),
     ("hearth_url", "hearth_key"),
     ("transcribe_url", "transcribe_key"),
     ("audio_grpc_url", "transcribe_key"),
+    ("transcribe_url", "transcribe_client_secret_file"),
+    ("audio_grpc_url", "transcribe_client_secret_file"),
     ("openspeakers_url", "openspeakers_key"),
     ("transcribe_backend_url", "transcribe_backend_token"),
 ];
@@ -267,6 +276,8 @@ impl Settings {
             hearth_key: seed.hearth_key.clone(),
             transcribe_url: seed.transcribe_url.clone(),
             transcribe_key: seed.transcribe_key.clone(),
+            transcribe_client: seed.transcribe_client.clone(),
+            transcribe_client_secret_file: seed.transcribe_client_secret_file.clone(),
             op_project: seed.op_project.clone(),
             op_films_dir: seed.op_films_dir.clone(),
             openspeakers_url: seed.openspeakers_url.clone(),
@@ -583,6 +594,28 @@ mod tests {
             assert!(apply(serde_json::json!({ address: null })).await[key].is_null(), "{address}: removed");
             apply(serde_json::json!({ key: "k" })).await;
             assert!(apply(serde_json::json!({ address: "http://d:1" })).await[key].is_null(), "{address}: added");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_shared_engines_secret_file_does_not_follow_a_new_address() {
+        let dir = tempfile::tempdir().unwrap();
+        for address in ["transcribe_url", "audio_grpc_url"] {
+            let store = Store::open(&dir.path().join(format!("{address}.sqlite"))).await.unwrap();
+            let config = Config::from_lookup(|key| match key {
+                "CUTROOM_ACCESS_TOKEN" => Some("t".into()),
+                "CUTROOM_TRANSCRIBE_URL" => Some("http://ot-engine:8710".into()),
+                "CUTROOM_TRANSCRIBE_CLIENT" => Some("opencutroom".into()),
+                "CUTROOM_TRANSCRIBE_CLIENT_SECRET_FILE" => Some("/run/secrets/engine".into()),
+                _ => None,
+            })
+            .unwrap();
+            let before = Settings::load(&store, &config).await.unwrap();
+            assert_eq!(before.transcribe_client.as_deref(), Some("opencutroom"));
+            assert_eq!(before.transcribe_client_secret_file.as_deref(), Some("/run/secrets/engine"));
+            let patch = serde_json::from_value(serde_json::json!({ address: "http://elsewhere:1" })).unwrap();
+            let after = Settings::apply(&store, &config, patch).await.unwrap();
+            assert_eq!(after.transcribe_client_secret_file, None, "{address}");
         }
     }
 

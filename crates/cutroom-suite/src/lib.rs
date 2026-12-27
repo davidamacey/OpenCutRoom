@@ -7,6 +7,7 @@
 //!
 //! The HTTP routes are [`router`], generic over [`SuiteState`], which the server implements.
 
+pub mod audio;
 pub mod cues;
 mod error;
 pub mod http;
