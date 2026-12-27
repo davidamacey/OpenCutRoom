@@ -86,6 +86,7 @@ fn listed_inputs(item: &Value) -> Vec<ModelInput> {
         let input = match kind.trim().to_ascii_lowercase().as_str() {
             "text" => ModelInput::Text,
             "image" => ModelInput::Image,
+            "audio" => ModelInput::Audio,
             _ => continue,
         };
         if !out.contains(&input) {

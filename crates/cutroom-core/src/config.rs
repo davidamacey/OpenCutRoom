@@ -99,7 +99,7 @@ pub struct Config {
 pub struct SeedSettings {
     /// `CUTROOM_LOCAL_MODEL_URL`: an Anthropic-style local model (vLLM).
     pub local_model_url: Option<String>,
-    /// `CUTROOM_LOCAL_MODEL_INPUTS`: `text` or `text,image`.
+    /// `CUTROOM_LOCAL_MODEL_INPUTS`: `text`, with `image` or `audio` after a comma.
     pub local_model_inputs: Vec<String>,
     /// `CUTROOM_OPENPROCESSOR_URL`.
     pub openprocessor_url: Option<String>,

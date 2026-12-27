@@ -24,7 +24,7 @@ The web app reads these from `.env`. Start from `.env.example`. Where the **Sett
 | `CUTROOM_PUBLIC_URL` | none | the address you open the app on, for full links from the Open WebUI tools |
 | `CUTROOM_GPUS` | `all` | NVIDIA GPUs `docker-compose.gpu.yml` gives the app: `all`, or host numbers such as `0` or `0,2` |
 | `CUTROOM_LOCAL_MODEL_URL` | none | a model server with an Anthropic-style API |
-| `CUTROOM_LOCAL_MODEL_INPUTS` | `text` | what that model takes: `text`, or `text,image` |
+| `CUTROOM_LOCAL_MODEL_INPUTS` | `text` | what that model takes: `text`, and `image` or `audio` after a comma |
 
 ## Suite services
 

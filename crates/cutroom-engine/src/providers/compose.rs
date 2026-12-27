@@ -120,10 +120,16 @@ fn context(config: &AiConfig) -> Map<String, Value> {
         local.insert("compactTokens".into(), json!(tokens));
     }
     if let Some(tokens) = config.local.context_tokens {
-        match &config.local.model {
-            Some(model) => local.insert("models".into(), json!({ model: { "contextTokens": tokens } })),
-            None => local.insert("contextTokens".into(), json!(tokens)),
-        };
+        local.insert("contextTokens".into(), json!(tokens));
+    }
+    let own: Map<String, Value> = config
+        .local
+        .models
+        .iter()
+        .filter_map(|(id, model)| Some((id.clone(), json!({ "contextTokens": model.context_tokens? }))))
+        .collect();
+    if !own.is_empty() {
+        local.insert("models".into(), Value::Object(own));
     }
     if !local.is_empty() {
         out.insert("lmstudio".into(), Value::Object(local));
@@ -301,11 +307,8 @@ mod tests {
         let stale = json!({"context": {"custom": {"contextTokens": 5}}});
         let file = agent_json(stale, &config, None).unwrap();
         let claude = json!({"compactTokens": 100_000});
-        assert_eq!(
-            file["context"],
-            json!({"claude": claude, "lmstudio": {"models": {"glimmer": {"contextTokens": 32_768}}}})
-        );
-        // With no model named, the size is the server's, whichever model a chat picks.
+        assert_eq!(file["context"], json!({"claude": claude, "lmstudio": {"contextTokens": 32_768}}));
+        // The server's size holds whichever model a chat picks.
         let patch = json!({"local": {"model": "", "context_tokens": 200_000, "compact_tokens": 150_000}});
         let file = agent_json(Value::Null, &patched(&config, patch), None).unwrap();
         let local = json!({"contextTokens": 200_000, "compactTokens": 150_000});
@@ -317,20 +320,44 @@ mod tests {
     }
 
     #[test]
-    fn a_context_size_stays_with_its_model_and_compaction_has_a_least() {
-        let local = json!({"local": {"url": "http://gpu:8000", "model": "glimmer", "context_tokens": 32_768}});
+    fn each_local_model_has_its_own_limit_and_a_claude_run_has_none() {
+        let patch = json!({"local": {"url": "http://gpu:8000", "model": "glimmer",
+            "models": {"glimmer": {"context_tokens": 32_768}, "large": {"context_tokens": 131_072}}}});
+        let config = patched(&AiConfig::default(), patch);
+        let file = agent_json(Value::Null, &config, None).unwrap();
+        let models = json!({"glimmer": {"contextTokens": 32_768}, "large": {"contextTokens": 131_072}});
+        assert_eq!(file["context"], json!({"lmstudio": {"models": models}}));
+        assert!(!values(&host_env(&config, &ClaudeHome::Own)).contains("CLAUDE_CODE_MAX_CONTEXT_TOKENS"));
+        // 0 removes a model's own size.
+        let patch = json!({"local": {"models": {"large": {"context_tokens": 0}}}});
+        let file = agent_json(file, &patched(&config, patch), None).unwrap();
+        assert_eq!(file["context"]["lmstudio"]["models"], json!({"glimmer": {"contextTokens": 32_768}}));
+    }
+
+    #[test]
+    fn sizes_belong_to_their_server_and_compaction_has_a_least() {
+        let local = json!({"local": {"url": "http://gpu:8000", "model": "glimmer", "context_tokens": 32_768,
+            "models": {"glimmer": {"context_tokens": 16_384}}}});
         let config = patched(&AiConfig::default(), local);
-        assert_eq!(patched(&config, json!({"local": {"enabled": true}})).local.context_tokens, Some(32_768));
-        for moved in [json!({"local": {"model": "other"}}), json!({"local": {"url": "http://other:8000"}})] {
-            assert_eq!(patched(&config, moved.clone()).local.context_tokens, None, "{moved}");
-        }
+        // Another model on the same server leaves every size as it is.
+        let other = patched(&config, json!({"local": {"model": "other"}}));
+        assert_eq!(other.local.context_tokens, Some(32_768));
+        assert_eq!(
+            agent_json(Value::Null, &other, None).unwrap()["context"]["lmstudio"]["models"],
+            json!({"glimmer": {"contextTokens": 16_384}})
+        );
+        // Another server holds another amount.
+        let moved = patched(&config, json!({"local": {"url": "http://other:8000"}}));
+        assert!(agent_json(Value::Null, &moved, None).unwrap().get("context").is_none());
         for refused in [
             json!({"claude": {"compact_tokens": 99_999}}),
             json!({"local": {"compact_tokens": 50_000}}),
             json!({"local": {"context_tokens": 100_000_000}}),
+            json!({"local": {"models": {"glimmer": {"context_tokens": 100_000_000}}}}),
+            json!({"local": {"models": {"-rf": {"context_tokens": 4096}}}}),
         ] {
-            let patch = serde_json::from_value(refused.clone()).unwrap();
-            assert!(config.patched(patch).is_err(), "{refused}");
+            let patch = serde_json::from_value(refused.clone());
+            assert!(patch.is_ok_and(|patch| config.patched(patch).is_err()), "{refused}");
         }
         // Claude Code knows how long its own models' context is.
         let claude = json!({"claude": {"context_tokens": 200_000}});

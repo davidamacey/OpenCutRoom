@@ -9,9 +9,9 @@ use axum::extract::{Request, State};
 use axum::http::{Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use cutroom_core::net::Clients;
-use serde_json::Value;
+use serde_json::{Value, json};
 
-use super::{LocalModelTarget, ModelInput, Providers};
+use super::{LocalModelTarget, Providers};
 use crate::forward;
 
 /// Largest model list read to rewrite.
@@ -29,24 +29,20 @@ pub fn model_proxy(providers: Providers, http: Clients) -> Router {
     Router::new().fallback(forward_request).with_state(Proxy { providers, http })
 }
 
-fn inputs(target: &LocalModelTarget) -> Value {
-    Value::from(
-        target
-            .inputs
-            .iter()
-            .map(|i| match i {
-                ModelInput::Text => "text",
-                ModelInput::Image => "image",
-            })
-            .collect::<Vec<_>>(),
-    )
-}
-
-/// The model list with `input_modalities` filled in where the server left it out.
+/// The model list with `input_modalities` as the owner set them for a model, else as the server lists them, else the
+/// server-wide ones.
 fn with_inputs(mut list: Value, target: &LocalModelTarget) -> Value {
     if let Some(models) = list.get_mut("data").and_then(Value::as_array_mut) {
         for model in models.iter_mut().filter_map(Value::as_object_mut) {
-            model.entry("input_modalities").or_insert_with(|| inputs(target));
+            let id = model.get("id").and_then(Value::as_str);
+            match id.and_then(|id| target.models.get(id)).and_then(|own| own.inputs.as_ref()) {
+                Some(own) => {
+                    model.insert("input_modalities".into(), json!(own));
+                }
+                None => {
+                    model.entry("input_modalities").or_insert_with(|| json!(target.inputs));
+                }
+            }
         }
     }
     list
@@ -86,17 +82,47 @@ async fn forward_request(State(proxy): State<Proxy>, request: Request) -> Respon
 
 #[cfg(test)]
 mod tests {
-    use futures_util::StreamExt;
-    use serde_json::json;
-
-    use super::super::{Mode, ProvidersOptions, Seed};
+    use super::super::{Mode, ModelInput, ProvidersOptions, Seed};
     use super::*;
+    use futures_util::StreamExt;
 
     async fn serve(app: Router) -> String {
         let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
         let address = format!("http://{}", listener.local_addr().unwrap());
         tokio::spawn(async move { axum::serve(listener, app).await });
         address
+    }
+
+    /// A proxy in front of `model`, with `patch` saved for the local model.
+    async fn proxied(dir: &std::path::Path, model: Router, patch: Value) -> (String, Clients) {
+        let providers = Providers::open(ProvidersOptions {
+            dir: dir.join("ai"),
+            agent_json: dir.join("agent.json"),
+            claude_program: dir.join("claude"),
+            mode: Mode::Web,
+            seed: Seed { local_url: Some(serve(model).await), local_inputs: vec!["text".into()], anthropic_key: None },
+            local_proxy: None,
+            search_path: Some(dir.as_os_str().to_owned()),
+            home: None,
+        })
+        .await
+        .unwrap();
+        providers.update(serde_json::from_value(patch).unwrap()).await.unwrap();
+        let http = Clients::build(|builder| builder).unwrap();
+        (serve(model_proxy(providers, http.clone())).await, http)
+    }
+
+    #[tokio::test]
+    async fn a_models_own_inputs_win_over_the_list_and_the_servers() {
+        let model = Router::new().fallback(|| async {
+            r#"{"data":[{"id":"plain"},{"id":"eyes"},{"id":"own","input_modalities":["text","image"]}]}"#
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let patch = json!({"local": {"models": {"eyes": {"inputs": ["image"]}, "own": {"inputs": ["text"]}}}});
+        let (proxy, http) = proxied(dir.path(), model, patch).await;
+        let list: Value = http.direct().get(format!("{proxy}/v1/models")).send().await.unwrap().json().await.unwrap();
+        let inputs: Vec<&Value> = (0..3).map(|i| &list["data"][i]["input_modalities"]).collect();
+        assert_eq!(inputs, [&json!(["text"]), &json!(["text", "image"]), &json!(["text"])]);
     }
 
     #[tokio::test]
@@ -129,7 +155,7 @@ mod tests {
     #[test]
     fn models_without_inputs_get_the_configured_ones() {
         let target =
-            LocalModelTarget { url: "http://gpu:8000".into(), inputs: vec![ModelInput::Text, ModelInput::Image] };
+            LocalModelTarget { inputs: vec![ModelInput::Text, ModelInput::Image], ..LocalModelTarget::default() };
         let list = json!({"data": [{"id": "glimmer"}, {"id": "own", "input_modalities": ["text"]}]});
         let out = with_inputs(list, &target);
         assert_eq!(out["data"][0]["input_modalities"], json!(["text", "image"]));

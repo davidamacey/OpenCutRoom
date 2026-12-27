@@ -26,11 +26,13 @@ mod compose;
 mod config;
 mod detect;
 mod files;
+mod local;
 mod login;
 mod privacy;
 mod proxy;
 mod view;
 
+use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -49,14 +51,15 @@ pub use privacy::DefaultReason;
 pub use proxy::model_proxy;
 pub use view::{
     AssistantPatch, AssistantView, CheckRequest, ClaudePatch, ClaudeView, CliView, CustomPatch, CustomView,
-    DefaultOption, DefaultView, KeyPatch, KeyView, KeyedPatch, LocalPatch, LocalView, ModelInfo, OllamaView,
-    OpenRouterView, ProviderCheck, ProviderId, UrlPatch,
+    DefaultOption, DefaultView, KeyPatch, KeyView, KeyedPatch, LocalModelPatch, LocalModelSettings, LocalPatch,
+    LocalView, ModelInfo, OllamaView, OpenRouterView, ProviderCheck, ProviderId, UrlPatch,
 };
 
 use check::Endpoints;
 use compose::ClaudeHome;
 use config::AiConfig;
 use detect::{ClaudeStatus, Found, Search};
+use local::LocalConfig;
 use login::{ClaudeLogin, LoginCommand};
 
 /// Where npm puts a global program in the image (Dockerfile, `CLAUDE_CODE_VERSION`).
@@ -153,12 +156,16 @@ pub struct ProvidersOptions {
 }
 
 /// The local model the modalities proxy forwards to.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LocalModelTarget {
-    /// The model's address, without `/v1`.
+    /// The server's address, without `/v1`.
     pub url: String,
-    /// What to list as its `input_modalities` when it lists none (`text`, `image`).
+    /// What to list as a model's `input_modalities` when it lists none and has none of its own.
     pub inputs: Vec<ModelInput>,
+    /// The context of a model without a size of its own, when the owner gave one.
+    pub context_tokens: Option<u32>,
+    /// The models with settings of their own, by id.
+    pub models: BTreeMap<String, LocalModelSettings>,
 }
 
 struct Detected {
@@ -273,7 +280,8 @@ impl Providers {
     pub fn local_model(&self) -> Option<LocalModelTarget> {
         let config = self.config();
         let url = config.local.url.filter(|_| config.local.enabled)?;
-        Some(LocalModelTarget { url, inputs: config.local.inputs })
+        let LocalConfig { inputs, context_tokens, models, .. } = config.local;
+        Some(LocalModelTarget { url, inputs, context_tokens, models })
     }
 
     /// Writes our `providers` and `models` into `agent.json`, keeping the host's own fields.
@@ -380,6 +388,7 @@ impl Providers {
                 enabled: config.local.enabled,
                 context_tokens: config.local.context_tokens,
                 compact_tokens: config.local.compact_tokens,
+                models: config.local.models.clone(),
             },
             ollama: OllamaView { url: config.ollama.url.clone(), enabled: config.ollama.enabled },
             custom: CustomView {
@@ -542,7 +551,11 @@ mod tests {
         assert_eq!(agent["providers"]["openrouter"]["apiKey"], "sk-or-v1-secret");
         assert_eq!(
             providers.local_model(),
-            Some(LocalModelTarget { url: "http://gpu:8000".into(), inputs: vec![ModelInput::Text] })
+            Some(LocalModelTarget {
+                url: "http://gpu:8000".into(),
+                inputs: vec![ModelInput::Text],
+                ..LocalModelTarget::default()
+            })
         );
 
         // Nothing changed: no restart.
