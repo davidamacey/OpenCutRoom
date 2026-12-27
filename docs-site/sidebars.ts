@@ -28,6 +28,7 @@ const sidebars: SidebarsConfig = {
         'user-guide/make-a-video',
         'user-guide/media',
         'user-guide/music',
+        'user-guide/sound',
         'user-guide/colour',
         'user-guide/editing-with-the-assistant',
         'user-guide/timeline-and-transcript',

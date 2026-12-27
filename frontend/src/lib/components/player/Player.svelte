@@ -20,6 +20,7 @@
   import { cutStillUrl } from '#lib/player/still.js';
   import { timecode } from '#lib/player/timecode.js';
   import { reviewState } from '#lib/review/review.svelte.js';
+  import Meters from './Meters.svelte';
   import SafeZones from './SafeZones.svelte';
   import SourceMonitor from './SourceMonitor.svelte';
   import TimecodeField from './TimecodeField.svelte';
@@ -223,4 +224,5 @@
       </span>
     {/if}
   </div>
+  <Meters media={video} />
 </section>
