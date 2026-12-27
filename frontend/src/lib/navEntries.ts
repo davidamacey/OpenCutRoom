@@ -8,7 +8,10 @@ export interface NavGroup {
 export const NAV: NavGroup[] = [
   {
     label: 'Edit',
-    items: [{ href: '/', label: 'Projects', icon: 'library' }],
+    items: [
+      { href: '/', label: 'Projects', icon: 'library' },
+      { href: '/styles', label: 'Styles', icon: 'wand-sparkles' },
+    ],
   },
   {
     label: 'System',
