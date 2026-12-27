@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use cutroom_core::id::mix_name;
+use cutroom_core::place::place_sound;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -355,7 +356,7 @@ impl<P: AudioProvider> Run<'_, P> {
             .duration
             .filter(|d| *d > 0.0)
             .ok_or_else(|| VoiceError::upstream(EDITOR, "the narration has no length."))?;
-        let ops = edit::place_sound(&editor.timeline(project, self.mix).await?, &media_id, at, length, "Narration");
+        let ops = place_sound(&editor.timeline(project, self.mix).await?, &media_id, at, length, "Narration");
         self.check_cancel()?;
         let change = editor.propose(project, self.mix, &ops, &format!("Add narration: {excerpt}")).await?;
         Ok(json!({ "media_id": media_id, "change_id": change }))

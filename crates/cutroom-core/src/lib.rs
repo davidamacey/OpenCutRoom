@@ -19,6 +19,7 @@ pub mod jobs;
 pub mod net;
 pub mod page;
 pub mod paths;
+pub mod place;
 pub mod settings;
 pub mod store;
 pub mod sweep;
