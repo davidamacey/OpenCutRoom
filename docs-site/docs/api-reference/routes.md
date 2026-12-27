@@ -14,7 +14,7 @@ The routes of `/auth`, `/healthz` and `/api`, from `crates/cutroom-server/openap
 
 | Route | What |
 | --- | --- |
-| `GET /api/status` | Engine, assistant host and suite reachability. |
+| `GET /api/status` | Engine, assistant host and what each suite service can do. A service is asked at most once a minute, for at most five seconds. |
 | `GET /healthz` | 200 when the engine is ready, else 503. |
 
 `GET /licenses/<file>` serves the licence files as plain text without a session; it is a static folder, not part of the OpenAPI document ([About and licences](../about.md)).
@@ -25,7 +25,7 @@ The routes of `/auth`, `/healthz` and `/api`, from `crates/cutroom-server/openap
 | --- | --- |
 | `GET /api/settings` | The settings, without keys. |
 | `PATCH /api/settings` | Changes settings: a missing field is kept, `null` or `""` clears it. |
-| `POST /api/settings/check` | Tests a suite connection with the typed values, or what is saved. Nothing is saved. |
+| `POST /api/settings/check` | Tests a suite connection with the typed values, or what is saved, as `/api/status` checks it. Nothing is saved. |
 
 ## Assistant
 
