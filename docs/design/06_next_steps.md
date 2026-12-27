@@ -6,7 +6,7 @@ are recorded in [`00_plan.md`](00_plan.md) §10.
 
 ## Where things stand
 
-- **Released:** [v0.1.1](https://github.com/davidamacey/OpenCutRoom/releases/tag/v0.1.1) (Latest) and v0.1.0.
+- **Released:** [v0.2.0](https://github.com/davidamacey/OpenCutRoom/releases/tag/v0.2.0) (Latest), v0.1.1 and v0.1.0.
   - Image `davidamacey/opencutroom:0.1.1` and `latest`.
   - Linux `.deb` and `.AppImage` on the release.
   - Docs at <https://davidamacey.github.io/OpenCutRoom/>.
