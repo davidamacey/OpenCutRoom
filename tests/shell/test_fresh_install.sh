@@ -52,4 +52,42 @@ check "the nogpu run reaches the first start" yes "$([[ -f "$tmp/up.env" ]] && e
 check "the nogpu instance has its own host port too" 6673 "$port"
 check "the nogpu instance has no GPU overlay on a GPU host" yes \
     "$([[ "$files" != "::" && "$files" != *:docker-compose.gpu.yml:* ]] && echo yes || echo "$files")"
+# Past the first start, up to sign-in: an update from inside the install folder and a plain docker compose, on the image
+# FRESH_IMAGE_TAG names (the round's), with no tag moved. `compose up` now succeeds; curl still fetches the installer's
+# files and answers for the app only as far as the web page.
+cat > "$tmp/bin/docker" << 'FAKE'
+#!/bin/bash
+echo "${VERSION:-unset} $*" >> "$DOCKER_LOG"
+case "$*" in
+    info) echo " Runtimes: nvidia runc" ;;
+    "network inspect "*) exit 1 ;;
+    "compose config --images") echo "davidamacey/opencutroom:${VERSION:-dev}" ;;
+    "compose ps -q app") echo 0123456789ab ;;
+    "compose ps"*) [[ "$*" != *--format* ]] || echo "app running healthy" ;;
+esac
+FAKE
+cat > "$tmp/bin/curl" << FAKE
+#!/bin/bash
+case "\$*" in
+    *file://*) exec "$(command -v curl)" "\$@" ;;
+    */healthz | *:6673/) printf 200 ;;
+    *) printf 000 ;;
+esac
+FAKE
+chmod +x "$tmp/bin/curl"
+rm -rf "$tmp/fresh"
+status=0
+output="$(env PATH="$tmp/bin:$PATH" DOCKER_LOG="$tmp/docker.log" FRESH_DIR="$tmp/fresh" FRESH_MODES=nogpu \
+    FRESH_IMAGE_TAG=9.9.9-gabc FRESH_KEEP=1 bash "$ROOT/scripts/test/fresh_install.sh" 2>&1 < /dev/null)" || status=$?
+log="$(cat "$tmp/docker.log" 2> /dev/null || true)"
+install="$tmp/fresh/nogpu"
+check_contains "the run gets as far as sign-in" "/api/status without a session" "$output"
+check "the install runs the named image" 9.9.9-gabc "$(cat "$install/VERSION" 2> /dev/null)"
+check "it looks for no other image" "" "$(grep ' image inspect ' <<< "$log" | grep -v ':9.9.9-gabc$' || true)"
+check "it pulls and tags nothing" "" "$(grep -E '^[^ ]+ (compose )?(pull|tag)( |$)' <<< "$log" || true)"
+check_contains "it updates from inside the install folder" "update inside the install folder" "$output"
+check "which makes no second install" no "$([[ -e "$install/opencutroom" ]] && echo yes || echo no)"
+check_contains "it starts with a plain docker compose" "9.9.9-gabc compose up -d --wait --wait-timeout 300" \
+    "$(grep -A99 ' compose ps -q app' <<< "$log")"
+check_contains "and asks a plain docker compose with no tag for the app" "unset compose ps -q app" "$log"
 finish

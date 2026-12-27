@@ -1,15 +1,18 @@
 #!/bin/bash
 # A fresh install as a new user makes it, beside any running instance: the one-line installer (setup-opencutroom.sh fed
 # on stdin, files from file://), first start, health, the web page, sign-in, backup and restore, purge. Once with the
-# GPU overlay, once without (a failing nvidia-smi first on PATH). It runs the image of the VERSION file already on this
-# machine (scripts/build-push.sh --no-push builds it). After OpenAudio's scripts/test/fresh_install.sh.
+# GPU overlay, once without (a failing nvidia-smi first on PATH). Each instance is also updated by the one-liner from
+# inside its folder, and started with a plain docker compose. It runs the image of the VERSION file already on this
+# machine (scripts/build-push.sh --no-push builds it), or of FRESH_IMAGE_TAG: the installer then fetches a VERSION file
+# that names that tag, so no other tag of the image is pulled or moved. After OpenAudio's scripts/test/fresh_install.sh.
 #
 # Status: pending its first wave run.
 #
 # Needs from setup-opencutroom.sh: fed on stdin, it fetches its files from OPENCUTROOM_RAW_BASE into OPENCUTROOM_DIR,
 # and a new .env uses the published image (docker-compose.prod.yml).
 #
-# usage: [FRESH_MODES="gpu nogpu"] [CUTROOM_GPUS=N] [FRESH_KEEP=1] [FRESH_PUBLISHED=1] scripts/test/fresh_install.sh
+# usage: [FRESH_MODES="gpu nogpu"] [CUTROOM_GPUS=N] [FRESH_IMAGE_TAG=T] [FRESH_KEEP=1] [FRESH_PUBLISHED=1]
+#        scripts/test/fresh_install.sh
 #   FRESH_PUBLISHED=1  after the release: the installer and its files from GitHub at the tag, the image from Docker Hub
 #   FRESH_KEEP=1       keep a failed instance running for inspection instead of purging it
 set -euo pipefail
@@ -19,11 +22,14 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 source "$REPO/scripts/common.sh"
 
 version="$(< "$REPO/VERSION")"
-image="davidamacey/opencutroom:$version"
+PUBLISHED="${FRESH_PUBLISHED:-}"
+# The tag the instances run. A published run is the release's own.
+tag="${FRESH_IMAGE_TAG:-$version}"
+[[ -z "$PUBLISHED" ]] || tag="$version"
+image="davidamacey/opencutroom:$tag"
 installer_url="https://raw.githubusercontent.com/davidamacey/OpenCutRoom/v$version/setup-opencutroom.sh"
 ROOT="${FRESH_DIR:-$REPO/.claude/tmp/fresh}"
 MODES="${FRESH_MODES:-gpu nogpu}"
-PUBLISHED="${FRESH_PUBLISHED:-}"
 PORT=6673
 URL="http://127.0.0.1:$PORT"
 GPUS="${CUTROOM_GPUS:-0}"
@@ -36,8 +42,14 @@ for name in $(compgen -e); do
 done
 
 current=""
+# The published run pulls :VERSION, which a live instance's .env may run from a local build: it is put back after.
+kept_image=""
+image_id() { docker image inspect --format '{{.Id}}' "$image" 2> /dev/null || true; }
 cleanup() {
     local status=$?
+    if [[ -n "$kept_image" && "$(image_id)" != "$kept_image" ]]; then
+        docker tag "$kept_image" "$image" || echo "could not put $image back on $kept_image" >&2
+    fi
     if [[ "$status" != 0 && -n "$current" && -f "$current/.env" ]]; then
         # Purge removes the containers, so their logs are kept beside the instance first.
         (cd "$current" && docker compose ps -a && docker compose logs --no-color --timestamps) \
@@ -82,29 +94,68 @@ check_host() {
     if (exec 3<> "/dev/tcp/127.0.0.1/$PORT") 2> /dev/null; then
         die "port $PORT is in use"
     fi
-    [[ -n "$PUBLISHED" ]] || docker image inspect "$image" > /dev/null 2>&1 \
-        || die "no $image on this machine; run scripts/build-push.sh --no-push first"
+    if [[ -n "$PUBLISHED" ]]; then
+        kept_image="$(image_id)"
+    else
+        docker image inspect "$image" > /dev/null 2>&1 \
+            || die "no $image on this machine; run scripts/build-push.sh --no-push first"
+    fi
 }
 
-# install DIR PATH: the one-line installer, run outside the checkout so it cannot take it for a clone.
-install_instance() {
-    local dir="$1" settings=(
-        PATH="$2" OPENCUTROOM_DIR="$1" COMPOSE_PROJECT_NAME="$COMPOSE_PROJECT_NAME"
+# What the installer fetches from file://: the checkout's standalone files, with VERSION naming the tag to run.
+stage_files() {
+    local raw="$ROOT/raw" path
+    for path in $(sed -n '/^STANDALONE_FILES=(/,/^)/{//!p}' "$REPO/setup-opencutroom.sh"); do
+        mkdir -p "$(dirname "$raw/$path")"
+        cp "$REPO/$path" "$raw/$path"
+    done
+    echo "$tag" > "$raw/VERSION"
+}
+
+# one_liner DIR PATH FROM [VAR=VALUE...]: the one-line installer run in FROM, with the settings of the instance in DIR.
+one_liner() {
+    local from="$3" settings=(
+        PATH="$2" COMPOSE_PROJECT_NAME="$COMPOSE_PROJECT_NAME"
         CUTROOM_DATA_DIR="$1/data" CUTROOM_MEDIA_DIR="$1/media" CUTROOM_GPUS="$GPUS"
         # The live instance may hold 5673.
         CUTROOM_PORT="$PORT"
         # No such network, so the test never joins the live suite's.
         CUTROOM_SUITE_NETWORK=opencutroom-fresh-none
+        "${@:4}"
     )
     (
-        cd "$ROOT"
+        cd "$from"
         if [[ -n "$PUBLISHED" ]]; then
             curl -fsSL --retry 3 --max-time 300 "$installer_url" | env "${settings[@]}" bash -s -- --yes
         else
-            env "${settings[@]}" OPENCUTROOM_RAW_BASE="file://$REPO" bash -s -- --yes < "$REPO/setup-opencutroom.sh"
+            env "${settings[@]}" OPENCUTROOM_RAW_BASE="file://$ROOT/raw" bash -s -- --yes < "$REPO/setup-opencutroom.sh"
         fi
     )
+}
+
+# install DIR PATH: the first install, run outside the checkout so it cannot take it for a clone.
+install_instance() {
+    local dir="$1"
+    one_liner "$dir" "$2" "$ROOT" OPENCUTROOM_DIR="$dir"
     [[ -f "$dir/.env" && -x "$dir/opencutroom.sh" ]] || fail "the installer left no .env or opencutroom.sh"
+}
+
+# The one-liner run again inside the install folder, with no folder named, updates that install.
+update_in_place() {
+    local dir="$1" password
+    password="$(get_env_value CUTROOM_PASSWORD)"
+    one_liner "$dir" "$2" "$dir"
+    [[ ! -e "$dir/opencutroom" ]] || fail "the update inside the install folder made a second install"
+    [[ "$(get_env_value CUTROOM_PASSWORD)" == "$password" ]] || fail "the update changed the password"
+}
+
+# Compose without opencutroom.sh, as the docs give it: the tag in front of a command that starts the app, and nothing
+# in front of one that only looks.
+plain_compose() {
+    local found
+    found="$(env -u VERSION docker compose ps -q app)"
+    [[ -n "$found" ]] || fail "a plain docker compose ps does not show the app"
+    env -u VERSION PATH="$1" bash -c 'VERSION="$(cat VERSION)" docker compose up -d --wait --wait-timeout 300'
 }
 
 sign_in() {
@@ -145,7 +196,7 @@ run_mode() {
     local mode="$1" dir="$ROOT/$1" path="$PATH" files left
     case "$mode" in gpu | nogpu) ;; *) die "unknown mode: $mode (gpu or nogpu)" ;; esac
     [[ ! -e "$dir" ]] || die "$dir exists; remove it (and purge its instance) first"
-    export COMPOSE_PROJECT_NAME="opencutroom-fresh-$mode" VERSION="$version"
+    export COMPOSE_PROJECT_NAME="opencutroom-fresh-$mode" VERSION="$tag"
     [[ -z "$(left_over)" ]] || die "$COMPOSE_PROJECT_NAME already exists in Docker; remove it first"
     if [[ "$mode" == nogpu ]]; then
         mkdir -p "$ROOT/fakebin"
@@ -175,6 +226,13 @@ run_mode() {
     expect_status 200 /healthz "$URL/healthz"
     expect_status 200 "the web page" "$URL/"
 
+    step "$mode: update inside the install folder"
+    update_in_place "$dir" "$path"
+
+    step "$mode: a plain docker compose"
+    plain_compose "$path"
+    PATH="$path" ./opencutroom.sh health
+
     step "$mode: sign in"
     sign_in "$dir/cookies.txt"
 
@@ -193,9 +251,10 @@ run_mode() {
 
 check_host
 mkdir -p "$ROOT"
+[[ -n "$PUBLISHED" ]] || stage_files
 for mode in $MODES; do
     run_mode "$mode"
 done
-rm -rf "$ROOT/fakebin"
+rm -rf "$ROOT/fakebin" "$ROOT/raw"
 rmdir "$ROOT" 2> /dev/null || true
 echo "fresh install: PASS ($MODES)"
