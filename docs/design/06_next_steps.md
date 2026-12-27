@@ -12,7 +12,7 @@ are recorded in [`00_plan.md`](00_plan.md) §10.
   - Docs at <https://davidamacey.github.io/OpenCutRoom/>.
 - **Checks:** every release-round tier passed on the 0.1.1 commits, and a fresh install from the published release
   passed. CI, the image workflow and the docs workflow are green on `main`.
-- **Engine:** Scarlet v0.1.1666 plus 14 patches (`engine/patches/0001`–`0014`), exported from the Scarlet branch
+- **Engine:** Scarlet v0.1.1666 plus 15 patches (`engine/patches/0001`–`0015`), exported from the Scarlet branch
   `opencutroom/fixes-v0.1.1666`. Moved from v0.1.1538 on 2026-12-26; 0.1.1 shipped the old tag. The `ocr/<lane>` branches
   stay on the old tag.
 - **Owner decisions:** all of release plan D1–D14 are settled, except D7 and D8 (below). Code signing waits (D9,
