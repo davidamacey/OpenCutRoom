@@ -63,6 +63,6 @@ The script needs Docker, `engine/prepare.sh` run once, the frontend's `npm insta
 | `E2E_PORT` | Host port of the test stack (default 5673). Set it while your own stack is running. |
 | `E2E_IMAGE_VERSION` | Use the built image with this tag and skip the build. Without it the script builds the tag `e2e`. |
 | `E2E_ASSISTANT`, `E2E_HEARTH` | `1` adds the specs that need a language model or Hearth, and the matching Compose file. |
-| `E2E_LIBRARY`, `E2E_SPEAKERS` | `1` adds the specs that need OpenProcessor or OpenSpeakers. The script does not set those services up: run `npm run test:e2e` in `frontend/` with `BASE_URL` and `E2E_PASSWORD` against your own stack. |
+| `E2E_LIBRARY`, `E2E_SPEAKERS`, `E2E_ENGINE` | `1` adds the specs that need OpenProcessor, OpenSpeakers or the OpenTranscribe engine. The script does not set those services up: run `npm run test:e2e` in `frontend/` with `BASE_URL` and `E2E_PASSWORD` against your own stack. |
 | `E2E_ENV_FILE` | The env file those two read (default `.env`). Docker Compose reads it; the script does not. |
 | `CUTROOM_SUITE_NETWORK` | The Docker network Hearth is on, for `E2E_HEARTH=1` (default `open-suite`). |

@@ -16,4 +16,7 @@ setup('sign in once for every test', async ({ page }) => {
   if (!stack.speakers) {
     console.log('not run: live-narration.spec.ts needs OpenSpeakers (E2E_SPEAKERS=1)');
   }
+  if (!stack.engine) {
+    console.log('not run: live-engine.spec.ts needs the OpenTranscribe engine (E2E_ENGINE=1)');
+  }
 });
