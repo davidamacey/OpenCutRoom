@@ -45,9 +45,9 @@ pub enum ExportError {
     /// The engine's render ended without a file.
     #[error("the render failed: {0}")]
     Render(String),
-    /// The render's progress stood still for the whole stall window.
-    #[error("the render made no progress for {} minutes", film::RENDER_STALL.as_secs() / 60)]
-    Stalled,
+    /// The render's progress stood still for the whole stall window, which this holds.
+    #[error("the render made no progress for {} minutes", .0.as_secs() / 60)]
+    Stalled(std::time::Duration),
     /// The render ran past the absolute ceiling.
     #[error("the render did not finish within {} hours", RENDER_CEILING.as_secs() / 3600)]
     Timeout,

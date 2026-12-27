@@ -31,7 +31,7 @@ Each film is drawn with its own mix's cut, size and frame rate, whichever mix is
 
 When a film is written, the engine reads the file and the job says what it found. A warning is shown when the file's length, frame count, picture size, frame rate or sound format is not the mix's, when its loudness or true peak misses the mix's target, when it has stretches of black, or when it could not be measured. Stretches that hold still are noted without a warning, since stills and freeze frames do. The film is kept whatever the check finds. Cancelling while the file is being checked also keeps the film.
 
-A long film may take as long as it needs, as long as it keeps moving. The export is stopped, with the reason on the page, when the render's progress has not advanced for 30 minutes (time waiting behind the engine's other renders does not count), or after 48 hours in all.
+A long film may take as long as it needs, as long as it keeps moving. The export is stopped, with the reason on the page, when the render's progress has not advanced for 30 minutes (time waiting behind the engine's other renders does not count), or after 48 hours in all. Once every section is drawn, the engine finishes the sound and joins the film without reporting progress (the bar waits near 87%), so that last step has 2 hours.
 
 **Send to OpenProcessor** adds the film to your [library](../integrations/suite.md#openprocessor). It is ticked when films can be sent. It can't be ticked until OpenProcessor's address and key are set in **Settings** and the server has `CUTROOM_OP_PROJECT` and `CUTROOM_OP_FILMS_DIR`. Keep the films folder separate from your photo folders.
 
