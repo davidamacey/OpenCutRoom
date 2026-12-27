@@ -19,6 +19,7 @@ pub mod forward;
 pub mod launch;
 mod process;
 pub mod providers;
+pub mod reel_check;
 pub mod skills;
 pub mod supervisor;
 pub mod transcribe;
