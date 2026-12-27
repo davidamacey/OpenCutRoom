@@ -1,7 +1,7 @@
 //! A fake engine on loopback for tests, here and in the crates that use this one: it speaks the real contract, answers
 //! what it was told to, and remembers what it was asked.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::io;
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -16,6 +16,7 @@ use tonic::transport::server::TcpIncoming;
 use tonic::{Code, Request, Response, Status};
 use tonic_types::{ErrorDetails, StatusExt};
 
+use super::facts::TRANSCRIPT;
 use super::proto::admin_service_server::{AdminService, AdminServiceServer};
 use super::proto::jobs_service_server::{JobsService, JobsServiceServer};
 use super::proto::media_service_server::{MediaService, MediaServiceServer};
@@ -35,8 +36,12 @@ const SCRATCH: &str = "/scratch/cutroom";
 pub enum Reply {
     /// Busy, for this long.
     Busy(Duration),
+    /// A file begun, some progress, and then busy for this long.
+    Interrupted(Duration),
     /// Refused with this code and message.
     Refused(Code, String),
+    /// Refused with this code, reason by its name in the contract, and wait.
+    Reason(Code, String, Duration),
     /// These events of a job, and then the end of the stream.
     Events(Vec<job_event::Kind>),
     /// These bytes as the finished file.
@@ -81,6 +86,8 @@ pub struct Script {
     pub known: Vec<job_event::Kind>,
     /// The model sets it says are installed.
     pub installed: Vec<String>,
+    /// Those of them it does not serve: name, reason.
+    pub unserved: Vec<(String, String)>,
 }
 
 impl Default for Script {
@@ -94,6 +101,7 @@ impl Default for Script {
             replies: VecDeque::new(),
             known: Vec::new(),
             installed: Vec::new(),
+            unserved: Vec::new(),
         }
     }
 }
@@ -238,6 +246,11 @@ impl Service {
         match reply.ok_or_else(|| Status::internal("the test gave no answer"))? {
             Reply::Busy(wait) => Err(busy(wait)),
             Reply::Refused(code, message) => Err(Status::new(code, message)),
+            Reply::Reason(code, reason, wait) => {
+                let mut details = ErrorDetails::with_error_info(reason, "ot-engine.v1", HashMap::new());
+                details.set_retry_info(Some(wait));
+                Err(Status::with_error_details(code, "refused", details))
+            }
             reply => Ok(reply),
         }
     }
@@ -247,7 +260,15 @@ impl Service {
         &self,
         part: impl Fn(Option<f64>, Vec<u8>, bool, u64, String) -> T,
     ) -> Result<BoxStream<T>, Status> {
-        let Reply::File(bytes) = self.reply()? else { return Ok(stream::pending().boxed()) };
+        let bytes = match self.reply()? {
+            Reply::File(bytes) => bytes,
+            Reply::Interrupted(wait) => {
+                let begun = part(Some(0.1), Vec::new(), false, 0, String::new());
+                let half = part(None, b"half".to_vec(), false, 0, String::new());
+                return Ok(stream::iter([Ok(begun), Ok(half), Err(busy(wait))]).boxed());
+            }
+            _ => return Ok(stream::pending().boxed()),
+        };
         let sum = Sha256::digest(&bytes).iter().map(|byte| format!("{byte:02x}")).collect::<Vec<_>>().concat();
         let size = bytes.len() as u64;
         let (first, second) = bytes.split_at(bytes.len() / 2);
@@ -274,7 +295,7 @@ impl AdminService for Service {
         }
         let off = script.off.iter().cloned();
         Ok(Response::new(CapacityResponse {
-            contract_version: Some(ContractVersion { major: script.major, minor: 21 }),
+            contract_version: Some(ContractVersion { major: script.major, minor: 22 }),
             features: script.features.clone(),
             engine_version: "0.8.0".into(),
             capabilities: off
@@ -289,12 +310,15 @@ impl AdminService for Service {
         request: Request<ListModelSetsRequest>,
     ) -> Result<Response<ListModelSetsResponse>, Status> {
         self.take(&request, Call { method: "ListModelSets", ..Call::default() }, None)?;
+        let script = lock(&self.0.script);
+        let off = |name: &String| script.unserved.iter().find(|(set, _)| set == name).map(|(_, why)| why.clone());
         let set = |name: &String| ModelSetStatus {
             name: name.clone(),
             state: ModelSetState::Installed.into(),
+            off_reason: off(name).unwrap_or_default(),
             ..ModelSetStatus::default()
         };
-        let sets = lock(&self.0.script).installed.iter().map(set).collect();
+        let sets = script.installed.iter().map(set).collect();
         Ok(Response::new(ListModelSetsResponse { sets }))
     }
 }
@@ -307,6 +331,11 @@ impl JobsService for Service {
         let (job_id, priority) = (job.job_id.clone(), job.priority);
         let call = Call { method: "Submit", job_id, priority, submit: Some(job), ..Call::default() };
         self.take(&request, call, source.as_ref())?;
+        // As the engine does, for the whole job.
+        let words = request.get_ref().external_transcript.as_ref().is_some_and(|t| !t.segments.is_empty());
+        if words && !lock(&self.0.script).features.iter().any(|f| f == TRANSCRIPT) {
+            return Err(Status::failed_precondition(format!("an external transcript needs the feature {TRANSCRIPT}")));
+        }
         Ok(Response::new(match self.reply()? {
             Reply::Events(kinds) => events(kinds, |event| SubmitResponse { event: Some(event) }),
             _ => stream::pending().boxed(),

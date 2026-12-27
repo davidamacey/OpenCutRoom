@@ -11,6 +11,8 @@ export const stack = {
   library: process.env.E2E_LIBRARY === '1',
   /** OpenSpeakers is set up, with Kokoro ready. */
   speakers: process.env.E2E_SPEAKERS === '1',
+  /** The OpenTranscribe engine is set up, with its models. */
+  engine: process.env.E2E_ENGINE === '1',
 };
 
 /** The signed-in browser state every test starts from (auth.setup.ts writes it). */

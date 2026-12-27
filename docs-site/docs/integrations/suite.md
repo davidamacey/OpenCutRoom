@@ -115,7 +115,7 @@ ENGINE_IMAGE=<your engine image> ./setup-opencutroom.sh --audio-engine own
 ./opencutroom.sh engine-models
 ```
 
-It needs the image, about 10 GB of disk for its models, and a graphics card with 8 GB of memory or more, or the CPU, which is much slower. Setup asks which card (`SETUP_ENGINE_GPU` with `--yes`). The models folder (`./engine-models`, or `CUTROOM_ENGINE_MODELS_DIR`) is outside the data folder, so backups leave it out and a restore does not replace it.
+It needs the image, about 10 GB of disk for its models, and a graphics card with 8 GB of memory or more, or the CPU, which is much slower. Setup asks which card (`SETUP_ENGINE_GPU` with `--yes`). To leave room on it for other programs, set `OT_ENGINE__GPU__VRAM_BUDGET_MB` in `.env` to the most memory the engine may use, in MiB; models that do not fit together then take turns. The models folder (`./engine-models`, or `CUTROOM_ENGINE_MODELS_DIR`) is outside the data folder, so backups leave it out and a restore does not replace it.
 
 `./opencutroom.sh engine-models` installs models:
 
@@ -127,7 +127,7 @@ It needs the image, about 10 GB of disk for its models, and a graphics card with
 | `--yes` | downloads without asking; it accepts no licence |
 | `--accept-licence <token>` | accepts exactly that licence, as `--list` prints it; the engine records who accepted it |
 
-A set with a licence to accept, or whose use is restricted (non-commercial, research only, custom terms), is installed only when you name it. Run `./opencutroom.sh restart` afterwards.
+A set with a licence to accept, or whose use is restricted (non-commercial, research only, custom terms), is installed only when you name it. The command also makes the models ready for the card, or for the CPU: run it again after moving the engine from one to the other. Run `./opencutroom.sh restart` afterwards.
 
 ### No engine
 
@@ -148,7 +148,7 @@ A set with a licence to accept, or whose use is restricted (non-commercial, rese
 The assistant gets these as text: laughter, loud moments, long pauses, raised or faster voices, and a sound you describe
 in files it names. Scores are hints, and no model is given the sound.
 
-Which of these work depends on the engine's version and the models installed. An engine can also be given by address in Settings, with its internal secret. While it does not answer, the editing engine keeps its own transcription, and the app asks again by itself, at least every five minutes. Clearing the address stops sound being sent there.
+Which of these work depends on the engine's version and the models installed. One that does not work says why: its model is not installed, its licence is not accepted yet, it could not be loaded or it does not fit on the card. When the card runs out of memory during a job, the job is tried a few times and then fails with that reason. Voice and music separation needs a model with a licence of its own (SAM Audio), so it is off until you accept it. An engine can also be given by address in Settings, with its internal secret. While it does not answer, the editing engine keeps its own transcription, and the app asks again by itself, at least every five minutes. Clearing the address stops sound being sent there.
 
 ## Hearth
 

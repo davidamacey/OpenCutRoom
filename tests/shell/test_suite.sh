@@ -45,6 +45,8 @@ case "$*" in
             "list --stack openaudio --capability noise_removal --describe")
                 printf 'terms\tnoise_removal\t5000000\tnon-commercial\n'
                 ;;
+            # An engine from before the command answers as clap does.
+            "export-encoder --help") [[ -z "${OLD_ENGINE:-}" ]] || exit 2 ;;
             "status --stack openaudio --all")
                 for set in asr-native diar terms extra locked; do
                     state=not_installed
@@ -286,7 +288,7 @@ manage() {
     status=0
     output="$(env "${vars[@]}" bash "$project/opencutroom.sh" "$@" 2>&1 < /dev/null)" || status=$?
 }
-steps() { sed -n 's/.* engine-models \(pull\|convert\|export-whisper\|verify\|accept\) /\1 /p' "$DOCKER_LOG"; }
+steps() { sed -n 's/.* engine-models \(pull\|convert\|export-whisper\|export-encoder\|verify\|accept\) /\1 /p' "$DOCKER_LOG" | grep -v -- --help || true; }
 
 fresh
 setup NO_GPU=1 -- --env-only
@@ -305,10 +307,18 @@ check "and it fails" 1 "$status"
 manage X=1 -- engine-models --yes
 check "--yes installs the default sets" 0 "$status"
 check "transcription and speakers, each pulled, converted and verified" \
-    $'pull --set asr-native\nconvert --set asr-native\nexport-whisper --model asr\nverify --set asr-native\npull --set diar\nconvert --set diar\nverify --set diar' \
+    $'pull --set asr-native\nconvert --set asr-native\nexport-whisper --model asr\nverify --set asr-native\npull --set diar\nconvert --set diar\nexport-encoder --set diar --device cpu\nverify --set diar' \
     "$(steps)"
+manage OLD_ENGINE=1 -- engine-models --yes diar
+check "an engine without that export needs none" $'pull --set diar\nconvert --set diar\nverify --set diar' "$(steps)"
 manage INSTALLED="asr-native diar" -- engine-models --yes
-check "what is installed is not fetched again" "" "$(steps)"
+check "what is installed is not fetched again, only made ready for the engine's device" \
+    "export-encoder --set diar --device cpu" "$(steps)"
+own_gpu="$(value COMPOSE_FILE)"
+set_env_value COMPOSE_FILE "$own_gpu:docker-compose.engine-gpu.yml" "$env_file"
+manage X=1 -- engine-models --yes diar
+check_contains "on a card it is made for the card" "export-encoder --set diar --device cuda" "$(steps)"
+set_env_value COMPOSE_FILE "$own_gpu" "$env_file"
 manage X=1 -- engine-models --yes noise_removal
 check_contains "a restricted model that is named is installed, and said to be restricted" non-commercial "$output"
 check_contains "by its own steps" "pull --set terms" "$(steps)"

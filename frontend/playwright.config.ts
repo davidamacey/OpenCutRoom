@@ -2,8 +2,8 @@
  * End-to-end tests against a running stack. `scripts/e2e.sh` starts a throwaway one, runs these and removes it;
  * against a stack of your own: `BASE_URL=... E2E_PASSWORD=... npm run test:e2e` (it needs e2e/fixtures in its media
  * folder). Screenshots, traces and the report go to e2e/.artifacts/ (git-ignored).
- * The specs that need a language model or a suite service run only with E2E_ASSISTANT=1, E2E_HEARTH=1, E2E_LIBRARY=1
- * or E2E_SPEAKERS=1.
+ * The specs that need a language model or a suite service run only with E2E_ASSISTANT=1, E2E_HEARTH=1, E2E_LIBRARY=1,
+ * E2E_SPEAKERS=1 or E2E_ENGINE=1.
  * https://playwright.dev/docs/test-configuration
  */
 import { defineConfig, devices } from '@playwright/test';
@@ -34,6 +34,7 @@ export default defineConfig({
         ...(stack.hearth ? [] : [/live-hearth\.spec\.ts/]),
         ...(stack.library ? [] : [/live-library\.spec\.ts/]),
         ...(stack.speakers ? [] : [/live-narration\.spec\.ts/]),
+        ...(stack.engine ? [] : [/live-engine\.spec\.ts/]),
       ],
       use: {
         ...devices['Desktop Chrome'],

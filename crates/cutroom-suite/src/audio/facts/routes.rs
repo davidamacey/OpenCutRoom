@@ -47,6 +47,17 @@ pub struct Listener {
     pub no_sounds: Option<String>,
 }
 
+/// How a request to listen ended.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Started {
+    /// The job that listens, as the API shows it.
+    Job(Value),
+    /// Not now; a later request asks again.
+    Later,
+    /// The last job failed a moment ago, for this reason, and is not tried again yet.
+    Failed(String),
+}
+
 /// What the route needs from the server.
 pub trait SoundState: Clone + Send + Sync + 'static {
     /// Our records.
@@ -65,13 +76,13 @@ pub trait SoundState: Clone + Send + Sync + 'static {
     fn listening(&self, project: &str) -> impl Future<Output = Result<Option<Value>, SuiteError>> + Send;
 
     /// Queues a job that listens to these recordings, and looks for `phrases` in them, unless one is waiting or
-    /// running; returns the job as the API shows it, `None` when the last one failed just now.
+    /// running.
     fn start_sound_facts(
         &self,
         project: &str,
         media: Vec<String>,
         phrases: Vec<String>,
-    ) -> impl Future<Output = Result<Option<Value>, SuiteError>> + Send;
+    ) -> impl Future<Output = Result<Started, SuiteError>> + Send;
 }
 
 /// The `OpenAPI` paths and schemas of this route.
@@ -270,10 +281,15 @@ async fn listen<S: SoundState>(
         .map(|file| file.media_id.clone())
         .collect();
     if now.is_some() && !due.is_empty() {
-        page.job = match running {
-            Some(job) => Some(job),
+        let started = match running {
+            Some(job) => Started::Job(job),
             None => state.start_sound_facts(project, due, sounds.to_vec()).await?,
         };
+        match started {
+            Started::Job(job) => page.job = Some(job),
+            Started::Later => {}
+            Started::Failed(why) => page.note = Some(why),
+        }
     }
     Ok(())
 }

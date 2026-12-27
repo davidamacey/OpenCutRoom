@@ -65,7 +65,7 @@
       disabled={!clip || !can.clean.ready || run.active}
       onclick={() => void clean()}
     >
-      <Icon name="ear-off" /> Clean with OpenAudio
+      <Icon name="ear-off" /> Clean the sound
     </button>
     {#if !can.clean.ready}
       <p class="text-meta">{can.clean.reason}</p>
@@ -96,6 +96,8 @@
           Keep only it
         </button>
       </div>
+    {:else if can.separate.reason !== can.clean.reason}
+      <p class="text-meta">{can.separate.reason}</p>
     {/if}
 
     <Proposed {run} {done} {session} />

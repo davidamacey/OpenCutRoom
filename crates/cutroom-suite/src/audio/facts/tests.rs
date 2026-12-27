@@ -9,7 +9,7 @@ use reqwest::StatusCode;
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
-use super::routes::{Listener, SoundFile, SoundState, router};
+use super::routes::{Listener, SoundFile, SoundState, Started, router};
 use super::*;
 use crate::SuiteError;
 use crate::audio::Recording;
@@ -19,7 +19,8 @@ use crate::audio::proto::{
 };
 use crate::voice::extract::Heard;
 
-const ALL: [&str; 7] = [
+const ALL: [&str; 8] = [
+    "jobs.external_transcript",
     "jobs.diarize",
     "jobs.collect",
     "jobs.analysis.events",
@@ -139,7 +140,10 @@ async fn one_job_hears_the_speakers_and_the_sound_and_a_skipped_part_keeps_its_r
     let facts = &analysed.facts;
     assert_eq!((facts.loudness_lufs, facts.background_db), (Some(-23.0), Some(-52.0)));
     assert_eq!(facts.talk, [(1, 5.0), (2, 3.0)]);
-    assert_eq!(facts.skipped, [Skipped { part: "events".into(), reason: "no room".into() }]);
+    assert_eq!(
+        facts.skipped,
+        [Skipped { part: "events".into(), reason: "there is no free memory for its model now".into() }]
+    );
     let pause = analysed.moments.iter().find(|m| m.kind == "pause").unwrap();
     assert_eq!((pause.start_s, pause.end_s), (2.0, 6.0));
 
@@ -148,12 +152,68 @@ async fn one_job_hears_the_speakers_and_the_sound_and_a_skipped_part_keeps_its_r
     let request = calls.iter().find_map(|call| call.submit.clone()).unwrap();
     let asked = request.analysis.clone().unwrap();
     assert_eq!((asked.events.as_str(), asked.affect.as_str(), asked.noise, asked.delivery), ("auto", "", true, true));
-    let features = ["jobs.diarize", "jobs.analysis.events", "jobs.analysis.noise", "jobs.analysis.delivery"];
+    let features = [
+        "jobs.diarize",
+        "jobs.external_transcript",
+        "jobs.analysis.events",
+        "jobs.analysis.noise",
+        "jobs.analysis.delivery",
+    ];
     assert!(features.iter().all(|f| request.required_features.iter().any(|r| r == f)), "{request:?}");
     assert!(request.diarization.unwrap().enabled);
     assert_eq!(request.external_transcript.unwrap().segments[0].words.len(), 3);
     assert_eq!(request.source.unwrap().reduced_to_hz, 0, "the analysis hears the whole band");
     assert_eq!(fake.shared_files().unwrap(), 0);
+}
+
+#[tokio::test]
+async fn an_engine_that_takes_no_transcript_still_listens_and_the_pace_is_read_from_our_words() {
+    let without: Vec<&str> = ALL.into_iter().filter(|f| *f != "jobs.external_transcript").collect();
+    let (tape, fake) = (Tape::new(), fake(&without));
+    // Four turns of four seconds by one speaker, whose delivery comes without a pace; the last is spoken twice as fast.
+    let turns = [0.0, 10.0, 20.0, 30.0].map(|start| {
+        let mut turn = turn(start, 0.0, 0.0, "neutral");
+        turn.delivery.as_mut().unwrap().words_per_minute = None;
+        turn
+    });
+    let result =
+        JobResult { analysis: Some(Analysis { turns: turns.to_vec(), ..Analysis::default() }), ..JobResult::default() };
+    fake.answer([Reply::Events(vec![Event::Result(Box::new(result))])]);
+    let said = |start: f64, step: f64, count: u32| {
+        let words = (0..count).map(|n| word(f64::from(n).mul_add(step, start), f64::from(n + 1).mul_add(step, start)));
+        Spoken { start, end: start + 4.0, words: words.collect() }
+    };
+    let words = [said(0.0, 0.5, 8), said(10.0, 0.5, 8), said(20.0, 0.5, 8), said(30.0, 0.25, 16)];
+    let analysed = tape.listen(&fake, Ask { words: &words, emotion: false }).await.analysed.unwrap();
+    let request = fake.calls().iter().find_map(|call| call.submit.clone()).unwrap();
+    assert!(request.external_transcript.is_none());
+    let fast: Vec<f64> = analysed.moments.iter().filter(|m| m.kind == "faster").map(|m| m.start_s).collect();
+    assert_eq!(fast, [30.0]);
+    assert!(analysed.facts.words && analysed.facts.skipped.is_empty(), "{:?}", analysed.facts);
+}
+
+#[tokio::test]
+async fn how_a_slot_ended_is_told_in_words_also_for_a_code_or_state_of_a_newer_engine() {
+    let (tape, fake) = (Tape::new(), fake(&ALL));
+    let slots = vec![
+        report("events", AnalysisSlotState::Skipped, "does_not_fit"),
+        report("noise", AnalysisSlotState::Failed, "load_failed"),
+        report("delivery", AnalysisSlotState::Partial, "code_of_tomorrow"),
+        AnalysisSlotReport { slot: "affect".into(), state: 4242, ..Default::default() },
+    ];
+    let result = JobResult { analysis: Some(Analysis { slots, ..Analysis::default() }), ..JobResult::default() };
+    fake.answer([Reply::Events(vec![Event::Result(Box::new(result))])]);
+    let facts = tape.listen(&fake, Ask { words: &spoken(), emotion: false }).await.analysed.unwrap().facts;
+    let told: Vec<_> = facts.skipped.iter().map(|s| (s.part.as_str(), s.reason.as_str())).collect();
+    assert_eq!(
+        told,
+        [
+            ("events", "its model does not fit on the graphics card"),
+            ("noise", "its model could not be loaded"),
+            ("delivery", "only in part: code of tomorrow"),
+            ("affect", "the engine gave no reason"),
+        ]
+    );
 }
 
 #[tokio::test]
@@ -224,7 +284,7 @@ fn the_summary_of_forty_files_stays_under_four_thousand_characters() {
 }
 
 /// The media and sounds of each job asked for.
-type Started = Vec<(Vec<String>, Vec<String>)>;
+type Asks = Vec<(Vec<String>, Vec<String>)>;
 
 /// The server, as the route sees it.
 #[derive(Clone)]
@@ -233,7 +293,7 @@ struct Server {
     files: Arc<Mutex<Vec<SoundFile>>>,
     listener: Arc<Mutex<Result<Listener, String>>>,
     emotion: bool,
-    jobs: Arc<Mutex<Started>>,
+    jobs: Arc<Mutex<Asks>>,
     /// A job already waiting or running.
     running: Arc<Mutex<Option<Value>>>,
 }
@@ -264,9 +324,9 @@ impl SoundState for Server {
         _: &str,
         media: Vec<String>,
         phrases: Vec<String>,
-    ) -> impl Future<Output = Result<Option<Value>, SuiteError>> + Send {
+    ) -> impl Future<Output = Result<Started, SuiteError>> + Send {
         self.jobs.lock().unwrap().push((media, phrases));
-        ready(Ok(Some(json!({ "id": "j", "state": "queued" }))))
+        ready(Ok(Started::Job(json!({ "id": "j", "state": "queued" }))))
     }
 }
 
@@ -313,7 +373,7 @@ impl Room {
         (answer.status(), answer.json().await.unwrap_or_default())
     }
 
-    fn jobs(&self) -> Started {
+    fn jobs(&self) -> Asks {
         std::mem::take(&mut self.server.jobs.lock().unwrap())
     }
 }

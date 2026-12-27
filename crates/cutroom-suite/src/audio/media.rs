@@ -3,13 +3,12 @@
 use std::path::Path;
 
 use tokio_util::sync::CancellationToken;
-use tonic::{Request, Status, Streaming};
+use tonic::Request;
 
 use super::abilities::Ability;
-use super::client::{Engine, next, when_free};
-use super::error::retry_after;
+use super::client::{Engine, Patience, next, when_free};
 use super::files::Incoming;
-use super::proto::{AudioExportFormat, AudioPart, DenoiseRequest, LoudnessRequest, SeparateRequest};
+use super::proto::{AudioExportFormat, AudioPart, DenoiseRequest, DenoiseResponse, LoudnessRequest, SeparateRequest};
 use super::{EngineError, Progress};
 
 /// The longest a call on one file may run in the engine.
@@ -28,14 +27,6 @@ fn timed<T>(message: T) -> Request<T> {
     let mut request = Request::new(message);
     request.set_timeout(DEADLINE);
     request
-}
-
-/// The next message of a file's stream. The call is not made again once it has begun, so a busy answer here ends it.
-async fn part<T>(stream: &mut Streaming<T>, cancel: &CancellationToken) -> Result<Option<T>, EngineError> {
-    let ended = |status: Status| {
-        if retry_after(&status).is_some() { EngineError::Busy } else { EngineError::from_status(&status) }
-    };
-    next(stream, cancel).await?.map_err(ended)
 }
 
 impl Engine {
@@ -67,15 +58,23 @@ impl Engine {
             let (mut media, request) = (media.clone(), timed(message.clone()));
             async move { media.denoise(request).await }
         };
-        let mut stream = when_free(cancel, call).await?;
-        let mut file = Incoming::create(out).await?;
-        while let Some(part) = part(&mut stream, cancel).await? {
-            match part.fraction {
-                Some(fraction) => progress(fraction, "Removing noise"),
-                None => file.take(&part.data, part.last, part.bytes, &part.sha256).await?,
+        // The engine can take the call and only then find its card full, so the whole file is asked for again.
+        let mut patience = Patience::new();
+        'file: loop {
+            let mut stream = patience.call(cancel, call).await?;
+            let mut file = Incoming::create(out).await?;
+            loop {
+                match next(&mut stream, cancel).await? {
+                    Ok(Some(DenoiseResponse { fraction: Some(fraction), .. })) => progress(fraction, "Removing noise"),
+                    Ok(Some(part)) => file.take(&part.data, part.last, part.bytes, &part.sha256).await?,
+                    Ok(None) => return file.finished(),
+                    Err(status) => {
+                        patience.wait(&status, cancel).await?;
+                        continue 'file;
+                    }
+                }
             }
         }
-        file.finished()
     }
 
     /// Writes the sound `prompt` describes to `sound`, and what is left to `rest` when given (both WAV).
@@ -108,26 +107,37 @@ impl Engine {
             let (mut media, request) = (media.clone(), timed(message.clone()));
             async move { media.separate(request).await }
         };
-        let mut stream = when_free(cancel, call).await?;
-        let mut target = Incoming::create(sound).await?;
-        let mut residual = match rest {
-            Some(path) => Some(Incoming::create(path).await?),
-            None => None,
-        };
-        while let Some(part) = part(&mut stream, cancel).await? {
-            if let Some(fraction) = part.fraction {
-                progress(fraction, "Separating the sound");
-                continue;
-            }
-            let file = match (part.part(), residual.as_mut()) {
-                (AudioPart::Target, _) => &mut target,
-                (AudioPart::Residual, Some(residual)) => residual,
-                _ => return Err(EngineError::failed("it sent a file that was not asked for.")),
+        let mut patience = Patience::new();
+        'files: loop {
+            let mut stream = patience.call(cancel, call).await?;
+            let mut target = Incoming::create(sound).await?;
+            let mut residual = match rest {
+                Some(path) => Some(Incoming::create(path).await?),
+                None => None,
             };
-            file.take(&part.data, part.last, part.bytes, &part.sha256).await?;
+            loop {
+                let part = match next(&mut stream, cancel).await? {
+                    Ok(Some(part)) => part,
+                    Ok(None) => break,
+                    Err(status) => {
+                        patience.wait(&status, cancel).await?;
+                        continue 'files;
+                    }
+                };
+                if let Some(fraction) = part.fraction {
+                    progress(fraction, "Separating the sound");
+                    continue;
+                }
+                let file = match (part.part(), residual.as_mut()) {
+                    (AudioPart::Target, _) => &mut target,
+                    (AudioPart::Residual, Some(residual)) => residual,
+                    _ => return Err(EngineError::failed("it sent a file that was not asked for.")),
+                };
+                file.take(&part.data, part.last, part.bytes, &part.sha256).await?;
+            }
+            target.finished()?;
+            return residual.as_ref().map_or(Ok(()), Incoming::finished);
         }
-        target.finished()?;
-        residual.as_ref().map_or(Ok(()), Incoming::finished)
     }
 
     /// Measures the loudness of `input`.

@@ -2,6 +2,6 @@
 # whoever copies it to copy event-vectors.json too. check.sh compares both with this commit. To take a newer contract,
 # copy the files from that commit's engine/proto/, and put the commit and the new checksums here.
 repository=https://github.com/attevon-llc/OpenTranscribe
-commit=5f3b43b2dd73406cca40e26a65865ab7694dfd1d
-dc7bae007bd4960e0602fcee76d2daf5d667975c27a2aa3fa7844891192104e2  ot_engine/v1/engine.proto
+commit=0ac7f23f54bc609828ecfd38a3876281d94759c9
+65105e8ba218602ad7962dcfbec284a58198a186e5edf1924de08cc697bf2772  ot_engine/v1/engine.proto
 5eb8ec14659959f191ae55fc4d9450771051cbb6bf358969a8c8b20598826ba0  ot_engine/v1/event-vectors.json

@@ -5,6 +5,9 @@ services:
     environment:
       OT_ENGINE__GPU__PROFILE: ${CUTROOM_ENGINE_PROFILE:-auto}
       NVIDIA_DRIVER_CAPABILITIES: compute,utility,video
+      # The most memory of the card the engine may use, MiB; passed only when set. Unset, its profile decides: nearly
+      # the whole card, less what other programs hold.
+      OT_ENGINE__GPU__VRAM_BUDGET_MB:
     deploy:
       resources:
         reservations:

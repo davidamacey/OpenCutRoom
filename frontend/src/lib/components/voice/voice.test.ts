@@ -143,13 +143,17 @@ describe('CleanAudioAction', () => {
   it('cleans the selected clip', async () => {
     const requests = server((path) =>
       path === '/voice/capabilities'
-        ? [200, { clean: yes, separate: { ready: false, reason: 'No.' }, narrate: yes }]
+        ? [
+            200,
+            { clean: yes, separate: { ready: false, reason: 'No model for it.' }, narrate: yes },
+          ]
         : [202, { job: succeeded }]
     );
     const el = mountUi(CleanAudioAction, { session });
     await settle();
     expect(el.querySelector('input')).toBeNull();
-    button(el, 'Clean with OpenAudio').click();
+    expect(el.textContent).toContain('No model for it.');
+    button(el, 'Clean the sound').click();
     await settle();
     expect(requests.at(-1)).toEqual([
       '/projects/p1/audio/clean',
@@ -165,7 +169,7 @@ describe('CleanAudioAction', () => {
     server(() => [200, { clean: off, separate: off, narrate: off }]);
     const el = mountUi(CleanAudioAction, { session });
     await settle();
-    expect(button(el, 'Clean with OpenAudio').disabled).toBe(true);
+    expect(button(el, 'Clean the sound').disabled).toBe(true);
     expect(el.textContent).toContain('does not offer noise removal');
 
     server((path) =>
@@ -175,7 +179,7 @@ describe('CleanAudioAction', () => {
     );
     const other = mountUi(CleanAudioAction, { session });
     await settle();
-    button(other, 'Clean with OpenAudio').click();
+    button(other, 'Clean the sound').click();
     await settle();
     expect(other.querySelector('[role="alert"]')?.textContent).toContain('The clip is muted.');
   });
