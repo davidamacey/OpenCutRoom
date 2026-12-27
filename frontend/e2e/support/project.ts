@@ -7,7 +7,11 @@ import { fixture } from './env';
 
 const API = '/engine/api';
 
-const MIME: Record<string, string> = { '.mp4': 'video/mp4', '.png': 'image/png' };
+const MIME: Record<string, string> = {
+  '.mp4': 'video/mp4',
+  '.png': 'image/png',
+  '.m4a': 'audio/mp4',
+};
 
 async function json<T>(response: APIResponse): Promise<T> {
   await expect(response).toBeOK();

@@ -47,7 +47,7 @@ CARGO_TARGET_DIR=.claude/tmp/cargo-target/main cargo check --workspace
 
 ## End-to-end tests
 
-The Playwright specs in `frontend/e2e/` drive every user journey against a real stack: sign-in, projects, import, playback, editing, the trim tools, tracks and markers, the inspector, export, Settings and the layout. A test also fails on any console error or failed request that `frontend/e2e/allowlist.json` does not explain.
+The Playwright specs in `frontend/e2e/` drive every user journey against a real stack: sign-in, projects, import, playback, editing, the trim tools, tracks and markers, the inspector, export, Settings, the layout, fitting music, smooth slow motion and the styles page. A test also fails on any console error or failed request that `frontend/e2e/allowlist.json` does not explain.
 
 ```bash
 scripts/e2e.sh                       # everything that needs no model and no Hearth
