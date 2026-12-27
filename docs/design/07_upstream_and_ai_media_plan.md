@@ -960,3 +960,8 @@ The owner asked for local music and sound effects in Hearth, as a new app in the
 OpenSoundRoom). The plan is `docs/plans/sound_generation_plan.md` in the `open-suite` repo; its §10 holds OpenCutRoom's
 four lanes (generation kind, page, assistant tools, library search with Openverse and Freesound). They form their own
 wave after wave 3, and `gen-frames` moves behind `gen-sound`. Epidemic Sound waits for a written answer from them.
+
+The same wave adds **online music libraries with the user's own account**, beside local generation: an Epidemic Sound
+connector (their MCP server, the user's own key, off by default, labelled: Epidemic's docs say it is not built for web
+apps or backends, so it can be refused or need their permission) and an Artlist connector that stays off until the user
+has Artlist API access (enterprise only). Openverse and Freesound need no subscription.
