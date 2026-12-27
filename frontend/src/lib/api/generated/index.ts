@@ -89,6 +89,7 @@ export type {
   FileKind,
   FileList,
   FilmBody,
+  FilmMix,
   FromFrame,
   Gap,
   GenModel,

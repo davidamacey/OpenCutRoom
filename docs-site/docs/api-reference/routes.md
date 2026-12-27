@@ -111,7 +111,7 @@ Each route that starts work answers `202` with the job. See [narration and sound
 
 | Route | What |
 | --- | --- |
-| `POST /api/projects/{pid}/exports/film` | Renders the film into the films folder, and adds it to the library when asked; starts a job. |
+| `POST /api/projects/{pid}/exports/film` | Renders a film of each mix named (1 to 20) into the films folder, and adds it to the library when asked; starts a job a mix. |
 | `POST /api/projects/{pid}/exports/handoff` | Writes a Final Cut handoff folder; starts a job. |
 
 ## Open WebUI tool keys

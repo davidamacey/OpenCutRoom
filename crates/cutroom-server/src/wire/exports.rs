@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use cutroom_core::{Job, JobContext, JobFailure, JobKind, Settings};
 use cutroom_engine::exports::{
-    ExportError, ExportRequest, ExportsState, FilmInputs, FilmLibrary, HandoffInputs, JobControl, PathMap, Quality,
-    RENDER_CEILING, run_film, run_handoff,
+    ExportError, ExportRequest, ExportsState, FilmInputs, FilmLibrary, FilmResult, HandoffInputs, JobControl, PathMap,
+    Quality, RENDER_CEILING, REPORT_LIMIT, run_film, run_handoff,
 };
 use serde_json::{Value, json};
 
@@ -20,11 +20,13 @@ pub const HANDOFF_KIND: &str = "fcp_handoff";
 
 /// The film lane's time after the render's ceiling, to fetch the file.
 const FILM_FETCH: Duration = Duration::from_secs(30 * 60);
+/// The film lane's whole time: the render, the file and its report.
+const FILM_TIMEOUT: Duration = RENDER_CEILING.saturating_add(FILM_FETCH).saturating_add(REPORT_LIMIT);
 
 /// One film and one handoff at a time. A film's render is watched for stalls, so its lane only sits above the render's
 /// ceiling; a handoff may take two hours.
 pub fn register(jobs: &cutroom_core::Jobs) {
-    jobs.register(JobKind { name: FILM_KIND, concurrency: 1, timeout: RENDER_CEILING.saturating_add(FILM_FETCH) });
+    jobs.register(JobKind { name: FILM_KIND, concurrency: 1, timeout: FILM_TIMEOUT });
     jobs.register(JobKind { name: HANDOFF_KIND, concurrency: 1, timeout: Duration::from_secs(2 * 60 * 60) });
 }
 
@@ -38,6 +40,13 @@ impl JobControl for Control<'_> {
 
     fn cancelled(&self) -> bool {
         self.0.cancel.is_cancelled()
+    }
+
+    fn published(&self, result: &FilmResult) {
+        match serde_json::to_value(result) {
+            Ok(result) => self.0.partial.set(result),
+            Err(error) => tracing::warn!(%error, "could not keep a written film as the job's result"),
+        }
     }
 }
 
@@ -70,7 +79,7 @@ fn failure(error: ExportError) -> JobFailure {
 }
 
 async fn film(state: AppState, request: ExportRequest, ctx: JobContext) -> Result<Value, JobFailure> {
-    let ExportRequest::Film { project_id, version, quality, ingest } = request else {
+    let ExportRequest::Film { project_id, version, mix, quality, ingest } = request else {
         return Err(JobFailure::new("not a film export"));
     };
     let settings = state.settings.get();
@@ -78,6 +87,7 @@ async fn film(state: AppState, request: ExportRequest, ctx: JobContext) -> Resul
         project_id,
         version,
         quality,
+        mix,
         ingest,
         job_id: ctx.id.to_string(),
         films_dir: settings.films_dir(&state.config),
@@ -119,8 +129,9 @@ async fn handoff(state: AppState, request: ExportRequest, ctx: JobContext) -> Re
 /// [`ExportError::Busy`] when the queue is full; [`ExportError::Invalid`] for anything else the runner refuses.
 pub async fn start(state: &AppState, request: ExportRequest) -> Result<Job, ExportError> {
     let (kind, project, input) = match &request {
-        ExportRequest::Film { project_id, version, quality, ingest } => {
-            (FILM_KIND, project_id.clone(), json!({ "version": version, "quality": quality, "ingest": ingest }))
+        ExportRequest::Film { project_id, version, mix, quality, ingest } => {
+            let input = json!({ "version": version, "mix": mix, "quality": quality, "ingest": ingest });
+            (FILM_KIND, project_id.clone(), input)
         }
         ExportRequest::Handoff { project_id, version, branch, processed_audio } => {
             let input = json!({ "version": version, "branch": branch, "processed_audio": processed_audio });
@@ -147,8 +158,13 @@ pub async fn start(state: &AppState, request: ExportRequest) -> Result<Job, Expo
 /// # Errors
 /// As [`start`].
 pub async fn start_film(state: &AppState, project: &str, version: &str, quality: Quality) -> Result<Job, ExportError> {
-    let request =
-        ExportRequest::Film { project_id: project.to_owned(), version: version.to_owned(), quality, ingest: false };
+    let request = ExportRequest::Film {
+        project_id: project.to_owned(),
+        version: version.to_owned(),
+        mix: None,
+        quality,
+        ingest: false,
+    };
     start(state, request).await
 }
 
@@ -159,3 +175,6 @@ impl ExportsState for AppState {
         start(self, request).await
     }
 }
+
+#[cfg(test)]
+mod tests;

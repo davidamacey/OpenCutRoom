@@ -25,7 +25,7 @@ use crate::trace::tests::capture;
 
 const PASSWORD: &str = "correct horse battery";
 const EDITOR: &str = "editor-token-xyz";
-const API_TOKEN: &str = "api-token-abc";
+pub(crate) const API_TOKEN: &str = "api-token-abc";
 const GATE_SECRET: &str = "gate-secret-0123456789-0123456789";
 /// Long enough, and not the gate's.
 const WRONG: &str = "wrong-wrong-wrong-wrong-wrong-wrong";
@@ -143,12 +143,16 @@ pub(crate) async fn harness(desktop: bool) -> Harness {
 }
 
 impl Harness {
-    async fn call(&self, request: Request<Body>) -> axum::response::Response {
+    pub(crate) async fn call(&self, request: Request<Body>) -> axum::response::Response {
         crate::app::build(self.state.clone()).oneshot(request).await.unwrap()
     }
 
     async fn ready(&self) {
-        let port = fake_engine().await;
+        self.engine_on(fake_engine().await);
+    }
+
+    /// The engine is ready on `port`.
+    pub(crate) fn engine_on(&self, port: u16) {
         self.engine.send_replace(EngineStatus::Ready(EngineReady {
             port,
             editor_token: Secret::new(EDITOR),
@@ -534,14 +538,14 @@ async fn the_domain_routes_are_mounted_behind_the_right_door() {
             Request::post("/api/projects/p1/exports/film")
                 .header(header::AUTHORIZATION, &auth)
                 .header(header::CONTENT_TYPE, "application/json")
-                .body(Body::from(r#"{"version":"00ff00ff00ff00ff","quality":"high"}"#))
+                .body(Body::from(r#"{"quality":"high","mixes":[{"mix":"main","version":"00ff00ff00ff00ff"}]}"#))
                 .unwrap(),
         )
         .await;
     let status = export.status();
     let started = json(export).await;
     assert_eq!(status, StatusCode::ACCEPTED, "{started}");
-    assert_eq!(started["job"]["kind"], "film_export");
+    assert_eq!(started["jobs"][0]["kind"], "film_export");
     // The tool server answers without a session and checks its own keys.
     let tools = h.call(Request::get("/tools/projects").body(Body::empty()).unwrap()).await;
     assert_eq!(tools.status(), StatusCode::UNAUTHORIZED);

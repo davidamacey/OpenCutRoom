@@ -2,7 +2,7 @@
   import ErrorState from '#lib/components/ui/ErrorState.svelte';
   import Icon from '#lib/components/ui/Icon.svelte';
   import type { JobFollower } from '#lib/api/jobFollower.svelte.js';
-  import { resultLines } from './results.js';
+  import { resultLines, resultWarnings } from './results.js';
 
   let { run, label }: { run: JobFollower; label: string } = $props();
 
@@ -13,6 +13,7 @@
     failed: 'Failed',
     cancelled: 'Cancelled',
   };
+  const warnings = $derived(resultWarnings(run.job?.result));
 </script>
 
 {#if run.error}
@@ -42,5 +43,15 @@
     {#each resultLines(run.job.result) as line (line)}
       <p class="text-body break-words">{line}</p>
     {/each}
+    {#if warnings.length}
+      <ul
+        class="rounded-control border border-warn-line bg-warn-soft px-3 py-2 text-meta text-warn-text"
+        aria-label="Warnings"
+      >
+        {#each warnings as warning (warning)}
+          <li class="break-words">{warning}</li>
+        {/each}
+      </ul>
+    {/if}
   </div>
 {/if}

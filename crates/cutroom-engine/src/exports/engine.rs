@@ -20,6 +20,59 @@ pub struct CutInfo {
     pub sources: Vec<CutSource>,
 }
 
+/// The picture a mix is set to; the parts of the engine's `ProjectSettings` that shape a film.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+pub struct Shape {
+    /// Pixels.
+    pub width: u32,
+    /// Pixels.
+    pub height: u32,
+    /// Frames a second.
+    pub fps: f64,
+}
+
+// The parts of Scarlet's `Project` and `cut_branches` answers a mix's settings are read from.
+#[derive(Deserialize)]
+struct OpenSettings {
+    branch: Option<String>,
+    settings: Shape,
+}
+
+#[derive(Deserialize)]
+struct Branch {
+    name: String,
+    settings: Shape,
+}
+
+/// The mix the engine makes when a project is made.
+pub(super) const MAIN_MIX: &str = "main";
+
+impl Shape {
+    /// The settings of the mix `name`, from `GET /projects/:id` and `GET /projects/:id/branches`. The open mix's are
+    /// the project's own, which the engine draws it with.
+    ///
+    /// # Errors
+    ///
+    /// [`ExportError::Engine`] when either answer is not what Scarlet sends; [`ExportError::Invalid`] when the
+    /// project has no such mix.
+    pub fn of_mix(project: &Value, branches: &Value, name: &str) -> Result<Self, ExportError> {
+        let open: OpenSettings = read(&project["project"], "project")?;
+        if open.branch.as_deref().unwrap_or(MAIN_MIX) == name {
+            return Ok(open.settings);
+        }
+        let branches: Vec<Branch> = read(&branches["branches"], "list of mixes")?;
+        branches
+            .into_iter()
+            .find(|branch| branch.name == name)
+            .map(|branch| branch.settings)
+            .ok_or_else(|| ExportError::Invalid(format!("there is no mix named {name}")))
+    }
+}
+
+fn read<T: DeserializeOwned>(answer: &Value, what: &str) -> Result<T, ExportError> {
+    T::deserialize(answer).map_err(|e| ExportError::Engine(format!("its {what} could not be read: {e}")))
+}
+
 /// One piece of footage in a cut.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct CutSource {
@@ -69,9 +122,6 @@ impl CutInfo {
     ///
     /// [`ExportError::Engine`] when either answer is not what Scarlet sends.
     pub fn from_engine(project: &Value, timeline: &Value) -> Result<Self, ExportError> {
-        fn read<T: DeserializeOwned>(answer: &Value, what: &str) -> Result<T, ExportError> {
-            T::deserialize(answer).map_err(|e| ExportError::Engine(format!("its {what} could not be read: {e}")))
-        }
         // `{project, ...}` and `{timeline}` wrap the two.
         let project: EngineProject = read(&project["project"], "project")?;
         let timeline: EngineTimeline = read(&timeline["timeline"], "timeline")?;
@@ -105,6 +155,9 @@ pub struct RenderSpec {
     pub export_options: Option<ExportOptions>,
     /// A UUID; releasing it lets the engine stop or discard the render.
     pub owner: String,
+    /// The mix whose settings the engine is asked to draw with; goes in the query, not the body.
+    #[serde(skip)]
+    pub mix: Option<String>,
 }
 
 /// The engine's `ExportOptions`, as far as `OpenCutRoom` sets them.
@@ -130,6 +183,9 @@ pub struct Render {
     /// Why it failed, for the editor.
     #[serde(default)]
     pub error: Option<String>,
+    /// The settings the engine drew it with.
+    #[serde(default, rename = "projectSettings")]
+    pub settings: Option<Shape>,
 }
 
 /// The engine's render states.
@@ -188,6 +244,18 @@ pub enum HandoffFile {
 pub trait ExportEngine: Send + Sync {
     /// The project's name and the media `version` of its timeline uses.
     fn cut(&self, project_id: &str, version: &str) -> impl Future<Output = Result<CutInfo, ExportError>> + Send;
+
+    /// The picture the mix `mix` is set to.
+    fn mix_shape(&self, project_id: &str, mix: &str) -> impl Future<Output = Result<Shape, ExportError>> + Send;
+
+    /// `GET /projects/:id/export-reports?renderId=&wait=`: the engine's measurements of one finished export, as it
+    /// sends them.
+    fn export_report(
+        &self,
+        project_id: &str,
+        render_id: &str,
+        wait: Duration,
+    ) -> impl Future<Output = Result<Value, ExportError>> + Send;
 
     /// `POST /projects/:id/renders`.
     fn request_render(

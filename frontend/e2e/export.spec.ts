@@ -114,6 +114,45 @@ test('exports the film and writes the Final Cut handoff folder', async ({ page, 
   });
 });
 
+test('makes films of two mixes of one shape, each its own job', async ({ page, cut }) => {
+  test.setTimeout(2 * RENDER_MS + 60_000);
+  await page
+    .getByRole('navigation', { name: 'Mixes' })
+    .getByRole('button', { name: 'New mix' })
+    .click();
+  await page.getByRole('menuitem', { name: '16:9 mix' }).click();
+  await expect(page.getByRole('region', { name: 'Notifications' })).toContainText('16:9 mix');
+  await expect(panel(page, 'Timeline')).toBeVisible();
+
+  await openExport(page, cut);
+  const film = page.getByRole('region', { name: 'Film (MP4)' });
+  await expect(film.getByRole('checkbox', { name: '16:9 (16:9)', exact: true })).toBeChecked();
+  await film.getByRole('checkbox', { name: 'Main (16:9)', exact: true }).check();
+  await film.getByRole('button', { name: 'Export 2 films', exact: true }).click();
+  for (const mix of ['16:9', 'Main']) {
+    const job = film.getByRole('group', { name: `Film of ${mix}`, exact: true });
+    await expect(job.getByText(/^Saved .+ in the films folder\.$/)).toBeVisible({
+      timeout: RENDER_MS,
+    });
+  }
+});
+
+test('sets a mix up for Shorts, with its shape and loudness', async ({ page, cut }) => {
+  await openExport(page, cut);
+  const platform = page.getByRole('region', { name: 'For a platform' });
+  await platform.getByRole('combobox', { name: 'Platform' }).selectOption({ label: 'Shorts' });
+  await platform.getByRole('button', { name: 'Set up the Shorts mix', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Notifications' })).toContainText(
+    'The 9:16 mix is set up for Shorts.'
+  );
+  await expect(page.getByText(`${cut.name}: the 9:16 mix`)).toBeVisible();
+  const film = page.getByRole('region', { name: 'Film (MP4)' });
+  await expect(film.getByRole('checkbox', { name: '9:16 (9:16)', exact: true })).toBeChecked();
+  expect((await cut.timeline()).audioEffects).toContainEqual(
+    expect.objectContaining({ type: 'loudnorm', params: { i: -14 } })
+  );
+});
+
 test('OTIO import says why it refuses a file', async ({ page, cut, monitor }, testInfo) => {
   monitor.allow(
     /^http 4\d\d POST \/engine\/api\/projects\/[^/]+\/import\/otio$/,

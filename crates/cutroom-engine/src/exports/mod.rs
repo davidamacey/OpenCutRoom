@@ -12,8 +12,12 @@ mod names;
 mod pathmap;
 mod scarlet;
 
-pub use engine::{CutInfo, CutSource, ExportEngine, HandoffBundle, HandoffFile, Render, RenderSpec, RenderState};
-pub use film::{FilmInputs, FilmLibrary, FilmResult, IngestState, Quality, RENDER_CEILING, check_films_dir, run_film};
+pub use engine::{
+    CutInfo, CutSource, ExportEngine, HandoffBundle, HandoffFile, Render, RenderSpec, RenderState, Shape,
+};
+pub use film::{
+    FilmInputs, FilmLibrary, FilmResult, IngestState, Quality, RENDER_CEILING, REPORT_LIMIT, check_films_dir, run_film,
+};
 pub use handoff::{HandoffInputs, HandoffResult, run_handoff};
 pub use http::{ExportRequest, ExportsState, router};
 pub use pathmap::PathMap;
@@ -115,6 +119,8 @@ pub trait JobControl: Send + Sync {
     fn progress(&self, fraction: f64);
     /// True once the editor has asked to cancel.
     fn cancelled(&self) -> bool;
+    /// The film is written; kept as the job's result should it end without one.
+    fn published(&self, _result: &FilmResult) {}
 }
 
 /// Runs `step`, dropping it as soon as the job is cancelled.

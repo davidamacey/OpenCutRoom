@@ -5,12 +5,16 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
+use serde_json::{Value, json};
 use tokio::time::Instant;
 
 use super::{
     CutInfo, CutSource, ExportEngine, ExportError, FilmLibrary, HandoffBundle, JobControl, Render, RenderSpec,
-    RenderState,
+    RenderState, Shape,
 };
+
+pub(super) const WIDE: Shape = Shape { width: 1920, height: 1080, fps: 30.0 };
+pub(super) const TALL: Shape = Shape { width: 1080, height: 1920, fps: 30.0 };
 
 /// A folder under the system temp directory, removed when dropped.
 pub(super) struct Scratch(PathBuf);
@@ -45,6 +49,9 @@ struct Calls {
     staging_released: Vec<String>,
     handoff_folder: Option<String>,
     handoff_mix: Option<String>,
+    render_mix: Option<String>,
+    /// What happened, in order.
+    log: Vec<&'static str>,
 }
 
 pub(super) struct FakeEngine {
@@ -52,6 +59,11 @@ pub(super) struct FakeEngine {
     pace: Option<Pace>,
     asked: OnceLock<Instant>,
     calls: Mutex<Calls>,
+    /// The picture each render is said to be drawn with, and each mix is set to.
+    pub(super) drawn: Shape,
+    pub(super) mix_shape: Shape,
+    /// The reports to answer with, the last one again and again; empty refuses.
+    pub(super) reports: Mutex<Vec<Value>>,
     pub(super) bundle: HandoffBundle,
 }
 
@@ -62,8 +74,16 @@ impl FakeEngine {
             pace: None,
             asked: OnceLock::new(),
             calls: Mutex::default(),
+            drawn: WIDE,
+            mix_shape: WIDE,
+            reports: Mutex::new(vec![json!({"state": "ready", "renderId": "r1", "matches": {"size": true}})]),
             bundle: HandoffBundle { files: Vec::new(), staging: None, processed_audio: None },
         }
+    }
+
+    /// An engine that draws at `drawn` while the mix is set to `mix_shape`.
+    pub(super) fn shaped(drawn: Shape, mix_shape: Shape) -> Self {
+        Self { drawn, mix_shape, ..Self::new() }
     }
 
     pub(super) fn failing(why: &str) -> Self {
@@ -91,8 +111,23 @@ impl FakeEngine {
         self.calls.lock().expect("lock").handoff_mix.clone()
     }
 
+    pub(super) fn render_mix(&self) -> Option<String> {
+        self.calls.lock().expect("lock").render_mix.clone()
+    }
+
+    pub(super) fn log(&self) -> Vec<&'static str> {
+        self.calls.lock().expect("lock").log.clone()
+    }
+
     fn render(&self, state: RenderState) -> Render {
-        Render { id: "r1".into(), version: "v7".into(), state, progress: 0.5, error: self.failure.clone() }
+        Render {
+            id: "r1".into(),
+            version: "v7".into(),
+            state,
+            progress: 0.5,
+            error: self.failure.clone(),
+            settings: Some(self.drawn),
+        }
     }
 }
 
@@ -105,7 +140,22 @@ impl ExportEngine for FakeEngine {
         })
     }
 
-    async fn request_render(&self, _: &str, _: &RenderSpec) -> Result<Render, ExportError> {
+    async fn mix_shape(&self, _: &str, _: &str) -> Result<Shape, ExportError> {
+        Ok(self.mix_shape)
+    }
+
+    async fn export_report(&self, _: &str, _: &str, _: Duration) -> Result<Value, ExportError> {
+        self.calls.lock().expect("lock").log.push("report");
+        let mut reports = self.reports.lock().expect("lock");
+        match reports.len() {
+            0 => Err(ExportError::Engine("no report".into())),
+            1 => Ok(reports[0].clone()),
+            _ => Ok(reports.remove(0)),
+        }
+    }
+
+    async fn request_render(&self, _: &str, spec: &RenderSpec) -> Result<Render, ExportError> {
+        self.calls.lock().expect("lock").render_mix.clone_from(&spec.mix);
         self.asked.get_or_init(Instant::now);
         Ok(Render { progress: 0.0, ..self.render(RenderState::Queued) })
     }
@@ -121,6 +171,7 @@ impl ExportEngine for FakeEngine {
 
     async fn release_render(&self, render_id: &str, _: &str) -> Result<(), ExportError> {
         let mut calls = self.calls.lock().expect("lock");
+        calls.log.push("release");
         calls.released.push(render_id.into());
         Ok(())
     }

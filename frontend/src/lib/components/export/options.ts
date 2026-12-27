@@ -9,6 +9,7 @@ import {
   type TimeRange,
 } from '@scarlet/timeline';
 import { formatTimestamp, parseTimestamp } from '#lib/format.js';
+import type { Branch } from '#lib/mixes/mixes.js';
 
 export interface Preset {
   id: string;
@@ -200,4 +201,19 @@ export function timesFrom(params: Pick<URLSearchParams, 'get'>): {
     return seconds === null ? '' : formatTimestamp(seconds);
   };
   return { at: time('at') || formatTimestamp(0), from: time('in'), to: time('out') };
+}
+
+/** The mixes other than the open one, as the film card offers them. */
+export function filmChoices(
+  branches: readonly Branch[],
+  open: string
+): { name: string; head: string | null; shape: string }[] {
+  return branches
+    .filter((b) => b.name !== open)
+    .map(({ name, head, settings }) => ({
+      name,
+      head,
+      // An engine that lists no settings draws the mix with the project's.
+      shape: settings ? (settings.aspect ?? `${settings.width}x${settings.height}`) : '',
+    }));
 }
