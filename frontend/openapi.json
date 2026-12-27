@@ -1266,6 +1266,50 @@
         }
       }
     },
+    "/api/projects/{pid}/audio/fit": {
+      "post": {
+        "tags": [
+          "voice"
+        ],
+        "summary": "Cuts whole bars out of a song so that it lasts as long as the video, or as asked; starts a job.",
+        "operationId": "fit",
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FitMusic"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FitAccepted"
+                }
+              }
+            }
+          },
+          "400": {},
+          "429": {
+            "description": "The job queue is full; see Retry-After"
+          }
+        }
+      }
+    },
     "/api/projects/{pid}/audio/narrate": {
       "post": {
         "tags": [
@@ -2350,6 +2394,50 @@
           "400": {},
           "404": {},
           "502": {}
+        }
+      }
+    },
+    "/api/projects/{pid}/smooth-motion": {
+      "post": {
+        "tags": [
+          "jobs"
+        ],
+        "summary": "Draws the pictures a slowed clip lacks, at most 60 seconds as it plays; starts a job.",
+        "operationId": "smooth",
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SmoothMotion"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SmoothAccepted"
+                }
+              }
+            }
+          },
+          "400": {},
+          "429": {
+            "description": "The job queue is full; see Retry-After"
+          }
         }
       }
     },
@@ -4147,6 +4235,62 @@
             "description": "The media concerned."
           }
         }
+      },
+      "FitAccepted": {
+        "type": "object",
+        "description": "The answer of a route that starts a job.",
+        "required": [
+          "job"
+        ],
+        "properties": {
+          "job": {
+            "description": "The queued job, as `GET /api/jobs/{id}` shows it."
+          }
+        }
+      },
+      "FitMusic": {
+        "type": "object",
+        "description": "Which song to fit, and to what length.",
+        "properties": {
+          "at": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Where a song named by `media_id` starts, in timeline seconds; 0 when absent."
+          },
+          "branch": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The mix to change; the one open in the editor when absent."
+          },
+          "clip_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The song's clip, on a sound track. Give this or `media_id`."
+          },
+          "media_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A song in the project that is not on the timeline: it goes on the Music track."
+          },
+          "target_s": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "How long the song is to play, in seconds; to the end of the picture when absent."
+          }
+        },
+        "additionalProperties": false
       },
       "FromFrame": {
         "type": "object",
@@ -7564,6 +7708,39 @@
           "api_key",
           "other"
         ]
+      },
+      "SmoothAccepted": {
+        "type": "object",
+        "description": "The answer of a route that starts a job.",
+        "required": [
+          "job"
+        ],
+        "properties": {
+          "job": {
+            "description": "The queued job, as `GET /api/jobs/{id}` shows it."
+          }
+        }
+      },
+      "SmoothMotion": {
+        "type": "object",
+        "description": "Which clip to make smooth.",
+        "required": [
+          "clip_id"
+        ],
+        "properties": {
+          "branch": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The mix to change; the one open in the editor when absent."
+          },
+          "clip_id": {
+            "type": "string",
+            "description": "A video clip that plays slower than its file."
+          }
+        },
+        "additionalProperties": false
       },
       "SoundFact": {
         "type": "object",

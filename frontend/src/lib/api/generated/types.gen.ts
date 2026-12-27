@@ -645,6 +645,42 @@ export type Finding = {
 };
 
 /**
+ * The answer of a route that starts a job.
+ */
+export type FitAccepted = {
+  /**
+   * The queued job, as `GET /api/jobs/{id}` shows it.
+   */
+  job: unknown;
+};
+
+/**
+ * Which song to fit, and to what length.
+ */
+export type FitMusic = {
+  /**
+   * Where a song named by `media_id` starts, in timeline seconds; 0 when absent.
+   */
+  at?: number | null;
+  /**
+   * The mix to change; the one open in the editor when absent.
+   */
+  branch?: string | null;
+  /**
+   * The song's clip, on a sound track. Give this or `media_id`.
+   */
+  clip_id?: string | null;
+  /**
+   * A song in the project that is not on the timeline: it goes on the Music track.
+   */
+  media_id?: string | null;
+  /**
+   * How long the song is to play, in seconds; to the end of the picture when absent.
+   */
+  target_s?: number | null;
+};
+
+/**
  * Where the first frame of an image-to-video clip comes from.
  */
 export type FromFrame = {
@@ -2705,6 +2741,30 @@ export type ShotsPage = {
 export type SignInKind = 'subscription' | 'api_key' | 'other';
 
 /**
+ * The answer of a route that starts a job.
+ */
+export type SmoothAccepted = {
+  /**
+   * The queued job, as `GET /api/jobs/{id}` shows it.
+   */
+  job: unknown;
+};
+
+/**
+ * Which clip to make smooth.
+ */
+export type SmoothMotion = {
+  /**
+   * The mix to change; the one open in the editor when absent.
+   */
+  branch?: string | null;
+  /**
+   * A video clip that plays slower than its file.
+   */
+  clip_id: string;
+};
+
+/**
  * One moment of a recording.
  */
 export type SoundFact = {
@@ -3874,6 +3934,29 @@ export type CleanResponses = {
 
 export type CleanResponse = CleanResponses[keyof CleanResponses];
 
+export type FitData = {
+  body: FitMusic;
+  path: {
+    pid: string;
+  };
+  query?: never;
+  url: '/api/projects/{pid}/audio/fit';
+};
+
+export type FitErrors = {
+  400: unknown;
+  /**
+   * The job queue is full; see Retry-After
+   */
+  429: unknown;
+};
+
+export type FitResponses = {
+  202: FitAccepted;
+};
+
+export type FitResponse = FitResponses[keyof FitResponses];
+
 export type NarrateData = {
   body: NarrateBody;
   path: {
@@ -4447,6 +4530,29 @@ export type List6Responses = {
 };
 
 export type List6Response = List6Responses[keyof List6Responses];
+
+export type SmoothData = {
+  body: SmoothMotion;
+  path: {
+    pid: string;
+  };
+  query?: never;
+  url: '/api/projects/{pid}/smooth-motion';
+};
+
+export type SmoothErrors = {
+  400: unknown;
+  /**
+   * The job queue is full; see Retry-After
+   */
+  429: unknown;
+};
+
+export type SmoothResponses = {
+  202: SmoothAccepted;
+};
+
+export type SmoothResponse = SmoothResponses[keyof SmoothResponses];
 
 export type List7Data = {
   body?: never;
