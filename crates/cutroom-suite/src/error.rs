@@ -20,6 +20,15 @@ pub enum SuiteError {
     /// No `OpenProcessor` URL is set.
     #[error("OpenProcessor is not set up. Add its address and key in Settings.")]
     NotConfigured,
+    /// No write key is set, so nothing may be written to the library.
+    #[error("Writing to the library needs its own key. Add the OpenProcessor write key in Settings.")]
+    NoWriteKey,
+    /// The library and cutroom do not share a folder to hand files over in.
+    #[error("{0}")]
+    NoSharedFolder(String),
+    /// Only the editor's own press may do this.
+    #[error("Only the editor can send things to the library, with its own button.")]
+    EditorOnly,
     /// The configured address is not a URL.
     #[error("The OpenProcessor address is not a valid URL.")]
     BadBaseUrl,
@@ -79,6 +88,9 @@ impl SuiteError {
         match self {
             Self::NotConfigured => (StatusCode::CONFLICT, "op_not_configured"),
             Self::BadBaseUrl => (StatusCode::CONFLICT, "op_bad_url"),
+            Self::NoWriteKey => (StatusCode::CONFLICT, "op_write_not_configured"),
+            Self::NoSharedFolder(_) => (StatusCode::CONFLICT, "op_films_not_shared"),
+            Self::EditorOnly => (StatusCode::FORBIDDEN, "editor_only"),
             Self::BadRequest(_) => (StatusCode::BAD_REQUEST, "bad_request"),
             Self::NotFound(_) => (StatusCode::NOT_FOUND, "not_found"),
             Self::Upstream { status, code, .. } => {

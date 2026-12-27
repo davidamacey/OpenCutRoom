@@ -162,7 +162,8 @@ impl Drop for Scratch {
     }
 }
 
-async fn cancellable<T>(
+/// Runs `work`, dropping it as soon as the job is cancelled.
+pub(crate) async fn cancellable<T>(
     cancel: &CancellationToken,
     work: impl Future<Output = Result<T, SuiteError>>,
 ) -> Result<T, SuiteError> {

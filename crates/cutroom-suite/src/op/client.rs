@@ -8,6 +8,7 @@ use cutroom_core::net::client_builder;
 use reqwest::header::{AUTHORIZATION, CONTENT_LENGTH, CONTENT_TYPE, RETRY_AFTER};
 use reqwest::{Method, RequestBuilder, Response, StatusCode, Url};
 use serde::de::DeserializeOwned;
+use serde_json::Value;
 use tokio::io::AsyncWriteExt;
 
 use crate::{SuiteError, net};
@@ -83,6 +84,21 @@ impl OpClient {
         let request = self.request(Method::GET, path, query).timeout(CALL_TIMEOUT);
         let response = self.send(request).await?;
         decode(response).await
+    }
+
+    /// `POST path` with a JSON body. Only [`super::write::WriteClient`], which holds the write key, calls it.
+    pub(super) async fn post_json<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        body: &Value,
+        idempotency_key: Option<&str>,
+        timeout: Duration,
+    ) -> Result<T, SuiteError> {
+        let mut request = self.request(Method::POST, path, &[]).timeout(timeout).json(body);
+        if let Some(key) = idempotency_key {
+            request = request.header("Idempotency-Key", key);
+        }
+        decode(self.send(request).await?).await
     }
 
     /// A small picture: its content type and bytes, at most `limit` long.
@@ -191,11 +207,11 @@ fn retry_after(response: &Response) -> Option<Duration> {
 
 /// `detail` is an object, an array (validation) or a string.
 fn upstream_error(status: u16, body: &[u8]) -> SuiteError {
-    let detail = serde_json::from_slice::<serde_json::Value>(body).ok().and_then(|v| v.get("detail").cloned());
-    let text = |value: Option<&serde_json::Value>| value.and_then(serde_json::Value::as_str).map(str::to_owned);
+    let detail = serde_json::from_slice::<Value>(body).ok().and_then(|v| v.get("detail").cloned());
+    let text = |value: Option<&Value>| value.and_then(Value::as_str).map(str::to_owned);
     let (code, message) = match &detail {
-        Some(serde_json::Value::String(message)) => (None, Some(message.clone())),
-        Some(serde_json::Value::Array(items)) => (None, text(items.first().and_then(|item| item.get("msg")))),
+        Some(Value::String(message)) => (None, Some(message.clone())),
+        Some(Value::Array(items)) => (None, text(items.first().and_then(|item| item.get("msg")))),
         Some(object) => (text(object.get("error")), text(object.get("message"))),
         None => (None, None),
     };

@@ -3,6 +3,7 @@
 mod client;
 mod read;
 pub mod wire;
+pub mod write;
 
 pub use client::{OpClient, OpConfig};
 pub use read::{Filter, Original, Page, Quality};

@@ -1,4 +1,5 @@
-//! The reads cutroom makes, one method each. All are `GET`; the only write anywhere is the library ingest.
+//! The reads cutroom makes, one method each. All are `GET`; what is written is in [`super::write`] and
+//! [`crate::ingest`].
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -420,7 +421,7 @@ impl OpClient {
     }
 }
 
-fn segment(value: &str) -> Result<&str, SuiteError> {
+pub(super) fn segment(value: &str) -> Result<&str, SuiteError> {
     if safe_segment(value) { Ok(value) } else { Err(SuiteError::BadRequest("That is not an OpenProcessor id.".into())) }
 }
 
