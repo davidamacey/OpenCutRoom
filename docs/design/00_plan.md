@@ -33,7 +33,9 @@ What you do with it:
   - captions
   - a Final Cut handoff (FCPXML plus media)
 
-It is not Final Cut or Resolve: finishing still happens in Final Cut.
+You can grade a clip's colour by hand (wheels, curves, hue bands, a colour selection, a tracked window and scopes;
+owner, 2026-12-26). It is not Final Cut or Resolve: there is no node compositing and there are no plugins, and
+finishing can still happen in Final Cut.
 
 **Two builds from one codebase, both in 0.1 (owner, 2026-12-22):**
 
@@ -289,9 +291,11 @@ call them from the pinned Scarlet tree; we don't copy them.
 - FCPXML import (LTX-Desktop's logic)
 - suite job API
 
+**Added after 0.1 (owner, 2026-12-26):** colour grading by hand, over Scarlet's grade effect. The engine draws every
+picture; the page has no colour engine of its own (`07_upstream_and_ai_media_plan.md`, decision D1).
+
 **Never:**
 
-- colour grading
 - node compositing
 - plugins
 - in-browser export
