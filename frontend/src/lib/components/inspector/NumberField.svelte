@@ -7,6 +7,7 @@
     range,
     value,
     onchange,
+    oninput,
     slider = true,
     disabled = false,
   }: {
@@ -14,6 +15,8 @@
     range: NumberSpec;
     value: number;
     onchange: (value: number) => void;
+    /** Each value the slider passes through before it is let go. */
+    oninput?: (value: number) => void;
     slider?: boolean;
     disabled?: boolean;
   } = $props();
@@ -48,6 +51,7 @@
       style:--fill="{fill}%"
       {disabled}
       onchange={commit}
+      oninput={oninput && ((e) => oninput(clamp(Number(e.currentTarget.value), range)))}
     />
   {/if}
   <input

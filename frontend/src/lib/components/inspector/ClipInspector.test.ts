@@ -137,7 +137,9 @@ describe('ClipInspector', () => {
 
   it('offers the engine’s LUTs and saves the pick as a look', async () => {
     const el = open(['b']);
-    await vi.waitFor(() => expect(el.textContent).toContain('Warm'));
+    await vi.waitFor(() =>
+      expect(field(el, 'LUT').querySelector('option[value="w"]')).toBeTruthy()
+    );
     change(field(el, 'LUT'), 'w');
     await vi.waitFor(() => expect(fake.engine.proposeChangeSummary).toHaveBeenCalled());
     expect(saved().ops[0].patch.effects).toEqual([

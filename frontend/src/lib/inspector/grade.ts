@@ -164,11 +164,13 @@ export interface WheelPosition {
   master: number;
 }
 
-/** Red, green and blue on the circle. */
-const AXES = [0, 120, 240].map((degrees) => {
-  const angle = (degrees * Math.PI) / 180;
-  return { x: Math.cos(angle), y: Math.sin(angle) };
-});
+/** Red, green and blue on the circle, a third of a turn apart. */
+const SIN_60 = Math.sqrt(3) / 2;
+const AXES = [
+  { x: 1, y: 0 },
+  { x: -0.5, y: SIN_60 },
+  { x: -0.5, y: -SIN_60 },
+];
 
 export function tripleToWheel(triple: readonly number[], { base, full }: Wheel): WheelPosition {
   const offsets = AXES.map((_, i) => triple[i]! - base);

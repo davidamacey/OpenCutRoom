@@ -1,4 +1,4 @@
-<!-- How the picture looks: opacity, blending, fades, effects, a LUT and matching another clip's colour. -->
+<!-- How the picture looks: opacity, blending, fades, effects, a LUT, matching another clip's colour and grading. -->
 <script lang="ts">
   import {
     BlendMode,
@@ -23,6 +23,7 @@
   import { fits, type Placed } from '#lib/inspector/targets.js';
   import { formatTimestamp } from '#lib/format.js';
   import EffectList from './EffectList.svelte';
+  import GradePanel from './grade/GradePanel.svelte';
   import Group from './Group.svelte';
   import KeyList from './KeyList.svelte';
   import NumberField from './NumberField.svelte';
@@ -184,7 +185,7 @@
     effects={clip.effects}
     defs={PICTURE_DEFS}
     sound={false}
-    setElsewhere={['lut']}
+    setElsewhere={['lut', 'grade']}
     onset={setEffect}
     keying={{ inspector, clip }}
   />
@@ -211,3 +212,5 @@
     Ask the assistant to match
   </button>
 </Group>
+
+<GradePanel {inspector} {placed} />
