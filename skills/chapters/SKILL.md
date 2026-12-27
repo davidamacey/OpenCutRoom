@@ -10,7 +10,7 @@ Chapter markers let a viewer jump to a topic. Nothing is cut and nothing on scre
 
 ## Read
 
-- Read what is said as it plays now with `timeline_transcript` (`detail` `lines`). Where the timeline is empty or has no speech, read the recording with `transcript_get`, and say which you used.
+- Read what is said as it plays now with `timeline_transcript` (`detail` `lines`). Where the timeline is empty, say so and ask the editor to add the recording first.
 - With no speech at all, look through the footage with `frame_contact_sheet_batch` and mark changes of place or activity.
 
 ## Mark

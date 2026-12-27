@@ -78,8 +78,8 @@ describe('quick-action skills', () => {
   });
 
   it.each([
-    ['chapters', ['transcript_get', 'timeline_propose']],
-    ['script-cut', ['transcript_get', 'transcript_search', 'timeline_propose']],
+    ['chapters', ['timeline_transcript', 'timeline_propose']],
+    ['script-cut', ['transcript_search', 'timeline_propose']],
     ['auto-mix', ['mix_loudness', 'timeline_propose']],
     ['find-music', ['web_sound', 'web_video', 'asset_add']],
   ] as [string, string[]][])('%s chains the tools it is meant to', (name, used) => {
