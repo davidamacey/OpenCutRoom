@@ -150,7 +150,7 @@ async fn write(mut answer: reqwest::Response, folder: &Path, dest: &Path) -> Res
 }
 
 /// A file removed when it goes out of use, however that comes about.
-struct Scratch(PathBuf);
+pub(crate) struct Scratch(pub(crate) PathBuf);
 
 impl Drop for Scratch {
     fn drop(&mut self) {

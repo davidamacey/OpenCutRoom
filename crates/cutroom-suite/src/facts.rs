@@ -59,6 +59,12 @@ pub struct EngineMedia {
     /// Length.
     #[serde(default)]
     pub duration: Option<f64>,
+    /// Pixel width of the picture as shown.
+    #[serde(default)]
+    pub width: Option<f64>,
+    /// Pixel height.
+    #[serde(default)]
+    pub height: Option<f64>,
     /// `ready` once the engine has prepared it.
     #[serde(default)]
     pub status: String,

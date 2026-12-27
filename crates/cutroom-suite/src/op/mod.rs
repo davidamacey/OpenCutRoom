@@ -1,6 +1,7 @@
 //! The `OpenProcessor` HTTP client. Shapes and limits: the suite contract §1 (read from `OpenProcessor`'s source).
 
 mod client;
+pub(crate) mod pictures;
 mod read;
 pub mod wire;
 

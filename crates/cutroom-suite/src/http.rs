@@ -12,6 +12,7 @@ use axum::response::IntoResponse;
 use axum::routing::{get, post};
 use cutroom_core::Store;
 use cutroom_core::id::safe_segment;
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use utoipa::{OpenApi, ToSchema};
@@ -106,7 +107,7 @@ pub fn router<S: SuiteState>() -> OpenApiRouter<S> {
 
 /// The query of every list: paging plus the filters the routes use.
 #[derive(Debug, Default, Deserialize)]
-struct ListQuery {
+pub(crate) struct ListQuery {
     cursor: Option<String>,
     limit: Option<u32>,
     #[serde(default)]
@@ -183,7 +184,7 @@ impl ListQuery {
     }
 }
 
-type Parsed = Result<Query<ListQuery>, QueryRejection>;
+pub(crate) type Parsed = Result<Query<ListQuery>, QueryRejection>;
 type Ids<T> = Result<Path<T>, PathRejection>;
 
 fn query(parsed: Parsed) -> Result<ListQuery, SuiteError> {
@@ -297,6 +298,16 @@ async fn moments<S: SuiteState>(
     State(state): State<S>,
     parsed: Parsed,
 ) -> Result<Json<List<privacy::Item>>, SuiteError> {
+    let (_, _, answer): (_, _, wire::Tiles) = search(&state, parsed, MAX_LIMIT).await?;
+    Ok(Json(privacy::tiles(answer)))
+}
+
+/// The library search `GET /api/op/moments` makes, with at most `most` results, and the client and library it used.
+pub(crate) async fn search<S: SuiteState, T: DeserializeOwned>(
+    state: &S,
+    parsed: Parsed,
+    most: u32,
+) -> Result<(OpClient, String, T), SuiteError> {
     let query = query(parsed)?;
     let words = query.words()?;
     let mut filter = query.filter()?;
@@ -312,8 +323,10 @@ async fn moments<S: SuiteState>(
             .await?
             .ok_or_else(|| SuiteError::BadRequest(format!("The library has no place called \"{name}\".")))?;
     }
-    let answer: wire::Tiles = client.search(&project, words, &filter, &query.page()).await?;
-    Ok(Json(privacy::tiles(answer)))
+    let mut page = query.page();
+    page.limit = page.limit.min(most);
+    let answer = client.search(&project, words, &filter, &page).await?;
+    Ok((client, project, answer))
 }
 
 /// A typed sentence as the filters and words `GET /api/op/moments` takes. `drop`, `pick` and `apply` name a chip each
