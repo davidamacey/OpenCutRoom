@@ -36,6 +36,7 @@ const sidebars: SidebarsConfig = {
         'user-guide/editing-cues',
         'user-guide/narration',
         'user-guide/titles',
+        'user-guide/styles',
         'user-guide/generating',
         'user-guide/exports',
       ],

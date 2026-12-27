@@ -6,6 +6,7 @@ describe('currentEntry', () => {
     expect(currentEntry('/')).toBe('/');
     expect(currentEntry('/p/abc/generate')).toBe('/');
     expect(currentEntry('/settings')).toBe('/settings');
+    expect(currentEntry('/styles')).toBe('/styles');
     expect(currentEntry('/settingsx')).toBe('');
   });
 });
