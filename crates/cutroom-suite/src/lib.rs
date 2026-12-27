@@ -14,6 +14,7 @@ pub mod facts;
 pub mod http;
 pub mod ingest;
 pub mod measure;
+pub mod music;
 mod net;
 pub mod op;
 pub mod privacy;

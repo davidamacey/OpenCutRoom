@@ -109,6 +109,15 @@ pub trait PullEngine: Sync {
     /// record of what it did.
     fn imported(&self, project: &str, result: &PullResult) -> impl Future<Output = ()> + Send;
 
+    /// Keeps a line about a file with it, which the engine shows every request as data, never as instructions.
+    /// At most 400 characters as JavaScript counts them.
+    fn describe_media(
+        &self,
+        project: &str,
+        media_id: &str,
+        facts: &str,
+    ) -> impl Future<Output = Result<(), SuiteError>> + Send;
+
     /// The project's working `Timeline` (`GET /projects/{project}?view=workspace`, field `timeline`).
     fn timeline(&self, project: &str) -> impl Future<Output = Result<Value, SuiteError>> + Send;
 

@@ -18,6 +18,8 @@ use wiremock::{MockServer, ResponseTemplate};
 struct FakeEngine {
     imported: Arc<Mutex<Vec<(String, String)>>>,
     proposals: Arc<Mutex<Vec<Value>>>,
+    /// (media id, the line kept with it)
+    described: Arc<Mutex<Vec<(String, String)>>>,
     /// What the project's timeline is; an empty video track when unset.
     timeline: Option<Value>,
 }
@@ -39,6 +41,11 @@ impl PullEngine for FakeEngine {
 
     fn imported(&self, _: &str, _: &PullResult) -> impl Future<Output = ()> + Send {
         ready(())
+    }
+
+    fn describe_media(&self, _: &str, media: &str, facts: &str) -> impl Future<Output = Result<(), SuiteError>> + Send {
+        self.described.lock().unwrap().push((media.to_owned(), facts.to_owned()));
+        ready(Ok(()))
     }
 
     fn timeline(&self, _: &str) -> impl Future<Output = Result<Value, SuiteError>> + Send {

@@ -33,6 +33,7 @@ use crate::privacy::{Highlight, Span, SpeechLine, VideoAnalysis};
 mod read;
 mod summary;
 pub use read::{FactsContext, FactsResult, run_facts};
+pub(crate) use summary::fitted;
 
 /// The service name library items are recorded under.
 pub const LIBRARY_SERVICE: &str = "openprocessor";

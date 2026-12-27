@@ -39,10 +39,10 @@ pub fn register(jobs: &Jobs) {
 }
 
 /// What a pull asks of the server: the engine, over the server's client, and the record of what it imported.
-struct PullClient<'a> {
-    engine: &'a EngineClient,
-    store: &'a Store,
-    partial: &'a Partial,
+pub(super) struct PullClient<'a> {
+    pub(super) engine: &'a EngineClient,
+    pub(super) store: &'a Store,
+    pub(super) partial: &'a Partial,
 }
 
 #[expect(clippy::needless_pass_by_value, reason = "the shape `map_err` takes")]
@@ -119,6 +119,13 @@ impl PullEngine for PullClient<'_> {
         self.keep(result);
     }
 
+    async fn describe_media(&self, project: &str, media_id: &str, facts: &str) -> Result<(), SuiteError> {
+        let path = format!("/projects/{project}/media/{media_id}/facts");
+        let body = json!({ "facts": facts });
+        let written = self.engine.call::<Value>(Method::PUT, &path, Some(&body), ENGINE_CALL).await;
+        written.map(drop).map_err(engine_error)
+    }
+
     async fn timeline(&self, project: &str) -> Result<Value, SuiteError> {
         let path = format!("/projects/{project}?view=workspace");
         let mut answer: Value = self.engine.call(Method::GET, &path, None, ENGINE_CALL).await.map_err(engine_error)?;
@@ -133,7 +140,7 @@ impl PullEngine for PullClient<'_> {
 }
 
 /// The `OpenProcessor` client for these settings.
-fn op_client(settings: &cutroom_core::Settings) -> Result<OpClient, SuiteError> {
+pub(super) fn op_client(settings: &cutroom_core::Settings) -> Result<OpClient, SuiteError> {
     let base_url = settings.openprocessor_url.clone().ok_or(SuiteError::NotConfigured)?;
     let api_key = settings.openprocessor_key.as_ref().map(|k| k.expose().to_owned());
     OpClient::new(&OpConfig { base_url, api_key })
@@ -203,7 +210,7 @@ enum Reading {
     Over,
 }
 
-fn queued(job: cutroom_core::Result<cutroom_core::Job>) -> Result<Value, SuiteError> {
+pub(super) fn queued(job: cutroom_core::Result<cutroom_core::Job>) -> Result<Value, SuiteError> {
     match job {
         Ok(job) => serde_json::to_value(job).map_err(|e| SuiteError::Internal(e.to_string())),
         Err(cutroom_core::Error::Busy(why)) => Err(SuiteError::Busy(why.to_owned())),

@@ -88,6 +88,7 @@ Each route that starts work answers `202` with the job. See [narration and sound
 | --- | --- |
 | `GET /api/op/links` | Where an OpenProcessor item (`asset`) was pulled into projects. |
 | `GET /api/op/moments` | Library search by words, people, place, dates, favourites, quality or kind of object; a video that matched carries the span. |
+| `GET /api/op/music` | The library's music: tempo, mood, licence and the credit line it asks for. With `memory_id`, that memory's suggested track comes first. Paged. |
 | `GET /api/op/people` | People somebody has named in the library. |
 | `GET /api/op/projects` | The libraries the key may read. |
 | `GET /api/op/projects/{id}/albums` | A library's albums. |
@@ -98,6 +99,7 @@ Each route that starts work answers `202` with the job. See [narration and sound
 | `GET /api/op/understand` | Reads a sentence as the words and filters the library search takes. |
 | `GET /api/projects/{pid}/media-facts` | What is known about the project's media: caption, confirmed people, place, date, best span, objects, sharpness, rating. The first read starts a job that fills in what is missing. |
 | `PUT /api/projects/{pid}/media/{mid}/marks` | Sets the rating (0 to 5) and keywords of a media item. |
+| `POST /api/projects/{pid}/music` | Copies one track of the library's music into the project, with its licence; starts a job. |
 | `POST /api/projects/{pid}/pull` | Copies the picked library items into the project; starts a job. |
 | `GET /api/projects/{pid}/shots` | The spans worth using, best first, with the score, the reasons, people, objects and words; near copies give one. Names the videos without an analysis. |
 

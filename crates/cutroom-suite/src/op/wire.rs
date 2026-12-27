@@ -509,14 +509,75 @@ pub struct TimelineDocument {
     /// Card before the shots.
     #[serde(default)]
     pub title_card: Option<TitleCard>,
-    /// Present when a music track was chosen; the track itself is not copied.
+    /// The chosen song, when one is.
     #[serde(default)]
-    pub music: Option<serde::de::IgnoredAny>,
+    pub music: Option<Music>,
     /// The shots.
     pub items: Vec<Shot>,
     /// Card after the shots.
     #[serde(default)]
     pub end_card: Option<EndCard>,
+}
+
+/// The song of a memory's edit and how it plays.
+#[derive(Debug, Deserialize)]
+pub struct Music {
+    /// A track of the library's music.
+    pub track_id: String,
+    /// Where in the song the film starts.
+    #[serde(default)]
+    pub start_s: f64,
+    /// Its level.
+    #[serde(default)]
+    pub gain_db: f64,
+    /// Seconds it takes to come in.
+    #[serde(default)]
+    pub fade_in_s: f64,
+    /// Seconds it takes to go out.
+    #[serde(default)]
+    pub fade_out_s: f64,
+}
+
+/// `GET L/music`.
+#[derive(Debug, Deserialize)]
+pub struct MusicTracks {
+    /// Every track, oldest first.
+    pub tracks: Vec<MusicTrack>,
+}
+
+/// One track of the library's music.
+#[derive(Debug, Deserialize)]
+pub struct MusicTrack {
+    /// Id.
+    pub track_id: String,
+    /// Title.
+    pub title: String,
+    /// Artist.
+    #[serde(default)]
+    pub artist: String,
+    /// Licence code (`own`, `public_domain`, `cc0`, `cc_by`, `other`).
+    #[serde(default)]
+    pub licence: String,
+    /// Length in seconds.
+    #[serde(default)]
+    pub duration_s: f64,
+    /// Tempo, once found.
+    #[serde(default)]
+    pub bpm: Option<f64>,
+    /// Whether its beats were found.
+    #[serde(default)]
+    pub analysed: bool,
+    /// `calm`, `warm`, `upbeat`, or none.
+    #[serde(default)]
+    pub mood: Option<String>,
+}
+
+/// `GET L/memories/{memory_id}/music/suggested`.
+#[derive(Debug, Deserialize)]
+pub struct MusicSuggested {
+    /// The track a render of the memory would use.
+    #[serde(default)]
+    pub track: Option<MusicTrack>,
 }
 
 /// Title card.
