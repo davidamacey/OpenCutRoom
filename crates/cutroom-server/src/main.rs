@@ -1,5 +1,5 @@
-//! `cutroom`: `cutroom serve` runs the web build from `CUTROOM_*` variables; `cutroom transcribe ...` is the engine's
-//! transcription adapter. The engine calls the adapter with whisper.cpp's flags and no subcommand
+//! `cutroom`: `cutroom serve` runs the web build from `CUTROOM_*` variables; `cutroom services` checks the suite
+//! services as the settings have them; `cutroom transcribe ...` is the engine's transcription adapter. The engine calls the adapter with whisper.cpp's flags and no subcommand
 //! (`cutroom -m ... -f ...`), so arguments that start with `-` also mean `transcribe`.
 
 #![forbid(unsafe_code)]
@@ -12,7 +12,10 @@ use cutroom_server::auth::{GATE_LOGOUT_URL_VAR, GATE_SECRET_FILE_VAR, Gate};
 use tokio::net::TcpListener;
 
 fn usage() -> ExitCode {
-    eprintln!("usage: cutroom serve | cutroom transcribe -f INPUT.wav -of PREFIX -m CONFIG.json [whisper.cpp flags]");
+    eprintln!(
+        "usage: cutroom serve | cutroom services | \
+         cutroom transcribe -f INPUT.wav -of PREFIX -m CONFIG.json [whisper.cpp flags]"
+    );
     ExitCode::from(2)
 }
 
@@ -90,6 +93,22 @@ async fn serve() -> ExitCode {
     }
 }
 
+async fn services() -> ExitCode {
+    match Box::pin(cutroom_server::services_report()).await {
+        Ok(report) => match std::io::Write::write_all(&mut std::io::stdout(), report.as_bytes()) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("could not write the report: {e}");
+                ExitCode::FAILURE
+            }
+        },
+        Err(e) => {
+            eprintln!("could not check the services: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
 async fn run_transcribe(args: Vec<String>) -> ExitCode {
     let parsed = match transcribe::parse_args(args) {
         Ok(a) => a,
@@ -112,6 +131,7 @@ async fn main() -> ExitCode {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         Some("serve") | None => serve().await,
+        Some("services") => services().await,
         Some("transcribe") => run_transcribe(args.split_off(1)).await,
         Some(flag) if flag.starts_with('-') => run_transcribe(args).await,
         Some(_) => usage(),

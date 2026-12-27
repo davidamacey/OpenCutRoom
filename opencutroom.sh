@@ -8,6 +8,8 @@ CALLER_DIR="$PWD"
 cd "$(dirname "${BASH_SOURCE[0]}")"
 # shellcheck source=scripts/common.sh
 source scripts/common.sh
+# shellcheck source=scripts/engine-models.sh
+source scripts/engine-models.sh
 
 # The image's tag (docker-compose.yml), for the build and for every later command that names the image.
 export_image_tag
@@ -30,7 +32,8 @@ Usage: ./opencutroom.sh COMMAND
   page              Development: build the page in frontend/, restart, and check that it answers
   status            Container list
   logs [service]    Follow the logs
-  health            The app's health; exit 1 when it is not healthy
+  health            The app's health (exit 1 when it is not healthy), then what each suite service can do
+  engine-models     Our own audio engine's models: --list, or install [SET...] [--yes] [--accept-licence TOKEN]
   build [options]   Build the image from this checkout (docker compose build options)
   update            Pull the published image, or rebuild from this checkout, and restart
   push [options]    Build the image, check and scan it, push it to Docker Hub (scripts/build-push.sh --help)
@@ -108,6 +111,8 @@ health() {
     line="$(app_state)"
     if [[ "$line" == "running healthy" ]]; then
         log_success "$SERVICE: healthy"
+        # What the app itself finds, with its settings and keys; a service that is off does not make the app unhealthy.
+        docker compose exec -T "$SERVICE" cutroom services || log_warn "Could not check the suite services"
         return 0
     fi
     log_error "$SERVICE: ${line:-not created}"
@@ -134,7 +139,8 @@ update() {
     if uses_published_images; then
         # VERSION names one release, the one of this checkout: this fetches its image again.
         log_info "Image of release $VERSION (the VERSION file). For a newer release, check out its tag first."
-        docker compose pull --policy always
+        # The app's only: an engine of our own uses an image built or loaded here.
+        docker compose pull --policy always "$SERVICE"
     else
         # Built from this checkout: pulling would replace the build.
         docker compose build --pull
@@ -333,6 +339,10 @@ main() {
             docker compose logs -f --tail 200 "$@"
             ;;
         health) health ;;
+        engine-models)
+            require_env
+            engine_models "$@"
+            ;;
         page) page ;;
         build)
             require_env

@@ -5,17 +5,20 @@ import { mountUi } from '#lib/test/mountUi.js';
 import CuesCard from './CuesCard.svelte';
 import FoldersCard from './FoldersCard.svelte';
 import SuiteCard from './SuiteCard.svelte';
-import type { Settings } from './api.js';
+import type { ServiceStatus, Settings } from './api.js';
 import { SUITE_SERVICES } from './forms.js';
 
 const settings: Settings = {
   openprocessor_url: null,
   openprocessor_key_set: false,
+  openprocessor_write_key_set: false,
   hearth_url: 'http://hearth:8000',
   hearth_key_set: true,
   transcribe_url: null,
   transcribe_key_set: false,
   transcribe_model: 'whisper-1',
+  transcribe_client: null,
+  transcribe_client_secret_set: false,
   openspeakers_key_set: false,
   fcp_path_from: null,
   fcp_path_to: null,
@@ -25,6 +28,26 @@ const settings: Settings = {
   cues_enabled: false,
   cues_emotion: false,
 };
+
+const found = (over: Partial<ServiceStatus>): ServiceStatus => ({
+  configured: true,
+  state: 'ready',
+  state_label: 'Ready',
+  message: 'Ready.',
+  reached: true,
+  scopes: [],
+  abilities: [],
+  models: [],
+  ...over,
+});
+
+const card = (id: string, status: ServiceStatus | undefined) =>
+  mountUi(SuiteCard, {
+    ...SUITE_SERVICES.find((s) => s.id === id)!,
+    settings,
+    status,
+    onsaved: vi.fn(),
+  });
 
 function type(input: HTMLInputElement, value: string) {
   input.value = value;
@@ -62,7 +85,7 @@ describe('settings cards', () => {
 
   it('tests the address as typed, before saving it, and says what was found', async () => {
     const fetched = vi.fn(
-      async () => new Response(JSON.stringify({ ok: false, message: 'It wants a key.' }))
+      async () => new Response(JSON.stringify(found({ state: 'off', message: 'It wants a key.' })))
     );
     vi.stubGlobal('fetch', fetched);
     const el = mountUi(SuiteCard, {
@@ -126,6 +149,80 @@ describe('settings cards', () => {
     expect(warned()).toBe(true);
     type(el.querySelector<HTMLInputElement>('input[type="password"]')!, 'k2');
     expect(warned()).toBe(false);
+  });
+
+  it.each([
+    ['ready', 'Ready', 'Ready.'],
+    [
+      'partly',
+      'Partly ready',
+      'Partly ready. The gateway has no video model ready. Add one there.',
+    ],
+    ['off', 'Off', 'Nothing answers at that address. Start the service, or correct the address.'],
+  ] as const)('shows a %s service with its sentence', (state, label, message) => {
+    const el = card('hearth', found({ state, state_label: label, message }));
+    expect(el.querySelector('.chip')?.textContent?.trim()).toBe(label);
+    expect(el.textContent).toContain(message);
+  });
+
+  it('lists each ability with why it is missing, the shared folder and the models', () => {
+    const el = card(
+      'transcribe',
+      found({
+        state: 'partly',
+        message: 'Partly ready.',
+        version: '0.8.0',
+        models: ['diar'],
+        abilities: [
+          { name: 'words', label: 'Words', ready: true },
+          {
+            name: 'separate',
+            label: 'Voice and music separation',
+            ready: false,
+            reason: 'Its model is not installed.',
+          },
+        ],
+        shared_folder: {
+          writable_here: true,
+          readable_there: false,
+          message: 'Check the paths.',
+        },
+      })
+    );
+    const lines = [...el.querySelectorAll('li')].map((li) => li.textContent?.replace(/\s+/g, ' '));
+    expect(lines).toContainEqual(expect.stringContaining('Words ready'));
+    expect(lines).toContainEqual(
+      expect.stringContaining('Voice and music separation: Its model is not installed.')
+    );
+    expect(el.textContent).toContain('Check the paths.');
+    expect(el.textContent).toContain('0.8.0');
+    expect(el.textContent).toContain('diar');
+  });
+
+  it('saves a write key for the library on its own, and says it goes with the address', async () => {
+    const fetched = vi.fn(async () => new Response(JSON.stringify(settings)));
+    vi.stubGlobal('fetch', fetched);
+    const onsaved = vi.fn();
+    const el = mountUi(SuiteCard, {
+      ...SUITE_SERVICES.find((s) => s.id === 'openprocessor')!,
+      settings: {
+        ...settings,
+        openprocessor_url: 'http://op:8000',
+        openprocessor_write_key_set: true,
+      },
+      status: undefined,
+      onsaved,
+    });
+    const [key, writeKey] = [...el.querySelectorAll<HTMLInputElement>('input[type="password"]')];
+    type(el.querySelector<HTMLInputElement>('input[type="url"]')!, 'http://other:8000');
+    expect(el.textContent).toContain('removes the saved key');
+    type(el.querySelector<HTMLInputElement>('input[type="url"]')!, 'http://op:8000');
+    type(writeKey!, 'op_write');
+    expect(key!.value).toBe('');
+    el.querySelector('form')!.dispatchEvent(new SubmitEvent('submit', { cancelable: true }));
+    await vi.waitFor(() => expect(onsaved).toHaveBeenCalled());
+    const [, init] = fetched.mock.calls[0] as unknown as [string, RequestInit];
+    expect(JSON.parse(String(init.body))).toEqual({ openprocessor_write_key: 'op_write' });
   });
 
   it('says under the films folder why Save is off', () => {

@@ -1,0 +1,85 @@
+# OpenCutRoom's own audio engine, beside the app, for sound features without a shared engine. Use with
+# docker-compose.audio.yml; docker-compose.engine-gpu.yml after it puts it on one graphics card. The engine listens
+# only on a network of the two, with no way out to the internet. Its models are installed with
+# ./opencutroom.sh engine-models, and nothing is downloaded while it runs.
+services:
+  app:
+    networks: [default, engine]
+  ot-engine:
+    image: ${ENGINE_IMAGE:?set it in .env}
+    # The image is one you built or loaded yourself; setup offers this file only when it is there.
+    pull_policy: never
+    container_name: ${COMPOSE_PROJECT_NAME:-opencutroom}-ot-engine
+    restart: unless-stopped
+    networks: [engine]
+    # The owner of the data folder, so of the secret file and the shared sound.
+    user: "1000:1000"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    # Longer than the engine's own drain (25 s).
+    stop_grace_period: 30s
+    tmpfs: ["/tmp:size=64m,noexec,nosuid,nodev"]
+    environment:
+      OT_ENGINE__STACK__NAME: openaudio
+      OT_ENGINE__GPU__PROFILE: ${CUTROOM_ENGINE_PROFILE:-cpu}
+      # No live sessions here: no slot, so nothing is held for them.
+      OT_ENGINE__LIVE__MAX_STREAMS: "0"
+      OT_ENGINE__LIVE__MAX_REDECODE_SESSIONS__PARAKEET: "0"
+      OT_ENGINE__LIVE__MAX_REDECODE_SESSIONS__WHISPER: "0"
+      OT_ENGINE__SCRATCH__ROOT: ${CUTROOM_AUDIO_ENGINE_SHARE_DIR:-/scratch/opencutroom}
+      OT_ENGINE__AUTH__INTERNAL_SECRET_FILE: /run/secrets/opencutroom_engine
+      CUDA_CACHE_PATH: /var/lib/ot-engine/spool/cuda-cache
+      OT_ENGINE__PLAYBACK__CACHE_DIR: /tmp/playback
+    volumes:
+      # The folder the app writes the sound into; the engine only reads it.
+      - type: bind
+        source: ${CUTROOM_AUDIO_SHARE_HOST_DIR:?set it in .env}
+        target: ${CUTROOM_AUDIO_ENGINE_SHARE_DIR:-/scratch/opencutroom}
+        read_only: true
+        bind: { create_host_path: false }
+      - engine_spool:/var/lib/ot-engine/spool
+      - type: bind
+        source: ${CUTROOM_ENGINE_MODELS_DIR:?set it in .env}
+        target: /models/engine
+        read_only: true
+        bind: { create_host_path: false }
+    secrets: [opencutroom_engine]
+    healthcheck:
+      test: ["CMD", "ot-engine", "healthcheck"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    logging: { driver: json-file, options: { max-size: 50m, max-file: "3" } }
+  # Installs, lists and verifies the engine's models: run by ./opencutroom.sh engine-models, never by `up`.
+  engine-models:
+    image: ${ENGINE_IMAGE:?set it in .env}
+    pull_policy: never
+    profiles: [tools]
+    restart: "no"
+    user: "1000:1000"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    entrypoint: ["ot-engine", "models"]
+    command: ["list", "--stack", "openaudio"]
+    environment:
+      # A Hugging Face token, for a model that needs one; passed only when set.
+      HF_TOKEN:
+      # Who accepted a licence, for the record the engine keeps; set by opencutroom.sh.
+      OT_OPERATOR:
+      OT_OPERATOR_HOST:
+    volumes:
+      - type: bind
+        source: ${CUTROOM_ENGINE_MODELS_DIR:?set it in .env}
+        target: /models/engine
+        bind: { create_host_path: false }
+secrets:
+  # Made by setup in the data folder, which the app reads as /data/secrets/engine_secret.
+  opencutroom_engine:
+    file: ${CUTROOM_DATA_DIR:?set it in .env}/secrets/engine_secret
+networks:
+  engine:
+    internal: true
+volumes:
+  engine_spool:

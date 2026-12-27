@@ -1,19 +1,15 @@
 //! `GET /healthz` and `GET /api/status`.
 
-use std::time::Duration;
-
 use axum::Json;
 use axum::extract::State;
 use axum::response::{IntoResponse, Response};
-use cutroom_core::Settings;
-use cutroom_core::net::Clients;
+use cutroom_core::{Settings, SuiteService};
 use cutroom_engine::{AgentStatus, EngineStatus};
 use serde::Serialize;
 
 use crate::error::{ApiResult, ErrorBody};
 use crate::state::AppState;
-
-const PROBE_TIMEOUT: Duration = Duration::from_secs(3);
+use crate::suite_check::ServiceStatus;
 
 /// `GET /healthz` answer.
 #[derive(Serialize, utoipa::ToSchema)]
@@ -44,17 +40,6 @@ pub struct EngineView {
     /// The engine's version when ready.
     pub version: Option<String>,
     /// Why it is not running.
-    pub reason: Option<String>,
-}
-
-/// One suite service's reachability.
-#[derive(Serialize, utoipa::ToSchema)]
-pub struct ServiceStatus {
-    /// An address is set.
-    pub configured: bool,
-    /// It answered (any HTTP status) within a few seconds.
-    pub reachable: bool,
-    /// Why not, in one sentence.
     pub reason: Option<String>,
 }
 
@@ -93,28 +78,17 @@ fn engine_view(status: EngineStatus) -> EngineView {
     }
 }
 
-async fn probe(http: &Clients, url: Option<&str>) -> ServiceStatus {
-    let Some(url) = url else {
-        return ServiceStatus { configured: false, reachable: false, reason: Some("Not set up.".into()) };
-    };
-    match http.to(url).get(url).timeout(PROBE_TIMEOUT).send().await {
-        Ok(_) => ServiceStatus { configured: true, reachable: true, reason: None },
-        Err(e) if e.is_timeout() => {
-            ServiceStatus { configured: true, reachable: false, reason: Some("It did not answer in time.".into()) }
-        }
-        Err(_) => ServiceStatus { configured: true, reachable: false, reason: Some("It could not be reached.".into()) },
-    }
-}
-
-/// Engine, assistant host and suite reachability.
+/// Engine, assistant host and what each suite service can do. A service is asked at most once a minute, for at most
+/// five seconds.
 #[utoipa::path(get, path = "/api/status", tag = "status", responses((status = 200, body = StatusView)))]
 pub(crate) async fn status(State(state): State<AppState>) -> ApiResult<Json<StatusView>> {
     let settings = Settings::load(&state.store, &state.config).await?;
+    let ask = |service| state.suite_checks.status(&state.http, &settings, service);
     let (openprocessor, hearth, transcribe, openspeakers) = tokio::join!(
-        probe(&state.http, settings.openprocessor_url.as_deref()),
-        probe(&state.http, settings.hearth_url.as_deref()),
-        probe(&state.http, settings.transcribe_url.as_deref()),
-        probe(&state.http, settings.openspeakers_url.as_deref()),
+        ask(SuiteService::Openprocessor),
+        ask(SuiteService::Hearth),
+        ask(SuiteService::Transcribe),
+        ask(SuiteService::Openspeakers),
     );
     Ok(Json(StatusView {
         version: env!("CARGO_PKG_VERSION"),

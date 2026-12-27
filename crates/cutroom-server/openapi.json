@@ -1882,7 +1882,7 @@
         "tags": [
           "settings"
         ],
-        "summary": "Tests a suite connection with the typed values, or what is saved. Nothing is saved.",
+        "summary": "Tests a suite connection with the typed values, or what is saved, as `/api/status` checks it. Nothing is saved.",
         "operationId": "check",
         "requestBody": {
           "content": {
@@ -1899,7 +1899,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ServiceCheck"
+                  "$ref": "#/components/schemas/ServiceStatus"
                 }
               }
             }
@@ -1921,7 +1921,7 @@
         "tags": [
           "status"
         ],
-        "summary": "Engine, assistant host and suite reachability.",
+        "summary": "Engine, assistant host and what each suite service can do. A service is asked at most once a minute, for at most\nfive seconds.",
         "operationId": "status",
         "responses": {
           "200": {
@@ -2300,6 +2300,36 @@
   },
   "components": {
     "schemas": {
+      "Ability": {
+        "type": "object",
+        "description": "One thing a service is used for, as the page and the report show it.",
+        "required": [
+          "name",
+          "label",
+          "ready"
+        ],
+        "properties": {
+          "label": {
+            "type": "string",
+            "description": "Its name on screen."
+          },
+          "name": {
+            "type": "string",
+            "description": "Its id (`words`, `library`, `narration`, ...)."
+          },
+          "ready": {
+            "type": "boolean",
+            "description": "It works now."
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it does not."
+          }
+        }
+      },
       "AgentId": {
         "type": "string",
         "description": "Scarlet's agent ids (`packages/timeline/src/projectSchema.ts`, `AgentId`), without `api`, which has no runner.",
@@ -5380,6 +5410,15 @@
           "original"
         ]
       },
+      "Readiness": {
+        "type": "string",
+        "description": "How much of a service works.",
+        "enum": [
+          "ready",
+          "partly",
+          "off"
+        ]
+      },
       "Scope": {
         "type": "string",
         "description": "What a key may do.",
@@ -5417,46 +5456,92 @@
         },
         "additionalProperties": false
       },
-      "ServiceCheck": {
-        "type": "object",
-        "description": "What a test found.",
-        "required": [
-          "ok",
-          "message"
-        ],
-        "properties": {
-          "message": {
-            "type": "string",
-            "description": "What was found, in one sentence."
-          },
-          "ok": {
-            "type": "boolean",
-            "description": "It answered and took the key."
-          }
-        }
-      },
       "ServiceStatus": {
         "type": "object",
-        "description": "One suite service's reachability.",
+        "description": "One suite service as a check found it.",
         "required": [
           "configured",
-          "reachable"
+          "state",
+          "state_label",
+          "message",
+          "reached",
+          "scopes",
+          "abilities",
+          "models"
         ],
         "properties": {
-          "configured": {
-            "type": "boolean",
-            "description": "An address is set."
+          "abilities": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Ability"
+            },
+            "description": "Every ability the app uses, ready or missing with the reason."
           },
-          "reachable": {
-            "type": "boolean",
-            "description": "It answered (any HTTP status) within a few seconds."
-          },
-          "reason": {
+          "address": {
             "type": [
               "string",
               "null"
             ],
-            "description": "Why not, in one sentence."
+            "description": "The address checked."
+          },
+          "configured": {
+            "type": "boolean",
+            "description": "An address is set."
+          },
+          "key_accepted": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether it took the key; `None` when that is not known."
+          },
+          "message": {
+            "type": "string",
+            "description": "One sentence: what is so, and what to do about it."
+          },
+          "models": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The models it has installed, where it says."
+          },
+          "reached": {
+            "type": "boolean",
+            "description": "Something answered there."
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What the key may do (`OpenProcessor`)."
+          },
+          "shared_folder": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SharedFolder",
+                "description": "The folder shared with it (audio engine only)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "state": {
+            "$ref": "#/components/schemas/Readiness",
+            "description": "How much of it works."
+          },
+          "state_label": {
+            "type": "string",
+            "description": "That in the words the page shows."
+          },
+          "version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its version, when it says one."
           }
         }
       },
@@ -5594,6 +5679,14 @@
             "description": "`OpenProcessor` base URL.",
             "default": null
           },
+          "openprocessor_write_key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`OpenProcessor` key for writing to the library (write-only).",
+            "default": null
+          },
           "openspeakers_key": {
             "type": [
               "string",
@@ -5658,9 +5751,11 @@
         "description": "The settings as the browser may see them: no key, only whether one is set.",
         "required": [
           "openprocessor_key_set",
+          "openprocessor_write_key_set",
           "hearth_key_set",
           "transcribe_key_set",
           "transcribe_model",
+          "transcribe_client_secret_set",
           "films_dir",
           "openspeakers_key_set",
           "transcribe_backend_token_set",
@@ -5751,6 +5846,10 @@
             ],
             "description": "`OpenProcessor` base URL."
           },
+          "openprocessor_write_key_set": {
+            "type": "boolean",
+            "description": "Whether the key for writing to the library is saved."
+          },
           "openspeakers_key_set": {
             "type": "boolean",
             "description": "Whether an `OpenSpeakers` key is saved."
@@ -5773,6 +5872,17 @@
             ],
             "description": "The `OpenTranscribe` backend's base URL."
           },
+          "transcribe_client": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "This app's name as a client of a shared engine (set on the server only)."
+          },
+          "transcribe_client_secret_set": {
+            "type": "boolean",
+            "description": "Whether that client's secret file is named (set on the server only)."
+          },
           "transcribe_key_set": {
             "type": "boolean",
             "description": "Whether an `OpenTranscribe` key is saved."
@@ -5787,6 +5897,31 @@
               "null"
             ],
             "description": "`OpenTranscribe` engine base URL."
+          }
+        }
+      },
+      "SharedFolder": {
+        "type": "object",
+        "description": "The folder sound goes through to the audio engine.",
+        "required": [
+          "writable_here",
+          "message"
+        ],
+        "properties": {
+          "message": {
+            "type": "string",
+            "description": "How it is, in a sentence."
+          },
+          "readable_there": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "The engine read a file written into it; `None` when that could not be tried."
+          },
+          "writable_here": {
+            "type": "boolean",
+            "description": "This app can write into it."
           }
         }
       },

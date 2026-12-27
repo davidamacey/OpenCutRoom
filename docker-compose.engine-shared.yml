@@ -1,0 +1,8 @@
+# Join the network of an audio engine that several apps share, as its client. Use with docker-compose.audio.yml.
+services:
+  app:
+    networks: [default, engine-shared]
+networks:
+  engine-shared:
+    external: true
+    name: ${CUTROOM_ENGINE_NETWORK:-ot-engine-shared}

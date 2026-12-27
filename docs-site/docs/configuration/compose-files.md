@@ -23,19 +23,23 @@ Add these after the first part:
 | File | Adds | Needs |
 | --- | --- | --- |
 | `docker-compose.gpu.yml` | NVENC encoding and CUDA decoding for renders | an NVIDIA GPU with the NVIDIA Container Toolkit; every GPU by default; `CUTROOM_GPUS` narrows them |
-| `docker-compose.suite.yml` | the suite network, and the suite addresses and keys from `.env` | the network `CUTROOM_SUITE_NETWORK` (default `open-suite`) exists |
-| `docker-compose.audio.yml` | the folder shared with the audio engine, for sound clean-up | the suite file before it; `CUTROOM_AUDIO_SHARE_HOST_DIR` and `CUTROOM_AUDIO_ENGINE_SHARE_DIR` |
+| `docker-compose.openprocessor.yml` | the network OpenProcessor's API is on | `CUTROOM_OPENPROCESSOR_NETWORK` |
+| `docker-compose.audio.yml` | the folder shared with the audio engine, for [sound features](../integrations/suite.md#opentranscribe-engine) | `CUTROOM_AUDIO_SHARE_HOST_DIR` and `CUTROOM_AUDIO_ENGINE_SHARE_DIR` |
+| `docker-compose.engine-shared.yml` | a shared audio engine's network, with the audio file | the network `CUTROOM_ENGINE_NETWORK` (default `ot-engine-shared`) exists |
+| `docker-compose.engine.yml` | our own audio engine beside the app, and its `engine-models` job, with the audio file | `ENGINE_IMAGE` (never pulled), `CUTROOM_ENGINE_MODELS_DIR`, the secret `secrets/engine_secret` in the data folder (setup makes it) |
+| `docker-compose.engine-gpu.yml` | one graphics card for our own engine; after the engine file | `CUTROOM_ENGINE_GPU` |
+| `docker-compose.suite.yml` | one network all the suite services share | the network `CUTROOM_SUITE_NETWORK` (default `open-suite`) exists |
 | `docker-compose.openwebui.yml` | Open WebUI's network, so it reaches the [tool server](../integrations/open-webui.md) by name | `CUTROOM_OPENWEBUI_NETWORK` |
 | `docker-compose.claude.yml` | your own Claude Code for the assistant, mounted read-only (the published image holds no agent program; see [AI providers](../ai-providers/overview.md#claude-code-in-the-docker-image)) | Claude Code installed on this computer; `CLAUDE_CODE_HOST_BIN` |
 | `docker-compose.gate.yml` | [sign-in by the home gate](../installation/security.md#behind-the-home-gate): joins this app's own gate network, `gate_opencutroom`, and binds the host port (`CUTROOM_PORT`, 5673 unless set) to `127.0.0.1`; keep it last in `COMPOSE_FILE` | the network `gate_opencutroom` exists (the gate makes it); `CUTROOM_PUBLIC_URL` and `CUTROOM_GATE_SECRET_HOST_FILE` |
 
-For example, published images with the GPU and the suite:
+The suite addresses and keys in `.env` reach the app with any of these files; the files add the networks and the engine. For example, published images with the GPU, OpenProcessor and an engine of our own:
 
 ```bash
-COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml:docker-compose.gpu.yml:docker-compose.suite.yml
+COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml:docker-compose.gpu.yml:docker-compose.openprocessor.yml:docker-compose.audio.yml:docker-compose.engine.yml
 ```
 
-If Open WebUI is already on the suite network, the suite file is enough and `docker-compose.openwebui.yml` is not needed.
+`./setup-opencutroom.sh` writes these for you. If Open WebUI is already on the suite network, the suite file is enough and `docker-compose.openwebui.yml` is not needed.
 
 ## Files you do not add for normal use
 

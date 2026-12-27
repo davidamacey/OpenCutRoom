@@ -8,7 +8,7 @@ cd opencutroom
 ./opencutroom.sh start
 ```
 
-Setup writes `.env` with a generated password and makes the data and footage folders. It asks for the two folders, where Enter takes the default, and then yes or no questions (the GPU, your Claude Code, the suite network, pulling the image), where Enter means no; `./opencutroom.sh start` pulls the image if you did not. `| bash -s -- --yes` takes the defaults and answers yes to every question.
+Setup writes `.env` with a generated password and makes the data and footage folders. It asks for the two folders, where Enter takes the default, and then yes or no questions (the GPU, your Claude Code, the suite services that are running, pulling the image), where Enter means no; `./opencutroom.sh start` pulls the image if you did not. `| bash -s -- --yes` takes the defaults and answers yes to every question.
 
 To build the image yourself instead, clone and build it (this needs `git`):
 

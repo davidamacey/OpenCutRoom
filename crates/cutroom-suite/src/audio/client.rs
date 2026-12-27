@@ -21,7 +21,7 @@ use super::error::retry_after;
 use super::proto::admin_service_client::AdminServiceClient;
 use super::proto::jobs_service_client::JobsServiceClient;
 use super::proto::media_service_client::MediaServiceClient;
-use super::proto::{CapacityRequest, CapacityResponse, Priority};
+use super::proto::{CapacityRequest, CapacityResponse, ListModelSetsRequest, ModelSetState, Priority};
 use super::state::{AbilityState, ServiceState};
 use super::{EngineConfig, EngineError};
 
@@ -194,6 +194,19 @@ impl Engine {
             version: self.offers.version.clone(),
             abilities: abilities.into(),
         }
+    }
+
+    /// The model sets the engine has installed, by name.
+    ///
+    /// # Errors
+    /// [`EngineError`], also for an engine that does not say.
+    pub async fn installed_models(&self) -> Result<Vec<String>, EngineError> {
+        let mut admin = AdminServiceClient::new(self.wire()?).max_decoding_message_size(MAX_MESSAGE);
+        let mut request = Request::new(ListModelSetsRequest {});
+        request.set_timeout(REQUEST);
+        let answer = admin.list_model_sets(request).await.map_err(|status| EngineError::from_status(&status))?;
+        let installed = answer.into_inner().sets.into_iter().filter(|set| set.state() == ModelSetState::Installed);
+        Ok(installed.map(|set| set.name).collect())
     }
 
     fn wire(&self) -> Result<Wire, EngineError> {

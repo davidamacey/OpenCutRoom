@@ -105,6 +105,8 @@ pub struct SeedSettings {
     pub openprocessor_url: Option<String>,
     /// `CUTROOM_OPENPROCESSOR_KEY`.
     pub openprocessor_key: Option<Secret>,
+    /// `CUTROOM_OPENPROCESSOR_WRITE_KEY`.
+    pub openprocessor_write_key: Option<Secret>,
     /// `CUTROOM_HEARTH_URL`.
     pub hearth_url: Option<String>,
     /// `CUTROOM_HEARTH_KEY`.
@@ -144,10 +146,11 @@ const MIN_PASSWORD: usize = 12;
 const MAX_SECRET_FILE: u64 = 64 * 1024;
 
 /// Variables that may come from a `<NAME>_FILE` instead.
-pub const SECRET_VARS: [&str; 8] = [
+pub const SECRET_VARS: [&str; 9] = [
     "CUTROOM_PASSWORD",
     "CUTROOM_ACCESS_TOKEN",
     "CUTROOM_OPENPROCESSOR_KEY",
+    "CUTROOM_OPENPROCESSOR_WRITE_KEY",
     "CUTROOM_HEARTH_KEY",
     "CUTROOM_TRANSCRIBE_KEY",
     "CUTROOM_TRANSCRIBE_BACKEND_TOKEN",
@@ -233,6 +236,7 @@ impl Config {
                 local_model_inputs: split_list(&get("CUTROOM_LOCAL_MODEL_INPUTS").unwrap_or_else(|| "text".to_owned())),
                 openprocessor_url: get("CUTROOM_OPENPROCESSOR_URL"),
                 openprocessor_key: get("CUTROOM_OPENPROCESSOR_KEY").map(Secret::new),
+                openprocessor_write_key: get("CUTROOM_OPENPROCESSOR_WRITE_KEY").map(Secret::new),
                 hearth_url: get("CUTROOM_HEARTH_URL"),
                 hearth_key: get("CUTROOM_HEARTH_KEY").map(Secret::new),
                 transcribe_url: get("CUTROOM_TRANSCRIBE_URL"),

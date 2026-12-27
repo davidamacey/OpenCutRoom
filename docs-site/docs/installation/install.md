@@ -37,9 +37,10 @@ Leave `--build` out to use the published image of the checkout's `VERSION`.
 4. asks for the data folder (default `./data`) and the footage folder (default `./media`), and creates them; a leading `~` is your home folder. A footage folder other than `./media` must already exist: setup asks again for one that does not. The data folder is made private (mode 700). The app runs as user 1000, so if your user has another id it prints the command that gives the folder to user 1000;
 5. checks free disk space where the data folder is, and warns under 20 GB;
 6. checks Docker and the compose plugin;
-7. offers `docker-compose.gpu.yml` when Docker can use an NVIDIA GPU, and `docker-compose.suite.yml` when the suite network (`CUTROOM_SUITE_NETWORK`, default `open-suite`) exists;
+7. offers `docker-compose.gpu.yml` when Docker can use an NVIDIA GPU, and `docker-compose.suite.yml` when `CUTROOM_SUITE_NETWORK` names a network that exists;
 8. offers `docker-compose.claude.yml` when Claude Code is installed on this computer;
-9. pulls the published image of `VERSION`, unless an image with that tag is already on this computer. The yes or no questions default to no. With `--build` or `--dev` it builds the image instead, which fetches and builds the editing engine at its pinned tag, so it takes a while.
+9. shows the OpenProcessor and audio engines that are running and asks before it joins one, then asks for the library keys without showing them (see [suite integrations](../integrations/suite.md#setting-them-up));
+10. pulls the published image of `VERSION`, unless an image with that tag is already on this computer. The yes or no questions default to no. With `--build` or `--dev` it builds the image instead, which fetches and builds the editing engine at its pinned tag, so it takes a while.
 
 | Option | Does |
 | --- | --- |
@@ -49,6 +50,8 @@ Leave `--build` out to use the published image of the checkout's `VERSION`.
 | `--yes` | answer yes to every question |
 | `--env-only` | write `.env` and the folders, then stop; Docker is not needed |
 | `--new-password` | replace `CUTROOM_PASSWORD` (refused when `CUTROOM_PASSWORD_FILE` is set) |
+| `--openprocessor auto\|<container>\|<address>\|none` | the photo and video library |
+| `--audio-engine shared\|own\|none` | sound features: a shared engine, one of our own, or none |
 | `--help` | list the options |
 
 Running it again keeps `.env` and only fills what is missing. It also names any setting in `.env` that `.env.example` does not, which nothing reads any more. The [compose files](../configuration/compose-files.md) page says what each mode and overlay does.
@@ -76,12 +79,11 @@ Set at least these three in `.env`, then `./opencutroom.sh start --build`:
 Optional compose files add to the base one. Name the files you want in `COMPOSE_FILE` in `.env`, and `./opencutroom.sh` and `docker compose` use them:
 
 ```bash
-COMPOSE_FILE=docker-compose.yml:docker-compose.gpu.yml:docker-compose.suite.yml
+COMPOSE_FILE=docker-compose.yml:docker-compose.gpu.yml:docker-compose.openprocessor.yml
 ```
 
 - `docker-compose.gpu.yml` gives renders NVENC encoding and CUDA decoding on every NVIDIA GPU, or on those `CUTROOM_GPUS` names. See [Several GPUs](#several-gpus).
-- `docker-compose.suite.yml` joins the Docker network named by `CUTROOM_SUITE_NETWORK`, which must already exist, so the [suite services](../integrations/suite.md) can be reached by service name.
-- `docker-compose.audio.yml`, after the suite file, mounts the folder shared with the audio engine for [sound clean-up](../configuration/environment-variables.md#sound-clean-up-and-separation).
+- `docker-compose.openprocessor.yml`, the audio and engine files and `docker-compose.suite.yml` reach the [suite services](../integrations/suite.md). Setup writes them; the [compose files](../configuration/compose-files.md#optional-additions) page lists what each needs.
 - `docker-compose.openwebui.yml` joins Open WebUI's network for the [tool server](../integrations/open-webui.md).
 
 ## Several GPUs

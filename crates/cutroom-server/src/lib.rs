@@ -161,6 +161,26 @@ async fn providers(
     Ok(providers)
 }
 
+/// What each suite service can do now, as text for `./opencutroom.sh health`: the environment and what was saved, as
+/// the running server has them.
+///
+/// # Errors
+/// [`ServeError`] when the settings or the clients cannot be had.
+pub async fn services_report() -> Result<String, ServeError> {
+    let config = tokio::task::spawn_blocking(Config::from_env)
+        .await
+        .unwrap_or_else(|e| Err(cutroom_core::Error::Config(format!("reading the configuration stopped: {e}"))))?;
+    let store = Store::open(&config.database_path()).await?;
+    let settings = Settings::load(&store, &config).await?;
+    let (http, _) = clients()?;
+    let check = |service| suite_check::check_saved(&http, &settings, service);
+    let [a, b, c, d] = suite_check::SERVICES;
+    let statuses = tokio::join!(check(a), check(b), check(c), check(d));
+    let statuses = [statuses.0, statuses.1, statuses.2, statuses.3];
+    let lines = suite_check::SERVICES.iter().zip(&statuses).map(|(s, status)| suite_check::report(*s, status));
+    Ok(lines.collect())
+}
+
 /// Serves `app` until `shutdown` resolves, then gives the open requests and the jobs `grace` to end.
 async fn serve_until(
     listener: TcpListener,
@@ -263,6 +283,7 @@ pub async fn serve_behind_gate(
         settings: state::SettingsCache::new(settings),
         providers,
         tools,
+        suite_checks: Arc::default(),
     };
     let agent_task = if config.agent_enabled {
         let preload = match cutroom_engine::agent::write_exit_on_eof(launch::exit_on_eof_path(&config)).await {

@@ -1,0 +1,15 @@
+# Puts OpenCutRoom's own audio engine on one graphics card. Use after docker-compose.engine.yml, with an engine image
+# built for CUDA and the NVIDIA Container Toolkit.
+services:
+  ot-engine:
+    environment:
+      OT_ENGINE__GPU__PROFILE: ${CUTROOM_ENGINE_PROFILE:-auto}
+      NVIDIA_DRIVER_CAPABILITIES: compute,utility,video
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              capabilities: [gpu]
+              # Never a card by default: the number of the one it may use.
+              device_ids: ["${CUTROOM_ENGINE_GPU:?set it in .env}"]

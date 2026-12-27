@@ -45,6 +45,7 @@
         { "name": "CUTROOM_PASSWORD", "mode": "deny" },
         { "name": "CUTROOM_ACCESS_TOKEN", "mode": "deny" },
         { "name": "CUTROOM_OPENPROCESSOR_KEY", "mode": "deny" },
+        { "name": "CUTROOM_OPENPROCESSOR_WRITE_KEY", "mode": "deny" },
         { "name": "CUTROOM_HEARTH_KEY", "mode": "deny" },
         { "name": "CUTROOM_TRANSCRIBE_KEY", "mode": "deny" },
         { "name": "CUTROOM_TRANSCRIBE_BACKEND_TOKEN", "mode": "deny" },
