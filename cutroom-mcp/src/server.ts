@@ -32,8 +32,8 @@ export async function createCutroomServer(opts: CliOptions, env: NodeJS.ProcessE
       workDir: opts.workDir,
       author,
     });
-    const { resultChars } = agentCapabilities(opts.agent, env.SCARLET_AGENT_CAPS, opts.model);
-    registerCutroomTools(server, { api, projectId, resultChars });
+    const { resultChars, images } = agentCapabilities(opts.agent, env.SCARLET_AGENT_CAPS, opts.model);
+    registerCutroomTools(server, { api, projectId, resultChars, images });
     registerVoiceTools(server, { api, projectId, resultChars });
     registerCueTools(server, { api, projectId, resultChars });
     registerMusicTools(server, { api, projectId, resultChars });
@@ -64,10 +64,10 @@ export async function createCutroomServer(opts: CliOptions, env: NodeJS.ProcessE
     workDir: opts.workDir,
     author,
   });
-  const { resultChars } = taskCapabilities(task, env.SCARLET_AGENT_CAPS);
+  const { resultChars, images } = taskCapabilities(task, env.SCARLET_AGENT_CAPS);
   // A check that may only read evidence gets nothing of ours: generation spends GPU time.
   if (!task.context.evidenceOnly) {
-    registerCutroomTools(server, { api, projectId: opts.project, resultChars });
+    registerCutroomTools(server, { api, projectId: opts.project, resultChars, images });
     registerVoiceTools(server, { api, projectId: opts.project, branch: task.context.branch, resultChars });
     registerMusicTools(server, { api, projectId: opts.project, resultChars });
     // Listening spends GPU time, so it is not for a check that may only read evidence.

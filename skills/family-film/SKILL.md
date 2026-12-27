@@ -9,7 +9,7 @@ on-request: add-captions, fit-length, music-under-speech
 
 A bare `/family-film` turns the project's home videos and photos into one film a family would watch again, chaining each pass in this order:
 
-1. Start from what is known: `media_facts` gives each file's people, place, date, best span and rating, and `shot_candidates` ranks the shots with reasons. Then look (`project_get`, `frame_contact_sheet_batch` for many files at once, `media_frame` for one moment): at the shots you mean to use, and at every video listed without an analysis, which nobody has read yet. Read speech as sentences (`timeline_transcript` with `detail` `lines`) and ask for `words` only from a second or two around a cut.
+1. Start from what is known: `media_facts` gives each file's people, place, date, best span and rating, and `shot_candidates` ranks the shots with reasons. Then look: `media_overview` shows every file on a few sheets, each cell labelled by media id and time; look closer with `frame_contact_sheet_batch` or `media_frame` at the shots you mean to use, and at every video listed without an analysis, which nobody has read yet (`project_get` lists the files). A file the overview leaves out because it must be blurred is not to be opened with the frame tools either. Read speech as sentences (`timeline_transcript` with `detail` `lines`) and ask for `words` only from a second or two around a cut.
 2. Choose moments and order them into a story.
 3. Assemble on the timeline (`timeline_first_cut` or `timeline_propose`).
 4. Sound (/clean-up-audio and /even-levels on speech, /music-under-speech when there is a music track).

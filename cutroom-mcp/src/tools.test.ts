@@ -236,11 +236,18 @@ describe("shipped skills", () => {
     const body = read(name);
     const first = body.indexOf("`media_facts`");
     expect(first).toBeGreaterThan(0);
-    for (const looking of ["frame_contact_sheet_batch", "media_frame", "music_beats", "timeline_transcript", "find_moments"]) {
+    for (const looking of ["media_overview", "frame_contact_sheet_batch", "media_frame", "music_beats", "timeline_transcript", "find_moments"]) {
       const at = body.indexOf(`\`${looking}\``);
       if (at >= 0) expect(at, looking).toBeGreaterThan(first);
     }
     expect(body).toContain("`shot_candidates`");
+  });
+
+  // One call shows every file; a sheet a file is for a closer look.
+  it.each(["family-film", "highlight-reel"])("%s takes its first look with media_overview", (name) => {
+    const body = read(name);
+    expect(body).toContain("`media_overview`");
+    expect(body.indexOf("`media_overview`")).toBeLessThan(body.indexOf("`frame_contact_sheet_batch`"));
   });
 
   it.each(["family-film", "highlight-reel"])("%s takes the sound from sound_facts and music from the library", (name) => {
