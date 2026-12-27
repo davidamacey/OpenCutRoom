@@ -128,7 +128,7 @@ pub(crate) const PRUNE: &str =
 pub(crate) const SET_RUNNING: &str =
     "UPDATE jobs SET state = 'running', updated_at = ?2 WHERE id = ?1 AND state = 'queued'";
 pub(crate) const SET_PROGRESS: &str = "UPDATE jobs SET progress = ?2, message = coalesce(?3, message), \
-     updated_at = ?4 WHERE id = ?1 AND state = 'running'";
+     result = coalesce(?5, result), updated_at = ?4 WHERE id = ?1 AND state = 'running'";
 pub(crate) const FINISH: &str = "UPDATE jobs SET state = ?2, result = ?3, error = ?4, \
      progress = coalesce(?5, progress), updated_at = ?6 WHERE id = ?1 AND state IN ('queued', 'running')";
 
@@ -231,14 +231,22 @@ impl Store {
         self.run(move |c| Ok(c.execute(SET_RUNNING, params![key, now_ms()])? > 0)).await
     }
 
-    /// Records progress (clamped to 0–1) while the job runs.
+    /// Records progress (clamped to 0–1) while the job runs, and what it has finished so far, which a restart would
+    /// otherwise lose.
     ///
     /// # Errors
     /// [`Error::Db`].
-    pub async fn set_job_progress(&self, key: i64, progress: f64, message: Option<String>) -> Result<()> {
+    pub async fn set_job_progress(
+        &self,
+        key: i64,
+        progress: f64,
+        message: Option<String>,
+        finished: Option<serde_json::Value>,
+    ) -> Result<()> {
+        let finished = finished.map(|v| serde_json::to_string(&v)).transpose()?;
         let progress = if progress.is_finite() { progress.clamp(0.0, 1.0) } else { 0.0 };
         self.run(move |c| {
-            c.execute(SET_PROGRESS, params![key, progress, message, now_ms()])?;
+            c.execute(SET_PROGRESS, params![key, progress, message, now_ms(), finished])?;
             Ok(())
         })
         .await

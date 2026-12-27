@@ -103,7 +103,7 @@ impl Progress {
     }
 }
 
-/// What a job has finished so far. It becomes the job's result when the job is cancelled, runs past its time or fails;
+/// What a job has finished so far. It is stored with the job's next progress report, so a restart keeps it, and it becomes the job's result when the job is cancelled, runs past its time or fails;
 /// a job that succeeds answers with what its body returns.
 #[derive(Clone, Debug, Default)]
 pub struct Partial(Arc<Mutex<Option<serde_json::Value>>>);
@@ -112,6 +112,10 @@ impl Partial {
     /// Keeps `result` in place of the one kept before.
     pub fn set(&self, result: serde_json::Value) {
         *self.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(result);
+    }
+
+    fn peek(&self) -> Option<serde_json::Value> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).clone()
     }
 
     fn take(&self) -> Option<serde_json::Value> {
@@ -418,8 +422,8 @@ where
         Err(e) => return failed(format!("could not start: {e}")),
     }
     let (tx, rx) = watch::channel((0.0, None));
-    let flusher = tokio::spawn(flush_progress(inner.store.clone(), key, rx));
     let partial = Partial::default();
+    let flusher = tokio::spawn(flush_progress(inner.store.clone(), key, rx, partial.clone()));
     let ctx = JobContext {
         id,
         project,
@@ -470,10 +474,10 @@ async fn wind_down<T>(body: &mut tokio::task::JoinHandle<T>) {
     }
 }
 
-async fn flush_progress(store: Store, key: i64, mut rx: watch::Receiver<(f64, Option<String>)>) {
+async fn flush_progress(store: Store, key: i64, mut rx: watch::Receiver<(f64, Option<String>)>, partial: Partial) {
     while rx.changed().await.is_ok() {
         let (fraction, message) = rx.borrow_and_update().clone();
-        if let Err(e) = store.set_job_progress(key, fraction, message).await {
+        if let Err(e) = store.set_job_progress(key, fraction, message, partial.peek()).await {
             tracing::warn!(error = %e, "could not record job progress");
         }
         tokio::time::sleep(PROGRESS_INTERVAL).await;
@@ -725,6 +729,29 @@ mod tests {
             let job = wait_finished(&jobs, id).await;
             assert_eq!((job.state, job.result), (state, Some(serde_json::json!(["a", "b"]))));
         }
+    }
+
+    #[tokio::test]
+    async fn what_a_running_job_has_finished_is_stored_with_its_progress() {
+        let (jobs, _dir) = jobs(8).await;
+        let sent = |ctx: JobContext| async move {
+            ctx.partial.set(serde_json::json!({"op_job_id": "j1"}));
+            ctx.progress.set(0.5, None);
+            ctx.cancel.cancelled().await;
+            Ok(serde_json::Value::Null)
+        };
+        let job = jobs.submit("k", None, serde_json::Value::Null, sent).await.unwrap();
+        let kept = async {
+            loop {
+                if let Some(result) = jobs.get(job.id).await.unwrap().result {
+                    return result;
+                }
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        };
+        let kept = tokio::time::timeout(Duration::from_secs(5), kept).await.expect("nothing was stored");
+        assert_eq!(kept, serde_json::json!({"op_job_id": "j1"}));
+        jobs.cancel(job.id).await.unwrap();
     }
 
     #[tokio::test]

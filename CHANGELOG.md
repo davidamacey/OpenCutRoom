@@ -74,6 +74,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- A restart while the library is drafting a memory no longer makes a second one when you ask again.
 - Switching to a camera keeps the grade that camera has elsewhere on the video. Before, the new shot came in ungraded.
 - A film of a mix that is not open in the editor is drawn with that mix's own cut, size and frame rate. Before, it
   took the open mix's and was refused when the two differed.
