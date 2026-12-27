@@ -10,12 +10,13 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
 use crate::SuiteError;
-use crate::net::remote_text;
+use crate::net::{has_room, remote_text};
 use crate::privacy::Span;
 
 /// How long reading a video's sharpness may take.
@@ -36,8 +37,8 @@ pub trait EngineReads: Send + Sync {
     /// `GET /api<path>` as JSON.
     fn read(&self, path: &str) -> impl Future<Output = Result<Value, SuiteError>> + Send;
 
-    /// Copies the file at `GET /api<path>` to `dest`.
-    fn copy(&self, path: &str, dest: &Path) -> impl Future<Output = Result<(), SuiteError>> + Send;
+    /// The answer of `GET /api<path>`, for a file to be read from it.
+    fn open(&self, path: &str) -> impl Future<Output = Result<reqwest::Response, SuiteError>> + Send;
 }
 
 /// How blurred the picture is at one moment.
@@ -63,6 +64,15 @@ pub struct Measured {
     pub note: Option<String>,
 }
 
+/// How sharp a video is in `span`, or as a whole: 0 is blurred, 1 is sharp. `None` when nothing was read there.
+#[must_use]
+pub fn sharpness(blur: &[Blur], span: Option<Span>) -> Option<f64> {
+    let inside = |b: &&Blur| span.is_none_or(|s| b.at_s >= s.start_s && b.at_s < s.end_s);
+    let (sum, count) = blur.iter().filter(inside).fold((0.0, 0.0), |(sum, count), b| (sum + b.value, count + 1.0));
+    // Between the value of a crisp picture and that of one plainly out of focus.
+    (count > 0.0).then(|| (1.0 - (sum / count - 5.0) / 7.0).clamp(0.0, 1.0))
+}
+
 /// What a measurement needs from outside.
 pub struct Tools<'a, E> {
     /// The engine.
@@ -84,7 +94,8 @@ pub async fn measure<E: EngineReads>(tools: &Tools<'_, E>, project: &str, media:
     tokio::fs::create_dir_all(&folder).await?;
     let copy = Scratch(folder.join(format!("{media}.measure.part")));
     // The engine's preview copy when it has made one: sharpness is read at 640 pixels anyway.
-    cancellable(tools.cancel, tools.engine.copy(&format!("/media/{media}/proxy"), &copy.0)).await?;
+    let answer = cancellable(tools.cancel, tools.engine.open(&format!("/media/{media}/proxy"))).await?;
+    cancellable(tools.cancel, write(answer, &folder, &copy.0)).await?;
     let mut measured = Measured::default();
     let mut notes = Vec::new();
     match blur(tools.ffmpeg, &copy.0, tools.cancel).await {
@@ -111,6 +122,21 @@ pub async fn measure<E: EngineReads>(tools: &Tools<'_, E>, project: &str, media:
     }
     measured.note = (!notes.is_empty()).then(|| remote_text(&notes.join(" "), NOTE_CHARS));
     Ok(measured)
+}
+
+async fn write(mut answer: reqwest::Response, folder: &Path, dest: &Path) -> Result<(), SuiteError> {
+    if let Some(size) = answer.content_length()
+        && !has_room(folder, size).await?
+    {
+        return Err(SuiteError::DiskFull);
+    }
+    let mut file = tokio::fs::File::create(dest).await?;
+    let broken = |_| SuiteError::Engine("the file broke off while it was being copied.".into());
+    while let Some(chunk) = answer.chunk().await.map_err(broken)? {
+        file.write_all(&chunk).await?;
+    }
+    file.flush().await?;
+    Ok(())
 }
 
 /// A file removed when it goes out of use, however that comes about.
@@ -225,7 +251,6 @@ mod tests {
 
     /// An engine with one video, whose cuts are done at the second request.
     struct Engine {
-        video: PathBuf,
         asked: Mutex<Vec<String>>,
         faces: Value,
     }
@@ -240,16 +265,13 @@ mod tests {
             std::future::ready(Ok(if path.contains("/faces") { self.faces.clone() } else { cuts }))
         }
 
-        async fn copy(&self, _: &str, dest: &Path) -> Result<(), SuiteError> {
-            tokio::fs::copy(&self.video, dest).await?;
-            Ok(())
+        fn open(&self, _: &str) -> impl Future<Output = Result<reqwest::Response, SuiteError>> + Send {
+            std::future::ready(Ok(axum::http::Response::new("video").into()))
         }
     }
 
-    fn engine(dir: &Path, bytes: &[u8], faces: Value) -> Engine {
-        let video = dir.join("source.mp4");
-        std::fs::write(&video, bytes).unwrap();
-        Engine { video, asked: Mutex::default(), faces }
+    fn engine(faces: Value) -> Engine {
+        Engine { asked: Mutex::default(), faces }
     }
 
     /// Stands in for `ffmpeg`: a test needs neither the program nor a video.
@@ -280,9 +302,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let faces =
             json!({"spans": [{"track": 1, "start": 0.5, "end": 2.0}, {"start": 4.0, "end": 4.0}], "done": true});
-        let engine = engine(dir.path(), b"video", faces);
+        let engine = engine(faces);
         // The copy must be there while it is read.
-        let script = "for a in \"$@\"; do case \"$a\" in *.measure.part) cat \"$a\" >/dev/null || exit 1;; esac; done\n\
+        let script = "for a in \"$@\"; do case \"$a\" in *.measure.part) test \"$(cat \"$a\")\" = video || exit 1;; esac; done\n\
                       printf 'frame:0    pts:0       pts_time:0\\nlavfi.blur=5.25\\nframe:1 pts:9 pts_time:1.5\\n\
                       lavfi.blur=nan\\nframe:2 pts:18 pts_time:3\\nlavfi.blur=12.5\\n'";
         let measured = run(dir.path(), &engine, script, &CancellationToken::new()).await.unwrap();
@@ -297,7 +319,7 @@ mod tests {
     #[tokio::test]
     async fn what_cannot_be_read_becomes_a_note() {
         let dir = tempfile::tempdir().unwrap();
-        let engine = engine(dir.path(), b"video", json!({"spans": [], "done": false, "error": "no such\nstream"}));
+        let engine = engine(json!({"spans": [], "done": false, "error": "no such\nstream"}));
         engine.asked.lock().unwrap().push("the cuts are done at once".into());
         let measured = run(dir.path(), &engine, "exit 1", &CancellationToken::new()).await.unwrap();
         let note = measured.note.unwrap();
@@ -309,7 +331,7 @@ mod tests {
     #[tokio::test]
     async fn a_cancelled_measurement_leaves_no_copy() {
         let dir = tempfile::tempdir().unwrap();
-        let engine = engine(dir.path(), b"video", Value::Null);
+        let engine = engine(Value::Null);
         let cancel = CancellationToken::new();
         let stop = cancel.clone();
         tokio::spawn(async move {

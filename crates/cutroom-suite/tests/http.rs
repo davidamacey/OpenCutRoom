@@ -7,7 +7,8 @@ use std::future::{Future, ready};
 use std::sync::{Arc, Mutex};
 
 use common::{LIBRARY, get, ok};
-use cutroom_suite::{OpClient, PullJob, SuiteError, SuiteLink, SuiteState, router};
+use cutroom_core::Store;
+use cutroom_suite::{EngineReads, OpClient, PullJob, SuiteError, SuiteLink, SuiteState, router};
 use serde_json::{Value, json};
 use wiremock::matchers::{method, path, query_param};
 use wiremock::{Mock, MockServer};
@@ -19,7 +20,26 @@ struct State {
 }
 
 #[cfg(test)]
+impl EngineReads for State {
+    fn read(&self, path: &str) -> impl Future<Output = Result<Value, SuiteError>> + Send {
+        ready(Err(SuiteError::NotFound(path.into())))
+    }
+
+    fn open(&self, path: &str) -> impl Future<Output = Result<reqwest::Response, SuiteError>> + Send {
+        ready(Err(SuiteError::NotFound(path.into())))
+    }
+}
+
+#[cfg(test)]
 impl SuiteState for State {
+    fn store(&self) -> &Store {
+        unreachable!("no route tested here keeps anything")
+    }
+
+    fn start_facts(&self, _: &str) -> impl Future<Output = Result<Option<Value>, SuiteError>> + Send {
+        ready(Ok(None))
+    }
+
     fn op_client(&self) -> impl Future<Output = Result<OpClient, SuiteError>> + Send {
         ready(self.op.clone().ok_or(SuiteError::NotConfigured))
     }
@@ -252,6 +272,8 @@ fn every_route_is_in_the_openapi_document() {
             "/api/op/projects/{id}/memories",
             "/api/op/projects/{id}/thumbnails/{image_id}",
             "/api/op/understand",
+            "/api/projects/{pid}/media-facts",
+            "/api/projects/{pid}/media/{mid}/marks",
             "/api/projects/{pid}/pull",
         ]
     );

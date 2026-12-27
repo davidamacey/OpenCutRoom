@@ -1,32 +1,40 @@
-//! The suite (`cutroom-suite`): `OpenProcessor` from the settings, pulls on the job runner, and the record of where
-//! each pulled item went.
+//! The suite (`cutroom-suite`): `OpenProcessor` from the settings, pulls and the reading of media facts on the job runner,
+//! and the record of where each pulled item went.
 
 use std::collections::HashSet;
 use std::path::Path;
 use std::time::Duration;
 
-use cutroom_core::store::suite_links::SuiteLink as StoredLink;
-use cutroom_core::{JobContext, JobFailure, JobKind, Partial, Store};
-use cutroom_engine::EngineClient;
+use cutroom_core::store::suite_links::{LibraryFacts, PersonSeen, SuiteLink as StoredLink};
+use cutroom_core::{JobContext, JobFailure, JobKind, JobState, Jobs, Partial, Store, now_ms};
+use cutroom_engine::{ClientError, EngineClient};
+use cutroom_suite::facts::LIBRARY_SERVICE as SERVICE;
+use cutroom_suite::privacy::ItemDetail;
 use cutroom_suite::{
-    OpClient, OpConfig, PullContext, PullEngine, PullJob, PullResult, SuiteError, SuiteLink, SuiteState,
+    EngineReads, FactsContext, OpClient, OpConfig, PullContext, PullEngine, PullJob, PullResult, SuiteError, SuiteLink,
+    SuiteState, Tools,
 };
 use reqwest::Method;
 use serde_json::{Value, json};
 
 use crate::state::AppState;
 
+/// Timeout of copying a file from the engine.
+const ENGINE_FILE: Duration = Duration::from_secs(30 * 60);
 /// The job kind of a pull.
 pub const PULL_KIND: &str = "op_pull";
-/// The service name links are recorded under.
-const SERVICE: &str = "openprocessor";
+/// The job kind that reads what is known about a project's media.
+const FACTS_KIND: &str = "media_facts";
+/// How long after a failed reading of facts the next one may start.
+const FACTS_RETRY_MS: i64 = 5 * 60 * 1000;
 /// Most records one lookup returns.
 const LINKS_MAX: u32 = 50;
 /// Timeout of an engine call a pull makes (an import copies nothing: the file is already on this computer).
 const ENGINE_CALL: Duration = Duration::from_secs(120);
 
-/// One pull at a time (it copies originals), each up to two hours.
-pub fn register(jobs: &cutroom_core::Jobs) {
+/// One pull at a time (it copies originals), each up to two hours; one reading of facts at a time beside it.
+pub fn register(jobs: &Jobs) {
+    jobs.register(JobKind { name: FACTS_KIND, concurrency: 1, timeout: Duration::from_secs(2 * 60 * 60) });
     jobs.register(JobKind { name: PULL_KIND, concurrency: 1, timeout: Duration::from_secs(2 * 60 * 60) });
 }
 
@@ -38,8 +46,29 @@ struct PullClient<'a> {
 }
 
 #[expect(clippy::needless_pass_by_value, reason = "the shape `map_err` takes")]
-fn engine_error(error: cutroom_engine::ClientError) -> SuiteError {
+fn engine_error(error: ClientError) -> SuiteError {
     SuiteError::Engine(error.to_string())
+}
+
+/// The same for a read, where "not found" is about what the caller asked for.
+fn read_error(error: ClientError) -> SuiteError {
+    match error {
+        ClientError::Status { status: 404, message, .. } => SuiteError::NotFound(message),
+        other => engine_error(other),
+    }
+}
+
+/// What a pull already knows of an item. The library is asked for the rest when the facts are first read.
+fn pulled_facts(item: &ItemDetail) -> LibraryFacts {
+    let people = item.people.iter().map(|name| PersonSeen { name: name.clone(), confirmed: false });
+    LibraryFacts {
+        file_name: Some(item.file_name.clone()),
+        caption: item.caption.clone(),
+        people: people.collect(),
+        place: item.place.clone(),
+        taken_local: item.taken_local.clone(),
+        ..LibraryFacts::default()
+    }
 }
 
 impl PullClient<'_> {
@@ -83,8 +112,11 @@ impl PullEngine for PullClient<'_> {
             op_project: Some(result.op_project.clone()),
             created_at: 0,
         };
+        let facts = (project.to_owned(), SERVICE.to_owned(), item.source.image_id.clone(), pulled_facts(&item.source));
         if let Err(error) = self.store.upsert_suite_links(vec![link]).await {
             tracing::warn!(%error, "could not record a pulled item");
+        } else if let Err(error) = self.store.set_library_facts(facts.0, facts.1, facts.2, facts.3).await {
+            tracing::warn!(%error, "could not record what is known of a pulled item");
         }
         self.keep(result);
     }
@@ -138,6 +170,54 @@ async fn pull(
     serde_json::to_value(&result).map_err(JobFailure::from)
 }
 
+async fn read_facts(state: AppState, project: String, ctx: JobContext) -> Result<Value, JobFailure> {
+    // Without a library, the videos are still measured.
+    let client = op_client(&state.settings.get()).ok();
+    let imports = state.config.data_dir.join("imports");
+    let progress = ctx.progress.clone();
+    let report = move |fraction: f64, item: Option<String>| progress.set(fraction, item);
+    let tools = Tools { engine: &state, ffmpeg: &state.config.ffmpeg, imports: &imports, cancel: &ctx.cancel };
+    let reading =
+        FactsContext { client: client.as_ref(), tools, store: &state.store, project: &project, progress: &report };
+    let result = cutroom_suite::run_facts(reading).await.map_err(JobFailure::from)?;
+    serde_json::to_value(&result).map_err(JobFailure::from)
+}
+
+/// The project's last reading of facts: whether it is still going (then the job), or failed too recently to try again.
+async fn last_reading(store: &Store, project: &str) -> Result<Reading, SuiteError> {
+    let last = store.recent_jobs_of_kinds(&[FACTS_KIND], Some(project.to_owned()), 1).await;
+    let last = last.map_err(|e| SuiteError::Internal(e.to_string()))?.pop();
+    Ok(match last {
+        Some(job) if !job.state.is_finished() => Reading::Going(Box::new(job)),
+        Some(job) if job.state != JobState::Succeeded && now_ms() - job.updated_at < FACTS_RETRY_MS => Reading::Failed,
+        _ => Reading::Over,
+    })
+}
+
+enum Reading {
+    Going(Box<cutroom_core::Job>),
+    Failed,
+    Over,
+}
+
+fn queued(job: cutroom_core::Result<cutroom_core::Job>) -> Result<Value, SuiteError> {
+    match job {
+        Ok(job) => serde_json::to_value(job).map_err(|e| SuiteError::Internal(e.to_string())),
+        Err(cutroom_core::Error::Busy(why)) => Err(SuiteError::Busy(why.to_owned())),
+        Err(other) => Err(SuiteError::Internal(other.to_string())),
+    }
+}
+
+impl EngineReads for AppState {
+    async fn read(&self, path: &str) -> Result<Value, SuiteError> {
+        self.engine_client.call(Method::GET, path, None, ENGINE_CALL).await.map_err(read_error)
+    }
+
+    async fn open(&self, path: &str) -> Result<reqwest::Response, SuiteError> {
+        self.engine_client.stream(path, ENGINE_FILE).await.map_err(read_error)
+    }
+}
+
 /// The engine's project ids now, or `None` when the engine does not answer.
 async fn engine_projects(client: &EngineClient) -> Option<HashSet<String>> {
     let answer: Value = client.call(Method::GET, "/projects", None, Duration::from_secs(20)).await.ok()?;
@@ -146,6 +226,26 @@ async fn engine_projects(client: &EngineClient) -> Option<HashSet<String>> {
 }
 
 impl SuiteState for AppState {
+    fn store(&self) -> &Store {
+        &self.store
+    }
+
+    async fn start_facts(&self, project: &str) -> Result<Option<Value>, SuiteError> {
+        match last_reading(&self.store, project).await? {
+            Reading::Going(job) => return queued(Ok(*job)).map(Some),
+            Reading::Failed => return Ok(None),
+            Reading::Over => {}
+        }
+        let (state, project) = (self.clone(), project.to_owned());
+        let of = Some(project.clone());
+        let job = self.jobs.submit(FACTS_KIND, of, Value::Null, move |ctx| read_facts(state, project, ctx)).await;
+        // A full queue is no reason to refuse what is known already.
+        match queued(job) {
+            Err(SuiteError::Busy(_)) => Ok(None),
+            job => job.map(Some),
+        }
+    }
+
     fn op_client(&self) -> impl Future<Output = Result<OpClient, SuiteError>> + Send {
         std::future::ready(op_client(&self.settings.get()))
     }
@@ -154,12 +254,7 @@ impl SuiteState for AppState {
         let input = serde_json::to_value(&job).map_err(|e| SuiteError::Internal(e.to_string()))?;
         let state = self.clone();
         let project = Some(job.project_id.clone());
-        let queued = self.jobs.submit(PULL_KIND, project, input, move |ctx| run(state, job, ctx)).await;
-        match queued {
-            Ok(job) => serde_json::to_value(job).map_err(|e| SuiteError::Internal(e.to_string())),
-            Err(cutroom_core::Error::Busy(why)) => Err(SuiteError::Busy(why.to_owned())),
-            Err(other) => Err(SuiteError::Internal(other.to_string())),
-        }
+        queued(self.jobs.submit(PULL_KIND, project, input, move |ctx| run(state, job, ctx)).await)
     }
 
     async fn pull_links(&self, image_id: &str) -> Result<Vec<SuiteLink>, SuiteError> {
@@ -280,9 +375,39 @@ mod tests {
             linked.push(store.suite_links_of(SERVICE.into(), id.into(), 5).await.unwrap().len());
         }
         assert_eq!(linked, [1, 1, 0]);
+        let known =
+            store.library_facts("p1".into(), SERVICE.into(), &["media 2026-01-01_0000_1.jpg".into()]).await.unwrap();
+        assert_eq!(known[0].facts.taken_local.as_deref(), Some("2026-01-01T00:00:01"));
+        assert_eq!(known[0].facts.read_at, None, "the library is still to be asked for the rest");
         let kept = job.result.expect("the job says nothing of what it copied");
         let copied: Vec<_> =
             kept["items"].as_array().unwrap().iter().map(|i| i["source"]["image_id"].clone()).collect();
         assert_eq!(copied, ["1", "2"]);
+    }
+
+    #[tokio::test]
+    async fn facts_are_not_read_twice_at_once_nor_again_right_after_failing() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("t.sqlite")).await.unwrap();
+        let jobs = Jobs::start(store.clone(), 4).await.unwrap();
+        register(&jobs);
+        let last = async || last_reading(&store, "p1").await.unwrap();
+        assert!(matches!(last().await, Reading::Over));
+
+        let going = Arc::new(Notify::new());
+        let end = Arc::clone(&going);
+        let body = |_| async move {
+            end.notified().await;
+            Err(JobFailure::new("the library is away"))
+        };
+        let job = jobs.submit(FACTS_KIND, Some("p1".into()), Value::Null, body).await.unwrap();
+        assert!(matches!(last().await, Reading::Going(found) if found.id == job.id));
+        going.notify_one();
+        assert_eq!(ended(&jobs, job.id).await.state, JobState::Failed);
+        assert!(matches!(last().await, Reading::Failed));
+
+        let job = jobs.submit(FACTS_KIND, Some("p1".into()), Value::Null, |_| async { Ok(Value::Null) }).await.unwrap();
+        ended(&jobs, job.id).await;
+        assert!(matches!(last().await, Reading::Over));
     }
 }

@@ -26,6 +26,9 @@ pub enum SuiteError {
     /// The request to cutroom is not acceptable.
     #[error("{0}")]
     BadRequest(String),
+    /// There is no such thing in cutroom.
+    #[error("{0}")]
+    NotFound(String),
     /// `OpenProcessor` answered with an error status.
     #[error("OpenProcessor: {message}")]
     Upstream {
@@ -77,6 +80,7 @@ impl SuiteError {
             Self::NotConfigured => (StatusCode::CONFLICT, "op_not_configured"),
             Self::BadBaseUrl => (StatusCode::CONFLICT, "op_bad_url"),
             Self::BadRequest(_) => (StatusCode::BAD_REQUEST, "bad_request"),
+            Self::NotFound(_) => (StatusCode::NOT_FOUND, "not_found"),
             Self::Upstream { status, code, .. } => {
                 let status = match status {
                     400 | 404 | 409 | 422 | 429 | 503 | 507 => {

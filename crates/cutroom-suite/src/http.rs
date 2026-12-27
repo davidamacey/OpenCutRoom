@@ -10,16 +10,18 @@ use axum::extract::{Path, Query, State};
 use axum::http::{StatusCode, header};
 use axum::response::IntoResponse;
 use axum::routing::{get, post};
+use cutroom_core::Store;
 use cutroom_core::id::safe_segment;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use utoipa::{OpenApi, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
 
-use crate::SuiteError;
+use crate::measure::EngineReads;
 use crate::op::{Filter, OpClient, Page, Quality, wire};
 use crate::privacy::{self, List};
 use crate::pull::PullRequest;
+use crate::{SuiteError, facts};
 
 const DEFAULT_LIMIT: u32 = 50;
 const MAX_LIMIT: u32 = 200;
@@ -53,7 +55,14 @@ pub struct SuiteLink {
 }
 
 /// What the suite routes need from the server.
-pub trait SuiteState: Clone + Send + Sync + 'static {
+pub trait SuiteState: EngineReads + Clone + 'static {
+    /// Our records.
+    fn store(&self) -> &Store;
+
+    /// Queue [`crate::run_facts`] for a project as a job, unless one is waiting or running, and return the job as the
+    /// API shows it; `None` when the last one failed just now, so that a page left open does not retry at every look.
+    fn start_facts(&self, project: &str) -> impl Future<Output = Result<Option<Value>, SuiteError>> + Send;
+
     /// A client built from the current settings; [`SuiteError::NotConfigured`] when there is no address.
     fn op_client(&self) -> impl Future<Output = Result<OpClient, SuiteError>> + Send;
 
@@ -91,6 +100,7 @@ pub fn router<S: SuiteState>() -> OpenApiRouter<S> {
         .route("/api/op/people", get(people::<S>))
         .route("/api/op/links", get(links::<S>))
         .route("/api/projects/{pid}/pull", post(pull::<S>))
+        .merge(facts::router())
 }
 
 /// The query of every list: paging plus the filters the routes use.
