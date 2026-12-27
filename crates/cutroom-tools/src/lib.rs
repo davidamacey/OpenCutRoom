@@ -24,8 +24,8 @@ mod fixtures;
 pub use admin::{CreateToolKey, ToolKeysApi, key_router};
 pub use error::ToolError;
 pub use host::{
-    EngineEndpoint, FILM_JOB_KIND, FilmQuality, HostError, HostJob, JobState, ModelChoice, Tools, ToolsHost,
-    public_url_from_env,
+    EngineEndpoint, FILM_JOB_KIND, FilmQuality, HostError, HostJob, JobState, LibraryFound, LibraryItem, LibrarySearch,
+    ModelChoice, PULL_JOB_KIND, Tools, ToolsHost, public_url_from_env,
 };
 pub use keys::{KEY_PREFIX, KeyStore, MAX_KEYS, NewToolKey, Scope, ToolKey, ToolKeyPage};
 pub use routes::{ToolsApi, router};

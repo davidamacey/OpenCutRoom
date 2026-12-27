@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use tower::ServiceExt;
 
 use crate::host::{EngineEndpoint, FILM_JOB_KIND, FilmQuality, HostError, HostJob, JobState, ModelChoice};
-use crate::host::{Tools, ToolsHost};
+use crate::host::{HostError as Failure, LibraryFound, LibraryItem, LibrarySearch, Tools, ToolsHost};
 use crate::keys::Scope;
 
 pub(crate) const ENGINE_TOKEN: &str = "sct_engine0123456789engine0123456789";
@@ -25,6 +25,7 @@ pub(crate) struct World {
     pub created: Vec<Value>,
     pub chat_model: Option<Value>,
     pub head: Option<String>,
+    pub projects_made: Vec<Value>,
 }
 
 type Shared = Arc<Mutex<World>>;
@@ -80,7 +81,8 @@ async fn engine_get(State(world): State<Shared>, headers: HeaderMap, Path(path):
         ["projects", _, "tasks"] => json!({ "tasks": world.tasks }),
         ["skills"] => json!({"skills": [
             {"id": "s1", "name": "vertical-short", "content": "secret recipe", "enabled": true},
-            {"id": "s2", "name": "off", "content": "", "enabled": false}
+            {"id": "s2", "name": "off", "content": "", "enabled": false},
+            {"id": "s3", "name": "prompt-reel", "content": "secret recipe", "enabled": true}
         ]}),
         _ => {
             return (StatusCode::NOT_FOUND, Json(json!({"error": {"code": "not_found", "message": "no"}})))
@@ -103,6 +105,16 @@ async fn engine_create(State(world): State<Shared>, Path(id): Path<String>, Json
     (StatusCode::CREATED, Json(json!({ "task": task }))).into_response()
 }
 
+async fn engine_new_project(State(world): State<Shared>, Json(body): Json<Value>) -> Response {
+    let mut world = world.lock().unwrap();
+    world.projects_made.push(body.clone());
+    let project = json!({"id": format!("new{}", world.projects_made.len()), "name": body["name"], "path": "/srv/x"});
+    (StatusCode::CREATED, Json(json!({ "project": project }))).into_response()
+}
+
+/// What a pull was asked: project, library, ids.
+pub(crate) type Pull = (String, Option<String>, Vec<String>);
+
 #[derive(Clone)]
 pub(crate) struct FakeHost {
     tools: Tools,
@@ -110,6 +122,8 @@ pub(crate) struct FakeHost {
     pub default_model: Option<ModelChoice>,
     pub jobs: Arc<Mutex<Vec<HostJob>>>,
     pub films: Arc<Mutex<Vec<(String, String, FilmQuality)>>>,
+    pub searches: Arc<Mutex<Vec<LibrarySearch>>>,
+    pub pulls: Arc<Mutex<Vec<Pull>>>,
 }
 
 impl ToolsHost for FakeHost {
@@ -152,6 +166,28 @@ impl ToolsHost for FakeHost {
         self.jobs.lock().unwrap().push(job.clone());
         std::future::ready(Ok(job))
     }
+
+    fn find_library(&self, search: LibrarySearch) -> impl Future<Output = Result<LibraryFound, Failure>> + Send {
+        self.searches.lock().unwrap().push(search);
+        let item = |id: &str, name: &str| LibraryItem {
+            id: id.to_owned(),
+            name: name.to_owned(),
+            date: Some("2026-07-01T10:00:00".into()),
+        };
+        let items = vec![item("a1", "lake.mp4"), item("a2", "/srv/family/48.858370,2.294481.jpg")];
+        std::future::ready(Ok(LibraryFound { library: "family".into(), items }))
+    }
+
+    fn pull_items(
+        &self,
+        project: &str,
+        library: Option<String>,
+        ids: Vec<String>,
+    ) -> impl Future<Output = Result<String, Failure>> + Send {
+        let mut pulls = self.pulls.lock().unwrap();
+        pulls.push((project.to_owned(), library, ids));
+        std::future::ready(Ok(format!("pull-{}", pulls.len())))
+    }
 }
 
 pub(crate) fn job(id: &str, project: &str, state: JobState) -> HostJob {
@@ -192,6 +228,7 @@ pub(crate) async fn setup_with(public_url: Option<&str>, change: impl FnOnce(&mu
     let engine = Router::new()
         .route("/api/{*path}", get(engine_get))
         .route("/api/projects/{id}/tasks", get(tasks_of).post(engine_create))
+        .route("/api/projects", get(list_of).post(engine_new_project))
         .with_state(Arc::clone(&world));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base_url = format!("http://{}", listener.local_addr().unwrap());
@@ -207,10 +244,16 @@ pub(crate) async fn setup_with(public_url: Option<&str>, change: impl FnOnce(&mu
         default_model: None,
         jobs: Arc::default(),
         films: Arc::default(),
+        searches: Arc::default(),
+        pulls: Arc::default(),
     };
     change(&mut host);
     let app = crate::router::<FakeHost>().merge(crate::key_router::<FakeHost>()).with_state(host.clone());
     Setup { host, world, read, run, app, _dir: dir }
+}
+
+async fn list_of(State(world): State<Shared>, headers: HeaderMap) -> Response {
+    engine_get(State(world), headers, Path("projects".into())).await
 }
 
 async fn tasks_of(State(world): State<Shared>, headers: HeaderMap) -> Response {

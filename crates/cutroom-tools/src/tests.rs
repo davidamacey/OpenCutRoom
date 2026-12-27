@@ -4,7 +4,8 @@ use serde_json::{Value, json};
 use utoipa::OpenApi;
 
 use crate::fixtures::{ENGINE_TOKEN, job, setup, setup_with};
-use crate::host::{FilmQuality, JobState, ModelChoice};
+use crate::host::{FilmQuality, JobState, ModelChoice, ToolsHost};
+use crate::keys::Scope;
 use crate::routes::ToolsApi;
 
 /// Nothing the fake engine slipped into its answers may come out.
@@ -116,7 +117,10 @@ async fn an_unknown_or_switched_off_skill_names_the_ones_there_are() {
     let edit = json!({"instruction": "go", "skill": "off"});
     let (status, body) = s.call("POST", "/tools/projects/p1/edits", Some(&s.run), Some(edit)).await;
     assert_eq!(status, 400);
-    assert_eq!(body["error"]["message"], "There is no skill of that name. The skills are: vertical-short.");
+    assert_eq!(
+        body["error"]["message"],
+        "There is no skill of that name. The skills are: vertical-short, prompt-reel."
+    );
 }
 
 #[tokio::test]
@@ -243,12 +247,16 @@ async fn the_document_needs_no_key_and_matches_what_open_webui_reads() {
     assert_eq!(
         names,
         [
+            "cutroom_create_project",
             "cutroom_export_film",
+            "cutroom_find_library",
             "cutroom_list_projects",
             "cutroom_open_link",
             "cutroom_project_status",
+            "cutroom_pull_items",
             "cutroom_recent_exports",
-            "cutroom_start_edit"
+            "cutroom_start_edit",
+            "cutroom_start_reel"
         ]
     );
     assert_eq!(doc["components"]["securitySchemes"]["toolKey"]["scheme"], "bearer");
@@ -256,9 +264,110 @@ async fn the_document_needs_no_key_and_matches_what_open_webui_reads() {
     assert!(no_null_in_inputs(&doc), "{doc}");
 }
 
+#[tokio::test]
+async fn a_read_key_cannot_make_find_pull_or_start_a_reel() {
+    let s = setup().await;
+    let calls = [
+        ("POST", "/tools/projects", Some(json!({"name": "Lake", "request_id": "request-1"}))),
+        ("GET", "/tools/library?search=lake", None),
+        ("POST", "/tools/projects/p1/pull", Some(json!({"ids": ["a1"], "request_id": "request-1"}))),
+        ("POST", "/tools/projects/p1/reel", Some(json!({"instruction": "a reel", "request_id": "request-1"}))),
+    ];
+    for (method, uri, body) in calls {
+        let (status, answer) = s.call(method, uri, Some(&s.read), body).await;
+        assert_eq!((status, &answer["error"]["code"]), (403, &json!("read_only_key")), "{method} {uri}");
+    }
+    assert!(s.world.lock().unwrap().projects_made.is_empty() && s.world.lock().unwrap().created.is_empty());
+    assert!(s.host.searches.lock().unwrap().is_empty() && s.host.pulls.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_repeated_request_id_makes_one_project_one_pull_and_one_reel() {
+    let s = setup().await;
+    let calls = [
+        ("/tools/projects", json!({"name": " Lake ", "request_id": "request-new1"})),
+        ("/tools/projects/p1/pull", json!({"ids": ["a1", "a2"], "request_id": "request-pull"})),
+        ("/tools/projects/p1/reel", json!({"instruction": "the lake", "request_id": "request-reel"})),
+    ];
+    for (uri, body) in calls {
+        // A key of its own for each, so the run limit (5 at once) is not what is tested here.
+        let key = s.host.tools().keys().create(uri, Scope::ReadRun).await.unwrap().key;
+        let (status, first) = s.call("POST", uri, Some(&key), Some(body.clone())).await;
+        assert_eq!((status, &first["already_started"]), (200, &json!(false)), "{uri}: {first}");
+        let (status, again) = s.call("POST", uri, Some(&key), Some(body)).await;
+        assert_eq!((status, &again["already_started"]), (200, &json!(true)), "{uri}: {again}");
+        for field in ["project_id", "job_id", "task_id"] {
+            assert_eq!(first[field], again[field], "{uri}");
+        }
+        assert_clean(&again);
+    }
+    let world = s.world.lock().unwrap();
+    assert_eq!(world.projects_made, [json!({"name": "Lake"})]);
+    assert_eq!(world.created.len(), 1);
+    assert_eq!(world.created[0]["instruction"], "/prompt-reel the lake");
+    assert_eq!(*s.host.pulls.lock().unwrap(), [("p1".to_owned(), None, vec!["a1".to_owned(), "a2".to_owned()])]);
+}
+
+#[tokio::test]
+async fn a_request_id_used_for_something_else_is_refused() {
+    let s = setup().await;
+    let first = json!({"name": "Lake", "request_id": "request-new1"});
+    assert_eq!(s.call("POST", "/tools/projects", Some(&s.run), Some(first)).await.0, 200);
+    let other = json!({"name": "Hills", "request_id": "request-new1"});
+    let (status, body) = s.call("POST", "/tools/projects", Some(&s.run), Some(other)).await;
+    assert_eq!((status, &body["error"]["code"]), (400, &json!("invalid_request")), "{body}");
+    for id in ["short", "has space in it", &"x".repeat(65)] {
+        let bad = json!({"name": "Lake", "request_id": id});
+        assert_eq!(s.call("POST", "/tools/projects", Some(&s.run), Some(bad)).await.0, 400, "{id}");
+    }
+    assert_eq!(s.world.lock().unwrap().projects_made.len(), 1);
+}
+
+#[tokio::test]
+async fn a_pull_takes_1_to_20_ids_of_a_project_there_is() {
+    let s = setup().await;
+    let ids = |n: usize| (0..n).map(|i| format!("i{i}")).collect::<Vec<_>>();
+    for (n, ids) in [ids(0), ids(21), vec!["../x".to_owned()]].into_iter().enumerate() {
+        let body = json!({"ids": ids, "request_id": format!("request-{n:03}")});
+        assert_eq!(s.call("POST", "/tools/projects/p1/pull", Some(&s.run), Some(body)).await.0, 400, "{n}");
+    }
+    let body = json!({"ids": ids(20), "request_id": "request-gone"});
+    assert_eq!(s.call("POST", "/tools/projects/nope/pull", Some(&s.run), Some(body)).await.0, 404);
+    assert!(s.host.pulls.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn the_library_answers_names_and_dates_only() {
+    let s = setup().await;
+    let (status, body) =
+        s.call("GET", "/tools/library?search=lake&from=2026-07-01&to=2026-07-31", Some(&s.run), None).await;
+    assert_eq!(status, 200, "{body}");
+    assert_clean(&body);
+    assert_eq!(body["library"], "family");
+    assert_eq!(body["items"][0], json!({"id": "a1", "name": "lake.mp4", "date": "2026-07-01T10:00:00"}));
+    assert_eq!(s.host.searches.lock().unwrap()[0].limit, 20);
+    for bad in ["", "?search=%20", "?search=x&limit=21", "?from=July"] {
+        assert_eq!(s.call("GET", &format!("/tools/library{bad}"), Some(&s.run), None).await.0, 400, "{bad}");
+    }
+}
+
+#[tokio::test]
+async fn a_reel_waits_for_the_pull_to_finish() {
+    let s = setup().await;
+    let mut pulling = job("j1", "p1", JobState::Running);
+    pulling.kind = "op_pull".into();
+    s.host.jobs.lock().unwrap().push(pulling);
+    let body = json!({"instruction": "the lake", "request_id": "request-reel"});
+    let (status, answer) = s.call("POST", "/tools/projects/p1/reel", Some(&s.run), Some(body.clone())).await;
+    assert_eq!((status, &answer["error"]["code"]), (409, &json!("refused")), "{answer}");
+    s.host.jobs.lock().unwrap().clear();
+    assert_eq!(s.call("POST", "/tools/projects/p1/reel", Some(&s.run), Some(body)).await.0, 200);
+}
+
 /// Whether nothing a model fills in (parameters and request bodies) has a nullable type.
 fn no_null_in_inputs(doc: &Value) -> bool {
-    let inputs = ["StartEdit", "ExportFilm"].map(|name| doc["components"]["schemas"][name].to_string());
+    let inputs = ["StartEdit", "ExportFilm", "NewProject", "PullItems", "StartReel"]
+        .map(|name| doc["components"]["schemas"][name].to_string());
     let parameters = doc["paths"]
         .as_object()
         .into_iter()

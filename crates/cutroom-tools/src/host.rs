@@ -13,6 +13,8 @@ use crate::limit::Limiter;
 
 /// The job kind a film export must be submitted under, so a second request finds the first.
 pub const FILM_JOB_KIND: &str = "film_export";
+/// The job kind a pull from the library runs under, so a reel can wait for it.
+pub const PULL_JOB_KIND: &str = "op_pull";
 /// The environment variable [`public_url_from_env`] reads.
 const PUBLIC_URL_VAR: &str = "CUTROOM_PUBLIC_URL";
 /// Longest one engine call may take.
@@ -109,6 +111,41 @@ pub enum FilmQuality {
     Original,
 }
 
+/// What to look for in the photo library.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LibrarySearch {
+    /// Words; empty when only days are given.
+    pub words: String,
+    /// First day, `2026-06-14`.
+    pub from: Option<String>,
+    /// Last day.
+    pub to: Option<String>,
+    /// Library slug; the default library when absent.
+    pub library: Option<String>,
+    /// Most items.
+    pub limit: u32,
+}
+
+/// One library item, as far as a chat model may know it: a name and a date.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, ToSchema)]
+pub struct LibraryItem {
+    /// Id for `cutroom_pull_items`.
+    pub id: String,
+    /// Name of the original file.
+    pub name: String,
+    /// Local capture time.
+    pub date: Option<String>,
+}
+
+/// What a search found, and in which library.
+#[derive(Clone, Debug, Serialize, ToSchema)]
+pub struct LibraryFound {
+    /// Library slug, for `cutroom_pull_items`.
+    pub library: String,
+    /// The items.
+    pub items: Vec<LibraryItem>,
+}
+
 /// Why the server could not do it. The text is told to the person.
 #[derive(Debug, thiserror::Error)]
 pub enum HostError {
@@ -152,6 +189,17 @@ pub trait ToolsHost: Clone + Send + Sync + 'static {
         version: &str,
         quality: FilmQuality,
     ) -> impl Future<Output = Result<HostJob, HostError>> + Send;
+
+    /// Searches the photo library. A refusal when none is set up.
+    fn find_library(&self, search: LibrarySearch) -> impl Future<Output = Result<LibraryFound, HostError>> + Send;
+
+    /// Queues a copy of these library items into a project, under [`PULL_JOB_KIND`], and answers the job's id.
+    fn pull_items(
+        &self,
+        project: &str,
+        library: Option<String>,
+        ids: Vec<String>,
+    ) -> impl Future<Output = Result<String, HostError>> + Send;
 }
 
 /// The tool server's state: keys, rate limits, the public address and the engine's HTTP client. Cheap to clone.

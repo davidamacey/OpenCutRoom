@@ -128,6 +128,14 @@ struct Created {
     task: Task,
 }
 #[derive(Deserialize)]
+struct NewProjectAnswer {
+    project: Made,
+}
+#[derive(Deserialize)]
+struct Made {
+    id: String,
+}
+#[derive(Deserialize)]
 struct Refusal {
     error: RefusalBody,
 }
@@ -180,6 +188,12 @@ impl<'a> Engine<'a> {
     pub(crate) async fn create_task(&self, project: &str, body: &serde_json::Value) -> Result<Task, ToolError> {
         let path = format!("/projects/{}/tasks", id(project, "project")?);
         Ok(self.send::<Created>(Method::POST, &path, Some(body)).await?.task)
+    }
+
+    /// Makes an empty project and answers its id.
+    pub(crate) async fn create_project(&self, name: &str) -> Result<String, ToolError> {
+        let body = serde_json::json!({ "name": name });
+        Ok(self.send::<NewProjectAnswer>(Method::POST, "/projects", Some(&body)).await?.project.id)
     }
 
     async fn get<T: DeserializeOwned>(&self, path: &str) -> Result<T, ToolError> {
