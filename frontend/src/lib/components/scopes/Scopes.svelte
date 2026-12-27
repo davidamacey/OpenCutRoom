@@ -47,7 +47,10 @@
   });
 </script>
 
-<section aria-label="Scopes" class="flex shrink-0 flex-col gap-1 border-b border-line px-2 py-1">
+<section
+  aria-label="Scopes"
+  class={['flex shrink-0 flex-col gap-1 px-2 py-1', open && 'basis-full border-t border-line']}
+>
   <div class="flex flex-wrap items-center gap-2">
     <button
       type="button"

@@ -144,8 +144,9 @@
         <MediaBin />
       </div>
       <div class="order-1 flex min-h-0 min-w-0 flex-col lg:order-none">
-        <Player />
-        <Scopes />
+        <Player>
+          <Scopes />
+        </Player>
       </div>
       <div
         class="order-4 flex h-[70dvh] min-h-0 flex-col border-line lg:order-none lg:h-auto lg:border-l"

@@ -108,8 +108,10 @@ test('a sound is asked for, heard, added, reviewed and kept', async ({ page, cut
     const queue = page.getByRole('region', { name: 'Queue' });
     const player = queue.locator('audio');
     await expect(player).toBeVisible({ timeout: 90_000 });
+    // Loaded once: loading again on every look would never let it get anywhere.
+    await player.evaluate((a: HTMLAudioElement) => a.load());
     await expect
-      .poll(() => player.evaluate((a: HTMLAudioElement) => (a.load(), a.readyState)))
+      .poll(() => player.evaluate((a: HTMLAudioElement) => a.readyState))
       .toBeGreaterThan(0);
     await queue.getByRole('button', { name: 'Add to the cut' }).click();
     await expect(queue.getByText('Waits in Review')).toBeVisible();

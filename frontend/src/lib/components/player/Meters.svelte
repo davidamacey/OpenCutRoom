@@ -122,7 +122,7 @@
 <div
   role="group"
   aria-label="Sound level"
-  class="flex flex-wrap items-center gap-2 border-b border-line px-2 py-1 text-caption text-fg-2"
+  class="flex min-w-0 flex-1 flex-wrap items-center gap-2 px-2 py-1 text-caption text-fg-2"
 >
   {#if supported && !failed}
     <button type="button" class="btn-sm btn-ghost" aria-pressed={on} onclick={toggle}>

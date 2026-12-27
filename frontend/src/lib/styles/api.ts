@@ -10,4 +10,6 @@ export async function clearProjectStyle(projectId: string): Promise<void> {
   if (!response.ok) {
     throw new Error(`The style was not removed (${response.status}).`);
   }
+  // Left unread, a reload right after counts the request as aborted.
+  await response.arrayBuffer();
 }

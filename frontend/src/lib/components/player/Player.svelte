@@ -24,6 +24,9 @@
   import SafeZones from './SafeZones.svelte';
   import SourceMonitor from './SourceMonitor.svelte';
   import TimecodeField from './TimecodeField.svelte';
+  import type { Snippet } from 'svelte';
+
+  let { children }: { children?: Snippet } = $props();
   import TrimView from '#lib/components/timeline/TrimView.svelte';
 
   const session = editorSession();
@@ -225,5 +228,9 @@
       </span>
     {/if}
   </div>
-  <Meters media={video} />
+  <!-- One row for the sound level and the scopes, so the picture keeps the height. -->
+  <div class="flex shrink-0 flex-wrap items-start border-b border-line">
+    <Meters media={video} />
+    {@render children?.()}
+  </div>
 </section>

@@ -87,7 +87,9 @@ test('I and O mark the frames showing on the source, and Insert places that stre
   await page.keyboard.press('i');
   for (let i = 0; i < 3; i++) await page.keyboard.press('Shift+ArrowRight');
   await page.keyboard.press('o');
-  await expect(panel(page, 'Player').getByRole('status')).toHaveText('00:00:02:00 to 00:00:05:00');
+  await expect(panel(page, 'Player').getByRole('status').filter({ hasText: ' to ' })).toHaveText(
+    '00:00:02:00 to 00:00:05:00'
+  );
   await page.keyboard.press(',');
   await expect.poll(async () => (await cut.clips('V1')).length).toBe(2);
   const [placed, pushed] = await cut.clips('V1');
