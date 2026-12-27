@@ -18,6 +18,7 @@
     typedValues,
     type CardSpec,
   } from './forms.js';
+  import { LEAST_COMPACT_TOKENS, localFields, reportedContext, tokensError } from './limits.js';
 
   let {
     spec,
@@ -42,8 +43,6 @@
   let error = $state('');
 
   const invalid = $derived(spec.url ? urlError(draft.url) : '');
-  const patch = $derived(providerPatch(view, spec.id, draft));
-  const dirty = $derived(Object.keys(patch).length > 0);
   const isSet = $derived(configured(view, spec.id));
   const chip = $derived(checkChip(check, isSet));
   const hasKey = $derived(keySet(view, spec.id));
@@ -55,6 +54,13 @@
   const typedFound = $derived(typedTest.found(typed));
   const shown = $derived(isTyped ? typedFound?.result : check);
   const models = $derived(shown?.models ?? []);
+  const patch = $derived(providerPatch(view, spec.id, draft, models));
+  const dirty = $derived(Object.keys(patch).length > 0);
+  const fields = $derived(localFields(view, draft, models));
+  const reported = $derived(reportedContext(draft.model, models));
+  const contextError = $derived(spec.inputs ? tokensError(fields.context) : '');
+  const compactError = $derived(tokensError(draft.compact, LEAST_COMPACT_TOKENS));
+  const refused = $derived(!!(invalid || contextError || compactError));
 
   function test() {
     if (!isTyped) return ontest();
@@ -64,7 +70,7 @@
 
   async function save(event: SubmitEvent) {
     event.preventDefault();
-    if (busy || invalid || !dirty) return;
+    if (busy || refused || !dirty) return;
     busy = true;
     error = '';
     try {
@@ -161,9 +167,60 @@
         <input type="checkbox" checked disabled /> Text
       </label>
       <label class="mt-1 flex items-center gap-2 text-control">
-        <input type="checkbox" bind:checked={draft.images} /> Images, so it can look at frames
+        <input
+          type="checkbox"
+          checked={fields.images}
+          onchange={(event) => (draft.images = event.currentTarget.checked)}
+        /> Images, so it can look at frames
+      </label>
+      <label class="mt-1 flex items-center gap-2 text-control">
+        <input
+          type="checkbox"
+          checked={fields.audio}
+          onchange={(event) => (draft.audio = event.currentTarget.checked)}
+        /> Audio, so it can be given sound
       </label>
     </fieldset>
+
+    <div>
+      <label class="label" for="{fieldId}-context">Context (tokens)</label>
+      <input
+        id="{fieldId}-context"
+        class="input"
+        inputmode="numeric"
+        autocomplete="off"
+        placeholder="Unknown"
+        value={fields.context}
+        oninput={(event) => (draft.context = event.currentTarget.value)}
+        aria-invalid={!!contextError}
+      />
+      {#if contextError}
+        <p class="mt-1 text-meta text-danger-text">{contextError}</p>
+      {:else if reported}
+        <p class="mt-1 text-meta text-fg-3">The server says {reported}.</p>
+      {:else if !fields.context}
+        <p class="mt-1 text-meta text-fg-3">
+          Claude Code assumes 1000000 tokens for a model it does not know, so long requests to a
+          smaller one fail.
+        </p>
+      {/if}
+    </div>
+
+    <div>
+      <label class="label" for="{fieldId}-compact">Compact sessions at (tokens)</label>
+      <input
+        id="{fieldId}-compact"
+        class="input"
+        inputmode="numeric"
+        autocomplete="off"
+        placeholder="Left to Claude Code"
+        bind:value={draft.compact}
+        aria-invalid={!!compactError}
+      />
+      {#if compactError}
+        <p class="mt-1 text-meta text-danger-text">{compactError}</p>
+      {/if}
+    </div>
   {/if}
 
   <label class="flex items-center gap-2 text-control">
@@ -182,7 +239,7 @@
     <p class="text-meta break-words text-danger-text" role="alert">{error}</p>
   {/if}
   <div class="flex justify-end">
-    <button type="submit" class="btn btn-primary" disabled={!dirty || !!invalid || busy}>
+    <button type="submit" class="btn btn-primary" disabled={!dirty || refused || busy}>
       {busy ? 'Saving' : 'Save'}
     </button>
   </div>

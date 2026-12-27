@@ -7,9 +7,10 @@ import type {
   AssistantPatch,
   AssistantView,
   ModelChoice,
-  ModelInput,
+  ModelInfo,
   ProviderCheck,
 } from './api.js';
+import { localLimitsPatch } from './limits.js';
 
 export type CardId = 'local' | 'ollama' | 'openrouter' | 'custom';
 
@@ -67,20 +68,25 @@ export interface ProviderDraft {
   key: string;
   removeKey: boolean;
   model: string;
-  images: boolean;
+  /** The local model's compaction size as typed. */
+  compact: string;
+  /** The local model's context and inputs: they follow the saved or reported value until touched. */
+  context?: string;
+  images?: boolean;
+  audio?: boolean;
   enabled: boolean;
 }
 
 /** What the card shows now, from the saved settings. Keys always start empty. */
 export function providerDraft(view: AssistantView, id: CardId): ProviderDraft {
-  const base = { url: '', key: '', removeKey: false, model: '', images: false };
+  const base = { url: '', key: '', removeKey: false, model: '', compact: '' };
   switch (id) {
     case 'local':
       return {
         ...base,
         url: view.local.url ?? '',
         model: view.local.model ?? '',
-        images: view.local.inputs.includes('image'),
+        compact: view.local.compact_tokens ? String(view.local.compact_tokens) : '',
         enabled: view.local.enabled,
       };
     case 'ollama':
@@ -134,7 +140,8 @@ export function testable(view: AssistantView, id: CardId, draft: ProviderDraft):
 export function providerPatch(
   view: AssistantView,
   id: CardId,
-  draft: ProviderDraft
+  draft: ProviderDraft,
+  listed: ModelInfo[] = []
 ): AssistantPatch {
   const saved = providerDraft(view, id);
   const url = draft.url.trim();
@@ -144,9 +151,7 @@ export function providerPatch(
   if (id === 'openrouter' || id === 'custom') Object.assign(out, keyChange(draft));
   if (id === 'local') {
     if (draft.model.trim() !== saved.model) out.model = draft.model.trim();
-    if (draft.images !== saved.images) {
-      out.inputs = (draft.images ? ['text', 'image'] : ['text']) satisfies ModelInput[];
-    }
+    Object.assign(out, localLimitsPatch(view, draft, listed));
   }
   return Object.keys(out).length ? { [id]: out } : {};
 }

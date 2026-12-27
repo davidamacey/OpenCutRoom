@@ -18,6 +18,13 @@
     type ProviderCheck,
   } from './api.js';
   import { TONE_CLASS, claudeChip } from './forms.js';
+  import {
+    LEAST_COMPACT_TOKENS,
+    compactionFields,
+    compactionPatch,
+    tokensError,
+    type CompactionDraft,
+  } from './limits.js';
 
   let {
     view,
@@ -43,6 +50,20 @@
   let busy = $state(false);
   let error = $state('');
   let showToken = $state(false);
+
+  // Untouched fields follow what is saved.
+  let typedSizes = $state<CompactionDraft>({});
+  const sizes = $derived(compactionFields(view, typedSizes));
+  const sizeError = $derived(tokensError(sizes.compact, LEAST_COMPACT_TOKENS));
+  const sizePatch = $derived(compactionPatch(view, typedSizes));
+
+  function saveCompaction(event: SubmitEvent) {
+    event.preventDefault();
+    if (!sizePatch || sizeError) return;
+    void save(sizePatch, 'Compaction saved').then(() => {
+      if (!error) typedSizes = {};
+    });
+  }
 
   const chip = $derived(claudeChip(view));
   const uses = $derived(view.claude.uses);
@@ -181,6 +202,38 @@
       </div>
     </form>
   {/if}
+
+  <form class="flex flex-col gap-2" onsubmit={saveCompaction}>
+    <div>
+      <label class="label" for="{fieldId}-compact">Compact sessions at (tokens)</label>
+      <input
+        id="{fieldId}-compact"
+        class="input"
+        inputmode="numeric"
+        autocomplete="off"
+        placeholder="Left to Claude Code"
+        value={sizes.compact}
+        oninput={(event) => (typedSizes.compact = event.currentTarget.value)}
+        aria-invalid={!!sizeError}
+      />
+      {#if sizeError}
+        <p class="mt-1 text-meta text-danger-text">{sizeError}</p>
+      {/if}
+    </div>
+    <label class="flex items-center gap-2 text-control">
+      <input
+        type="checkbox"
+        checked={sizes.haikuAtStep}
+        onchange={(event) => (typedSizes.haikuAtStep = event.currentTarget.checked)}
+      />
+      Compact Haiku 5.5 at 100,000 tokens, where its price per token steps up
+    </label>
+    <div class="flex justify-end">
+      <button type="submit" class="btn btn-primary" disabled={!sizePatch || !!sizeError || busy}>
+        Save
+      </button>
+    </div>
+  </form>
 
   <CheckLine
     check={typed ? typedFound?.result : check}
