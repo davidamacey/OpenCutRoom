@@ -48,7 +48,14 @@ A skill is a written recipe for one kind of edit. Type `/` in the message box to
 
 The skills keep requests small: speech is read as sentences, with single words only around a cut, many files are looked
 at on one sheet, and single frames are checked at 640 pixels wide. No model hears the sound of your footage here, so the
-skills go by the transcript, the measured beats and any [editing cues](editing-cues.md).
+skills go by the transcript, the measured beats, the [sound facts and editing cues](editing-cues.md).
+
+For a first look the assistant has `media_overview`: sheets of twelve pictures that mix files, two or three frames of
+each video (from its best shot when one is known) and one of each photo, upright files on narrow sheets of their own.
+Five sheets come at a time, about twenty videos. What each cell shows is written beside the sheet. With
+`find_moments` it also gets one sheet of the first twelve results, so it can choose before anything is copied in. A
+model that takes only text gets the known facts instead and no picture. Which pictures are left off the sheets is told
+under [OpenProcessor](../integrations/suite.md#openprocessor).
 
 Skills that use your photo and video library ask before they copy anything into the project.
 

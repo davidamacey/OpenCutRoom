@@ -49,6 +49,19 @@ Setup joins the network OpenProcessor's API is on (`docker-compose.openprocessor
 | People and memories | `curation.read` |
 | Finished films into the library | `curation.write` on the read key |
 | Writing to the library | the write key |
+| The assistant's music: `list_music`, `add_music` | `library.read` |
+| Pictures of search results in the assistant's chat | `library.read`, `curation.read` |
+
+The assistant can take [music](../user-guide/music.md) from the library: `list_music` shows the tracks with their tempo,
+mood and licence, and `add_music` copies one into the project with its licence and credit line. It places nothing; the
+song goes on the timeline in a change you review.
+
+A model that takes pictures also sees one sheet of thumbnails with what `find_moments` finds, drawn from the library's
+own thumbnails and storyboards, so nothing is copied to choose. With OpenProcessor 0.8.0 or newer, a photo or video in
+which faces or plates are to be blurred or covered, or may have to be, is never on a sheet, neither here nor among the
+project's own files; it is named in words instead. The same goes for a file that came from the library while the library
+cannot be asked. This holds for the sheets: the editing engine's own frame tools read the project's files as they are,
+so do not copy in what no model may see.
 
 For films to be picked up, register the films folder as a source in OpenProcessor.
 
@@ -111,7 +124,12 @@ A set with a licence to accept, or whose use is restricted (non-commercial, rese
 | Speakers | who is speaking |
 | Noise removal | **Clean** on a clip's sound |
 | Voice and music separation | **Separate** on a clip's sound |
-| Loudness, sound events, noise level, pace and pauses, stretches of sound, emotion | listed; nothing in the app uses them yet |
+| Loudness, sound events, noise level, pace and pauses | the assistant's `sound_facts` and [editing cues](../user-guide/editing-cues.md) |
+| Stretches of sound | `sound_facts` looking for a sound you describe, such as applause |
+| Emotion | editing cues and `sound_facts`, only when **Include emotion** is on |
+
+The assistant gets these as text: laughter, loud moments, long pauses, raised or faster voices, and a sound you describe
+in files it names. Scores are hints, and no model is given the sound.
 
 Which of these work depends on the engine's version and the models installed. An engine can also be given by address in Settings, with its internal secret. While it does not answer, the editing engine keeps its own transcription, and the app asks again by itself, at least every five minutes. Clearing the address stops sound being sent there.
 
