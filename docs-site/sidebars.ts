@@ -34,6 +34,7 @@ const sidebars: SidebarsConfig = {
         'user-guide/multicam',
         'user-guide/editing-cues',
         'user-guide/narration',
+        'user-guide/titles',
         'user-guide/generating',
         'user-guide/exports',
       ],
