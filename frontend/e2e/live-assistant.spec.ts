@@ -35,9 +35,10 @@ const startsAt = async (cut: Project) => Math.round((await cut.clips('V1'))[0].s
 async function pressOnEveryCard(review: Locator, name: string) {
   const buttons = review.getByRole('button', { name, exact: true });
   await expect(buttons.first()).toBeVisible();
-  for (let left = await buttons.count(); left > 0; left -= 1) {
+  // One click may settle changes that go together, so only require that each one settles something.
+  for (let left = await buttons.count(); left > 0; left = await buttons.count()) {
     await buttons.first().click();
-    await expect(buttons).toHaveCount(left - 1);
+    await expect.poll(() => buttons.count()).toBeLessThan(left);
   }
 }
 

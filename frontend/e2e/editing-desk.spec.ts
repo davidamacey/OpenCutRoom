@@ -131,3 +131,13 @@ test('the styles page is in the menu and fits a phone, as the editor does', asyn
   await expect(panel(page, 'Timeline')).toBeVisible();
   expect(await fits(page)).toBe(true);
 });
+
+test('the Media panel shows all of its buttons', async ({ page, cut }) => {
+  await page.goto(cut.path);
+  const media = panel(page, 'Media');
+  const edge = (await media.boundingBox())!;
+  for (const name of ['Library', 'Sounds', 'Add']) {
+    const box = (await media.getByRole('button', { name, exact: true }).boundingBox())!;
+    expect(box.x + box.width, name).toBeLessThanOrEqual(edge.x + edge.width);
+  }
+});

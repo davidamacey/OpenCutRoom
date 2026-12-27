@@ -67,9 +67,9 @@
 </script>
 
 <section aria-label="Media" class="flex flex-col gap-2 p-2">
-  <div class="flex items-center justify-between gap-2">
+  <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
     <h2 class="text-body font-semibold">Media</h2>
-    <div class="flex gap-1">
+    <div class="ml-auto flex flex-wrap justify-end gap-1">
       <button type="button" class="btn-sm btn-ghost" onclick={() => (browsing = true)}>
         <Icon name="library" size={14} /> Library
       </button>
