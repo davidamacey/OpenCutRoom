@@ -4,7 +4,7 @@
 </script>
 
 <section id="ai-model-licences" class="scroll-mt-4" aria-labelledby="ai-model-licences-heading">
-  <h3 id="ai-model-licences-heading" class="label">AI models</h3>
+  <h3 id="ai-model-licences-heading" class="label">Model licences</h3>
   <p class="mb-2 text-meta text-fg-3">
     OpenCutRoom ships none of these. They run in the services you connect, which may offer only some
     of them, or others: the Hearth card and the Narrate dialog show the licence each service states.

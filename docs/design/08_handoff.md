@@ -7,7 +7,7 @@ Lane cards are in [`07_upstream_and_ai_media_plan.md`](07_upstream_and_ai_media_
 
 ## Done
 
-- **On `main`, not yet released (would be 0.2.1):** every model's licence shown in the app and docs (owner,
+- **After 0.2.0, going into 0.2.1:** every model's licence shown in the app and docs (owner,
   2026-12-27: all models stay available, each licence documented), and OpenSpeakers joined by setup. Narration is on
   in the owner's running app.
 - Waves 0 to 4 of plan 07 and every small and medium item of plan 09: music and sound effects (generate, and search

@@ -13,9 +13,9 @@ test('a line is narrated in a built-in voice and kept in the cut', async ({ page
   await openEditor(page, project);
   await toolButton(page, 'Narration').click();
   const dialog = page.getByRole('dialog', { name: 'Narrate' });
-  await dialog.getByLabel('Text', { exact: true }).fill('Summer at the lake.');
+  await dialog.getByRole('textbox', { name: /^Text/ }).fill('Summer at the lake.');
 
-  const voices = dialog.getByLabel('Voice', { exact: true });
+  const voices = dialog.getByRole('combobox', { name: /^Voice/ });
   const builtIn = voices
     .locator('optgroup[label*="Kokoro" i] option')
     .filter({ hasNotText: 'saved' })
