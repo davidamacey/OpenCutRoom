@@ -87,7 +87,7 @@ Each route that starts work answers `202` with the job. See [narration and sound
 | Route | What |
 | --- | --- |
 | `GET /api/op/links` | Where an OpenProcessor item (`asset`) was pulled into projects. |
-| `GET /api/op/moments` | Library search; a video that matched carries the span. |
+| `GET /api/op/moments` | Library search by words, people, place, dates, favourites, quality or kind of object; a video that matched carries the span. |
 | `GET /api/op/people` | People somebody has named in the library. |
 | `GET /api/op/projects` | The libraries the key may read. |
 | `GET /api/op/projects/{id}/albums` | A library's albums. |
@@ -95,6 +95,7 @@ Each route that starts work answers `202` with the job. See [narration and sound
 | `GET /api/op/projects/{id}/items/{image_id}` | One photo or video of a library. |
 | `GET /api/op/projects/{id}/memories` | A library's memories. |
 | `GET /api/op/projects/{id}/thumbnails/{image_id}` | The thumbnail needs the key, so the browser gets it through cutroom. |
+| `GET /api/op/understand` | Reads a sentence as the words and filters the library search takes. |
 | `POST /api/projects/{pid}/pull` | Copies the picked library items into the project; starts a job. |
 
 ## Exports

@@ -1,9 +1,12 @@
 //! The reads cutroom makes, one method each. All are `GET`; the only write anywhere is the library ingest.
 
+use std::collections::BTreeSet;
 use std::path::Path;
 
 use cutroom_core::id::safe_segment;
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 
 use super::client::OpClient;
 use super::wire;
@@ -21,6 +24,99 @@ pub struct Page {
     pub cursor: Option<String>,
     /// Items wanted.
     pub limit: u32,
+}
+
+/// The library's largest page of face tracks.
+const MAX_TRACK_PAGE: u32 = 200;
+/// Most pages read of a list that is needed whole.
+const MAX_PAGES: usize = 10;
+/// Largest caption file read (`OpenProcessor` keeps none above 2 MiB).
+const MAX_CAPTION_BYTES: usize = 4 * 1024 * 1024;
+
+/// Whether the library's sharpness check passed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "lowercase")]
+#[schema(as = OpQuality)]
+pub enum Quality {
+    /// Blurred.
+    Low,
+    /// Not blurred.
+    Ok,
+}
+
+/// The search terms cutroom passes on. The library knows more of them, which stay out: an area on the map is
+/// coordinates, and number plates, folders and hidden photos are no business of a film.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[schema(as = OpFilter)]
+pub struct Filter {
+    /// All of these people, by id.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub person: Vec<String>,
+    /// Any of these places, by key (`country:PT`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub place: Vec<String>,
+    /// All of these kinds of object.
+    #[serde(default, rename = "object", alias = "class_name", skip_serializing_if = "Vec::is_empty")]
+    pub class_name: Vec<String>,
+    /// First day.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub taken_from: Option<String>,
+    /// Last day.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub taken_to: Option<String>,
+    /// Only favourites, or only the others.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub favourite: Option<bool>,
+    /// Only sharp ones, or only blurred ones.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quality: Option<Quality>,
+    /// Only photos, or only videos.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub media_kind: Option<wire::MediaKind>,
+}
+
+impl Filter {
+    /// Whether nothing is asked for.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// The library's own terms as a filter; `None` when one of them is not passed on.
+    #[must_use]
+    pub fn from_terms(terms: &Map<String, Value>) -> Option<Self> {
+        const CARRIED: [&str; 8] =
+            ["person", "place", "class_name", "taken_from", "taken_to", "favourite", "quality", "media_kind"];
+        let set = |value: &Value| !value.is_null() && value.as_array().is_none_or(|list| !list.is_empty());
+        let mut kept = Map::new();
+        for (name, value) in terms.iter().filter(|(_, value)| set(value)) {
+            // Every filter of the library names its default view.
+            if name == "visibility" && value == "default" {
+                continue;
+            }
+            if !CARRIED.contains(&name.as_str()) {
+                return None;
+            }
+            kept.insert(name.clone(), value.clone());
+        }
+        serde_json::from_value(Value::Object(kept)).ok()
+    }
+
+    fn query(&self) -> Result<Vec<(&'static str, &str)>, SuiteError> {
+        let mut query = Vec::new();
+        for person in &self.person {
+            query.push(("person", segment(person)?));
+        }
+        query.extend(self.place.iter().map(|place| ("place", place.as_str())));
+        query.extend(self.class_name.iter().map(|class| ("class_name", class.as_str())));
+        query.extend(self.taken_from.as_deref().map(|day| ("taken_from", day)));
+        query.extend(self.taken_to.as_deref().map(|day| ("taken_to", day)));
+        query.extend(self.favourite.map(|only| ("favourite", if only { "true" } else { "false" })));
+        query.extend(self.quality.map(|q| ("quality", if q == Quality::Ok { "ok" } else { "low" })));
+        let kind = |k| if k == wire::MediaKind::Video { "video" } else { "photo" };
+        query.extend(self.media_kind.map(|k| ("media_kind", kind(k))));
+        Ok(query)
+    }
 }
 
 /// Which bytes to fetch for one item.
@@ -87,7 +183,7 @@ impl OpClient {
         self.page(&path, &[], page).await
     }
 
-    /// Library search by words, optionally only items with all of `persons`.
+    /// Library search by words and terms. Either may be empty.
     ///
     /// # Errors
     /// Transport, status and shape errors.
@@ -95,15 +191,115 @@ impl OpClient {
         &self,
         project: &str,
         q: &str,
-        persons: &[String],
+        filter: &Filter,
         page: &Page,
     ) -> Result<wire::Tiles, SuiteError> {
         let path = format!("{}/search", library(project)?);
         let mut query = vec![("q", q)];
-        for person in persons {
-            query.push(("person", segment(person)?));
-        }
+        query.extend(filter.query()?);
         self.page(&path, &query, page).await
+    }
+
+    /// A sentence read as search terms. `choices` are `drop`, `pick` and `apply` with the id of a chip.
+    ///
+    /// # Errors
+    /// Transport, status and shape errors.
+    pub async fn understand(
+        &self,
+        project: &str,
+        sentence: &str,
+        choices: &[(&str, &str)],
+    ) -> Result<wire::Understood, SuiteError> {
+        let mut query = vec![("q", sentence)];
+        query.extend_from_slice(choices);
+        self.get_json(&format!("{}/search/understand", library(project)?), &query).await
+    }
+
+    /// The keys of the place somebody calls `name`; `None` when the library has no such place.
+    ///
+    /// # Errors
+    /// Transport, status and shape errors.
+    pub async fn place_named(&self, project: &str, name: &str) -> Result<Option<Vec<String>>, SuiteError> {
+        let path = format!("{}/search/suggest", library(project)?);
+        let answer: wire::Suggestions = self.get_json(&path, &[("q", name)]).await?;
+        let places = answer.items.iter().filter(|item| item.kind == "place");
+        Ok(places.filter_map(|item| Filter::from_terms(&item.filter)).map(|f| f.place).find(|keys| !keys.is_empty()))
+    }
+
+    /// What the library's analysis found in a video.
+    ///
+    /// # Errors
+    /// Transport, status and shape errors.
+    pub async fn video(&self, project: &str, video: &str) -> Result<wire::VideoDetail, SuiteError> {
+        self.get_json(&video_path(project, video)?, &[]).await
+    }
+
+    /// The people of a video and when they are in view.
+    ///
+    /// # Errors
+    /// Transport, status and shape errors.
+    pub async fn video_people(&self, project: &str, video: &str) -> Result<wire::VideoPeople, SuiteError> {
+        self.get_json(&format!("{}/people", video_path(project, video)?), &[]).await
+    }
+
+    /// The faces followed through a video, up to 2,000 of them.
+    ///
+    /// # Errors
+    /// Transport, status and shape errors.
+    pub async fn face_tracks(&self, project: &str, video: &str) -> Result<Vec<wire::FaceTrack>, SuiteError> {
+        let path = format!("{}/face_tracks", video_path(project, video)?);
+        let mut page = Page { cursor: None, limit: MAX_TRACK_PAGE };
+        let mut tracks = Vec::new();
+        for _ in 0..MAX_PAGES {
+            let answer: wire::FaceTracks = self.page(&path, &[], &page).await?;
+            tracks.extend(answer.tracks);
+            page.cursor = answer.next_cursor;
+            if page.cursor.is_none() {
+                break;
+            }
+        }
+        Ok(tracks)
+    }
+
+    /// The spans of one video that match a sentence, best first.
+    ///
+    /// # Errors
+    /// Transport, status and shape errors.
+    pub async fn video_moments(&self, project: &str, video: &str, q: &str) -> Result<wire::VideoMoments, SuiteError> {
+        self.get_json(&format!("{}/moments", video_path(project, video)?), &[("q", q)]).await
+    }
+
+    /// A caption track of a video as `WebVTT`.
+    ///
+    /// # Errors
+    /// Transport and status errors.
+    pub async fn caption_text(&self, project: &str, video: &str, caption: &str) -> Result<String, SuiteError> {
+        let path = format!("{}/captions/{}.vtt", video_path(project, video)?, segment(caption)?);
+        // The bounded read of a picture is one of any small file.
+        let (_, bytes) = self.get_picture(&path, MAX_CAPTION_BYTES).await?;
+        Ok(String::from_utf8_lossy(&bytes).into_owned())
+    }
+
+    /// The ids of the people who may be named: somebody named them and nobody hid them. One photo's own list has the
+    /// hidden people in it too, so its names are held against this. A library with faces turned off has none.
+    ///
+    /// # Errors
+    /// Transport, status and shape errors.
+    pub async fn visible_people(&self, project: &str) -> Result<BTreeSet<String>, SuiteError> {
+        let mut page = Page { cursor: None, limit: MAX_PAGE };
+        let mut visible = BTreeSet::new();
+        for _ in 0..MAX_PAGES {
+            let answer = match self.people(project, &page).await {
+                Err(SuiteError::Upstream { status: 404 | 409, .. }) => return Ok(BTreeSet::new()),
+                answer => answer?,
+            };
+            visible.extend(answer.people.into_iter().filter(|p| !p.hidden && p.name.is_some()).map(|p| p.person_id));
+            page.cursor = answer.next_cursor;
+            if page.cursor.is_none() {
+                break;
+            }
+        }
+        Ok(visible)
     }
 
     /// People somebody has named.
@@ -197,6 +393,10 @@ impl OpClient {
 
 fn segment(value: &str) -> Result<&str, SuiteError> {
     if safe_segment(value) { Ok(value) } else { Err(SuiteError::BadRequest("That is not an OpenProcessor id.".into())) }
+}
+
+fn video_path(project: &str, video: &str) -> Result<String, SuiteError> {
+    Ok(format!("{}/videos/{}", library(project)?, segment(video)?))
 }
 
 fn library(project: &str) -> Result<String, SuiteError> {

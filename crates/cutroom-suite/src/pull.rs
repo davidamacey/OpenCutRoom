@@ -1,7 +1,7 @@
 //! The pull job: copy the picked originals into `<imports>/<project>/`, import them into the engine project, and,
 //! for picked moments or a memory, propose a timeline. Nothing is fetched that was not picked.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::future::Future;
 use std::path::Path;
 
@@ -248,6 +248,15 @@ async fn copy_all<E: PullEngine>(
     result: &mut PullResult,
 ) -> Result<HashMap<String, SourceMedia>, SuiteError> {
     let folder = ctx.imports.join(ctx.project);
+    // Without the list of people who may be named, the footage is copied and nobody is named.
+    let visible = if planned.iter().any(|detail| !detail.people.is_empty()) {
+        ctx.client.visible_people(&result.op_project).await.unwrap_or_else(|error| {
+            tracing::warn!(%error, "pulled items name nobody: the library's people could not be read");
+            BTreeSet::new()
+        })
+    } else {
+        BTreeSet::new()
+    };
     tokio::fs::create_dir_all(&folder).await?;
     let total = planned.len();
     let mut sources = HashMap::new();
@@ -264,7 +273,7 @@ async fn copy_all<E: PullEngine>(
                 let aspect = detail.width.zip(detail.height).and_then(|(w, h)| (h > 0.0).then(|| w / h));
                 let source = SourceMedia { media_id: media_id.clone(), kind: detail.media_kind, aspect };
                 sources.insert(image_id, source);
-                result.items.push(PulledItem { media_id, source: privacy::detail(detail) });
+                result.items.push(PulledItem { media_id, source: privacy::detail(detail, &visible) });
                 ctx.engine.imported(ctx.project, result).await;
             }
             Err(SuiteError::Cancelled) => {

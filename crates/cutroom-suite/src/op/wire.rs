@@ -193,9 +193,23 @@ pub struct Detail {
     /// Place; only the label is read.
     #[serde(default)]
     pub place: Option<Place>,
-    /// People in the picture.
+    /// People in the picture, those a person hid among them.
     #[serde(default)]
     pub people: Vec<PhotoPerson>,
+    /// What a person marked.
+    #[serde(default)]
+    pub annotations: Option<Annotations>,
+    /// The stack of near copies the item is in.
+    #[serde(default)]
+    pub near_dup_group_id: Option<String>,
+}
+
+/// What a person marked on an item; only the favourite is read.
+#[derive(Debug, Deserialize)]
+pub struct Annotations {
+    /// Marked as a favourite.
+    #[serde(default)]
+    pub favourite: bool,
 }
 
 /// Capture facts.
@@ -217,6 +231,9 @@ pub struct Place {
 /// A person of one picture.
 #[derive(Debug, Deserialize)]
 pub struct PhotoPerson {
+    /// Id; without it nobody can tell whether the person is hidden.
+    #[serde(default)]
+    pub person_id: Option<String>,
     /// Set when somebody named the person.
     #[serde(default)]
     pub name: Option<String>,
@@ -246,6 +263,204 @@ pub struct Person {
     /// Hidden by a person.
     #[serde(default)]
     pub hidden: bool,
+}
+
+/// `GET L/videos/{image_id}`: what the library's analysis stored. Read against release 0.7.0; the parts are optional, so
+/// that a library without one of them still answers.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct VideoDetail {
+    /// Length.
+    pub duration_s: Option<f64>,
+    /// Where the analysis stands.
+    pub analysis: Option<AnalysisStage>,
+    /// Caption tracks.
+    pub captions: Vec<CaptionTrack>,
+    /// Objects followed through the video.
+    pub objects: Vec<VideoObject>,
+    /// The part a person kept.
+    pub trim: Option<Span>,
+    /// The part the library thinks best.
+    pub highlight: Option<Highlight>,
+}
+
+/// Where a video's analysis stands.
+#[derive(Debug, Deserialize)]
+pub struct AnalysisStage {
+    /// `off`, `waiting`, `analysing`, `done` or `refused`.
+    pub state: String,
+    /// The same as a sentence.
+    #[serde(default)]
+    pub words: Option<String>,
+}
+
+/// One caption track of a video.
+#[derive(Debug, Deserialize)]
+pub struct CaptionTrack {
+    /// Id.
+    pub caption_id: String,
+    /// `embedded`, `sidecar` or `speech`.
+    #[serde(default)]
+    pub source: String,
+    /// Number of cues.
+    #[serde(default)]
+    pub cue_count: u64,
+}
+
+/// A span of a video.
+#[derive(Debug, Clone, Copy, Deserialize)]
+pub struct Span {
+    /// Start.
+    pub start_s: f64,
+    /// End.
+    pub end_s: f64,
+}
+
+/// An object class and when it is in view.
+#[derive(Debug, Deserialize)]
+pub struct VideoObject {
+    /// The class.
+    pub class_name: String,
+    /// When.
+    #[serde(default)]
+    pub spans: Vec<Span>,
+}
+
+/// The library's best span of a video.
+#[derive(Debug, Deserialize)]
+pub struct Highlight {
+    /// Start.
+    pub start_s: f64,
+    /// End.
+    pub end_s: f64,
+    /// 0 to 1.
+    #[serde(default)]
+    pub score: f64,
+    /// Why, in words.
+    #[serde(default)]
+    pub reasons: Vec<String>,
+}
+
+/// `GET L/videos/{image_id}/people`. The library leaves hidden people out.
+#[derive(Debug, Deserialize)]
+pub struct VideoPeople {
+    /// The people.
+    #[serde(default)]
+    pub people: Vec<VideoPerson>,
+}
+
+/// A person of one video.
+#[derive(Debug, Deserialize)]
+pub struct VideoPerson {
+    /// Id.
+    pub person_id: String,
+    /// Set when somebody named the person.
+    #[serde(default)]
+    pub name: Option<String>,
+    /// When.
+    #[serde(default)]
+    pub spans: Vec<Span>,
+}
+
+/// `GET L/videos/{image_id}/face_tracks`.
+#[derive(Debug, Deserialize)]
+pub struct FaceTracks {
+    /// The page.
+    #[serde(default)]
+    pub tracks: Vec<FaceTrack>,
+    /// Cursor of the next page.
+    #[serde(default)]
+    pub next_cursor: Option<String>,
+}
+
+/// One face followed through a video.
+#[derive(Debug, Deserialize)]
+pub struct FaceTrack {
+    /// Start.
+    pub start_s: f64,
+    /// End.
+    pub end_s: f64,
+    /// The person the face was placed in.
+    #[serde(default)]
+    pub person_id: Option<String>,
+    /// `confirmed` when a person said whose face it is; `assigned`, `suggested` or `unassigned` otherwise.
+    #[serde(default)]
+    pub state: Option<String>,
+}
+
+/// `GET L/videos/{image_id}/moments`: the spans that match a sentence, best first.
+#[derive(Debug, Deserialize)]
+pub struct VideoMoments {
+    /// The spans.
+    #[serde(default)]
+    pub moments: Vec<Moment>,
+}
+
+/// `GET L/search/suggest`.
+#[derive(Debug, Deserialize)]
+pub struct Suggestions {
+    /// The suggestions, best first.
+    #[serde(default)]
+    pub items: Vec<Suggestion>,
+}
+
+/// One suggestion.
+#[derive(Debug, Deserialize)]
+pub struct Suggestion {
+    /// `place`, `person` and others.
+    pub kind: String,
+    /// The search terms it stands for.
+    #[serde(default)]
+    pub filter: serde_json::Map<String, serde_json::Value>,
+}
+
+/// `GET L/search/understand`: a sentence read as search terms.
+#[derive(Debug, Deserialize)]
+pub struct Understood {
+    /// What each part was read as.
+    #[serde(default)]
+    pub chips: Vec<Chip>,
+    /// The words left to search with.
+    #[serde(default)]
+    pub query: Option<String>,
+    /// The terms of the applied chips.
+    #[serde(default)]
+    pub filter: serde_json::Map<String, serde_json::Value>,
+    /// The library is not sure of its reading.
+    #[serde(default)]
+    pub unsure: bool,
+}
+
+/// One part of a sentence.
+#[derive(Debug, Deserialize)]
+pub struct Chip {
+    /// Id.
+    pub chip_id: String,
+    /// `person`, `place`, `date` and others.
+    pub kind: String,
+    /// What it was read as.
+    pub label: String,
+    /// The words it was read from.
+    #[serde(default)]
+    pub typed: String,
+    /// Its terms are in the filter.
+    #[serde(default)]
+    pub applied: bool,
+    /// Its terms.
+    #[serde(default)]
+    pub filter: serde_json::Map<String, serde_json::Value>,
+    /// Other readings.
+    #[serde(default)]
+    pub alternatives: Vec<ChipChoice>,
+}
+
+/// Another reading of a part of a sentence.
+#[derive(Debug, Deserialize)]
+pub struct ChipChoice {
+    /// Id.
+    pub chip_id: String,
+    /// What it is.
+    pub label: String,
 }
 
 /// `GET L/memories`.
