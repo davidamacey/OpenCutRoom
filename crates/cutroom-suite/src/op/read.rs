@@ -13,6 +13,9 @@ use super::client::OpClient;
 use super::wire;
 use crate::SuiteError;
 
+/// The photo and video library built into `OpenProcessor`.
+const BUILT_IN_LIBRARY: &str = "core";
+
 /// `OpenProcessor`'s largest page.
 const MAX_PAGE: u32 = 500;
 /// Largest thumbnail passed through.
@@ -141,7 +144,18 @@ impl OpClient {
     /// # Errors
     /// Transport, status and shape errors.
     pub async fn projects(&self, page: &Page) -> Result<wire::Projects, SuiteError> {
-        self.page("/curation/projects", &[], page).await
+        let mut answer: wire::Projects = self.page("/curation/projects", &[], page).await?;
+        // The server's built-in library is never listed: it is asked for by name, and goes first.
+        if page.cursor.is_none() && !answer.projects.iter().any(|p| p.slug == BUILT_IN_LIBRARY) {
+            let path = format!("/curation/projects/{BUILT_IN_LIBRARY}");
+            match self.get_json::<wire::Project>(&path, &[]).await {
+                Ok(library) => answer.projects.insert(0, library),
+                // A server without one, or a key that may not read it.
+                Err(SuiteError::Upstream { status: 403 | 404, .. }) => {}
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(answer)
     }
 
     /// The slug of the library to use when none is named: the server's default if it is a library, else the first.

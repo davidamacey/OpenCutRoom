@@ -34,7 +34,7 @@ All optional. They reach the app with any compose files; `./setup-opencutroom.sh
 | --- | --- |
 | `CUTROOM_OPENPROCESSOR_URL`, `CUTROOM_OPENPROCESSOR_KEY` | the library, with a person's key |
 | `CUTROOM_OPENPROCESSOR_KEY_FILE` | the key from a file |
-| `CUTROOM_OPENPROCESSOR_WRITE_KEY` | a second key, only for what a button press writes to the library (`library.write`, `curation.write`) |
+| `CUTROOM_OPENPROCESSOR_WRITE_KEY` | a second key, only for what a button press writes to the library (`curation.read`, `library.write`, `curation.write`) |
 | `CUTROOM_OPENPROCESSOR_WRITE_KEY_FILE` | the write key from a file |
 | `CUTROOM_OPENPROCESSOR_NETWORK` | the Docker network `docker-compose.openprocessor.yml` joins |
 | `CUTROOM_OP_PROJECT` | the library (its slug) finished films are added to |

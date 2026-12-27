@@ -74,6 +74,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- OpenProcessor's own photo and video library is found. It is never in OpenProcessor's project list, so OpenCutRoom said the key saw no library.
+- The write key needs `curation.read` too; the docs listed two of the three scopes.
 - A new, empty project can generate. **Generate** stayed greyed out until a clip was on the timeline.
 - **Keep** on a change the assistant had already made now shows it as kept. Before, the card did not change.
 - Settings shows your chosen default model before a test has listed it, and two media filters are no longer cut off.

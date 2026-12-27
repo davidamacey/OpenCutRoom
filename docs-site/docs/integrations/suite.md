@@ -41,7 +41,7 @@ Setup joins the network OpenProcessor's API is on (`docker-compose.openprocessor
 | Key | Scopes | Used for |
 | --- | --- | --- |
 | read key (a person's API key) | `library.read`, `curation.read`; `curation.write` to send films | browsing, searching, people, pulling, films |
-| write key (optional) | `library.write`, `curation.write` | only what a button press writes to the library; without it nothing writes |
+| write key (optional) | `curation.read`, `library.write`, `curation.write` | only what a button press writes to the library; without it nothing writes |
 
 | Ability | Needs |
 | --- | --- |

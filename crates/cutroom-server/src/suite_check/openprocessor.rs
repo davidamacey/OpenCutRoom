@@ -43,7 +43,7 @@ fn problem(error: &SuiteError, sent_one: bool) -> (bool, Option<bool>, String) {
     match error {
         SuiteError::Upstream { status: 401, .. } => (true, Some(false), refused(sent_one).to_owned()),
         SuiteError::Upstream { status: 403, .. } => {
-            let message = "This key acts for no person. Make an API key for a person there.";
+            let message = "This key acts for no person, or lacks curation.read. Make an API key for a person there.";
             (true, Some(false), message.to_owned())
         }
         SuiteError::Upstream { status: 404, .. } | SuiteError::Decode(_) => (true, None, NOT_OPENPROCESSOR.to_owned()),

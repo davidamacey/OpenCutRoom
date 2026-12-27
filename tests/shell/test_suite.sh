@@ -131,7 +131,7 @@ check "no key is printed" "" "$(grep -F -e "$secret_read" -e "$secret_write" <<<
 check "nor put in .env" "" "$(grep -F -e "$secret_read" -e "$secret_write" "$env_file" || true)"
 check "nor on a command line" "" "$(grep -F -e "$secret_read" -e "$secret_write" "$DOCKER_LOG" || true)"
 check_contains "the two read scopes are named" "library.read and curation.read" "$output"
-check_contains "and the two write scopes" "library.write and curation.write" "$output"
+check_contains "and the write scopes" "curation.read, library.write and curation.write" "$output"
 
 setup NO_GPU=1 DOCKER_CONTAINERS="$op"$'\n'"$op_two" -- --openprocessor auto
 check "two libraries are not picked between" 1 "$status"

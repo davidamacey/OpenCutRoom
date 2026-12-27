@@ -147,8 +147,8 @@
         bind:value={draft.writeKey}
       />
       <p id="{fieldId}-write-help" class="mt-1 text-meta text-fg-3">
-        A second key with the library.write and curation.write scopes. Without it nothing writes to
-        the library.
+        A second key with the curation.read, library.write and curation.write scopes. Without it
+        nothing writes to the library.
       </p>
       {#if settings.openprocessor_write_key_set}
         <label class="mt-1.5 flex items-center gap-2 text-meta text-fg-2">

@@ -110,7 +110,7 @@ library_keys() {
     log_info "OpenProcessor's settings)."
     store_key CUTROOM_OPENPROCESSOR_KEY openprocessor_key "${SETUP_OPENPROCESSOR_KEY:-}" \
         "Read key (Enter to add it later)"
-    log_info "Writing to the library is optional and uses a second key with library.write and curation.write."
+    log_info "Writing to the library is optional and uses a second key with curation.read, library.write and curation.write."
     store_key CUTROOM_OPENPROCESSOR_WRITE_KEY openprocessor_write_key "${SETUP_OPENPROCESSOR_WRITE_KEY:-}" \
         "Write key (Enter to leave it out)"
 }

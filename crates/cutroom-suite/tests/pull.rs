@@ -11,7 +11,8 @@ use std::sync::{Arc, Mutex};
 use common::{LIBRARY, client, get, ok};
 use cutroom_suite::{MomentRange, Progress, PullContext, PullEngine, PullRequest, PullResult, SuiteError, run_pull};
 use serde_json::{Value, json};
-use wiremock::{MockServer, ResponseTemplate};
+use wiremock::matchers::{method, path_regex};
+use wiremock::{Mock, MockServer, ResponseTemplate};
 
 /// (file name, import id)
 #[derive(Clone, Default)]
@@ -237,6 +238,29 @@ async fn without_a_named_library_the_default_one_is_used() {
     let result = pull(&server, &FakeEngine::default(), &scratch("default"), request, NEVER).await.unwrap();
     assert_eq!(result.op_project, "family");
     assert_eq!(result.items.len(), 1);
+}
+
+#[tokio::test]
+async fn the_built_in_library_is_found_though_no_list_names_it() {
+    // OpenProcessor never lists its built-in library; it is asked for by name.
+    let server = MockServer::start().await;
+    let project =
+        |slug: &str, kind: &str| json!({"slug": slug, "display_name": slug, "kind": kind, "status": "active"});
+    let listed = json!({"projects": [project("default", "workspace")], "default_slug": "default"});
+    get(&server, "/curation/projects", ok(listed)).await;
+    get(&server, "/curation/projects/core", ok(project("core", "library"))).await;
+    Mock::given(method("GET"))
+        .and(path_regex("^/curation/projects/core/.*"))
+        .respond_with(ResponseTemplate::new(404))
+        .mount(&server)
+        .await;
+    let request = PullRequest { op_project: None, ..items(&["a"]) };
+    let pulled = pull(&server, &FakeEngine::default(), &scratch("core"), request, NEVER).await;
+    let asked = server.received_requests().await.unwrap();
+    assert!(
+        asked.iter().any(|r| r.url.path().starts_with("/curation/projects/core/")),
+        "the pull must read from the built-in library: {pulled:?}"
+    );
 }
 
 /// A memory of one photo with a song, in a library that lists `tracks`.
