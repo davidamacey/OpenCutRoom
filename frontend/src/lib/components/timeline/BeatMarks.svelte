@@ -14,8 +14,10 @@
 {#each shown as beat, i (i)}
   <span
     data-testid="beat"
-    data-downbeat={beat.downbeat || undefined}
-    class="pointer-events-none absolute top-6 z-10 w-px bg-accent {beat.downbeat ? 'h-3' : 'h-1.5'}"
+    data-downbeat={beat.bar_position === 1 || undefined}
+    class="pointer-events-none absolute top-6 z-10 w-px bg-accent {beat.bar_position === 1
+      ? 'h-3'
+      : 'h-1.5'}"
     style:left="{beat.time * controller.pps}px"
   ></span>
 {/each}

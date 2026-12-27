@@ -11,34 +11,45 @@ const MOST_SECONDS = 20 * 60;
 
 export type BeatReading = MusicReading & { mediaId: string };
 
-export interface BeatMark {
+/** A beat on the timeline. */
+export interface Beat {
   time: number;
-  /** The first beat of a bar. */
-  downbeat: boolean;
+  /** 1 for the first beat of a bar; null before the first bar that was found. */
+  bar_position: number | null;
+  source: 'music-beats' | 'openprocessor';
+  /** How sure the reading is of its tempo, 0 to 1. */
+  confidence: number;
 }
 
 /**
  * The beats of `reading` on the timeline: for every clip on a sound track that plays that file, those inside its trim,
- * moved through its speed. `exclude` leaves out clips being dragged, whose beats move with them.
+ * moved through its speed. `exclude` leaves out clips being dragged, whose beats move with them. An unclear tempo
+ * gives no beats.
  */
 export function beatsOn(
   timeline: Timeline | null,
   reading: BeatReading | null,
   exclude: readonly string[] = []
-): BeatMark[] {
-  if (!timeline || !reading) return [];
+): Beat[] {
+  if (!timeline || !reading || 'unclear' in reading.tempo) return [];
+  const { confidence } = reading.tempo;
   const downbeats = new Set(reading.downbeats);
-  const marks: BeatMark[] = [];
+  let inBar: number | null = null;
+  const positions = reading.beats.map((beat) => {
+    inBar = downbeats.has(beat) ? 1 : inBar === null ? null : inBar + 1;
+    return inBar;
+  });
+  const marks: Beat[] = [];
   for (const track of timeline.tracks) {
     if (track.kind !== 'audio') continue;
     for (const clip of track.clips) {
       if (clip.kind !== 'media' || clip.mediaId !== reading.mediaId) continue;
       if (clip.freezeFrame || clip.enabled === false || exclude.includes(clip.id)) continue;
-      for (const beat of reading.beats) {
+      for (const [i, beat] of reading.beats.entries()) {
         if (beat < clip.sourceIn - EPSILON || beat > clip.sourceOut + EPSILON) continue;
         const time = sourceToTimeline(clip, beat);
         if (time < clip.timelineIn - EPSILON || time > clipEnd(clip) + EPSILON) continue;
-        marks.push({ time, downbeat: downbeats.has(beat) });
+        marks.push({ time, bar_position: positions[i], source: 'music-beats', confidence });
       }
     }
   }
@@ -65,7 +76,8 @@ export async function toggleBeats(
     const range = duration && duration > MOST_SECONDS ? (stretch ?? {}) : {};
     const reading = await engine.musicBeats(session.projectId, mediaId, range);
     controller.beatReading = { ...reading, mediaId };
-    if (!reading.beats.length) toast.info('No beat was found in this file.');
+    if ('unclear' in reading.tempo) toast.info(`No beat grid: ${reading.tempo.unclear}`);
+    else if (!reading.beats.length) toast.info('No beat was found in this file.');
   } catch (e) {
     toast.error(`Could not read the beats: ${engineError(e)}`);
   } finally {

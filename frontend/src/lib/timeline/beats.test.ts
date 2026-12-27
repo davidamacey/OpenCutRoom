@@ -10,16 +10,34 @@ vi.mock('#lib/stores/toast.svelte.js', () => ({
 }));
 
 const reading = (beats: number[], downbeats: number[] = []) =>
-  ({ mediaId: 'm1', beats, downbeats }) as unknown as MusicReading & { mediaId: string };
+  ({
+    mediaId: 'm1',
+    beats,
+    downbeats,
+    tempo: { bpm: 120, confidence: 0.8, alternatives: [] },
+  }) as unknown as MusicReading & { mediaId: string };
+
+const beat = (time: number, bar_position: number | null) => ({
+  time,
+  bar_position,
+  source: 'music-beats',
+  confidence: 0.8,
+});
 
 describe('beatsOn', () => {
   it('maps beats through a trimmed, sped-up clip and drops those outside its trim', () => {
     const tl = timeline([track('a1', 'audio', [media('s', 4, 10, 16, { speed: 2 })])]);
     expect(beatsOn(tl, reading([9, 10, 12, 14, 17], [12]))).toEqual([
-      { time: 4, downbeat: false },
-      { time: 5, downbeat: true },
-      { time: 6, downbeat: false },
+      beat(4, null),
+      beat(5, 1),
+      beat(6, 2),
     ]);
+  });
+
+  it('shows no grid when the tempo is unclear', () => {
+    const tl = timeline([track('a1', 'audio', [media('s', 0, 0, 4)])]);
+    const unclear = { ...reading([1, 2]), tempo: { unclear: 'no steady pulse' } };
+    expect(beatsOn(tl, unclear)).toEqual([]);
   });
 
   it('reads only sound tracks, and not the clips left out', () => {
