@@ -1,12 +1,12 @@
-<!-- One suite service: its address, its write-only key and whether cutroom can reach it. -->
+<!-- One suite service: its address, its write-only key and what it can do. -->
 <script lang="ts">
   import { errorMessage } from '#lib/api/http.js';
   import { untrack, type Snippet } from 'svelte';
-  import type { ServiceCheck } from '#lib/api/generated/index.js';
   import Icon from '#lib/components/ui/Icon.svelte';
   import { toast } from '#lib/stores/toast.svelte.js';
   import { settingsApi, type ServiceStatus, type Settings, type SuiteId } from './api.js';
   import { losesKey, reach, suiteDraft, suitePatch, typedSuiteValues, urlError } from './forms.js';
+  import ServiceReport from './ServiceReport.svelte';
   import { TypedTest } from './typedTest.svelte.js';
 
   let {
@@ -36,12 +36,25 @@
   const invalid = $derived(urlError(draft.url));
   const patch = $derived(suitePatch(settings, id, draft));
   const dirty = $derived(Object.keys(patch).length > 0);
-  const reachability = $derived(reach(status));
-  const keyGoes = $derived(losesKey(settings[`${id}_key_set`], settings[`${id}_url`] ?? '', draft));
-  const chip = { ok: 'chip-success', down: 'chip-danger', off: '', unknown: '' };
+  const library = $derived(id === 'openprocessor');
+  const savedUrl = $derived(settings[`${id}_url`] ?? '');
+  const keyGoes = $derived(
+    losesKey(settings[`${id}_key_set`], savedUrl, draft) ||
+      (library &&
+        losesKey(settings.openprocessor_write_key_set, savedUrl, {
+          url: draft.url,
+          key: draft.writeKey,
+          removeKey: draft.removeWriteKey,
+        }))
+  );
+  const chip = { ready: 'chip-success', partly: 'chip-warn', off: '', unknown: '' };
   const typed = $derived(typedSuiteValues(settings, id, draft));
-  const tester = new TypedTest<ServiceCheck>();
+  const tester = new TypedTest<ServiceStatus>();
   const found = $derived(tester.found(typed));
+  // A test of the saved values is the newest answer; one of typed values says nothing about what is saved.
+  const saved = $derived(Object.keys(typed).length ? status : (found?.result ?? status));
+  const reachability = $derived(reach(saved));
+  const report = $derived(found?.result ?? (status?.configured ? status : undefined));
 
   function test() {
     const values = typed;
@@ -71,7 +84,7 @@
     <h3 class="text-title font-semibold">{name}</h3>
     <span class="chip {chip[reachability.state]} whitespace-normal">{reachability.label}</span>
   </div>
-  <p class="text-meta {reachability.state === 'ok' ? 'text-fg-2' : 'text-fg-3'}">{unlocks}</p>
+  <p class="text-meta {reachability.state === 'ready' ? 'text-fg-2' : 'text-fg-3'}">{unlocks}</p>
 
   <div>
     <label class="label" for="{fieldId}-url">Address</label>
@@ -104,6 +117,12 @@
         Saving a new address removes the saved key. Type the key again to keep using one.
       </p>
     {/if}
+    {#if id === 'transcribe' && settings.transcribe_client}
+      <p class="mt-1 text-meta text-fg-2">
+        This app is the engine's client “{settings.transcribe_client}”, set on the server, and uses
+        that client's secret in place of a key.
+      </p>
+    {/if}
     {#if settings[`${id}_key_set`]}
       <label class="mt-1.5 flex items-center gap-2 text-meta text-fg-2">
         <input type="checkbox" bind:checked={draft.removeKey} />
@@ -111,6 +130,34 @@
       </label>
     {/if}
   </div>
+
+  {#if library}
+    <div>
+      <label class="label" for="{fieldId}-write-key">Write key (optional)</label>
+      <input
+        id="{fieldId}-write-key"
+        class="input"
+        type="password"
+        autocomplete="new-password"
+        aria-describedby="{fieldId}-write-help"
+        placeholder={settings.openprocessor_write_key_set
+          ? 'Saved. Type to replace it.'
+          : 'Paste a key'}
+        disabled={draft.removeWriteKey}
+        bind:value={draft.writeKey}
+      />
+      <p id="{fieldId}-write-help" class="mt-1 text-meta text-fg-3">
+        A second key with the library.write and curation.write scopes. Without it nothing writes to
+        the library.
+      </p>
+      {#if settings.openprocessor_write_key_set}
+        <label class="mt-1.5 flex items-center gap-2 text-meta text-fg-2">
+          <input type="checkbox" bind:checked={draft.removeWriteKey} />
+          Remove the saved write key
+        </label>
+      {/if}
+    </div>
+  {/if}
 
   <div class="flex flex-wrap items-center gap-2">
     <button
@@ -124,15 +171,12 @@
     </button>
     {#if found?.error}
       <span class="text-meta break-words text-danger-text" role="alert">{found.error}</span>
-    {:else if found?.result}
-      <span
-        class="text-meta break-words {found.result.ok ? 'text-success-text' : 'text-warn-text'}"
-        role="status"
-      >
-        {found.result.message}
-      </span>
     {/if}
   </div>
+
+  {#if report}
+    <ServiceReport status={report} />
+  {/if}
 
   {@render children?.()}
 

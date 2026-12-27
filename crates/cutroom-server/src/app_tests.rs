@@ -122,6 +122,7 @@ pub(crate) async fn harness(desktop: bool) -> Harness {
         settings: crate::state::SettingsCache::new(settings),
         providers,
         tools,
+        suite_checks: Arc::default(),
         gen_engine: crate::wire::generation::engine(engine.clone()).unwrap(),
         config: Arc::new(config),
         store,
@@ -662,7 +663,7 @@ async fn a_connection_test_needs_a_session_and_saves_nothing() {
     let found = h.call(send(Some(cookie.clone()), typed)).await;
     assert_eq!(found.status(), StatusCode::OK);
     let found = json(found).await;
-    assert_eq!(found["ok"], false);
+    assert_eq!(found["state"], "off");
     assert!(!found.to_string().contains("typed-key"), "{found}");
     let bad = serde_json::json!({ "service": "hearth", "url": "ftp://x" });
     assert_eq!(h.call(send(Some(cookie.clone()), bad)).await.status(), StatusCode::BAD_REQUEST);

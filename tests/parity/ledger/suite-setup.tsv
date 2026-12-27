@@ -1,0 +1,1 @@
+frontend/src/lib/components/settings/forms.test.ts::gives the reason a service is unreachable	frontend/src/lib/components/settings/forms.test.ts::names the state a check found (reachable/reason gave way to the server's state, words and sentence; the sentences are tested in cards.test.ts and crates/cutroom-server/src/suite_check/tests.rs)

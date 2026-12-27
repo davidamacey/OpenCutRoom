@@ -30,6 +30,8 @@ use cutroom_engine::{AgentHandle, EngineClient, EngineHandle};
 use cutroom_gen::engine::HttpEngine;
 use cutroom_tools::Tools;
 
+use crate::suite_check;
+
 /// The settings in effect, kept in memory so sync callers (the generation provider) can read them. Refreshed by
 /// [`AppState::reload_settings`] after every change.
 #[derive(Clone, Debug, Default)]
@@ -93,6 +95,8 @@ pub struct AppState {
     pub tools: Tools,
     /// The engine client generation jobs use.
     pub gen_engine: HttpEngine,
+    /// What each suite service could do in the last minute.
+    pub suite_checks: Arc<suite_check::Cache>,
 }
 
 impl AppState {

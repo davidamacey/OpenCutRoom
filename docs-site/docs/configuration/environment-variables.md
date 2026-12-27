@@ -28,18 +28,23 @@ The web app reads these from `.env`. Start from `.env.example`. Where the **Sett
 
 ## Suite services
 
-These reach the app only when `docker-compose.suite.yml` is in use. Each `KEY` below also has its `_FILE` form.
+All optional. They reach the app with any compose files; `./setup-opencutroom.sh` writes them (see [suite integrations](../integrations/suite.md)). Each `KEY` below also has its `_FILE` form.
 
 | Variable | What it is |
 | --- | --- |
 | `CUTROOM_OPENPROCESSOR_URL`, `CUTROOM_OPENPROCESSOR_KEY` | the library, with a person's key |
 | `CUTROOM_OPENPROCESSOR_KEY_FILE` | the key from a file |
+| `CUTROOM_OPENPROCESSOR_WRITE_KEY` | a second key, only for what a button press writes to the library (`library.write`, `curation.write`) |
+| `CUTROOM_OPENPROCESSOR_WRITE_KEY_FILE` | the write key from a file |
+| `CUTROOM_OPENPROCESSOR_NETWORK` | the Docker network `docker-compose.openprocessor.yml` joins |
 | `CUTROOM_OP_PROJECT` | the library (its slug) finished films are added to |
 | `CUTROOM_OP_FILMS_DIR` | the films folder as OpenProcessor sees it; unset, films are left for the library's own scan |
 | `CUTROOM_HEARTH_URL`, `CUTROOM_HEARTH_KEY` | generation |
 | `CUTROOM_HEARTH_KEY_FILE` | the key from a file |
 | `CUTROOM_TRANSCRIBE_URL`, `CUTROOM_TRANSCRIBE_KEY` | transcription, with the engine's internal secret |
 | `CUTROOM_TRANSCRIBE_KEY_FILE` | the secret from a file |
+| `CUTROOM_TRANSCRIBE_CLIENT` | this app's name as a client of a shared engine; it then uses that client's secret, not the key |
+| `CUTROOM_TRANSCRIBE_CLIENT_SECRET_FILE` | the path in the container of the client's secret: 32 or more characters, mode 600 |
 | `CUTROOM_TRANSCRIBE_BACKEND_URL`, `CUTROOM_TRANSCRIBE_BACKEND_TOKEN` | [editing cues](../user-guide/editing-cues.md): OpenTranscribe's backend, with a service token that has `media:read` |
 | `CUTROOM_TRANSCRIBE_BACKEND_TOKEN_FILE` | the token from a file |
 | `CUTROOM_OPENSPEAKERS_URL`, `CUTROOM_OPENSPEAKERS_KEY` | voices and narration |
@@ -47,14 +52,34 @@ These reach the app only when `docker-compose.suite.yml` is in use. Each `KEY` b
 
 ## Sound clean-up and separation
 
-The audio engine reads the sound from a folder that it and OpenCutRoom both mount. Add `docker-compose.audio.yml` to `COMPOSE_FILE`, after the suite file, and set the first two. The transcription address and secret above are used to reach the engine.
+The audio engine reads the sound from a folder that it and OpenCutRoom both mount. Add `docker-compose.audio.yml` to `COMPOSE_FILE` and set the first two; setup does both. The transcription address and secret above are used to reach the engine.
 
 | Variable | Default | What it is |
 | --- | --- | --- |
 | `CUTROOM_AUDIO_SHARE_HOST_DIR` | none, required by the file | the shared folder on the host, writable by user 1000 |
 | `CUTROOM_AUDIO_ENGINE_SHARE_DIR` | none, required by the file | the same folder as the audio engine sees it, under its scratch root |
 | `CUTROOM_AUDIO_SHARE_DIR` | `/audio-share` | where the folder is mounted inside OpenCutRoom |
-| `CUTROOM_AUDIO_GRPC_URL` | the transcription host, port 8711 | the engine's gRPC address (needs only the suite file) |
+| `CUTROOM_AUDIO_GRPC_URL` | the transcription host, port 8711 | the engine's gRPC address |
+| `CUTROOM_ENGINE_NETWORK` | `ot-engine-shared` | the shared engine's Docker network (`docker-compose.engine-shared.yml`) |
+
+For our own engine (`docker-compose.engine.yml`):
+
+| Variable | Default | What it is |
+| --- | --- | --- |
+| `ENGINE_IMAGE` | none, required by the file | the engine image on this computer; it is never pulled |
+| `CUTROOM_ENGINE_MODELS_DIR` | none, required by the file | its models on the host, outside the data folder |
+| `CUTROOM_ENGINE_PROFILE` | `cpu`; `auto` with the GPU file | the engine's GPU profile |
+| `CUTROOM_ENGINE_GPU` | none, required by `docker-compose.engine-gpu.yml` | the number of the one card it may use |
+| `HF_TOKEN` | none | a Hugging Face token, only for a model that needs one; given to the `engine-models` job |
+
+Setup also reads these from its environment, to run without questions. It never writes them to `.env`.
+
+| Variable | What it is |
+| --- | --- |
+| `SETUP_OPENPROCESSOR_KEY` | the library's read key, stored as a secret file |
+| `SETUP_OPENPROCESSOR_WRITE_KEY` | the write key, stored as a secret file |
+| `SETUP_ENGINE_SECRET_FILE` | a shared engine's client secret, as a file |
+| `SETUP_ENGINE_GPU` | the card for our own engine |
 
 ## Behind a web proxy
 
@@ -85,7 +110,7 @@ Off by default. These apply when `docker-compose.gate.yml` is in `COMPOSE_FILE`;
 | Variable | Default | What it is |
 | --- | --- | --- |
 | `COMPOSE_PROJECT_NAME` | `opencutroom` | names the containers; use another for a second instance |
-| `CUTROOM_SUITE_NETWORK` | `open-suite` | existing Docker network `docker-compose.suite.yml` joins |
+| `CUTROOM_SUITE_NETWORK` | `open-suite` | existing Docker network `docker-compose.suite.yml` joins; setup offers it only when this is set |
 | `CUTROOM_OPENWEBUI_NETWORK` | none, required by the file | Open WebUI's existing Docker network, which `docker-compose.openwebui.yml` joins |
 | `CUTROOM_AGENT` | `on` | `off` runs without the assistant |
 | `CUTROOM_ENGINE_PORT` | `4000` | the engine's loopback port in the container; `0` picks a free one, and another when that one is taken |

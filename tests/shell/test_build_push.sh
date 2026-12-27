@@ -284,6 +284,7 @@ stale "a pin moved since"
 mkdir -p "$round"/{scripts/release,.claude} "$tmp/tags" "$tmp/live"
 cp "$ROOT/scripts/build-push.sh" "$ROOT/scripts/common.sh" "$round/scripts/"
 cp "$ROOT/opencutroom.sh" "$ROOT/docker-compose.yml" "$round/"
+cp "$ROOT/scripts/engine-models.sh" "$round/scripts/"
 # opencutroom.sh wants a .env; the round sets every setting the stack needs itself.
 : > "$round/.env"
 printf '#!/bin/bash\n' > "$round/scripts/release/check_image_contents.sh"

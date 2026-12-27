@@ -22,8 +22,8 @@ use super::proto::media_service_server::{MediaService, MediaServiceServer};
 use super::proto::{
     AudioPart, CancelRequest, CancelResponse, CapabilityStatus, CapacityRequest, CapacityResponse, CollectRequest,
     CollectResponse, ContractVersion, DenoiseRequest, DenoiseResponse, DiarizeRecord, GetRequest, GetResponse,
-    JobEvent, JobResult, LoudnessRequest, LoudnessResponse, SeparateRequest, SeparateResponse, Source, SubmitRequest,
-    SubmitResponse, job_event, source,
+    JobEvent, JobResult, ListModelSetsRequest, ListModelSetsResponse, LoudnessRequest, LoudnessResponse, ModelSetState,
+    ModelSetStatus, SeparateRequest, SeparateResponse, Source, SubmitRequest, SubmitResponse, job_event, source,
 };
 use super::{EngineConfig, Share};
 
@@ -79,6 +79,8 @@ pub struct Script {
     pub replies: VecDeque<Reply>,
     /// What `Get` answers for any job; not known when empty.
     pub known: Vec<job_event::Kind>,
+    /// The model sets it says are installed.
+    pub installed: Vec<String>,
 }
 
 impl Default for Script {
@@ -91,6 +93,7 @@ impl Default for Script {
             capacity: true,
             replies: VecDeque::new(),
             known: Vec::new(),
+            installed: Vec::new(),
         }
     }
 }
@@ -278,6 +281,20 @@ impl AdminService for Service {
                 .collect(),
             ..CapacityResponse::default()
         }))
+    }
+
+    async fn list_model_sets(
+        &self,
+        request: Request<ListModelSetsRequest>,
+    ) -> Result<Response<ListModelSetsResponse>, Status> {
+        self.take(&request, Call { method: "ListModelSets", ..Call::default() }, None)?;
+        let set = |name: &String| ModelSetStatus {
+            name: name.clone(),
+            state: ModelSetState::Installed.into(),
+            ..ModelSetStatus::default()
+        };
+        let sets = lock(&self.0.script).installed.iter().map(set).collect();
+        Ok(Response::new(ListModelSetsResponse { sets }))
     }
 }
 

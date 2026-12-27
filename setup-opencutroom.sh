@@ -1,6 +1,6 @@
 #!/bin/bash
-# OpenCutRoom setup: writes .env (with a new password), makes the data and media folders, checks Docker, the GPU, the
-# disk and the suite network, then pulls or builds the image. Run it from a clone, or as the one-line installer in
+# OpenCutRoom setup: writes .env (with a new password), makes the data and media folders, checks Docker, the GPU and
+# the disk, offers the suite services that are running, then pulls or builds the image. Run it from a clone, or as the one-line installer in
 # README.md, which fetches the compose files and scripts and uses the published image. The one-liner works only once
 # the release's tag and image are published. The flow follows the sibling apps' setup-openaudio.sh.
 # Options and environment variables: ./setup-opencutroom.sh --help
@@ -15,11 +15,17 @@ RAW_BASE="${OPENCUTROOM_RAW_BASE:-https://raw.githubusercontent.com/davidamacey/
 # What an install without a clone needs: the compose files it may use, what they read from this folder, the scripts.
 STANDALONE_FILES=(
     scripts/common.sh
+    scripts/suite.sh
+    scripts/engine-models.sh
     docker-compose.yml
     docker-compose.prod.yml
     docker-compose.gpu.yml
     docker-compose.suite.yml
     docker-compose.audio.yml
+    docker-compose.openprocessor.yml
+    docker-compose.engine.yml
+    docker-compose.engine-gpu.yml
+    docker-compose.engine-shared.yml
     docker-compose.openwebui.yml
     docker-compose.claude.yml
     docker-compose.gate.yml
@@ -30,8 +36,6 @@ STANDALONE_FILES=(
     setup-opencutroom.sh
 )
 
-# The containers run as this user.
-APP_UID=1000
 # The server's shortest password (MIN_PASSWORD in crates/cutroom-core/src/config.rs).
 MIN_PASSWORD=12
 # Below this many free gigabytes where the data folder is, setup warns: renders and generated takes grow there.
@@ -42,6 +46,8 @@ export ASSUME_YES=false
 ENV_ONLY=false
 NEW_PASSWORD=false
 MODE="" # empty (keep .env's; a new .env uses the published image), build, prod or dev
+OPENPROCESSOR_CHOICE=""
+ENGINE_CHOICE=""
 
 usage() {
     cat << 'EOF'
@@ -56,6 +62,13 @@ Without a mode a new .env uses the published image of VERSION, and an existing .
   --yes            answer yes to every question (no prompts)
   --env-only       write .env and the folders, then stop (no Docker needed)
   --new-password   replace CUTROOM_PASSWORD
+
+The suite services are optional. Setup shows what is running and asks before it joins anything; with --yes, or with
+nobody to ask, it joins only what an option names:
+  --openprocessor auto|CONTAINER|URL|none   the photo and video library
+  --audio-engine shared|own|none            sound features: a shared engine, one of our own (ENGINE_IMAGE), or none
+It never starts, stops or changes another project's containers. Keys are asked for without being shown, or taken from
+SETUP_OPENPROCESSOR_KEY, SETUP_OPENPROCESSOR_WRITE_KEY and SETUP_ENGINE_SECRET_FILE (a file).
 
 A setting of .env.example that is set in the environment is written to .env after asking. With --yes, or with nobody
 to ask, only CUTROOM_* settings and COMPOSE_PROJECT_NAME are. For example:
@@ -81,8 +94,18 @@ set_mode() {
 
 parse_args() {
     local arg
-    for arg in "$@"; do
+    while (($# > 0)); do
+        arg="$1"
+        shift
         case "$arg" in
+            --openprocessor | --audio-engine)
+                [[ -n "${1:-}" ]] || {
+                    echo "$arg needs a value" >&2
+                    exit 1
+                }
+                if [[ "$arg" == --openprocessor ]]; then OPENPROCESSOR_CHOICE="$1"; else ENGINE_CHOICE="$1"; fi
+                shift
+                ;;
             --yes | -y) ASSUME_YES=true ;;
             --env-only) ENV_ONLY=true ;;
             --new-password) NEW_PASSWORD=true ;;
@@ -176,6 +199,8 @@ locate_project() {
     fi
     # shellcheck source=scripts/common.sh
     source scripts/common.sh
+    # shellcheck source=scripts/suite.sh
+    source scripts/suite.sh
 }
 
 # Every setting .env.example names, also the commented-out optional ones.
@@ -216,25 +241,6 @@ apply_environment() {
         # Compose would let the shell's value win over .env's for the rest of this run.
         [[ " ${skipped[*]} " != *" COMPOSE_FILE "* ]] || unset COMPOSE_FILE
     fi
-}
-
-# compose_files: COMPOSE_FILE of .env, one file a line.
-compose_files() {
-    local value
-    value="$(get_env_value COMPOSE_FILE)"
-    tr ':' '\n' <<< "${value:-docker-compose.yml}" | awk 'NF'
-}
-
-has_overlay() {
-    grep -qxF "$1" <<< "$(compose_files)"
-}
-
-# add_overlay FILE: append FILE to COMPOSE_FILE unless it is there.
-add_overlay() {
-    has_overlay "$1" && return 0
-    local files
-    files="$(compose_files | paste -sd: -)"
-    set_env_value COMPOSE_FILE "$files:$1"
 }
 
 # The mode file follows the base file and replaces the other mode's; the optional files keep their order.
@@ -352,23 +358,8 @@ setup_folders() {
     local data media
     data="$(get_env_value CUTROOM_DATA_DIR)"
     media="$(get_env_value CUTROOM_MEDIA_DIR)"
-    if [[ ! -d "$data" ]]; then
-        (
-            umask 077
-            mkdir -p "$data"
-        )
-    fi
     # The store in it holds the suite keys and the assistant's sign-in.
-    chmod 700 "$data" 2> /dev/null || log_warn "Could not make $data private (chmod 700)"
-    if [[ "$(id -u)" == 0 ]]; then
-        chown "$APP_UID:$APP_UID" "$data"
-    fi
-    if [[ "$(stat -c %u "$data")" != "$APP_UID" ]]; then
-        log_warn "$data is not owned by user $APP_UID, which the app runs as. Run:"
-        log_warn "  sudo install -d -o $APP_UID -g $APP_UID -m 700 \"$data\""
-    else
-        log_success "Data folder: $data"
-    fi
+    ! own_folder "$data" || log_success "Data folder: $data"
     # Only the default folder is made. Any other that is missing may be a drive that is not mounted: an empty folder in
     # its place would pass Compose's create_host_path: false.
     if [[ ! -d "$media" ]]; then
@@ -401,13 +392,6 @@ check_docker_host() {
         log_warn "SELinux is enforcing: if the app is refused its folders, label them:"
         log_warn "  sudo chcon -Rt container_file_t \"$(get_env_value CUTROOM_DATA_DIR)\" \"$(get_env_value CUTROOM_MEDIA_DIR)\""
     fi
-}
-
-# remove_overlay FILE: take FILE out of COMPOSE_FILE.
-remove_overlay() {
-    local files
-    files="$(compose_files | grep -vxF "$1" | paste -sd: -)"
-    set_env_value COMPOSE_FILE "$files"
 }
 
 check_gpu() {
@@ -454,18 +438,16 @@ check_claude() {
     fi
 }
 
-check_suite() {
+# One network all the suite services share is joined only when CUTROOM_SUITE_NETWORK names it.
+check_suite_network() {
     local network
     network="$(get_env_value CUTROOM_SUITE_NETWORK)"
-    network="${network:-open-suite}"
+    [[ -n "$network" ]] || return 0
     if ! docker network inspect "$network" > /dev/null 2>&1; then
-        log_info "No Docker network $network: the suite services (library, generation, transcription) are set up"
-        log_info "later in Settings, or with docker-compose.suite.yml once that network exists."
-        return 0
-    fi
-    if has_overlay docker-compose.suite.yml; then
+        log_warn "No Docker network $network (CUTROOM_SUITE_NETWORK): not joined."
+    elif has_overlay docker-compose.suite.yml; then
         log_success "Joins the suite network $network"
-    elif confirm "The suite network $network exists. Join it (docker-compose.suite.yml)?"; then
+    elif confirm "Join the suite network $network (docker-compose.suite.yml)?"; then
         add_overlay docker-compose.suite.yml
         log_success "Added docker-compose.suite.yml"
     fi
@@ -474,12 +456,13 @@ check_suite() {
 # Pull only when the image is not here: one built or loaded on this computer under the same tag is kept.
 pull_missing_image() {
     local image
-    image="$(docker compose config --images)"
+    # The app's only: an engine of our own uses an image that is already here.
+    image="$(docker compose config --images app)"
     if docker image inspect "$image" > /dev/null 2>&1; then
         log_success "The image $image is already here"
     elif ! confirm "Pull the image of release $VERSION now?"; then
         log_info "./opencutroom.sh start pulls it."
-    elif ! docker compose pull; then
+    elif ! docker compose pull app; then
         log_error "Could not pull $image. Release $VERSION may not be published yet."
         if has_source; then
             log_info "Build the image from this checkout instead: ./setup-opencutroom.sh --build"
@@ -508,6 +491,9 @@ main() {
     parse_args "$@"
     check_platform
     locate_project
+    if [[ "$ENV_ONLY" == true && -n "$OPENPROCESSOR_CHOICE$ENGINE_CHOICE" ]]; then
+        die "--openprocessor and --audio-engine look at Docker: leave --env-only out"
+    fi
     setup_env
     setup_folders
     check_disk
@@ -520,7 +506,9 @@ main() {
     check_docker_host
     check_gpu
     check_claude
-    check_suite
+    check_suite_network
+    setup_openprocessor
+    setup_engine
     setup_image
     log_header "Done"
     log_info "Start with ./opencutroom.sh start (in $PWD), then sign in with CUTROOM_PASSWORD from .env."

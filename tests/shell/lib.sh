@@ -72,7 +72,7 @@ project_copy() {
     mkdir -p "$1/scripts"
     cp "$ROOT/opencutroom.sh" "$ROOT/setup-opencutroom.sh" "$ROOT/.env.example" "$ROOT/docker-compose.yml" \
         "$ROOT/VERSION" "$1/"
-    cp "$ROOT/scripts/common.sh" "$1/scripts/"
+    cp "$ROOT/scripts/common.sh" "$ROOT/scripts/suite.sh" "$ROOT/scripts/engine-models.sh" "$1/scripts/"
 }
 
 finish() {

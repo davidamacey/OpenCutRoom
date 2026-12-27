@@ -73,6 +73,6 @@ The first run makes 40 short synthetic clips with ffmpeg (into `PERF_MEDIA_DIR`)
 .venv/bin/pre-commit run --all-files --hook-stage pre-push
 ```
 
-The commit stage runs format, lint, the guards, the shell tests and `docker compose config` on every overlay; the push stage adds the type checks, the unit suites, `cargo deny` and the docs-vs-code check. CI runs both on every pull request.
+The commit stage runs format, lint, the guards, the shell tests and `docker compose config` on every overlay and the sets that go together (`scripts/compose_config.sh`); the push stage adds the type checks, the unit suites, `cargo deny` and the docs-vs-code check. CI runs both on every pull request.
 
 A new test is seen to fail before the fix. A failing test is fixed at its cause, never skipped or loosened: the skip guard only lets the number of skipped tests fall.

@@ -1,225 +1,303 @@
-//! The Test button of a suite connection (`POST /api/settings/check`): one read, with the address and key the
-//! settings page shows, of something that needs the key.
+//! What each suite service can do now: the answer of `GET /api/status`, of a settings card's Test button and of
+//! `cutroom services` (`./opencutroom.sh health`), all from one check.
 //!
-//! - `OpenProcessor`: `GET /curation/projects` (needs `library.read`).
+//! A service is **ready** (all it is needed for works), **partly** ready (something is missing, with the reason) or
+//! **off**. Each comes with one sentence that says what to do. A check reads only, takes at most [`DEADLINE`], and
+//! [`Cache`] keeps its answer for a minute, so a service that returns is picked up without a restart.
+//!
+//! - `OpenProcessor`: `GET /curation/auth/session`, which says the key's scopes.
 //! - Hearth: `GET /v1/hearth/status`.
-//! - `OpenTranscribe` engine: `GET /v1/models`, which refuses a request without its secret.
+//! - `OpenTranscribe` engine: what it lists over gRPC, its HTTP secret check and the shared folder.
 //! - `OpenSpeakers`: `GET /api/models`, then its voices. It has no keys of its own; one is sent for a proxy in front.
 
+mod cache;
+mod engine;
+mod openprocessor;
+mod others;
+#[cfg(test)]
+mod tests;
+
+use std::fmt::Write as _;
 use std::time::Duration;
 
 use cutroom_core::net::Clients;
-use cutroom_core::{SuiteConnection, SuiteService};
-use cutroom_engine::transcribe::{self, AdapterConfig};
-use cutroom_gen::error::GenError;
-use cutroom_gen::hearth::{HearthConfig, HearthProvider};
-use cutroom_gen::provider::GenerationProvider;
-use cutroom_suite::op::Page;
-use cutroom_suite::voice::{self, OpenSpeakers, SpeakersConfig};
-use cutroom_suite::{OpClient, OpConfig, SuiteError};
+use cutroom_core::{Settings, SuiteConnection, SuiteService};
+use cutroom_suite::audio::AbilityState;
 use serde::Serialize;
 
-/// Longest a test takes, so the page gets an answer before it gives up.
-const DEADLINE: Duration = Duration::from_secs(10);
+pub use cache::Cache;
 
-/// What a test found.
-#[derive(Debug, PartialEq, Eq, Serialize, utoipa::ToSchema)]
-pub struct ServiceCheck {
-    /// It answered and took the key.
-    pub ok: bool,
-    /// What was found, in one sentence.
+/// Longest a check takes, so no page waits longer for it.
+const DEADLINE: Duration = Duration::from_secs(5);
+
+/// The services, in the order they are shown.
+pub const SERVICES: [SuiteService; 4] =
+    [SuiteService::Openprocessor, SuiteService::Transcribe, SuiteService::Hearth, SuiteService::Openspeakers];
+
+/// How much of a service works.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Readiness {
+    /// Everything it is needed for.
+    Ready,
+    /// Some of it; each missing ability says why.
+    Partly,
+    /// Nothing.
+    Off,
+}
+
+/// One thing a service is used for, as the page and the report show it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+pub struct Ability {
+    /// Its id (`words`, `library`, `narration`, ...).
+    pub name: String,
+    /// Its name on screen.
+    pub label: String,
+    /// It works now.
+    pub ready: bool,
+    /// Why it does not.
+    pub reason: Option<String>,
+}
+
+impl From<AbilityState> for Ability {
+    fn from(state: AbilityState) -> Self {
+        let label = label(state.name).to_owned();
+        Self { name: state.name.to_owned(), label, ready: state.ready, reason: state.reason }
+    }
+}
+
+/// The name an ability has on screen.
+fn label(name: &str) -> &str {
+    match name {
+        "library" => "Library",
+        "people" => "People and memories",
+        "films" => "Finished films into the library",
+        "write" => "Writing to the library",
+        "image" => "Pictures",
+        "video" => "Video clips",
+        "narration" => "Narration",
+        "words" => "Words",
+        "word_times" => "Word times",
+        "speakers" => "Speakers",
+        "clean" => "Noise removal",
+        "separate" => "Voice and music separation",
+        "loudness" => "Loudness",
+        "events" => "Sound events",
+        "noise" => "Noise level",
+        "delivery" => "Pace and pauses",
+        "sound_spans" => "Stretches of sound",
+        "emotion" => "Emotion",
+        other => other,
+    }
+}
+
+/// The folder sound goes through to the audio engine.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+pub struct SharedFolder {
+    /// This app can write into it.
+    pub writable_here: bool,
+    /// The engine read a file written into it; `None` when that could not be tried.
+    pub readable_there: Option<bool>,
+    /// How it is, in a sentence.
     pub message: String,
 }
 
-impl ServiceCheck {
-    fn passed(message: impl Into<String>) -> Self {
-        Self { ok: true, message: message.into() }
+/// One suite service as a check found it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+pub struct ServiceStatus {
+    /// An address is set.
+    pub configured: bool,
+    /// How much of it works.
+    pub state: Readiness,
+    /// That in the words the page shows.
+    pub state_label: String,
+    /// One sentence: what is so, and what to do about it.
+    pub message: String,
+    /// The address checked.
+    pub address: Option<String>,
+    /// Something answered there.
+    pub reached: bool,
+    /// Whether it took the key; `None` when that is not known.
+    pub key_accepted: Option<bool>,
+    /// Its version, when it says one.
+    pub version: Option<String>,
+    /// What the key may do (`OpenProcessor`).
+    pub scopes: Vec<String>,
+    /// Every ability the app uses, ready or missing with the reason.
+    pub abilities: Vec<Ability>,
+    /// The models it has installed, where it says.
+    pub models: Vec<String>,
+    /// The folder shared with it (audio engine only).
+    pub shared_folder: Option<SharedFolder>,
+}
+
+/// What a service's own check found; [`finish`] turns it into a [`ServiceStatus`].
+#[derive(Debug, Default)]
+struct Found {
+    reached: bool,
+    key_accepted: Option<bool>,
+    version: Option<String>,
+    scopes: Vec<String>,
+    abilities: Vec<AbilityState>,
+    models: Vec<String>,
+    shared_folder: Option<SharedFolder>,
+    /// Why nothing works, when the service as a whole is the reason.
+    problem: Option<String>,
+    /// Abilities that may be missing without the service counting as partly ready.
+    optional: Vec<&'static str>,
+}
+
+impl Found {
+    /// The service as a whole does not work, so none of its `abilities` does.
+    fn broken(abilities: &[&'static str], problem: impl Into<String>) -> Self {
+        let problem = problem.into();
+        let abilities = abilities.iter().map(|name| AbilityState::missing(name, problem.clone())).collect();
+        Self { abilities, problem: Some(problem), ..Self::default() }
     }
 
-    fn failed(message: impl Into<String>) -> Self {
-        Self { ok: false, message: message.into() }
-    }
-
-    /// It answered, but not with this key.
-    fn refused(sent_one: bool) -> Self {
-        Self::failed(if sent_one {
-            "It answered, but the key was not accepted."
-        } else {
-            "It answered, but it wants a key."
-        })
+    fn reached(mut self, key_accepted: Option<bool>) -> Self {
+        self.reached = true;
+        self.key_accepted = key_accepted;
+        self
     }
 }
 
-/// Tests `service` over `connection`.
-pub async fn check(http: &Clients, service: SuiteService, connection: SuiteConnection) -> ServiceCheck {
-    let Some(url) = connection.url else { return ServiceCheck::failed("Add the address first.") };
-    let key = connection.key.map(|k| k.expose().to_owned());
-    let test = async {
+/// The sentence for a key that was not accepted.
+fn refused(sent_one: bool) -> &'static str {
+    if sent_one {
+        "It did not accept the key. Make a new key there and save it here."
+    } else {
+        "It wants a key. Add one here, or run ./setup-opencutroom.sh."
+    }
+}
+
+const NOTHING_ANSWERS: &str = "Nothing answers at that address. Start the service, or correct the address.";
+const TOO_SLOW: &str = "It did not answer in time. Check that the service is running.";
+
+/// `saved` and `url` are one address. A secret that is not typed goes only to the address it belongs to.
+fn same_address(saved: Option<&str>, url: &str) -> bool {
+    saved.is_some_and(|saved| saved.trim().trim_end_matches('/') == url.trim().trim_end_matches('/'))
+}
+
+fn finish(url: String, found: Found) -> ServiceStatus {
+    let required = |ability: &&AbilityState| !found.optional.contains(&ability.name);
+    let missing = found.abilities.iter().filter(required).find(|ability| !ability.ready);
+    let any_ready = found.abilities.iter().any(|ability| ability.ready);
+    let (state, message) = match (&found.problem, any_ready, missing) {
+        (Some(problem), ..) => (Readiness::Off, problem.clone()),
+        (None, true, None) => (Readiness::Ready, "Ready.".to_owned()),
+        (None, any_ready, missing) => {
+            let why = missing.or_else(|| found.abilities.iter().find(|ability| !ability.ready));
+            let why = why.and_then(|ability| ability.reason.as_deref()).unwrap_or("It offers nothing this app uses.");
+            if any_ready {
+                (Readiness::Partly, format!("Partly ready. {why}"))
+            } else {
+                (Readiness::Off, why.to_owned())
+            }
+        }
+    };
+    ServiceStatus {
+        configured: true,
+        state,
+        state_label: state_label(state).to_owned(),
+        message,
+        address: Some(url),
+        reached: found.reached,
+        key_accepted: found.key_accepted,
+        version: found.version,
+        scopes: found.scopes,
+        abilities: found.abilities.into_iter().map(Ability::from).collect(),
+        models: found.models,
+        shared_folder: found.shared_folder,
+    }
+}
+
+fn state_label(state: Readiness) -> &'static str {
+    match state {
+        Readiness::Ready => "Ready",
+        Readiness::Partly => "Partly ready",
+        Readiness::Off => "Off",
+    }
+}
+
+fn not_set_up() -> ServiceStatus {
+    ServiceStatus {
+        configured: false,
+        state: Readiness::Off,
+        state_label: "Not set up".into(),
+        message: "Not set up. Give its address here, or run ./setup-opencutroom.sh.".into(),
+        address: None,
+        reached: false,
+        key_accepted: None,
+        version: None,
+        scopes: Vec::new(),
+        abilities: Vec::new(),
+        models: Vec::new(),
+        shared_folder: None,
+    }
+}
+
+/// Checks `service` over `connection`. `settings` gives what is not typed on the card: the second key, the engine's
+/// client and the shared folder. They are used only for the address they are saved with.
+pub async fn check(
+    http: &Clients,
+    settings: &Settings,
+    service: SuiteService,
+    connection: SuiteConnection,
+) -> ServiceStatus {
+    let Some(url) = connection.url.clone() else { return not_set_up() };
+    let probe = async {
         match service {
-            SuiteService::Openprocessor => openprocessor(url, key).await,
-            SuiteService::Hearth => hearth(url, key).await,
-            SuiteService::Transcribe => {
-                transcribe_engine(http, AdapterConfig { url, key, model: None, named: None }).await
-            }
-            SuiteService::Openspeakers => openspeakers(url, key).await,
+            SuiteService::Openprocessor => openprocessor::probe(settings, &url, connection.key).await,
+            SuiteService::Hearth => others::hearth(&url, connection.key).await,
+            SuiteService::Transcribe => engine::probe(http, settings, &url, connection.key).await,
+            SuiteService::Openspeakers => others::openspeakers(&url, connection.key).await,
         }
     };
-    tokio::time::timeout(DEADLINE, test).await.unwrap_or_else(|_| ServiceCheck::failed("It did not answer in time."))
+    let found = tokio::time::timeout(DEADLINE, probe).await.unwrap_or_else(|_| Found::broken(&[], TOO_SLOW));
+    finish(url, found)
 }
 
-async fn openprocessor(url: String, key: Option<String>) -> ServiceCheck {
-    let sent_one = key.is_some();
-    let client = match OpClient::new(&OpConfig { base_url: url, api_key: key }) {
-        Ok(client) => client,
-        Err(error) => return ServiceCheck::failed(error.to_string()),
+/// [`check`] with what is saved.
+pub async fn check_saved(http: &Clients, settings: &Settings, service: SuiteService) -> ServiceStatus {
+    // Without typed values the connection is the saved one, which cannot be refused.
+    match settings.connection(service, None, None) {
+        Ok(connection) => check(http, settings, service, connection).await,
+        Err(error) => ServiceStatus {
+            configured: true,
+            state_label: state_label(Readiness::Off).to_owned(),
+            message: error.to_string(),
+            ..not_set_up()
+        },
+    }
+}
+
+/// The name a service has in the report.
+fn name(service: SuiteService) -> &'static str {
+    match service {
+        SuiteService::Openprocessor => "OpenProcessor (photo and video library)",
+        SuiteService::Transcribe => "OpenTranscribe engine (sound)",
+        SuiteService::Hearth => "Hearth (generation)",
+        SuiteService::Openspeakers => "OpenSpeakers (narration)",
+    }
+}
+
+/// A service as lines of text for a terminal: its state, then each ability.
+#[must_use]
+pub fn report(service: SuiteService, status: &ServiceStatus) -> String {
+    let (label, message) = (&status.state_label, &status.message);
+    // A "Ready." or "Partly ready." message already says it.
+    let mut text = if message.starts_with(label.as_str()) {
+        format!("{}: {message}\n", name(service))
+    } else {
+        format!("{}: {label}. {message}\n", name(service))
     };
-    match client.projects(&Page { cursor: None, limit: 1 }).await {
-        Ok(_) => ServiceCheck::passed("Connected."),
-        Err(SuiteError::Upstream { status: 401 | 403, .. }) => ServiceCheck::refused(sent_one),
-        Err(error) => ServiceCheck::failed(error.to_string()),
+    for ability in &status.abilities {
+        // Writing to a String cannot fail.
+        let _ = match &ability.reason {
+            None => writeln!(text, "  ready    {}", ability.label),
+            Some(reason) => writeln!(text, "  missing  {}: {reason}", ability.label),
+        };
     }
-}
-
-async fn hearth(url: String, key: Option<String>) -> ServiceCheck {
-    let sent_one = key.is_some();
-    let provider = match HearthProvider::new(HearthConfig::new(url, key.unwrap_or_default())) {
-        Ok(provider) => provider,
-        Err(error) => return ServiceCheck::failed(error.to_string()),
-    };
-    match provider.catalog().await {
-        Ok(catalog) => {
-            let count = catalog.models.len();
-            let noun = if count == 1 { "model" } else { "models" };
-            ServiceCheck::passed(format!("Connected: {count} image and video {noun}."))
-        }
-        Err(GenError::Unauthorized) => ServiceCheck::refused(sent_one),
-        Err(GenError::NotFound(_)) => ServiceCheck::failed("Something answers there, but not a Hearth gateway."),
-        Err(error) => ServiceCheck::failed(error.to_string()),
-    }
-}
-
-async fn transcribe_engine(http: &Clients, config: AdapterConfig) -> ServiceCheck {
-    match transcribe::models_status(http, &config).await {
-        Ok(status) if status.is_success() => ServiceCheck::passed("Connected."),
-        Ok(status) if matches!(status.as_u16(), 401 | 403) => ServiceCheck::refused(config.key.is_some()),
-        Ok(status) => {
-            ServiceCheck::failed(format!("It answered {}, so it is not an OpenTranscribe engine.", status.as_u16()))
-        }
-        Err(error) if error.is_timeout() => ServiceCheck::failed("It did not answer in time."),
-        Err(_) => ServiceCheck::failed("Nothing answers at that address."),
-    }
-}
-
-async fn openspeakers(url: String, key: Option<String>) -> ServiceCheck {
-    let sent_one = key.is_some();
-    let key = key.and_then(voice::Secret::new);
-    let client = match OpenSpeakers::new(SpeakersConfig { url, key }) {
-        Ok(client) => client,
-        Err(error) => return ServiceCheck::failed(error.to_string()),
-    };
-    match client.models_status().await {
-        Ok(status) if matches!(status.as_u16(), 401 | 403) => return ServiceCheck::refused(sent_one),
-        Ok(status) if !status.is_success() => {
-            return ServiceCheck::failed(format!("It answered {}, so it is not OpenSpeakers.", status.as_u16()));
-        }
-        Ok(_) => {}
-        Err(error) => return ServiceCheck::failed(error.to_string()),
-    }
-    match client.voices().await {
-        Ok(voices) => {
-            let count = voices.len();
-            let noun = if count == 1 { "voice" } else { "voices" };
-            ServiceCheck::passed(format!("Connected: {count} {noun}."))
-        }
-        Err(error) => ServiceCheck::failed(error.to_string()),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use axum::Router;
-    use axum::http::{HeaderMap, StatusCode, header};
-    use axum::response::IntoResponse;
-    use axum::routing::get;
-    use cutroom_core::Secret;
-    use serde_json::json;
-
-    use super::*;
-
-    /// Every service on one address, each taking the key `good`.
-    async fn services() -> String {
-        fn guarded(headers: &HeaderMap, body: serde_json::Value) -> axum::response::Response {
-            if headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()) != Some("Bearer good") {
-                return StatusCode::UNAUTHORIZED.into_response();
-            }
-            axum::Json(body).into_response()
-        }
-        let app = Router::new()
-            .route("/curation/projects", get(|h: HeaderMap| async move { guarded(&h, json!({"projects": []})) }))
-            .route("/v1/hearth/status", get(|h: HeaderMap| async move { guarded(&h, json!({"models": []})) }))
-            .route("/v1/models", get(|h: HeaderMap| async move { guarded(&h, json!({"data": []})) }))
-            .route(
-                "/api/models",
-                get(|h: HeaderMap| async move {
-                    guarded(&h, json!([{"id": "kokoro", "name": "Kokoro", "enabled": true, "status": "available"}]))
-                }),
-            )
-            .route(
-                "/api/voices/builtin/kokoro",
-                get(|h: HeaderMap| async move { guarded(&h, json!([{"id": "a", "name": "A"}])) }),
-            )
-            .route("/api/voices", get(|h: HeaderMap| async move { guarded(&h, json!({"voices": []})) }));
-        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
-        let url = format!("http://{}", listener.local_addr().unwrap());
-        tokio::spawn(async move { axum::serve(listener, app).await });
-        url
-    }
-
-    async fn run(service: SuiteService, url: Option<&str>, key: Option<&str>) -> ServiceCheck {
-        let connection = SuiteConnection { url: url.map(str::to_owned), key: key.map(Secret::new) };
-        let http = Clients::build(|builder| builder).unwrap();
-        check(&http, service, connection).await
-    }
-
-    const ALL: [SuiteService; 4] =
-        [SuiteService::Openprocessor, SuiteService::Hearth, SuiteService::Transcribe, SuiteService::Openspeakers];
-
-    #[tokio::test]
-    async fn each_service_says_whether_it_answers_and_takes_the_key() {
-        let url = services().await;
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let dead = format!("http://{}", listener.local_addr().unwrap());
-        drop(listener);
-        for service in ALL {
-            let good = run(service, Some(&url), Some("good")).await;
-            assert!(good.ok && good.message.starts_with("Connected"), "{service:?}: {good:?}");
-            let bad = run(service, Some(&url), Some("bad")).await;
-            assert!(!bad.ok && bad.message.contains("key was not accepted"), "{service:?}: {bad:?}");
-            let none = run(service, Some(&url), None).await;
-            assert!(!none.ok && none.message.contains("wants a key"), "{service:?}: {none:?}");
-            let down = run(service, Some(&dead), Some("good")).await;
-            assert!(!down.ok && !down.message.is_empty() && !down.message.contains("good"), "{service:?}: {down:?}");
-            let unset = run(service, None, None).await;
-            assert_eq!(unset, ServiceCheck { ok: false, message: "Add the address first.".into() });
-        }
-    }
-
-    #[tokio::test]
-    async fn openspeakers_says_how_many_voices_can_speak() {
-        let url = services().await;
-        let found = run(SuiteService::Openspeakers, Some(&url), Some("good")).await;
-        assert_eq!(found, ServiceCheck { ok: true, message: "Connected: 1 voice.".into() });
-    }
-
-    #[tokio::test]
-    async fn something_else_at_the_address_is_not_a_connection() {
-        let app = Router::new();
-        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
-        let url = format!("http://{}", listener.local_addr().unwrap());
-        tokio::spawn(async move { axum::serve(listener, app).await });
-        for service in ALL {
-            let found = run(service, Some(&url), Some("good")).await;
-            assert!(!found.ok && !found.message.is_empty(), "{service:?}: {found:?}");
-        }
-    }
+    text
 }

@@ -71,7 +71,14 @@ CUTROOM_TRANSCRIBE_KEY=
 CUTROOM_OPENSPEAKERS_URL=
 CUTROOM_OPENSPEAKERS_KEY=
 CUTROOM_AUDIO_GRPC_URL=
+CUTROOM_OPENPROCESSOR_WRITE_KEY=
+CUTROOM_TRANSCRIBE_CLIENT=
+CUTROOM_TRANSCRIBE_CLIENT_SECRET_FILE=
+CUTROOM_TRANSCRIBE_BACKEND_URL=
+CUTROOM_TRANSCRIBE_BACKEND_TOKEN=
 END
+    # A run against Hearth takes its address and key from the developer's .env.
+    [[ "$hearth" == 1 ]] || printf '%s\n' CUTROOM_HEARTH_URL= CUTROOM_HEARTH_KEY= >> "$work/stack.env"
     # The port, and no secret-file setting from an overlay's env file: cutroom would read it in place of the above.
     cat > "$work/override.yml" << END
 services:
@@ -83,6 +90,8 @@ services:
       CUTROOM_OPENPROCESSOR_KEY_FILE: !reset null
       CUTROOM_TRANSCRIBE_KEY_FILE: !reset null
       CUTROOM_OPENSPEAKERS_KEY_FILE: !reset null
+      CUTROOM_OPENPROCESSOR_WRITE_KEY_FILE: !reset null
+      CUTROOM_TRANSCRIBE_BACKEND_TOKEN_FILE: !reset null
       # Scarlet makes no proxies and reads no pictures ahead: what a test sees is what the page asked for.
       SCARLET_BACKGROUND_PREP: "0"
 END
