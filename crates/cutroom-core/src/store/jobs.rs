@@ -127,7 +127,7 @@ pub(crate) const SET_RUNNING: &str =
 pub(crate) const SET_PROGRESS: &str = "UPDATE jobs SET progress = ?2, message = coalesce(?3, message), \
      updated_at = ?4 WHERE id = ?1 AND state = 'running'";
 pub(crate) const FINISH: &str = "UPDATE jobs SET state = ?2, result = ?3, error = ?4, \
-     progress = coalesce(?5, progress), updated_at = ?6 WHERE id = ?1";
+     progress = coalesce(?5, progress), updated_at = ?6 WHERE id = ?1 AND state IN ('queued', 'running')";
 
 fn job_from_row(row: &Row<'_>) -> rusqlite::Result<Job> {
     let id: String = row.get(0)?;
@@ -220,16 +220,12 @@ impl Store {
         .await
     }
 
-    /// Marks a job running.
+    /// Marks a queued job running. False when it is no longer queued (it was cancelled), so it must not run.
     ///
     /// # Errors
     /// [`Error::Db`].
-    pub async fn set_job_running(&self, key: i64) -> Result<()> {
-        self.run(move |c| {
-            c.execute(SET_RUNNING, params![key, now_ms()])?;
-            Ok(())
-        })
-        .await
+    pub async fn set_job_running(&self, key: i64) -> Result<bool> {
+        self.run(move |c| Ok(c.execute(SET_RUNNING, params![key, now_ms()])? > 0)).await
     }
 
     /// Records progress (clamped to 0–1) while the job runs.
@@ -245,16 +241,17 @@ impl Store {
         .await
     }
 
-    /// Records how a job ended and returns it.
+    /// Records how a job ended and returns it, or `None` when it had already ended: the first end stands.
     ///
     /// # Errors
     /// [`Error::Db`].
-    pub async fn finish_job(&self, key: i64, outcome: JobOutcome) -> Result<Job> {
+    pub async fn finish_job(&self, key: i64, outcome: JobOutcome) -> Result<Option<Job>> {
         let result = outcome.result.map(|v| serde_json::to_string(&v)).transpose()?;
         self.run(move |c| {
             let progress = if outcome.state == JobState::Succeeded { Some(1.0) } else { None };
-            c.execute(FINISH, params![key, outcome.state.as_str(), result, outcome.error, progress, now_ms()])?;
-            job_by_key(c, key)
+            let changed =
+                c.execute(FINISH, params![key, outcome.state.as_str(), result, outcome.error, progress, now_ms()])?;
+            if changed == 0 { Ok(None) } else { job_by_key(c, key).map(Some) }
         })
         .await
     }
@@ -503,6 +500,21 @@ mod tests {
         assert_eq!(store.job(recent.id).await.unwrap().1.state, JobState::Succeeded);
         assert_eq!(store.job(queued.id).await.unwrap().1.state, JobState::Queued);
         assert_eq!(store.take(take.id).await.unwrap().job, None);
+    }
+
+    #[tokio::test]
+    async fn the_first_end_of_a_job_stands() {
+        let (store, _dir) = test_support::store().await;
+        let succeeded = JobOutcome { state: JobState::Succeeded, result: Some(1.into()), error: None };
+        let cancelled = JobOutcome { state: JobState::Cancelled, result: None, error: None };
+        for (first, second) in [(&succeeded, &cancelled), (&cancelled, &succeeded)] {
+            let (key, job) = store.insert_job("k".into(), None, serde_json::Value::Null).await.unwrap();
+            assert!(store.finish_job(key, first.clone()).await.unwrap().is_some());
+            assert_eq!(store.finish_job(key, second.clone()).await.unwrap(), None);
+            assert!(!store.set_job_running(key).await.unwrap(), "an ended job started");
+            let job = store.job(job.id).await.unwrap().1;
+            assert_eq!((job.state, &job.result), (first.state, &first.result));
+        }
     }
 
     #[tokio::test]

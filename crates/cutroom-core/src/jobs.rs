@@ -33,6 +33,7 @@
 //! - Cancel triggers the body's token, gives it [`CANCEL_GRACE`] to stop, then drops it; the result is discarded and
 //!   the job ends `cancelled`. A body that runs past its kind's timeout is stopped the same way and fails.
 //! - A panic in a body fails that job only.
+//! - The first end recorded for a job stands: a cancel that arrives as it finishes does not replace its result.
 //! - Progress is written at most every [`PROGRESS_INTERVAL`].
 
 use std::collections::HashMap;
@@ -54,6 +55,10 @@ use crate::{Error, Page, PageRequest, Result, Store};
 pub const CANCEL_GRACE: Duration = Duration::from_secs(5);
 /// Shortest time between two progress writes of one job.
 pub const PROGRESS_INTERVAL: Duration = Duration::from_millis(500);
+
+/// The pauses between the tries to record how a job ended.
+const RECORD_WAITS: [Duration; 4] =
+    [Duration::from_millis(200), Duration::from_secs(1), Duration::from_secs(3), Duration::from_secs(10)];
 
 /// A kind of job and its lane.
 #[derive(Clone, Copy, Debug)]
@@ -276,9 +281,7 @@ impl Jobs {
             stored.send(Ok(job)).ok();
             let ctx_parts = (id, project, input);
             let outcome = execute(&inner, key, &lane, job_token, ctx_parts, body).await;
-            if let Err(e) = inner.store.finish_job(key, outcome).await {
-                tracing::error!(error = %e, job = %id, "could not record how a job ended");
-            }
+            record_end(&inner.store, key, id, outcome).await;
             inner.running.lock().unwrap_or_else(PoisonError::into_inner).remove(&id);
         });
         // The sender goes unused only when the runtime ends under the task.
@@ -308,20 +311,15 @@ impl Jobs {
     pub async fn cancel(&self, id: Uuid) -> Result<Job> {
         let (key, job) = self.inner.store.job(id).await?;
         if job.state.is_finished() {
-            return Err(Error::Conflict("the job has already finished".into()));
+            return Err(already_finished());
         }
         let token = self.inner.running.lock().unwrap_or_else(PoisonError::into_inner).get(&id).cloned();
-        match token {
-            Some(token) => {
-                token.cancel();
-                Ok(job)
-            }
-            None => {
-                self.inner
-                    .store
-                    .finish_job(key, JobOutcome { state: JobState::Cancelled, result: None, error: None })
-                    .await
-            }
+        if let Some(token) = token {
+            token.cancel();
+            Ok(job)
+        } else {
+            let cancelled = JobOutcome { state: JobState::Cancelled, result: None, error: None };
+            self.inner.store.finish_job(key, cancelled).await?.ok_or_else(already_finished)
         }
     }
 
@@ -333,6 +331,33 @@ impl Jobs {
             tracing::warn!("some jobs did not stop in time; the next start marks them failed");
         }
     }
+}
+
+/// Records how a job ended. A database that is busy or a disk that is full for a moment must not lose hours of work,
+/// so a failed write is tried again after each of [`RECORD_WAITS`].
+async fn record_end(store: &Store, key: i64, id: Uuid, outcome: JobOutcome) {
+    let mut waits = RECORD_WAITS.iter();
+    loop {
+        match store.finish_job(key, outcome.clone()).await {
+            Ok(Some(_)) => return,
+            Ok(None) => {
+                tracing::debug!(job = %id, "the job had already ended");
+                return;
+            }
+            Err(error) => {
+                let Some(wait) = waits.next() else {
+                    tracing::error!(%error, job = %id, "could not record how a job ended; it shows as running");
+                    return;
+                };
+                tracing::warn!(%error, job = %id, "could not record how a job ended; trying again");
+                tokio::time::sleep(*wait).await;
+            }
+        }
+    }
+}
+
+fn already_finished() -> Error {
+    Error::Conflict("the job has already finished".into())
 }
 
 fn failed(message: impl Into<String>) -> JobOutcome {
@@ -367,8 +392,11 @@ where
             Err(_) => return failed("the job lane was closed."),
         },
     };
-    if let Err(e) = inner.store.set_job_running(key).await {
-        return failed(format!("could not start: {e}"));
+    match inner.store.set_job_running(key).await {
+        Ok(true) => {}
+        // Cancelled in the row before its token was known. That end is recorded; this one will not replace it.
+        Ok(false) => return stopped(inner),
+        Err(e) => return failed(format!("could not start: {e}")),
     }
     let (tx, rx) = watch::channel((0.0, None));
     let flusher = tokio::spawn(flush_progress(inner.store.clone(), key, rx));
@@ -516,6 +544,60 @@ mod tests {
         assert_eq!(running.result, None);
         assert_eq!(wait_finished(&jobs, queued.id).await.state, JobState::Cancelled);
         assert!(matches!(jobs.cancel(running.id).await, Err(Error::Conflict(_))));
+    }
+
+    /// A cancel can reach the row before the runner has the job's token.
+    #[tokio::test]
+    async fn a_job_whose_row_was_cancelled_never_runs() {
+        let (jobs, _dir) = jobs(8).await;
+        let running = jobs
+            .submit("k", None, serde_json::Value::Null, |ctx| async move {
+                ctx.cancel.cancelled().await;
+                Ok(serde_json::Value::Null)
+            })
+            .await
+            .unwrap();
+        let ran = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let flag = Arc::clone(&ran);
+        let queued = jobs
+            .submit("k", None, serde_json::Value::Null, |_| async move {
+                flag.store(true, Ordering::SeqCst);
+                Ok(1.into())
+            })
+            .await
+            .unwrap();
+        jobs.inner.running.lock().unwrap().remove(&queued.id);
+        jobs.cancel(queued.id).await.unwrap();
+        jobs.cancel(running.id).await.unwrap();
+        wait_finished(&jobs, running.id).await;
+        jobs.shutdown(Duration::from_secs(5)).await;
+        assert!(!ran.load(Ordering::SeqCst), "the body of a cancelled job ran");
+        assert_eq!(jobs.get(queued.id).await.unwrap().state, JobState::Cancelled);
+    }
+
+    #[tokio::test]
+    async fn an_end_the_database_refuses_at_first_is_recorded_once_it_can_be() {
+        let (jobs, _dir) = jobs(8).await;
+        let sql = |sql: &'static str| jobs.inner.store.run(move |c| Ok(c.execute_batch(sql)?));
+        sql("CREATE TRIGGER refuse BEFORE UPDATE ON jobs WHEN NEW.state = 'succeeded' \
+             BEGIN SELECT RAISE(ABORT, 'disk full'); END")
+        .await
+        .unwrap();
+        let (ended, end) = oneshot::channel();
+        let job = jobs
+            .submit("k", None, serde_json::Value::Null, |_| async {
+                ended.send(()).ok();
+                Ok(serde_json::json!("kept"))
+            })
+            .await
+            .unwrap();
+        end.await.unwrap();
+        // Long enough for the first try to be refused.
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert_eq!(jobs.get(job.id).await.unwrap().state, JobState::Running);
+        sql("DROP TRIGGER refuse").await.unwrap();
+        let done = wait_finished(&jobs, job.id).await;
+        assert_eq!((done.state, done.result), (JobState::Succeeded, Some(serde_json::json!("kept"))));
     }
 
     #[tokio::test]
