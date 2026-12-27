@@ -22,6 +22,9 @@ pub struct Settings {
     pub openprocessor_url: Option<String>,
     /// A person's `op_` key (reads need `library.read` and `curation.read`; ingest `curation.write`).
     pub openprocessor_key: Option<Secret>,
+    /// A second `op_` key for what only a button press sends to the library (`library.write`, `curation.write`).
+    /// Without it nothing can write; the key above never stands in for it.
+    pub openprocessor_write_key: Option<Secret>,
     /// Hearth gateway base URL.
     pub hearth_url: Option<String>,
     /// Hearth key.
@@ -76,6 +79,8 @@ pub struct SettingsView {
     pub openprocessor_url: Option<String>,
     /// Whether an `OpenProcessor` key is saved.
     pub openprocessor_key_set: bool,
+    /// Whether the key for writing to the library is saved.
+    pub openprocessor_write_key_set: bool,
     /// Hearth base URL.
     pub hearth_url: Option<String>,
     /// Whether a Hearth key is saved.
@@ -86,6 +91,10 @@ pub struct SettingsView {
     pub transcribe_key_set: bool,
     /// Transcription model id.
     pub transcribe_model: String,
+    /// This app's name as a client of a shared engine (set on the server only).
+    pub transcribe_client: Option<String>,
+    /// Whether that client's secret file is named (set on the server only).
+    pub transcribe_client_secret_set: bool,
     /// Final Cut path map: from.
     pub fcp_path_from: Option<String>,
     /// Final Cut path map: to.
@@ -128,6 +137,10 @@ pub struct SettingsPatch {
     #[serde(deserialize_with = "some")]
     #[schema(value_type = Option<String>)]
     pub openprocessor_key: Option<Option<String>>,
+    /// `OpenProcessor` key for writing to the library (write-only).
+    #[serde(deserialize_with = "some")]
+    #[schema(value_type = Option<String>)]
+    pub openprocessor_write_key: Option<Option<String>>,
     /// Hearth base URL.
     #[serde(deserialize_with = "some")]
     #[schema(value_type = Option<String>)]
@@ -233,8 +246,9 @@ pub struct SuiteConnection {
 
 /// Every address a key is sent to, with that key or the file that holds it. The audio engine's gRPC address takes the
 /// transcription keys too.
-const KEYED_ADDRESSES: [(&str, &str); 8] = [
+const KEYED_ADDRESSES: [(&str, &str); 9] = [
     ("openprocessor_url", "openprocessor_key"),
+    ("openprocessor_url", "openprocessor_write_key"),
     ("hearth_url", "hearth_key"),
     ("transcribe_url", "transcribe_key"),
     ("audio_grpc_url", "transcribe_key"),
@@ -272,6 +286,7 @@ impl Settings {
         Self {
             openprocessor_url: seed.openprocessor_url.clone(),
             openprocessor_key: seed.openprocessor_key.clone(),
+            openprocessor_write_key: seed.openprocessor_write_key.clone(),
             hearth_url: seed.hearth_url.clone(),
             hearth_key: seed.hearth_key.clone(),
             transcribe_url: seed.transcribe_url.clone(),
@@ -375,11 +390,14 @@ impl Settings {
         SettingsView {
             openprocessor_url: self.openprocessor_url.clone(),
             openprocessor_key_set: self.openprocessor_key.is_some(),
+            openprocessor_write_key_set: self.openprocessor_write_key.is_some(),
             hearth_url: self.hearth_url.clone(),
             hearth_key_set: self.hearth_key.is_some(),
             transcribe_url: self.transcribe_url.clone(),
             transcribe_key_set: self.transcribe_key.is_some(),
             transcribe_model: self.transcribe_model.clone().unwrap_or_else(|| DEFAULT_TRANSCRIBE_MODEL.to_owned()),
+            transcribe_client: self.transcribe_client.clone(),
+            transcribe_client_secret_set: self.transcribe_client_secret_file.is_some(),
             fcp_path_from: self.fcp_path_from.clone(),
             fcp_path_to: self.fcp_path_to.clone(),
             films_dir: self.films_dir(config).display().to_string(),
@@ -400,9 +418,10 @@ impl Settings {
 
 impl SettingsPatch {
     fn into_changes(self) -> Result<Vec<(String, serde_json::Value)>> {
-        let fields: [Field; 19] = [
+        let fields: [Field; 20] = [
             ("openprocessor_url", self.openprocessor_url, Some(check_url)),
             ("openprocessor_key", self.openprocessor_key, None),
+            ("openprocessor_write_key", self.openprocessor_write_key, None),
             ("hearth_url", self.hearth_url, Some(check_url)),
             ("hearth_key", self.hearth_key, None),
             ("transcribe_url", self.transcribe_url, Some(check_url)),
@@ -575,6 +594,7 @@ mod tests {
         // Every address a key is sent to, with the key it takes there.
         for (address, key) in [
             ("openprocessor_url", "openprocessor_key"),
+            ("openprocessor_url", "openprocessor_write_key"),
             ("hearth_url", "hearth_key"),
             ("transcribe_url", "transcribe_key"),
             ("audio_grpc_url", "transcribe_key"),
@@ -617,6 +637,29 @@ mod tests {
             let after = Settings::apply(&store, &config, patch).await.unwrap();
             assert_eq!(after.transcribe_client_secret_file, None, "{address}");
         }
+    }
+
+    #[tokio::test]
+    async fn the_write_key_and_the_engine_client_are_shown_only_as_set_and_stay_with_their_address() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("s.sqlite")).await.unwrap();
+        let config = Config::from_lookup(|key| match key {
+            "CUTROOM_ACCESS_TOKEN" => Some("t".into()),
+            "CUTROOM_OPENPROCESSOR_URL" => Some("http://op:8000".into()),
+            "CUTROOM_OPENPROCESSOR_WRITE_KEY" => Some("op_write".into()),
+            "CUTROOM_TRANSCRIBE_CLIENT" => Some("opencutroom".into()),
+            "CUTROOM_TRANSCRIBE_CLIENT_SECRET_FILE" => Some("/run/secrets/engine".into()),
+            _ => None,
+        })
+        .unwrap();
+        let view = Settings::load(&store, &config).await.unwrap().view(&config);
+        assert!(view.openprocessor_write_key_set && view.transcribe_client_secret_set);
+        assert_eq!(view.transcribe_client.as_deref(), Some("opencutroom"));
+        let shown = serde_json::to_string(&view).unwrap();
+        assert!(!shown.contains("op_write") && !shown.contains("/run/secrets/engine"), "{shown}");
+        let patch = serde_json::from_value(serde_json::json!({ "openprocessor_url": "http://elsewhere:1" })).unwrap();
+        let after = Settings::apply(&store, &config, patch).await.unwrap();
+        assert_eq!(after.openprocessor_write_key, None);
     }
 
     #[tokio::test]
