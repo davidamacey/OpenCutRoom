@@ -94,7 +94,14 @@ pub async fn measure<E: EngineReads>(tools: &Tools<'_, E>, project: &str, media:
     tokio::fs::create_dir_all(&folder).await?;
     let copy = Scratch(folder.join(format!("{media}.measure.part")));
     // The engine's preview copy when it has made one: sharpness is read at 640 pixels anyway.
-    let answer = cancellable(tools.cancel, tools.engine.open(&format!("/media/{media}/proxy"))).await?;
+    let mut answer = cancellable(tools.cancel, tools.engine.open(&format!("/media/{media}/proxy"))).await;
+    if matches!(answer, Err(SuiteError::NotFound(_))) {
+        answer = cancellable(tools.cancel, tools.engine.open(&format!("/media/{media}/file"))).await;
+    }
+    let answer = match answer {
+        Err(SuiteError::NotFound(why)) => return Ok(Measured { note: Some(why), ..Measured::default() }),
+        answer => answer?,
+    };
     cancellable(tools.cancel, write(answer, &folder, &copy.0)).await?;
     let mut measured = Measured::default();
     let mut notes = Vec::new();
@@ -253,6 +260,8 @@ mod tests {
     struct Engine {
         asked: Mutex<Vec<String>>,
         faces: Value,
+        /// The file addresses that answer "not found".
+        absent: &'static [&'static str],
     }
 
     impl EngineReads for Engine {
@@ -265,13 +274,17 @@ mod tests {
             std::future::ready(Ok(if path.contains("/faces") { self.faces.clone() } else { cuts }))
         }
 
-        fn open(&self, _: &str) -> impl Future<Output = Result<reqwest::Response, SuiteError>> + Send {
-            std::future::ready(Ok(axum::http::Response::new("video").into()))
+        fn open(&self, path: &str) -> impl Future<Output = Result<reqwest::Response, SuiteError>> + Send {
+            std::future::ready(if self.absent.iter().any(|end| path.ends_with(end)) {
+                Err(SuiteError::NotFound("source file not found".into()))
+            } else {
+                Ok(axum::http::Response::new("video").into())
+            })
         }
     }
 
     fn engine(faces: Value) -> Engine {
-        Engine { asked: Mutex::default(), faces }
+        Engine { asked: Mutex::default(), faces, absent: &[] }
     }
 
     /// Stands in for `ffmpeg`: a test needs neither the program nor a video.
@@ -326,6 +339,21 @@ mod tests {
         assert!(note.contains("ffmpeg could not read the video") && note.contains("no such stream"), "{note}");
         assert_eq!(measured.cuts.len(), 2, "the rest is kept");
         assert_eq!(left(dir.path()), 0);
+    }
+
+    /// The engine has no preview of a recording with several audio tracks until somebody plays it.
+    #[tokio::test]
+    async fn the_original_is_read_when_there_is_no_preview() {
+        let dir = tempfile::tempdir().unwrap();
+        let script = "echo pts_time:0; echo lavfi.blur=5";
+        let faces = || json!({"spans": [], "done": true});
+        let no_preview = Engine { absent: &["/proxy"], ..engine(faces()) };
+        let measured = run(dir.path(), &no_preview, script, &CancellationToken::new()).await.unwrap();
+        assert_eq!((measured.blur.len(), measured.note), (1, None));
+
+        let no_file = Engine { absent: &["/proxy", "/file"], ..engine(faces()) };
+        let measured = run(dir.path(), &no_file, script, &CancellationToken::new()).await.unwrap();
+        assert_eq!(measured.note.as_deref(), Some("source file not found"), "said, not tried for ever");
     }
 
     #[tokio::test]
