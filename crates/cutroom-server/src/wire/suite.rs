@@ -141,9 +141,7 @@ impl SuiteState for AppState {
         let queued = self.jobs.submit(PULL_KIND, project, input, move |ctx| run(state, job, ctx)).await;
         match queued {
             Ok(job) => serde_json::to_value(job).map_err(|e| SuiteError::Internal(e.to_string())),
-            Err(cutroom_core::Error::Busy(why)) => {
-                Err(SuiteError::Internal(format!("Busy: {why}. Try again shortly.")))
-            }
+            Err(cutroom_core::Error::Busy(why)) => Err(SuiteError::Busy(why.to_owned())),
             Err(other) => Err(SuiteError::Internal(other.to_string())),
         }
     }

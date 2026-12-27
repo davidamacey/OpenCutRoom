@@ -138,7 +138,8 @@ async fn submit<S: GenState>(
 }
 
 #[utoipa::path(post, path = "/api/projects/{pid}/gen/image", tag = "gen", params(("pid" = String, Path)),
-    request_body = GenParams, responses((status = 202, body = JobAccepted), (status = 400), (status = 409)))]
+    request_body = GenParams, responses((status = 202, body = JobAccepted), (status = 400), (status = 409),
+        (status = 429, description = "The job queue is full; see Retry-After")))]
 async fn image<S: GenState>(
     State(state): State<S>,
     Path(project): Path<String>,
@@ -148,7 +149,8 @@ async fn image<S: GenState>(
 }
 
 #[utoipa::path(post, path = "/api/projects/{pid}/gen/video", tag = "gen", params(("pid" = String, Path)),
-    request_body = GenParams, responses((status = 202, body = JobAccepted), (status = 400), (status = 409)))]
+    request_body = GenParams, responses((status = 202, body = JobAccepted), (status = 400), (status = 409),
+        (status = 429, description = "The job queue is full; see Retry-After")))]
 async fn video<S: GenState>(
     State(state): State<S>,
     Path(project): Path<String>,

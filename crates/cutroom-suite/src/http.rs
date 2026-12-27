@@ -279,7 +279,8 @@ async fn links<S: SuiteState>(
 #[utoipa::path(post, path = "/api/projects/{pid}/pull", tag = "suite",
     params(("pid" = String, Path)),
     request_body = PullRequest,
-    responses((status = 202, body = PullAccepted), (status = 400), (status = 409)))]
+    responses((status = 202, body = PullAccepted), (status = 400), (status = 409),
+        (status = 429, description = "The job queue is full; see Retry-After")))]
 async fn pull<S: SuiteState>(
     State(state): State<S>,
     ids: Ids<String>,

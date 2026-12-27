@@ -68,7 +68,7 @@ impl VoiceState for AppState {
         let queued = self.jobs.submit(job.kind(), project, input, move |ctx| run(state, job, ctx)).await;
         match queued {
             Ok(job) => serde_json::to_value(job).map_err(|e| VoiceError::Internal(e.to_string())),
-            Err(cutroom_core::Error::Busy(why)) => Err(VoiceError::Unavailable(format!("Busy: {why}."))),
+            Err(cutroom_core::Error::Busy(why)) => Err(VoiceError::Busy(why.to_owned())),
             Err(other) => Err(VoiceError::Internal(other.to_string())),
         }
     }

@@ -901,7 +901,10 @@
             }
           },
           "400": {},
-          "409": {}
+          "409": {},
+          "429": {
+            "description": "The job queue is full; see Retry-After"
+          }
         }
       }
     },
@@ -943,7 +946,10 @@
             }
           },
           "400": {},
-          "409": {}
+          "409": {},
+          "429": {
+            "description": "The job queue is full; see Retry-After"
+          }
         }
       }
     },
@@ -985,7 +991,10 @@
             }
           },
           "400": {},
-          "409": {}
+          "409": {},
+          "429": {
+            "description": "The job queue is full; see Retry-After"
+          }
         }
       }
     },
@@ -1126,7 +1135,10 @@
             }
           },
           "400": {},
-          "409": {}
+          "409": {},
+          "429": {
+            "description": "The job queue is full; see Retry-After"
+          }
         }
       }
     },
@@ -1167,7 +1179,10 @@
             }
           },
           "400": {},
-          "409": {}
+          "409": {},
+          "429": {
+            "description": "The job queue is full; see Retry-After"
+          }
         }
       }
     },
@@ -1349,7 +1364,10 @@
             }
           },
           "400": {},
-          "409": {}
+          "409": {},
+          "429": {
+            "description": "The job queue is full; see Retry-After"
+          }
         }
       }
     },
@@ -1710,7 +1728,10 @@
             }
           },
           "400": {},
-          "409": {}
+          "409": {},
+          "429": {
+            "description": "The job queue is full; see Retry-After"
+          }
         }
       }
     },

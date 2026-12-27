@@ -2521,6 +2521,10 @@ export type CleanData = {
 export type CleanErrors = {
   400: unknown;
   409: unknown;
+  /**
+   * The job queue is full; see Retry-After
+   */
+  429: unknown;
 };
 
 export type CleanResponses = {
@@ -2541,6 +2545,10 @@ export type NarrateData = {
 export type NarrateErrors = {
   400: unknown;
   409: unknown;
+  /**
+   * The job queue is full; see Retry-After
+   */
+  429: unknown;
 };
 
 export type NarrateResponses = {
@@ -2561,6 +2569,10 @@ export type SeparateData = {
 export type SeparateErrors = {
   400: unknown;
   409: unknown;
+  /**
+   * The job queue is full; see Retry-After
+   */
+  429: unknown;
 };
 
 export type SeparateResponses = {
@@ -2657,6 +2669,10 @@ export type ImageData = {
 export type ImageErrors = {
   400: unknown;
   409: unknown;
+  /**
+   * The job queue is full; see Retry-After
+   */
+  429: unknown;
 };
 
 export type ImageResponses = {
@@ -2677,6 +2693,10 @@ export type VideoData = {
 export type VideoErrors = {
   400: unknown;
   409: unknown;
+  /**
+   * The job queue is full; see Retry-After
+   */
+  429: unknown;
 };
 
 export type VideoResponses = {
@@ -2770,6 +2790,10 @@ export type PullData = {
 export type PullErrors = {
   400: unknown;
   409: unknown;
+  /**
+   * The job queue is full; see Retry-After
+   */
+  429: unknown;
 };
 
 export type PullResponses = {
@@ -2979,6 +3003,10 @@ export type PreviewData = {
 export type PreviewErrors = {
   400: unknown;
   409: unknown;
+  /**
+   * The job queue is full; see Retry-After
+   */
+  429: unknown;
 };
 
 export type PreviewResponses = {
