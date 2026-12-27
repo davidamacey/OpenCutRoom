@@ -20,6 +20,7 @@
   import { cutStillUrl } from '#lib/player/still.js';
   import { timecode } from '#lib/player/timecode.js';
   import { reviewState } from '#lib/review/review.svelte.js';
+  import SafeZones from './SafeZones.svelte';
   import SourceMonitor from './SourceMonitor.svelte';
   import TimecodeField from './TimecodeField.svelte';
 
@@ -143,6 +144,7 @@
         Append.
       </p>
     {/if}
+    <SafeZones />
     {#if split && !session.sourceFocused}
       <div class="pointer-events-none absolute inset-0 border-2 border-accent"></div>
     {/if}
