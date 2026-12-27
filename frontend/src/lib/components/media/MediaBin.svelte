@@ -2,6 +2,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import AddFromLibraryDialog from '#lib/components/suite/AddFromLibraryDialog.svelte';
+  import SendToLibrary from '#lib/components/suite/SendToLibrary.svelte';
   import ErrorState from '#lib/components/ui/ErrorState.svelte';
   import Icon from '#lib/components/ui/Icon.svelte';
   import { editorSession } from '#lib/editor/session.svelte.js';
@@ -115,6 +116,7 @@
         : `${shown.length} of ${plural(library.items.length, 'file')}`}
     </p>
   {/if}
+  <SendToLibrary projectId={session.projectId} media={library.items} />
   <RemovedMedia files={library.removed} onrestore={(id) => void library.restore(id)} />
 </section>
 
