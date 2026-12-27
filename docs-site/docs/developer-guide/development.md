@@ -56,7 +56,7 @@ E2E_ASSISTANT=1 scripts/e2e.sh       # also the assistant, with the model key fr
 E2E_HEARTH=1 scripts/e2e.sh          # also generation, with the Hearth settings from .env
 ```
 
-The script needs Docker, `engine/prepare.sh` run once, the frontend's `npm install` and a host user with id 1000. The browser is in a container too ([why](testing.md#browser-tests)); its image, about 2.5 GB, is downloaded and built the first time and after a Playwright update. It starts its own stack with a new password, an empty data folder and the clips in `frontend/e2e/fixtures/` as media, runs the tests, then stops the stack and deletes the data. The report is in `.claude/tmp/e2e/report/` and the stack's log in `.claude/tmp/e2e/stack.log`.
+The script needs Docker, `engine/prepare.sh` run once, the frontend's `npm install` and a host user with id 1000. The browser is in a container too ([why](testing.md#browser-tests)); its image, about 2.5 GB, is downloaded and built the first time and after a Playwright update. The script starts its own stack with a new password, an empty data folder and the clips in `frontend/e2e/fixtures/` as media, runs the tests, then stops the stack and deletes the data. The report is in `.claude/tmp/e2e/report/` and the stack's log in `.claude/tmp/e2e/stack.log`.
 
 | Setting | Meaning |
 | --- | --- |
