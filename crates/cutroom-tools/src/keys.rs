@@ -194,8 +194,11 @@ impl KeyStore {
         }
         let Some(found) = self.db.find(hash(key)).await? else { return Ok(None) };
         let now = now_ms();
-        if found.last_used_at.is_none_or(|at| now - at >= TOUCH_MS) {
-            self.db.touch(found.id, now).await?;
+        // The key is good whether or not its use can be noted (a full or locked disk).
+        if found.last_used_at.is_none_or(|at| now - at >= TOUCH_MS)
+            && let Err(error) = self.db.touch(found.id, now).await
+        {
+            tracing::warn!(%error, "could not note when a tool key was last used");
         }
         Ok(Some(Caller { id: found.id, scope: Scope::parse(&found.scope) }))
     }
@@ -252,6 +255,17 @@ mod tests {
         keys.revoke(&made.item.id).await.unwrap();
         assert_eq!(keys.verify(&made.key).await.unwrap(), None);
         assert!(matches!(keys.revoke(&made.item.id).await, Err(ToolError::NotFound(_))));
+    }
+
+    /// A full or read-only disk: reading works, writing does not.
+    #[tokio::test]
+    async fn a_key_still_works_when_its_use_cannot_be_noted() {
+        let (keys, dir) = store().await;
+        let made = keys.create("a", Scope::Read).await.unwrap();
+        let refuse = "CREATE TRIGGER full BEFORE UPDATE ON tool_keys BEGIN SELECT RAISE(FAIL, 'disk full'); END";
+        rusqlite::Connection::open(dir.path().join("keys.sqlite")).unwrap().execute_batch(refuse).unwrap();
+        let caller = keys.verify(&made.key).await.unwrap().expect("the key is valid");
+        assert_eq!(caller.scope, Scope::Read);
     }
 
     #[tokio::test]
