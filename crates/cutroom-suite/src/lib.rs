@@ -23,6 +23,7 @@ pub mod privacy;
 pub mod pull;
 mod sheet;
 pub mod shots;
+pub mod smooth;
 mod timeline;
 pub mod voice;
 

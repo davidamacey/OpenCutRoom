@@ -41,11 +41,12 @@ pub fn heard(selection: Option<&Value>, streams: usize) -> Heard {
 
 /// Keeps the silence before a stream that starts after the recording, so times count from the player's second 0
 /// (Scarlet `packages/render/src/exec.ts`, `SOURCE_AUDIO_CLOCK`).
-const CLOCK: &str = "aresample=first_pts=0";
+pub(crate) const CLOCK: &str = "aresample=first_pts=0";
 /// What speech recognition reads.
 pub const SPEECH_HZ: u32 = 16_000;
 
-fn map(heard: Heard, filter: Option<&str>) -> Vec<OsString> {
+/// The arguments that pick `heard`, with a filter on it.
+pub(crate) fn map(heard: Heard, filter: Option<&str>) -> Vec<OsString> {
     match heard {
         Heard::One(stream) => {
             let mut args = vec!["-map".into(), format!("0:a:{stream}").into()];

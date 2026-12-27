@@ -5,13 +5,13 @@ import type { ToolDeps } from "./tools.js";
 
 export const VOICE_TOOL_NAMES = ["clean_audio", "separate_audio", "list_voices", "narrate"] as const;
 
-const id = (what: string) =>
+export const id = (what: string) =>
   z
     .string()
     .regex(/^[A-Za-z0-9_-]{1,128}$/, `That is not a ${what} id.`)
     .optional();
 
-const jobId = id("job").describe(
+export const jobId = id("job").describe(
   "A jobId an earlier call returned as still running: waits for that job instead of starting a new one.",
 );
 
@@ -20,14 +20,18 @@ interface JobArgs {
   project_id?: string;
 }
 
-/** Starts the job at `path` in the project, or picks up `job_id`, and waits for the change it proposes. */
-async function voiceJob(
+/**
+ * Starts the sound job at `path` in the project, or picks up `job_id`, and waits for the change it proposes. `more` picks
+ * what else of the job's result to answer with.
+ */
+export async function voiceJob(
   deps: ToolDeps,
-  tool: (typeof VOICE_TOOL_NAMES)[number],
+  tool: string,
   path: string,
   { job_id, project_id, ...body }: JobArgs & Record<string, unknown>,
   required: string[],
   signal?: AbortSignal,
+  more: (result: Record<string, unknown>) => Record<string, unknown> = () => ({}),
 ) {
   const api: CutroomApi = deps.api;
   const wait = jobWait(api, deps.waiting);
@@ -53,13 +57,14 @@ async function voiceJob(
         }),
       );
     }
-    const result = job.result as { media_id?: unknown; change_id?: unknown } | undefined;
+    const result = job.result as Record<string, unknown> | undefined;
     if (typeof result?.change_id !== "string") throw new ApiError("The job finished without a change.");
     return text(
       JSON.stringify({
         status: "done",
         mediaId: result.media_id,
         changeId: result.change_id,
+        ...more(result),
         next: "The change is proposed and waits for the editor's review. It is not on the timeline until they keep it, so do not plan other edits around it. Do not place the file yourself and do not start this again.",
       }),
     );

@@ -4,6 +4,7 @@ import type { Project } from '@scarlet/timeline';
 import { flushSync } from 'svelte';
 import { mountUi } from '#lib/test/mountUi.js';
 import CleanAudioAction from './CleanAudioAction.svelte';
+import FitMusicAction from './FitMusicAction.svelte';
 import NarrationDialog from './NarrationDialog.svelte';
 
 type Request = [path: string, body: unknown];
@@ -147,5 +148,51 @@ describe('CleanAudioAction', () => {
     button(other, 'Clean with OpenAudio').click();
     await settle();
     expect(other.querySelector('[role="alert"]')?.textContent).toContain('The clip is muted.');
+  });
+});
+
+describe('FitMusicAction', () => {
+  const session = (picked: string) => ({
+    projectId: 'p1',
+    timeline: {
+      tracks: [
+        { kind: 'video', clips: [{ id: 'c1', kind: 'media' }] },
+        { kind: 'audio', clips: [{ id: 's1', kind: 'media' }] },
+      ],
+    },
+    selectedClipIds: [picked],
+    panel: 'clip',
+    project: onMix,
+  });
+  const fitted = { ...succeeded, result: { change_id: 'c', length_s: 30.52 } };
+
+  it('fits the selected song to the picture, or to the length typed', async () => {
+    const requests = server(() => [202, { job: fitted }]);
+    const song = session('s1');
+    const el = mountUi(FitMusicAction, { session: song });
+    button(el, 'Fit music').click();
+    await settle();
+    expect(requests.at(-1)).toEqual(['/projects/p1/audio/fit', { clip_id: 's1', branch: '9:16' }]);
+    expect(el.textContent).toContain('now 30.5 seconds long, waits in Review.');
+
+    const length = el.querySelector('input')!;
+    length.value = '42.5';
+    length.dispatchEvent(new Event('input', { bubbles: true }));
+    flushSync();
+    button(el, 'Fit music').click();
+    await settle();
+    expect(requests.at(-1)?.[1]).toEqual({ clip_id: 's1', target_s: 42.5, branch: '9:16' });
+    button(el, 'Open Review').click();
+    expect(song.panel).toBe('review');
+  });
+
+  it('says why a song cannot be fitted, and is not there for a picture', async () => {
+    const error = 'The song is too short.';
+    server(() => [202, { job: { id: 'j', state: 'failed', progress: 0, error } }]);
+    const el = mountUi(FitMusicAction, { session: session('s1') });
+    button(el, 'Fit music').click();
+    await settle();
+    expect(el.querySelector('[role="alert"]')?.textContent).toContain('too short');
+    expect(mountUi(FitMusicAction, { session: session('c1') }).querySelector('button')).toBeNull();
   });
 });
