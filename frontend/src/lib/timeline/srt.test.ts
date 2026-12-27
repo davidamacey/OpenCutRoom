@@ -13,10 +13,29 @@ Later\r
 
 describe('parseSrt', () => {
   it('reads timecodes, joins lines and strips tags, with a BOM and CRLF', () => {
-    expect(parseSrt(SRT)).toEqual([
-      { start: 1, end: 4.5, text: 'Hello world\nsecond line' },
-      { start: 3725.25, end: 3728, text: 'Later' },
-    ]);
+    expect(parseSrt(SRT)).toEqual({
+      cues: [
+        { start: 1, end: 4.5, text: 'Hello world\nsecond line' },
+        { start: 3725.25, end: 3728, text: 'Later' },
+      ],
+      skipped: 0,
+    });
+  });
+
+  it('reads blocks without an index line, beside ones with it', () => {
+    const mixed =
+      '00:00:01,000 --> 00:00:02,000\nfirst\n\n2\n00:00:03,000 --> 00:00:04,000\nsecond\nline';
+    expect(parseSrt(mixed)).toEqual({
+      cues: [
+        { start: 1, end: 2, text: 'first' },
+        { start: 3, end: 4, text: 'second\nline' },
+      ],
+      skipped: 0,
+    });
+  });
+
+  it('finds nothing, and nothing skipped, in an empty file', () => {
+    expect(parseSrt(' \n\n')).toEqual({ cues: [], skipped: 0 });
   });
 
   it('skips blocks with no timecode, no text or an end before the start', () => {
@@ -25,7 +44,7 @@ describe('parseSrt', () => {
       '2\n00:00:01,000 --> 00:00:02,000\n<b></b>',
       '3\n00:00:05,000 --> 00:00:04,000\nbackwards',
     ].join('\n\n');
-    expect(parseSrt(bad)).toEqual([]);
+    expect(parseSrt(bad)).toEqual({ cues: [], skipped: 3 });
   });
 
   it('stops at the cue limit', () => {
@@ -33,6 +52,7 @@ describe('parseSrt', () => {
       { length: MAX_CUES + 5 },
       (_, i) => `${i}\n00:00:01,000 --> 00:00:02,000\nx`
     ).join('\n\n');
-    expect(parseSrt(many)).toHaveLength(MAX_CUES);
+    expect(parseSrt(many).cues).toHaveLength(MAX_CUES);
+    expect(parseSrt(many).skipped).toBe(5);
   });
 });

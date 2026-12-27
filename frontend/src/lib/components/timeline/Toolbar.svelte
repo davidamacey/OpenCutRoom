@@ -2,6 +2,7 @@
 <script lang="ts">
   import Icon from '#lib/components/ui/Icon.svelte';
   import Segmented from '#lib/components/ui/Segmented.svelte';
+  import CaptionImportDialog from './CaptionImportDialog.svelte';
   import MarkersDialog from './MarkersDialog.svelte';
   import NarrationDialog from '#lib/components/voice/NarrationDialog.svelte';
   import type { TimelineController } from '#lib/timeline/controller.svelte.js';
@@ -194,6 +195,9 @@
 </div>
 {#if controller.markersOpen}
   <MarkersDialog {controller} onclose={() => (controller.markersOpen = false)} />
+{/if}
+{#if controller.captionImport}
+  <CaptionImportDialog {controller} waiting={controller.captionImport} />
 {/if}
 {#if narrating}
   <NarrationDialog onclose={() => (narrating = false)} />

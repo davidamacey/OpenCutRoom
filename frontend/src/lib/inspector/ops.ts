@@ -39,8 +39,13 @@ export function clipOps(
 export const volumeOps = (timeline: Timeline, clipId: string, db: number): TimelineOp[] =>
   clipOps(timeline, clipId, () => ({ volume: gainFromDb(db) }));
 
-export const muteOps = (timeline: Timeline, clipId: string, muted: boolean): TimelineOp[] =>
-  clipOps(timeline, clipId, () => ({ volume: muted ? 0 : 1 }));
+/** `level`: the gain an unmuted clip gets. */
+export const muteOps = (
+  timeline: Timeline,
+  clipId: string,
+  muted: boolean,
+  level = 1
+): TimelineOp[] => clipOps(timeline, clipId, () => ({ volume: muted ? 0 : level }));
 
 export type FadeField = 'audioFadeIn' | 'audioFadeOut' | 'videoFadeIn' | 'videoFadeOut';
 

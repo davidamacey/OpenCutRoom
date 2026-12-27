@@ -65,8 +65,8 @@ export function removeOps(timeline: Timeline, ids: readonly string[]): TimelineO
 
 /**
  * Remove time and close it up. With clips selected: the stretches they play, on their own tracks and on tracks with
- * nothing across the stretch, so a music bed, a title above or the A-roll under B-roll is not cut. With none selected:
- * the marked range, from every track that is not locked.
+ * nothing across the stretch, so a music bed, a title above or the A-roll under B-roll is not cut; nothing when they are
+ * gone. With none selected: the marked range, from every track that is not locked.
  */
 export function rippleDeleteOps(
   timeline: Timeline,
@@ -74,7 +74,7 @@ export function rippleDeleteOps(
   range: TimeRange | null
 ): TimelineOp[] {
   const picked = allClips(timeline).filter((c) => ids.includes(c.id));
-  if (!picked.length) {
+  if (!ids.length) {
     if (!range || range.end - range.start <= EPSILON) return [];
     // A locked track keeps its time; the others close up.
     const open = timeline.tracks.filter((t) => !t.locked).map((t) => t.id);
@@ -152,12 +152,21 @@ export function moveOps(
   return ops;
 }
 
-/** Add imported cues to the first caption track, making one when the timeline has none. */
-export function captionImportOps(timeline: Timeline, cues: readonly Cue[]): TimelineOp[] {
+/** The track imported captions go on. */
+export const captionTrack = (timeline: Timeline): Track | undefined =>
+  timeline.tracks.find((t) => t.kind === 'caption');
+
+/** Add imported cues to the first caption track, or put them in place of its captions, making one when there is none. */
+export function captionImportOps(
+  timeline: Timeline,
+  cues: readonly Cue[],
+  replace = false
+): TimelineOp[] {
   if (!cues.length) return [];
-  const existing = timeline.tracks.find((t) => t.kind === 'caption');
+  const existing = captionTrack(timeline);
   const track: Track = existing ?? newTrack('caption', 'Captions');
   const ops: TimelineOp[] = existing ? [] : [{ op: 'addTrack', track }];
+  if (replace) for (const { id } of track.clips) ops.push({ op: 'removeClip', clipId: id });
   for (const cue of cues) {
     ops.push({
       op: 'addClip',

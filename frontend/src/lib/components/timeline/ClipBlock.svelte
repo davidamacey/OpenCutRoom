@@ -63,32 +63,30 @@
   );
 
   /** Where the body was pressed: a release there without a drag moves the playhead to it, as Final Cut does. */
-  let pressed: { x: number; time: number } | null = null;
+  let pressed: { clientX: number; x: number } | null = null;
 
   function onpointerdown(e: PointerEvent) {
     if (e.button !== 0) return;
     e.preventDefault();
+    const { left } = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    const x = clip.timelineIn * controller.pps + e.clientX - left;
     if (controller.tool === 'blade') {
-      const left = (e.currentTarget as HTMLElement).getBoundingClientRect().left;
-      const x = clip.timelineIn * controller.pps + e.clientX - left;
       void controller.bladeAt(clip.id, x, e.altKey);
       return;
     }
     const edge = e.target instanceof HTMLElement ? e.target.dataset.edge : undefined;
-    const left = (e.currentTarget as HTMLElement).getBoundingClientRect().left;
-    pressed = edge
-      ? null
-      : { x: e.clientX, time: clip.timelineIn + (e.clientX - left) / controller.pps };
+    pressed = edge ? null : { clientX: e.clientX, x };
     (e.currentTarget as HTMLElement).focus({ preventScroll: true });
-    controller.startDrag(clip.id, (edge ?? 'body') as Zone, e.clientX, laneId, {
+    controller.startDrag(clip.id, (edge ?? 'body') as Zone, x, laneId, {
       additive: e.shiftKey || e.ctrlKey || e.metaKey,
       alone: e.altKey,
     });
   }
 
   function onpointerup(e: PointerEvent) {
-    if (pressed && Math.abs(e.clientX - pressed.x) < DRAG_SLOP_PX) {
-      controller.seekToX(pressed.time * controller.pps);
+    // With a preview the clip was dragged, by a scroll when the pointer kept still.
+    if (pressed && !controller.preview && Math.abs(e.clientX - pressed.clientX) < DRAG_SLOP_PX) {
+      controller.seekToX(pressed.x);
     }
     pressed = null;
   }

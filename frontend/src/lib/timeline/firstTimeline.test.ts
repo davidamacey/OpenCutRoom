@@ -73,6 +73,44 @@ describe('the first timeline of a new project', () => {
     expect(engine.timeline).toHaveBeenCalledTimes(1);
   });
 
+  it('is made for the first marker', async () => {
+    const { controller, session, engine } = setup();
+    engine.timeline.mockResolvedValue({ timeline: first });
+    session.refresh.mockImplementation(async () => {
+      session.timeline = first;
+    });
+    await controller.run('addMarker');
+    expect(engine.proposeChangeSummary.mock.calls.at(-1)?.[1].ops).toMatchObject([
+      { op: 'addMarker', marker: { time: 0 } },
+    ]);
+  });
+
+  it('is made for imported captions', async () => {
+    const { controller, session, engine } = setup();
+    engine.timeline.mockResolvedValue({ timeline: first });
+    session.refresh.mockImplementation(async () => {
+      session.timeline = first;
+    });
+    await controller.importSrt(new File(['1\n00:00:01,000 --> 00:00:02,000\nhi'], 'a.srt'));
+    expect(engine.proposeChangeSummary.mock.calls.at(-1)?.[1]).toMatchObject({
+      fromVersion: 'first',
+      description: 'Import captions',
+    });
+  });
+
+  it('is tried again after the engine could not make one', async () => {
+    const { controller, session, engine } = setup();
+    engine.timeline.mockRejectedValueOnce(new Error('engine down')).mockResolvedValue({});
+    expect(await controller.ensureTimeline()).toBeNull();
+    expect(controller.starting).toBe(false);
+    session.refresh.mockImplementation(async () => {
+      session.timeline = first;
+    });
+    const again = controller.ensureTimeline();
+    expect(controller.starting).toBe(true);
+    expect(await again).toMatchObject({ version: 'first' });
+  });
+
   it('says the timeline is missing, not the source, when the engine cannot make one', async () => {
     const { controller, engine } = setup();
     engine.timeline.mockRejectedValue(new Error('engine down'));

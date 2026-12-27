@@ -2,6 +2,9 @@
 
 ## Timeline
 
+A new project gets an empty timeline when you open it. If the engine could not make one, the panel says so: choose
+**Try again**.
+
 The timeline has video, caption and audio tracks. Pick a tool, then use it on a clip:
 
 - **Select (V or A):** move clips and trim their edges.
@@ -25,7 +28,7 @@ The mouse works as in Final Cut:
 A click on a gap selects the gap, and a click on a clip selects it and puts the playhead where you clicked. Dragging
 a clip or its edge leaves the playhead where it was.
 
-The preview shows the result as you drag. Split, delete, snap, skim and zoom from the toolbar; **Fit** (**Shift+Z**)
+The preview shows the result as you drag, and the clip stays under the pointer when the timeline scrolls. Split, delete, snap, skim and zoom from the toolbar; **Fit** (**Shift+Z**)
 shows the whole cut. Undo and redo step through the project's version history.
 
 **Up** and **Down** move the playhead to the previous and next edit point, where a picture or sound clip starts or
@@ -61,7 +64,8 @@ focus it and press Up or Down, to give the timeline more or less room.
 
 What you do yourself is saved straight to the timeline. It starts no chat and asks for no review: undo takes it back.
 Work as fast as you like: an edit made while the one before it is still saving shows at once and is saved after it,
-in order, each its own undo step. If one can't be saved, a message says why.
+in order, each its own undo step. If one can't be saved, a message says why. If you close or reload the tab while an
+edit is still saving, the browser asks first.
 
 An edit made at a place in time (ripple delete, closing a gap, a split, a trim, a move, a placed file, a marker, a
 speed change) is also dropped, with a message, when an edit before it was not saved and the clips are no longer where
@@ -81,7 +85,9 @@ Picture and sound can be linked, so they move, split and trim together:
 - **Ctrl+L**, or the clip's right-click menu, links or unlinks them. With **Linked** on in the toolbar, a click selects
   a clip with the clips linked to it; once unlinked, a click selects only the clip you click.
 - Hold **Alt** while dragging to move only one side.
-- **Sound apart** in the toolbar places new footage as a picture clip plus its linked sound on an audio track.
+- **Sound apart** in the toolbar places new footage as a picture clip plus its linked sound on an audio track: the
+  first unlocked one with nothing in the way, else a new one. Insert moves later sound along, so only a clip playing
+  across the insert point is in its way.
 - **Detach sound** in the clip menu splits a clip you have already placed.
 
 | Keys | Action |
@@ -144,6 +150,12 @@ playhead or the timeline's in mark. The playhead then moves to the end of what y
 The keys work wherever the focus is, except in a text field, a dialog or a menu. With the focus in the media bin, the
 review or another panel beside the player, Delete, Enter, Up and Down act there and not on the timeline.
 
+## Import captions
+
+**Import SRT** in the toolbar puts a subtitle file's captions on the caption track. If the track has captions already,
+choose **Replace** or **Add**. Blocks with no times, no text or an end before their start are skipped, and a message
+says how many; the number line above the times may be missing. One file can bring up to 5,000 captions.
+
 ## Markers
 
 Press **M** to add a note marker at the playhead. Press it again on a marker to open the list. **Markers** in the toolbar opens the same list: it adds a note, to-do or chapter marker at the playhead, and lets you rename, retype or remove the ones there are.
@@ -194,6 +206,9 @@ other needs them.
 
 In the **Captions** tab, the background and the spoken word colour each have an opacity, set as a percentage like a clip's opacity.
 
+**Mute** keeps the clip's level: switch it off and the level is back. The page remembers it until you reload; after
+that, an unmuted clip plays at 0 dB and a message says so.
+
 ### Effects
 
 Under **Clean-up and sound effects**, switch on what a clip needs: voice clean-up, noise, click and sibilance removal, an equaliser with any number of bands, high-pass and low-pass filters, a compressor, an expander, a limiter, reverb and pan. Loudness targets, for one clip or the whole video, also take a true peak and a loudness range.
@@ -230,4 +245,4 @@ In the key list you can change a key's curve, move it to the playhead, or remove
 
 ## Mixes
 
-A mix is a version of the cut with its own shape, such as vertical or square. The bar above the timeline makes one from the main cut, opens it and says so, and switches between them. Edits and exports apply to the open mix.
+A mix is a version of the cut with its own shape, such as vertical or square. The bar above the timeline makes one from the main cut, opens it and says so, and switches between them. Edits and exports apply to the open mix. A mix opens once the edits made before it are saved; an edit made while it opens is dropped, with a message, so it can't land on the wrong mix.

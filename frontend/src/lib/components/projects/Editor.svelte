@@ -67,6 +67,16 @@
     untrack(() => void timeline.ensureTimeline());
   });
 
+  $effect(() => {
+    void timeline.base;
+    untrack(() => timeline.pruneSelection());
+  });
+
+  /** An edit shows before it is saved: closing the tab now would lose it, so the browser asks first. */
+  function onbeforeunload(e: BeforeUnloadEvent) {
+    if (timeline.busy) e.preventDefault();
+  }
+
   onMount(() => {
     // `/p/{id}?media=&t=&end=` (a library link to footage already here): show it in the source monitor, marked.
     const link = parseEditorLink(page.url.searchParams);
@@ -85,6 +95,8 @@
     };
   });
 </script>
+
+<svelte:window {onbeforeunload} />
 
 <svelte:head>
   <title>{session.project?.name ?? 'Project'} | OpenCutRoom</title>

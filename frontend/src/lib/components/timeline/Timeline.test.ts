@@ -13,6 +13,7 @@ const fake = vi.hoisted(() => ({
   controller: null as unknown,
   engine: {
     proposeChangeSummary: vi.fn(),
+    timeline: vi.fn(),
     waveform: vi.fn(),
     frameUrl: (mediaId: string, time: number) => `/frame/${mediaId}?t=${time}`,
     srtUrl: () => '/captions.srt',
@@ -48,6 +49,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   fake.review.comparison = null;
+  fake.engine.timeline.mockReset();
   fake.engine.proposeChangeSummary.mockReset().mockResolvedValue({ change: { id: 'x' } });
   fake.engine.waveform.mockReset().mockResolvedValue({ peaks: [0.5] });
   fake.session = {
@@ -173,6 +175,45 @@ describe('clicking in the timeline, as in Final Cut', () => {
     expect(fake.session.seek).not.toHaveBeenCalled();
   });
 
+  /** The view scrolled `px` to the right: everything in the content moves left on screen. */
+  const scrolled = (el: HTMLElement, px: number) => {
+    const at = (left: number) => () => ({ left, top: 0, bottom: 0 }) as DOMRect;
+    el.querySelector<HTMLElement>('.select-none')!.getBoundingClientRect = at(-px);
+    el.querySelector<HTMLElement>('[data-clip="b"]')!.getBoundingClientRect = at(250 - px);
+  };
+
+  it('moves a dragged clip with the content when the view scrolls under a still pointer', async () => {
+    const el = mountUi(Timeline as never);
+    scrolled(el, 0);
+    const clip = el.querySelector('[data-clip="b"]')!;
+    down(clip, 300);
+    move(350);
+    scrolled(el, 200);
+    const view = el.querySelector<HTMLElement>('.select-none')!.parentElement!;
+    view.dispatchEvent(new Event('scroll'));
+    clip.dispatchEvent(at('pointerup', 350));
+    flushSync();
+    await vi.waitFor(() => expect(fake.engine.proposeChangeSummary).toHaveBeenCalled());
+    // 50 px of pointer and 200 px of scroll, at 50 px a second.
+    expect(fake.engine.proposeChangeSummary.mock.calls[0][1].ops).toMatchObject([
+      { op: 'moveClip', clipId: 'b', timelineIn: 10 },
+    ]);
+    expect(fake.session.seek).not.toHaveBeenCalled();
+  });
+
+  it('drags from where the clip was pressed when the view was scrolled already', async () => {
+    const el = mountUi(Timeline as never);
+    scrolled(el, 200);
+    const clip = el.querySelector('[data-clip="b"]')!;
+    down(clip, 60);
+    move(110);
+    up(110);
+    await vi.waitFor(() => expect(fake.engine.proposeChangeSummary).toHaveBeenCalled());
+    expect(fake.engine.proposeChangeSummary.mock.calls[0][1].ops).toMatchObject([
+      { op: 'moveClip', clipId: 'b', timelineIn: 6 },
+    ]);
+  });
+
   it('follows the mouse with the playhead while skimming is on, not otherwise', () => {
     const el = mountUi(Timeline as never);
     const lane = laneNamed(el, 'A1');
@@ -209,6 +250,67 @@ describe('clicking in the timeline, as in Final Cut', () => {
     const el = mountUi(Timeline as never);
     down(laneNamed(el, 'A1'), 150);
     expect(fake.session.sourceFocused).toBe(false);
+  });
+});
+
+describe('with no timeline', () => {
+  const retry = (el: HTMLElement) =>
+    [...el.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Try again')!;
+
+  it('starts the first timeline again on Try again', async () => {
+    fake.session.timeline = null;
+    fake.engine.timeline.mockResolvedValue({ timeline: tl });
+    const el = mountUi(Timeline as never);
+    retry(el).click();
+    await vi.waitFor(() => expect(fake.engine.timeline).toHaveBeenCalledWith('p1'));
+    await vi.waitFor(() => expect(fake.session.refresh).toHaveBeenCalled());
+  });
+
+  it('reads the project again when that is what failed', () => {
+    fake.session.timeline = null;
+    fake.session.error = 'Engine down.';
+    const el = mountUi(Timeline as never);
+    expect(el.textContent).toContain('Engine down.');
+    retry(el).click();
+    expect(fake.session.refresh).toHaveBeenCalledTimes(1);
+    expect(fake.engine.timeline).not.toHaveBeenCalled();
+  });
+});
+
+describe('importing captions over others', () => {
+  const pick = async (el: HTMLElement) => {
+    const input = el.querySelector<HTMLInputElement>('input[type="file"]')!;
+    const file = new File(['00:00:01,000 --> 00:00:02,000\nhi'], 'a.srt');
+    Object.defineProperty(input, 'files', { value: [file] });
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    await vi.waitFor(() => {
+      flushSync();
+      expect(el.querySelector('dialog[aria-label="Import captions"]')).not.toBeNull();
+    });
+  };
+  const press = (el: HTMLElement, name: string) => {
+    [...el.querySelectorAll<HTMLButtonElement>('dialog button')]
+      .find((b) => b.textContent?.trim() === name)!
+      .click();
+    flushSync();
+  };
+
+  it('asks, and replaces the ones there are', async () => {
+    const el = mountUi(Timeline as never);
+    await pick(el);
+    press(el, 'Replace');
+    expect(el.querySelector('dialog')).toBeNull();
+    await vi.waitFor(() => expect(fake.engine.proposeChangeSummary).toHaveBeenCalled());
+    const { ops } = fake.engine.proposeChangeSummary.mock.calls[0][1];
+    expect(ops.map((o: { op: string }) => o.op)).toEqual(['removeClip', 'addClip']);
+  });
+
+  it('changes nothing on Cancel', async () => {
+    const el = mountUi(Timeline as never);
+    await pick(el);
+    press(el, 'Cancel');
+    expect(el.querySelector('dialog')).toBeNull();
+    expect(fake.engine.proposeChangeSummary).not.toHaveBeenCalled();
   });
 });
 

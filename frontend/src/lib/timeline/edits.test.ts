@@ -95,6 +95,8 @@ describe('removeOps and rippleDeleteOps', () => {
       { op: 'rippleDelete', start: 1, end: 2 },
     ]);
     expect(rippleDeleteOps(tl, [], null)).toEqual([]);
+    // Clips selected and since gone are not "none selected".
+    expect(rippleDeleteOps(tl, ['gone'], { start: 1, end: 2 })).toEqual([]);
   });
 
   it('closes the marked range up on every track but a locked one', () => {
@@ -182,5 +184,12 @@ describe('captionImportOps', () => {
 
   it('adds nothing for no cues', () => {
     expect(captionImportOps(tl, [])).toEqual([]);
+  });
+
+  it('replaces the captions there are when asked to', () => {
+    const cues = [{ start: 5, end: 6, text: 'new' }];
+    const old = timeline([track('c1', 'caption', [caption('x', 0, 1), caption('y', 2, 3)])]);
+    const [captions] = applyOps(old, captionImportOps(old, cues, true)).tracks;
+    expect(captions.clips.map((c) => c.kind === 'caption' && c.text)).toEqual(['new']);
   });
 });

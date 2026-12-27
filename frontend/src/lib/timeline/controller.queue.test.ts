@@ -219,6 +219,53 @@ describe('edits made while a save runs', () => {
   });
 });
 
+describe('a mix opened in the queue', () => {
+  /** Opening the 9:16 mix, a copy of the cut with the same clip ids, which waits until `finish`. */
+  function opening({ controller, session }: ReturnType<typeof setup>) {
+    let finish = () => {};
+    const answered = new Promise<void>((resolve) => (finish = resolve));
+    session.refresh.mockImplementation(async () => {});
+    const switched = controller.inTurn(async () => {
+      await answered;
+      session.project = { ...session.project, branch: '9:16', head: 'w1' } as Project;
+      session.timeline = { ...start, version: 'w1' };
+    });
+    return { switched, finish };
+  }
+
+  it('does not get the edits and the undo made while it was opening', async () => {
+    const ctx = setup();
+    const { switched, finish } = opening(ctx);
+    ctx.session.selectedClipIds = ['b'];
+    const lifted = ctx.controller.run('lift');
+    const undone = ctx.controller.run('undo');
+    finish();
+    await Promise.all([switched, lifted, undone]);
+
+    expect(ctx.sent()).toEqual([]);
+    expect(ctx.fake.engine.historyEdit).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('another mix was opened'));
+    expect(clipsOf(ctx.controller.shown, 'v1')).toEqual(clipsOf(start, 'v1'));
+  });
+
+  it('is opened after the edits before it are saved, and takes the ones after it', async () => {
+    const ctx = setup();
+    ctx.fake.hold();
+    ctx.session.selectedClipIds = ['b'];
+    const lifted = ctx.controller.run('lift');
+    const heads: unknown[] = [];
+    const switched = ctx.controller.inTurn(async () => {
+      heads.push(ctx.session.project.head);
+    });
+    ctx.fake.release();
+    await Promise.all([lifted, switched]);
+    expect(heads).toEqual(['v2']);
+    ctx.session.selectedClipIds = ['a'];
+    await ctx.controller.run('lift');
+    expect(ctx.sent().map((s) => s.from)).toEqual(['v1', 'v2']);
+  });
+});
+
 /** The message of an edit that was not saved because the video it was made on is not the one there is. */
 const changedUnder = (what: string) =>
   `${what}: not saved. The video changed under it; choose again.`;

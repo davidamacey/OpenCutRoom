@@ -16,17 +16,12 @@ import type { MediaAsset } from '@scarlet/timeline';
 import type { ScarletClient } from '@scarlet/shared';
 import type { EditorSession } from '#lib/editor/session.svelte.js';
 import { sourceHasKeys } from '#lib/editor/source.svelte.js';
+import { MAIN_MIX } from '#lib/mixes/mixes.js';
 import { engineError, lockedMessage } from '#lib/engine/errors.js';
 import { toast } from '#lib/stores/toast.svelte.js';
 import { dragOps, type DragResult, type Gesture, type Tool, type Zone } from './drag';
-import {
-  captionImportOps,
-  newTrack,
-  removeOps,
-  rippleDeleteOps,
-  splitOps,
-  type TrackTarget,
-} from './edits';
+import { newTrack, removeOps, rippleDeleteOps, splitOps, type TrackTarget } from './edits';
+import { finishCaptionImport, importSrt, type CaptionImport } from './captionImport';
 import type { Command } from './keyboard';
 import {
   destination,
@@ -46,7 +41,7 @@ import { addMarkerOps, markerAt, markerBeside, type MarkerKind } from './markers
 import { formatDb, formatPan } from './mix';
 import { historyStep, saveOps, type SaveResult, type TimelineEngine } from './save';
 import { snapPoints, snapToEdge } from './snap';
-import { MAX_SRT_BYTES, parseSrt } from './srt';
+
 import { mediaById, toPlayheadOps, type Edge, type EditContext } from './trim';
 import { changedUnder, unmoved } from './unmoved';
 import { lanes, visibleWindow, zoomAround, type Lane } from './view';
@@ -85,16 +80,25 @@ const SWITCH_WORDS: Record<TrackSwitch, [string, string]> = {
   solo: ['Unsolo', 'Solo'],
 };
 
+/** An edit as its ops, or as what makes them from a timeline. */
+export type Edit = TimelineOp[] | ((timeline: Timeline) => TimelineOp[]);
+
+const opsOf = (edit: Edit, timeline: Timeline): TimelineOp[] =>
+  typeof edit === 'function' ? edit(timeline) : edit;
+
 /** An edit shown and queued, not yet saved. */
 interface Pending {
-  ops: TimelineOp[];
+  edit: Edit;
+  /** The mix it was made on. */
+  mix: string;
   /** False on a video where the ops no longer mean what they did. */
   holds?: (timeline: Timeline) => boolean;
 }
 
 interface Drag {
   gesture: Gesture;
-  x: number;
+  /** The timeline time pressed. */
+  from: number;
   laneId: string;
   moved: boolean;
   result: DragResult;
@@ -137,6 +141,8 @@ export class TimelineController {
   dropGhost = $state.raw<{ laneId: string; start: number; end: number } | null>(null);
   shortcutsOpen = $state(false);
   markersOpen = $state(false);
+  /** Captions read from a file, waiting for the choice to replace the ones there are or add to them. */
+  captionImport = $state.raw<CaptionImport | null>(null);
   /** The clip menu open at a point of the page. */
   menu = $state.raw<{ clipId: string; x: number; y: number } | null>(null);
   #drag: Drag | null = null;
@@ -197,6 +203,14 @@ export class TimelineController {
   selectGap(trackId: string, gap: TimeRange): void {
     this.session.selectedClipIds = [];
     this.selectedGap = { trackId, ...gap, on: this.base };
+  }
+
+  /** Drop the selected clips the timeline no longer has: an undo or the assistant's edit took them. */
+  pruneSelection(): void {
+    const { base, session } = this;
+    if (!base) return;
+    const left = session.selectedClipIds.filter((id) => findClipLocation(base, id));
+    if (left.length < session.selectedClipIds.length) session.selectedClipIds = left;
   }
 
   clearSelection(): void {
@@ -365,19 +379,23 @@ export class TimelineController {
       case 'undo':
       case 'redo':
         // After the edits queued before it, on the head they left.
-        await this.#enqueue(null, () =>
-          historyStep(this.#engine, session.project, command, async () => {
-            await session.refresh();
-            return session.project;
-          })
+        await this.#enqueue(
+          null,
+          this.#onThisMix(command === 'undo' ? 'Undo' : 'Redo', () =>
+            historyStep(this.#engine, session.project, command, async () => {
+              await session.refresh();
+              return session.project;
+            })
+          )
         );
         return;
     }
   }
 
   /** A marker on the frame under the playhead. */
-  addMarker(kind: MarkerKind, text: string): Promise<boolean> {
+  async addMarker(kind: MarkerKind, text: string): Promise<boolean> {
     const at = snapToFrame(this.session.playhead, this.fps);
+    if (!this.base && !(await this.ensureTimeline())) return false;
     return this.commit(addMarkerOps(at, kind, text), 'Add a marker');
   }
 
@@ -430,8 +448,8 @@ export class TimelineController {
    * Check the ops here, show their result at once, and queue them for the engine. Resolves when the engine has saved
    * them, false when it refused (the user is told why). An edit made while another saves waits its turn.
    */
-  commit(ops: TimelineOp[], description: string): Promise<boolean> {
-    return this.edit(ops, description) ?? Promise.resolve(false);
+  commit(edit: Edit, description: string): Promise<boolean> {
+    return this.edit(edit, description) ?? Promise.resolve(false);
   }
 
   /**
@@ -439,15 +457,25 @@ export class TimelineController {
    * null when the ops are empty or do not apply, which is said here. `holds` is asked when their turn comes, false
    * when the ops no longer mean what they did, so nothing is saved (asked at once too, of the timeline shown). Ops
    * that name times get one by default: the video must still be laid out as `base` is now. A caller that aimed them
-   * on an earlier timeline, or can tell better, passes its own.
+   * on an earlier timeline, or can tell better, passes its own. An edit given as what makes its ops is made again on
+   * the timeline saved by then, so it brings nothing back of one before it that was refused.
    */
   edit(
-    ops: TimelineOp[],
+    edit: Edit,
     description: string,
-    holds = unmoved(this.base, ops)
+    aimed?: (timeline: Timeline) => boolean
   ): Promise<boolean> | null {
     const base = this.base;
-    if (!base || !ops.length) return null;
+    if (!base) return null;
+    let ops: TimelineOp[];
+    try {
+      ops = opsOf(edit, base);
+    } catch (e) {
+      toast.error(engineError(e));
+      return null;
+    }
+    if (!ops.length) return null;
+    const holds = aimed ?? unmoved(base, ops);
     // Aimed before a refusal and made after it.
     if (holds && !holds(base)) {
       toast.error(changedUnder(description));
@@ -460,10 +488,10 @@ export class TimelineController {
       toast.error(engineError(e, (id) => base.tracks.find((t) => t.id === id)?.name));
       return null;
     }
-    const entry: Pending = { ops, holds };
+    const entry: Pending = { edit, holds, mix: this.#mix() };
     this.#pending = [...this.#pending, entry];
     this.#optimistic = result;
-    const saved = this.#enqueue(entry, () => {
+    const write = this.#onThisMix(description, () => {
       const head = this.#current();
       if (!head)
         return Promise.resolve({
@@ -473,17 +501,37 @@ export class TimelineController {
       // Made on the edits before it; when one of those was refused, check it still fits the video as saved.
       if (holds && !holds(head))
         return Promise.resolve({ ok: false, message: changedUnder(description) });
+      let current: TimelineOp[];
       try {
-        applyOps(head, ops);
+        current = opsOf(edit, head);
+        applyOps(head, current);
       } catch (e) {
         return Promise.resolve({
           ok: false,
           message: `${description}: not saved. ${engineError(e)}`,
         });
       }
-      return saveOps(this.#engine, this.session.projectId, head.version, ops, description);
+      // The edits before it left nothing for it to change.
+      if (!current.length) return Promise.resolve({ ok: true });
+      return saveOps(this.#engine, this.session.projectId, head.version, current, description);
     });
-    return saved.then((r) => r.ok);
+    return this.#enqueue(entry, write).then((r) => r.ok);
+  }
+
+  #mix(): string {
+    return this.session.project?.branch ?? MAIN_MIX;
+  }
+
+  /**
+   * `write` for the mix open now, refused when another was opened before its turn: mixes share their clips' ids, so it
+   * would change the wrong one.
+   */
+  #onThisMix(description: string, write: () => Promise<SaveResult>): () => Promise<SaveResult> {
+    const mix = this.#mix();
+    return async () =>
+      mix === this.#mix()
+        ? write()
+        : { ok: false, message: `${description}: not done, another mix was opened before it.` };
   }
 
   /**
@@ -497,7 +545,7 @@ export class TimelineController {
     holds?: (timeline: Timeline) => boolean
   ): Promise<SaveResult> {
     if (!steps.length) return Promise.resolve({ ok: false, message: 'Nothing to save.' });
-    return this.#enqueue(null, () => {
+    const write = this.#onThisMix(description, () => {
       const head = this.#current();
       if (!head)
         return Promise.resolve({
@@ -508,11 +556,12 @@ export class TimelineController {
         return Promise.resolve({ ok: false, message: changedUnder(description) });
       return saveOps(this.#engine, this.session.projectId, head.version, steps, description);
     });
+    return this.#enqueue(null, write);
   }
 
   /**
-   * Run `write`, a change of the video made elsewhere (a decision on the Review tab), in its turn: after the edits
-   * before it, with those after it waiting. False when it threw, which is said here.
+   * Run `write`, a change of the video made elsewhere (a decision on the Review tab, another mix opened), in its turn:
+   * after the edits before it, with those after it waiting. False when it threw, which is said here.
    */
   async inTurn(write: () => Promise<void>): Promise<boolean> {
     const { ok } = await this.#enqueue(null, async () => {
@@ -561,18 +610,20 @@ export class TimelineController {
   /** The saved timeline with the edits still on their way; one that no longer fits is left to its own turn to say so. */
   #replay(): Timeline | null {
     const head = this.#current();
-    if (!head || !this.#pending.length) return null;
-    return this.#pending.reduce((tl, { ops, holds }) => {
+    const pending = this.#pending.filter((p) => p.mix === this.#mix());
+    if (!head || !pending.length) return null;
+    return pending.reduce((tl, { edit, holds }) => {
       try {
         // One already doomed is not shown, so the next edit is not aimed at it.
         if (holds && !holds(tl)) return tl;
-        return applyOps(tl, ops);
+        return applyOps(tl, opsOf(edit, tl));
       } catch {
         return tl;
       }
     }, head);
   }
 
+  /** Press a clip `x` pixels from the timeline's zero, as `moveDrag` counts too: scrolling and zooming move neither. */
   startDrag(
     clipId: string,
     zone: Zone,
@@ -592,7 +643,7 @@ export class TimelineController {
     }
     this.#drag = {
       gesture: { tool: this.tool, zone, clipId, ids: [...this.session.selectedClipIds] },
-      x,
+      from: x / this.pps,
       laneId,
       moved: false,
       result: { ops: [], snapLine: null, label: '' },
@@ -623,7 +674,7 @@ export class TimelineController {
     if (!drag || !base) return;
     if (
       !drag.moved &&
-      Math.abs(x - drag.x) < DRAG_SLOP_PX &&
+      Math.abs(x - drag.from * this.pps) < DRAG_SLOP_PX &&
       (laneId ?? drag.laneId) === drag.laneId
     ) {
       return;
@@ -638,7 +689,7 @@ export class TimelineController {
     drag.result = dragOps(
       this.#context(base),
       drag.gesture,
-      { delta: (x - drag.x) / this.pps, target: this.#target(drag, laneId) },
+      { delta: x / this.pps - drag.from, target: this.#target(drag, laneId) },
       snapping
     );
     drag.on = base;
@@ -714,13 +765,14 @@ export class TimelineController {
     }
     const at =
       mode === 'append' ? trackEnd(base, target) : (session.range?.start ?? session.playhead);
+    const laid = mode === 'append' ? 'overwrite' : mode;
     const placement: Placement = {
       asset,
       span,
       at,
       target,
-      mode: mode === 'append' ? 'overwrite' : mode,
-      ...this.#sound(base, at, span.sourceOut - span.sourceIn),
+      mode: laid,
+      ...this.#sound(base, at, span.sourceOut - span.sourceIn, laid),
     };
     return this.#place(placement, mode === 'append' ? 'Append' : undefined);
   }
@@ -732,11 +784,17 @@ export class TimelineController {
    */
   ensureTimeline(): Promise<Timeline | null> {
     if (this.session.timeline) return Promise.resolve(this.#optimistic ?? this.#current());
-    this.#starting ??= this.#startTimeline().finally(() => (this.#starting = null));
+    this.#starting ??= this.#startTimeline().finally(() => {
+      this.#starting = null;
+      this.starting = false;
+    });
+    this.starting = true;
     return this.#starting;
   }
 
   #starting: Promise<Timeline | null> | null = null;
+  /** The engine is asked for the first timeline. */
+  starting = $state(false);
 
   async #startTimeline(): Promise<Timeline | null> {
     try {
@@ -757,10 +815,11 @@ export class TimelineController {
   }
 
   /** With sound placed apart, the audio track it goes on. */
-  #sound(base: Timeline, at: number, duration: number): Pick<Placement, 'sound'> {
-    return this.soundApart
-      ? { sound: soundDestination(base, { start: at, end: at + duration }) }
-      : {};
+  #sound(base: Timeline, at: number, duration: number, mode: PlaceMode): Pick<Placement, 'sound'> {
+    if (!this.soundApart) return {};
+    // An insert moves the clips after `at` out of its way, so only one playing across that point is in it.
+    const end = mode === 'insert' ? at : at + duration;
+    return { sound: soundDestination(base, { start: at, end }) };
   }
 
   /** Save a placement, select the new clip and move the playhead to its end, as editors expect after an edit. */
@@ -790,8 +849,9 @@ export class TimelineController {
   /** Where the dragged file would land `x` pixels into `laneId`, or null where it cannot go. */
   #dropPlan(
     laneId: string,
-    x: number
-  ): { placement: Omit<Placement, 'mode'>; snapLine: number | null } | null {
+    x: number,
+    mode: PlaceMode
+  ): { placement: Placement; snapLine: number | null } | null {
     const base = this.base;
     const asset = this.mediaDrag ? this.#asset(this.mediaDrag) : undefined;
     const lane = this.lanes.find((l) => l.id === laneId);
@@ -804,12 +864,14 @@ export class TimelineController {
       ? { trackId: lane.track.id }
       : { create: newTrack(lane.kind, lane.name) };
     const duration = span.sourceOut - span.sourceIn;
-    return { placement: { asset, span, at, target, ...this.#sound(base, at, duration) }, snapLine };
+    const sound = this.#sound(base, at, duration, mode);
+    return { placement: { asset, span, at, target, mode, ...sound }, snapLine };
   }
 
   /** Show where the dragged file would land; false where it cannot be dropped. */
   hoverMediaDrop(laneId: string, x: number): boolean {
-    const plan = this.#dropPlan(laneId, x);
+    // Where it lands is the same for an insert.
+    const plan = this.#dropPlan(laneId, x, 'overwrite');
     const p = plan?.placement;
     this.dropGhost = p
       ? { laneId, start: p.at, end: p.at + p.span.sourceOut - p.span.sourceIn }
@@ -820,26 +882,21 @@ export class TimelineController {
 
   /** Drop the dragged file: Overwrite, or Insert with Ctrl or Cmd held. */
   async dropMedia(laneId: string, x: number, insert: boolean): Promise<boolean> {
-    const plan = this.#dropPlan(laneId, x);
+    const plan = this.#dropPlan(laneId, x, insert ? 'insert' : 'overwrite');
     this.endMediaDrag();
     if (!plan) {
       toast.error('Drop pictures on a video track and sound on an audio track.');
       return false;
     }
-    return this.#place({ ...plan.placement, mode: insert ? 'insert' : 'overwrite' });
+    return this.#place(plan.placement);
   }
 
-  async importSrt(file: File): Promise<void> {
-    if (file.size > MAX_SRT_BYTES) {
-      toast.error('This subtitle file is too large to import.');
-      return;
-    }
-    const cues = parseSrt(await file.text());
-    if (!cues.length) {
-      toast.error('No captions found in this file.');
-      return;
-    }
-    if (this.base) await this.commit(captionImportOps(this.base, cues), 'Import captions');
+  importSrt(file: File): Promise<void> {
+    return importSrt(this, file);
+  }
+
+  finishCaptionImport(replace: boolean): Promise<void> {
+    return finishCaptionImport(this, replace);
   }
 
   async toggleTrack(track: Track, field: TrackSwitch): Promise<void> {

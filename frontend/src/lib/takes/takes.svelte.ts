@@ -24,15 +24,20 @@ export class ClipTakes {
     readonly projectId: string,
     readonly clipId: string,
     readonly review: Pick<ReviewState, 'items' | 'refresh'>,
+    /** The file the clip plays on the editor's timeline, null while that has no such clip. */
+    readonly shown: () => string | null,
     readonly openReview: () => void
   ) {}
 
-  /** Load and follow the project; returns the stop function. */
+  /**
+   * Load and follow the project; returns the stop function. A save changes no take, only which one is in use, and
+   * that is on the timeline already (`inUse`).
+   */
   start(): () => void {
     void this.refresh();
     const off = engineEvents.on((event) => {
       if (event.projectId !== this.projectId) return;
-      if (event.type !== 'media.updated' && event.type !== 'project.updated') return;
+      if (event.type !== 'media.updated' && event.type !== 'project.subscribed') return;
       clearTimeout(this.#later);
       this.#later = setTimeout(() => void this.refresh(), SETTLE_MS);
     });
@@ -62,6 +67,13 @@ export class ClipTakes {
     } catch (e) {
       this.error = errorMessage(e);
     }
+  }
+
+  /** The clip plays this take; the newest one, should two share a file. */
+  inUse(take: TakeView): boolean {
+    const shown = this.shown();
+    if (shown === null) return take.chosen;
+    return this.items.find((t) => t.media_id === shown)?.id === take.id;
   }
 
   /** The take was proposed and nobody has kept or rejected it yet. */

@@ -195,17 +195,18 @@ export class ReviewState {
 
   /** Play one side of a row's Before and After. */
   async play(item: WorkspaceEditItem, side: Side): Promise<void> {
-    const head = this.#session.timeline?.version;
-    if (!head) return;
+    const shown = this.#session.timeline;
+    if (!shown) return;
     const asked = ++this.#asked;
     try {
       let change: Change | undefined;
       if (needsChange(item) && item.changeId)
         change = (await engine.changeRecord(item.changeId)).change;
-      const versions = compareVersions(item, head, change);
+      const versions = compareVersions(item, shown.version, change);
       if (!versions) throw new Error('There is no earlier version to compare.');
       const [before, after] = await Promise.all(
         [versions.before, versions.after].map(async (version) => {
+          if (version === shown.version) return shown;
           const read = await engine.timeline(this.#session.projectId, version);
           return read.timeline;
         })

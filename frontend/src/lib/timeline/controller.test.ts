@@ -4,7 +4,7 @@ import type { EditorSession } from '#lib/editor/session.svelte.js';
 import { SourceMonitorState } from '#lib/editor/source.svelte.js';
 import { toast } from '#lib/stores/toast.svelte.js';
 import { TimelineController, type ControllerEngine } from './controller.svelte';
-import { FPS, asset, media, timeline, track } from './testFixtures';
+import { FPS, asset, caption, media, timeline, track } from './testFixtures';
 
 vi.mock('#lib/api/transport.js', () => ({ ENGINE_BASE: 'http://cutroom.test/engine' }));
 vi.mock('#lib/stores/toast.svelte.js', () => ({
@@ -192,11 +192,54 @@ describe('dragging', () => {
   });
 });
 
+describe('a drag while the zoom changes', () => {
+  it('keeps the clip under the pointer', async () => {
+    const { controller, saved } = setup();
+    // Pressed at 5 s, and still at 5 s of the timeline once zoomed in twice.
+    controller.startDrag('b', 'body', 500, 'v1');
+    controller.pps = 200;
+    controller.moveDrag(1200, 'v1');
+    await controller.endDrag();
+    expect(saved().ops).toEqual([{ op: 'moveClip', clipId: 'b', timelineIn: 5 }]);
+  });
+});
+
 describe('importSrt', () => {
   it('adds the cues as captions', async () => {
     const { controller, saved } = setup();
     await controller.importSrt(new File(['1\n00:00:01,000 --> 00:00:02,000\nhi'], 'a.srt'));
     expect(saved().ops.map((o: { op: string }) => o.op)).toEqual(['addTrack', 'addClip']);
+  });
+
+  const srt = (...blocks: string[]) => new File([blocks.join('\n\n')], 'a.srt');
+  const HI = '1\n00:00:01,000 --> 00:00:02,000\nhi';
+  const captioned = timeline([
+    track('v1', 'video', [media('a', 0, 10, 14)]),
+    track('c1', 'caption', [caption('old', 0, 1)]),
+  ]);
+
+  it('says how many blocks it could not read', async () => {
+    const { controller, saved } = setup();
+    await controller.importSrt(srt(HI, 'no time\nhere', '3\n00:00:04,000 --> 00:00:03,000\nback'));
+    expect(saved().ops).toHaveLength(2);
+    expect(toast.info).toHaveBeenCalledWith(
+      'Imported 1 caption. 2 blocks were skipped: no times, no text, an end before its start, or past the first 5,000.'
+    );
+  });
+
+  it.each([
+    [true, ['removeClip', 'addClip'], 'Replace captions'],
+    [false, ['addClip'], 'Import captions'],
+  ])('asks before a second set of captions: replace %s', async (replace, ops, said) => {
+    const { controller, session, engine, saved } = setup();
+    session.timeline = captioned;
+    await controller.importSrt(srt(HI));
+    expect(engine.proposeChangeSummary).not.toHaveBeenCalled();
+    expect(controller.captionImport).toMatchObject({ existing: 1, cues: [{ text: 'hi' }] });
+    await controller.finishCaptionImport(replace);
+    expect(controller.captionImport).toBeNull();
+    expect(saved()).toMatchObject({ description: said });
+    expect(saved().ops.map((o: { op: string }) => o.op)).toEqual(ops);
   });
 
   it('says when a file holds no captions', async () => {
@@ -277,6 +320,49 @@ describe('placing with the sound apart', () => {
     expect(lay.map((o: { trackId: string }) => o.trackId)).toEqual(['v1', 'a1']);
     expect(lay[0].clip.volume).toBe(0);
     expect(lay[1].clip.link).toBe(lay[0].clip.link);
+  });
+
+  const shots = timeline([
+    track('v1', 'video', [media('a', 0, 10, 14), media('b', 4, 20, 24), media('c', 8, 30, 34)]),
+    track('a1', 'audio', [media('x', 0, 10, 14), media('y', 4, 20, 24), media('z', 8, 30, 34)]),
+  ]);
+  const soundTrack = (ops: { op: string; trackId?: string }[]) =>
+    ops.find((o) => o.op === 'overwriteClip')?.trackId;
+
+  it('inserts at a cut with the sound on the track whose later clips it moves right', async () => {
+    const { controller, session, saved } = setup();
+    session.timeline = shots;
+    controller.soundApart = true;
+    session.sourceMediaId = 'm1';
+    session.playhead = 4;
+    await controller.run('insert');
+    expect(saved().ops.map((o: { op: string }) => o.op)).toEqual(['insertClip', 'overwriteClip']);
+    expect(soundTrack(saved().ops)).toBe('a1');
+    const a1 = applyOps(shots, saved().ops).tracks[1];
+    expect(a1.clips.map((c) => c.timelineIn)).toEqual([0, 4, 104, 108]);
+  });
+
+  it('gives the sound a new track when a clip plays across the insert, or an overwrite covers one', async () => {
+    const { controller, session, saved } = setup();
+    session.timeline = shots;
+    controller.soundApart = true;
+    session.sourceMediaId = 'm1';
+    session.playhead = 6;
+    await controller.run('insert');
+    expect(saved().ops[0]).toMatchObject({ op: 'addTrack', track: { name: 'A2' } });
+    session.playhead = 4;
+    await controller.run('overwrite');
+    expect(saved().ops[0]).toMatchObject({ op: 'addTrack', track: { kind: 'audio' } });
+  });
+
+  it('chooses the sound track of a drop by whether it inserts', async () => {
+    const { controller, session, saved } = setup();
+    session.timeline = shots;
+    controller.soundApart = true;
+    controller.beginMediaDrag('m1');
+    await controller.dropMedia('v1', 400, true);
+    expect(saved().ops.map((o: { op: string }) => o.op)).toEqual(['insertClip', 'overwriteClip']);
+    expect(soundTrack(saved().ops)).toBe('a1');
   });
 });
 
