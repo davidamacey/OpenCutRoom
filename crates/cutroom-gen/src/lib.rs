@@ -9,6 +9,7 @@ pub mod error;
 pub mod gapfill;
 pub mod hearth;
 pub mod jobs;
+pub mod library;
 mod prompt;
 pub mod provider;
 pub mod routes;

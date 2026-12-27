@@ -105,6 +105,15 @@ describe.each([
       expect(body.next_cursor).toBe(`after-${body.items.length}`);
   });
 
+  // Not in the list above: a library counts pages, and few searches a day are free, so it is not asked a second time.
+  it('search_sounds fits and asks the library once', async () => {
+    const { asked, call } = await connect(agent);
+    const { text, body } = await call('search_sounds', { query: 'rain', limit: 50 });
+    expect(text.length).toBeLessThanOrEqual(limit);
+    expect(body.items.length).toBeGreaterThan(0);
+    expect(asked).toEqual(['/api/sounds/search?q=rain&sound=music&source=openverse&limit=50']);
+  });
+
   it('cues_get fits and parses', async () => {
     const { call } = await connect(agent);
     const { text, body } = await call('cues_get', { media_id: 'm1' });

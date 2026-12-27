@@ -273,6 +273,7 @@ pub async fn serve_behind_gate(
         agent: AgentHandle::off(),
         engine_client: EngineClient::new(engine.clone(), http.direct().clone()),
         gen_engine: wire::generation::engine(engine.clone())?,
+        sound_previews: cutroom_gen::library::preview::Previews::new()?,
         http,
         engine_http: long_http.direct().clone(),
         api_token,

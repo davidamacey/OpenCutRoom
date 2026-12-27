@@ -52,6 +52,8 @@ describe('createCutroomServer', () => {
         'add_music',
         'generate_music',
         'generate_sound_effect',
+        'search_sounds',
+        'add_sound',
         'reel_check',
       ])
     );
@@ -62,6 +64,7 @@ describe('createCutroomServer', () => {
     const names = await toolNames(await createCutroomServer(options, {}));
     expect(names).not.toContain('generate_video');
     expect(names).not.toContain('generate_music');
+    expect(names).not.toContain('search_sounds');
     expect(names).not.toContain('pull_moments');
     expect(names).not.toContain('add_music');
   });

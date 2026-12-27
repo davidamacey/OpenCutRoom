@@ -62,6 +62,15 @@ The routes of `/auth`, `/healthz` and `/api`, from `crates/cutroom-server/openap
 | `GET /api/projects/{pid}/takes` | The project's generated takes, newest first; `clip` narrows to one clip. |
 | `POST /api/projects/{pid}/takes/{take}/use` | Uses a take in the project. |
 
+## Free sounds
+
+| Route | What |
+| --- | --- |
+| `GET /api/sounds` | Whether free sounds can be searched for and added, or the reason why not. Sends nothing to a library. |
+| `GET /api/sounds/search` | Searches Openverse or Freesound (`source`) for music or a sound effect (`sound`); the words (`q`) are sent to that library. Each result has its licence, its `credit` line, and `unusable` when it cannot be added. Answers `409` with the reason when the library is not set up, `429` when it takes no more searches for now. |
+| `GET /api/sounds/preview` | Plays a result's `preview_url` (`url`), whole or by `Range`; only the libraries' own file servers are asked. |
+| `POST /api/projects/{pid}/sounds` | Adds one result to the project's media with its licence and credit line; with `at` it is also proposed for review. Starts a job whose result is an `AddedSound`. |
+
 ## Editing cues
 
 | Route | What |

@@ -354,7 +354,7 @@ export const QUICK_ACTIONS: QuickAction[] = [
   {
     id: 'find-music',
     label: 'Find free music, sound or clips',
-    hint: 'Searches the web: your search words are sent to the sites searched.',
+    hint: 'Searches sound libraries and the web: your search words are sent to the sites searched.',
     icon: 'search',
     command: 'find-music',
     lead: 'Find free material on the web and add it to the project.',

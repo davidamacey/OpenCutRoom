@@ -19,6 +19,7 @@ use crate::{
     engine::{HttpEngine, safe_id},
     error::GenError,
     jobs::{GenJob, GenParams, GenWork, JobDeps},
+    library::{self, preview::Previews},
     provider::{Catalog, GenModel, GenerationProvider, PollPolicy},
     sound::{PlaceSound, PlacedSound, SoundParams, SoundResult},
     takes::{Take, TakesStore, use_patch},
@@ -42,6 +43,8 @@ pub trait GenState: Clone + Send + Sync + 'static {
     fn takes(&self) -> Self::Takes;
     /// cutroom's data folder.
     fn data_dir(&self) -> PathBuf;
+    /// What plays a library's sound before it is added.
+    fn previews(&self) -> Previews;
     /// Queue `job` as a durable job of kind [`GenJob::kind`] that calls [`crate::jobs::run`], with `job` as its
     /// input; returns the `Job` as JSON.
     fn submit(&self, job: GenJob) -> impl Future<Output = Result<Value, GenError>> + Send;
@@ -77,6 +80,7 @@ pub fn router<S: GenState>() -> OpenApiRouter<S> {
         .route("/api/projects/{pid}/gen/sound/place", post(place_sound::<S>))
         .route("/api/projects/{pid}/takes", get(takes::<S>))
         .route("/api/projects/{pid}/takes/{take}/use", post(use_take::<S>))
+        .merge(library::routes::router())
 }
 
 /// `GET /api/gen/models`: the provider's models, or why there are none.
@@ -125,12 +129,12 @@ pub struct JobAccepted {
     pub job: Value,
 }
 
-fn read<T>(body: Result<Json<T>, JsonRejection>) -> Result<T, GenError> {
+pub(crate) fn read<T>(body: Result<Json<T>, JsonRejection>) -> Result<T, GenError> {
     let read = body.map(|Json(value)| value);
     read.map_err(|e| GenError::Invalid(format!("The request is not valid: {}", e.body_text())))
 }
 
-async fn submit<S: GenState>(
+pub(crate) async fn submit<S: GenState>(
     state: S,
     project_id: String,
     work: GenWork,

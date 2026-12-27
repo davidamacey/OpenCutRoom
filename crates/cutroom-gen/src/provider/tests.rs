@@ -38,6 +38,18 @@ impl GenerationProvider for Script {
     fn save_sound<'a>(&'a self, _: &'a str, _: &'a Path) -> BoxFuture<'a, Result<(), GenError>> {
         Box::pin(async { Err(GenError::NotConfigured) })
     }
+    fn library_ready(&self) -> BoxFuture<'_, Result<(), GenError>> {
+        Box::pin(async { Err(GenError::NotConfigured) })
+    }
+    fn search_sounds<'a>(&'a self, _: &'a SoundSearch) -> BoxFuture<'a, Result<LibrarySounds, GenError>> {
+        Box::pin(async { Err(GenError::NotConfigured) })
+    }
+    fn start_import<'a>(&'a self, _: &'a AddSound) -> BoxFuture<'a, Result<String, GenError>> {
+        Box::pin(async { Err(GenError::NotConfigured) })
+    }
+    fn import_state<'a>(&'a self, _: &'a str) -> BoxFuture<'a, Result<ImportState, GenError>> {
+        Box::pin(async { Err(GenError::NotConfigured) })
+    }
     fn rewrite<'a>(
         &'a self,
         _: &'a str,

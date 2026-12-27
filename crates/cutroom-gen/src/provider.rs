@@ -9,6 +9,7 @@ use utoipa::ToSchema;
 
 use crate::{
     error::GenError,
+    library::{AddSound, ImportState, ImportedSound, LibrarySounds, SoundSearch},
     sound::{MadeSound, SoundLicence, SoundLimits, SoundRequest},
 };
 
@@ -248,6 +249,15 @@ pub trait GenerationProvider: Send + Sync {
     fn cancel_sound<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<(), GenError>>;
     /// Copy one finished sound, named by [`MadeSound::id`], to `target` (no partial file is left there).
     fn save_sound<'a>(&'a self, id: &'a str, target: &'a Path) -> BoxFuture<'a, Result<(), GenError>>;
+    /// Whether sounds can be searched for and added now; else the reason.
+    fn library_ready(&self) -> BoxFuture<'_, Result<(), GenError>>;
+    /// Search one library of free sounds and music. The words leave the house.
+    fn search_sounds<'a>(&'a self, search: &'a SoundSearch) -> BoxFuture<'a, Result<LibrarySounds, GenError>>;
+    /// Have the server fetch one library sound; returns its id for the job. [`Self::cancel_sound`] ends it and
+    /// [`Self::save_sound`] copies the file.
+    fn start_import<'a>(&'a self, sound: &'a AddSound) -> BoxFuture<'a, Result<String, GenError>>;
+    /// Where that job stands.
+    fn import_state<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<ImportState, GenError>>;
     /// Ask the chat model for a better prompt. A model that takes no pictures is asked without them.
     fn rewrite<'a>(
         &'a self,
@@ -309,6 +319,20 @@ pub async fn wait_for_sound(
     cancel: &CancellationToken,
 ) -> Result<Vec<MadeSound>, GenError> {
     wait("sound", || provider.sound_state(id), policy, on_state, cancel).await
+}
+
+/// Poll until a library sound is on the server, as [`wait_for_sound`] does.
+///
+/// # Errors
+/// As [`wait_for_sound`].
+pub(crate) async fn wait_for_import(
+    provider: &dyn GenerationProvider,
+    id: &str,
+    policy: PollPolicy,
+    on_state: &(dyn Fn(&SoundProgress) + Send + Sync),
+    cancel: &CancellationToken,
+) -> Result<ImportedSound, GenError> {
+    wait("sound", || provider.import_state(id), policy, on_state, cancel).await
 }
 
 async fn wait<S, T, F: Future<Output = Result<Polled<S, T>, GenError>>>(
