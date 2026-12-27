@@ -25,6 +25,7 @@ const sidebars: SidebarsConfig = {
       type: 'category',
       label: 'User Guide',
       items: [
+        'user-guide/make-a-video',
         'user-guide/media',
         'user-guide/music',
         'user-guide/colour',

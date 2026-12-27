@@ -147,7 +147,9 @@ If the services share one Docker network, name it in `CUTROOM_SUITE_NETWORK`; se
 
 ## Drafting a memory and sending footage
 
-Both happen only when you start them from the page. They need the OpenProcessor write key, and the read key needs
+Both happen only when you start them from the page: **Draft it in the library** in the
+[Make a video box](../user-guide/make-a-video.md#writing-to-the-library) and **Send to the library** in the editor's
+**Media** panel. They need the OpenProcessor write key, and the read key needs
 `curation.read`.
 
 Sending footage also needs `CUTROOM_OP_FILMS_DIR`, a folder that OpenProcessor has registered as a source. Footage it
