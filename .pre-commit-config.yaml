@@ -147,6 +147,17 @@ repos:
         pass_filenames: false
         files: ^(cutroom-mcp|skills)/
         stages: [pre-push]
+      # Prettier reads its ignore list itself (package-lock.json).
+      - id: mcp-prettier
+        name: prettier (cutroom-mcp)
+        entry: bash -c 'cd cutroom-mcp && exec node_modules/.bin/prettier --check "${@#cutroom-mcp/}"' --
+        language: system
+        files: ^cutroom-mcp/(src/.*\.ts|[^/]*\.(js|ts|json))$
+      - id: mcp-eslint
+        name: eslint (cutroom-mcp, staged files)
+        entry: bash -c 'cd cutroom-mcp && exec node_modules/.bin/eslint --no-warn-ignored "${@#cutroom-mcp/}"' --
+        language: system
+        files: ^cutroom-mcp/.*\.(js|ts)$
       - id: mcp-vitest
         name: vitest (cutroom-mcp unit)
         entry: bash -c 'cd cutroom-mcp && exec node_modules/.bin/vitest run'
