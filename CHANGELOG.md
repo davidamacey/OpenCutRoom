@@ -74,6 +74,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Settings shows your chosen default model before a test has listed it, and two media filters are no longer cut off.
 - The assistant works with your own Claude Code mounted into the container (`docker-compose.claude.yml`). Before,
   it said no assistant was connected.
 - A restart while the library is drafting a memory no longer makes a second one when you ask again.

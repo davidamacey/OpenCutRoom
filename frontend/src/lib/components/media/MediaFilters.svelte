@@ -39,7 +39,7 @@
     value={view.sort}
     onchange={(e) => onchange({ sort: e.currentTarget.value as MediaSort })}
   >
-    <option value="added">Order added</option>
+    <option value="added">As added</option>
     <option value="name">Name</option>
     <option value="taken">Date taken</option>
     <option value="duration">Longest first</option>
@@ -63,7 +63,7 @@
     disabled={!keywords.length}
     onchange={(e) => onchange({ keyword: e.currentTarget.value })}
   >
-    <option value="">Any keyword</option>
+    <option value="">Keyword</option>
     {#each keywords as keyword (keyword)}
       <option value={keyword}>{keyword}</option>
     {/each}

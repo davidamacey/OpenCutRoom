@@ -3,6 +3,7 @@ import { flushSync } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mountUi } from '#lib/test/mountUi.js';
 import ClaudeCard from './ClaudeCard.svelte';
+import DefaultModelCard from './DefaultModelCard.svelte';
 import ProviderCard from './ProviderCard.svelte';
 import type { AssistantView } from './api.js';
 import { PROVIDER_CARDS } from './forms.js';
@@ -38,6 +39,29 @@ function type(input: HTMLInputElement, value: string) {
 }
 
 afterEach(() => vi.unstubAllGlobals());
+
+describe('default model card', () => {
+  it('shows a saved choice whose model no test has listed yet', () => {
+    const choice = { agent: 'claude' as const, model: 'claude-haiku-5-5' };
+    const el = mountUi(DefaultModelCard, {
+      view: {
+        ...view,
+        default_model: {
+          choice,
+          reason: 'owner',
+          owner_choice: choice,
+          local: false,
+          options: [{ agent: 'claude', model: null, local: false }],
+        },
+      } as AssistantView,
+      checks: {},
+      syncError: '',
+      onchange: vi.fn(),
+    });
+    flushSync();
+    expect(el.querySelector('select')!.value).toBe('claude:claude-haiku-5-5');
+  });
+});
 
 describe('provider card', () => {
   it('sends a typed key once, never shows the saved one, then tests the provider', async () => {

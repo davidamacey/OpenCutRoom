@@ -38,7 +38,12 @@
     current.options.map((option) => {
       const provider = PROVIDER_OF[option.agent];
       const listed = (provider ? checks[provider]?.models : undefined) ?? [];
-      const ids = [...new Set([option.model, ...listed.map((m) => m.id)].filter((id) => !!id))];
+      // The owner's pick is offered before any test has listed it, or the box would show nothing.
+      const picked =
+        current.owner_choice?.agent === option.agent ? current.owner_choice.model : null;
+      const ids = [
+        ...new Set([option.model, picked, ...listed.map((m) => m.id)].filter((id) => !!id)),
+      ];
       return {
         agent: option.agent,
         local: option.local,
