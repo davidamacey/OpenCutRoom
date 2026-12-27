@@ -53,7 +53,7 @@
   <p class="text-meta text-fg-2">
     {platform.shape}, {platform.width}x{platform.height}, {platform.lufs} LUFS.
     <a class="underline" href={platform.source} target="_blank" rel="noopener noreferrer">
-      {platform.label}'s own page
+      {platform.label} help page
     </a>
   </p>
   <p class="text-meta text-fg-3">
