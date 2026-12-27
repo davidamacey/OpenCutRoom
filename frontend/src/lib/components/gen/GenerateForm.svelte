@@ -1,12 +1,14 @@
 <!--
   Ask for a picture or a video: from words, from a frame of the cut (image to video), as another take of a clip, or to
-  fill a gap. The models, sizes and lengths come from `GET /api/gen/models`.
+  fill a gap. The Sound tab asks for music and sound effects. The models, sizes and lengths come from
+  `GET /api/gen/models`.
 -->
 <script lang="ts">
   import { errorMessage } from '#lib/api/http.js';
   import { onMount, untrack } from 'svelte';
   import { timelineDuration } from '@scarlet/timeline';
   import CutFrame from './CutFrame.svelte';
+  import SoundForm from './SoundForm.svelte';
   import EmptyState from '#lib/components/ui/EmptyState.svelte';
   import ErrorState from '#lib/components/ui/ErrorState.svelte';
   import Icon from '#lib/components/ui/Icon.svelte';
@@ -121,17 +123,21 @@
     <ErrorState message={answer.reason ?? 'Generation is not available.'} onretry={load} />
     <a class="self-start text-meta underline" href="/settings">Check the connection in Settings</a>
   {:else}
+    <Segmented
+      label="What to make"
+      options={[
+        { value: 'video', label: 'Video' },
+        { value: 'image', label: 'Picture' },
+        { value: 'sound', label: 'Sound' },
+      ]}
+      value={kind}
+      onchange={(value) => (kind = value)}
+    />
+  {/if}
+  {#if answer?.available && kind === 'sound'}
+    <SoundForm {queue} models={answer.items} {clipId} />
+  {:else if answer?.available}
     <form class="flex flex-col gap-3" onsubmit={send}>
-      <Segmented
-        label="What to make"
-        options={[
-          { value: 'video', label: 'Video' },
-          { value: 'image', label: 'Picture' },
-        ]}
-        value={kind}
-        onchange={(value) => (kind = value)}
-      />
-
       <div>
         <label class="label" for="{uid}-prompt">Prompt</label>
         <textarea

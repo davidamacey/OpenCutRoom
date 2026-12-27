@@ -21,7 +21,7 @@
   {:else if answer.reason}
     <p class="text-meta break-words text-fg-3">{answer.reason}</p>
   {:else if !answer.items.length}
-    <p class="text-meta text-fg-3">No image or video models.</p>
+    <p class="text-meta text-fg-3">No image, video or sound models.</p>
   {:else}
     <ul class="flex flex-col gap-1">
       {#each answer.items as model (model.id)}

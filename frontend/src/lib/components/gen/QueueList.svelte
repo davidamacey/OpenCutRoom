@@ -1,15 +1,26 @@
 <!-- The project's generation jobs, with cancel while they run and retry after they fail. -->
 <script lang="ts">
+  import SoundResults from './SoundResults.svelte';
   import EmptyState from '#lib/components/ui/EmptyState.svelte';
   import ErrorState from '#lib/components/ui/ErrorState.svelte';
   import Icon from '#lib/components/ui/Icon.svelte';
   import { isActive } from '#lib/gen/jobs.js';
+  import { soundResult } from '#lib/gen/sound.js';
   import type { GenQueue } from '#lib/gen/queue.svelte.js';
   import type { JobState } from '#lib/gen/types.js';
 
   let { queue }: { queue: GenQueue } = $props();
 
-  const rows = $derived(queue.jobs.map((job) => ({ job, request: queue.request(job.id) })));
+  const rows = $derived(
+    queue.jobs.map((job) => ({
+      job,
+      request: queue.request(job.id),
+      made: soundResult(job),
+    }))
+  );
+  /** Only the newest music is measured by itself: each reading is work for the engine. */
+  const newestMusic = $derived(rows.find((r) => r.made?.sound === 'music')?.job.id);
+  const KIND: Record<string, string> = { gen_video: 'A video', gen_sound: 'A sound' };
 
   const CHIP: Record<JobState, string> = {
     queued: 'chip',
@@ -36,11 +47,11 @@
     <EmptyState title="Nothing generated yet" icon="wand-sparkles" />
   {/if}
   <ul class="flex flex-col gap-2">
-    {#each rows as { job, request } (job.id)}
+    {#each rows as { job, request, made } (job.id)}
       <li class="surface flex flex-col gap-1 p-3">
         <div class="flex items-start justify-between gap-2">
           <p class="min-w-0 flex-1 text-body break-words">
-            {request?.params.prompt ?? (job.kind === 'gen_video' ? 'A video' : 'A picture')}
+            {request?.params.prompt ?? made?.prompt ?? KIND[job.kind] ?? 'A picture'}
           </p>
           <span class={CHIP[job.state]}>{WORD[job.state]}</span>
         </div>
@@ -61,6 +72,13 @@
               </button>
             {/if}
           </div>
+        {/if}
+        {#if made}
+          <SoundResults
+            result={made}
+            measure={job.id === newestMusic}
+            asked={request && 'sound' in request.params ? request.params.bpm : null}
+          />
         {/if}
       </li>
     {/each}

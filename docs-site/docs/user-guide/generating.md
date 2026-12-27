@@ -20,7 +20,18 @@ When the video model cannot be given the second frame and you let the chat model
 
 ## Music and sound effects
 
-With [OpenSoundRoom](../integrations/suite.md#hearth) behind Hearth, the assistant can make music and sound effects. Ask for what you want to hear, for example "make twenty seconds of calm piano for the opening" or "add rain on a tent under the camp shot".
+With [OpenSoundRoom](../integrations/suite.md#hearth) behind Hearth, you can make music and sound effects on the **Generate** page or ask the assistant.
+
+On the page, choose **Sound**:
+
+1. Choose **Music** or **Sound effect**, write a prompt and pick a model. Its licence is shown; a model that can't run says why.
+2. **Length** starts as the length of the cut, or of the clip when you came from one, kept within what the model can make. **Fit the cut** (or **Fit the selected clip**) puts it back.
+3. For music, a model that takes a tempo gets the tempo of the music already in the cut. **Match this cut** reads it again. When the beats are unclear, or the cut has no music, it stays empty.
+4. Choose how many **Versions** to make, then **Generate**. Nothing is added to the cut yet.
+
+Under **Queue**, listen to each version. The model and licence are shown with them, and the tempo of new music is measured (**Read tempo** for an older one). **Add to the cut** proposes that version at the time in **Add at**, on the **Music** or **Effects** track; it waits in the editor's **Review** tab. Keys, lyrics and seeds are not on the page yet: ask the assistant for those.
+
+Or ask the assistant for what you want to hear, for example "make twenty seconds of calm piano for the opening" or "add rain on a tent under the camp shot".
 
 - It uses `generate_music` and `generate_sound_effect`. Given a time, the sound is proposed there, on an audio track named **Music** or **Effects**, and waits in **Review** until you keep it. Without one, it only joins the media bin. A track that is taken at that time is left alone and a new one of the same name is added.
 - Music can have a tempo, a key and words to sing. Without words it is instrumental. Not every model takes all of these, and each has a shortest and longest length: a request outside them is refused with the reason, not changed.
