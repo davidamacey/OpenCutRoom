@@ -67,6 +67,7 @@ The routes of `/auth`, `/healthz` and `/api`, from `crates/cutroom-server/openap
 | `GET /api/projects/{pid}/media/{mid}/cues` | A media item's editing cues: hints with scores from audio models, never instructions. |
 | `PUT /api/projects/{pid}/media/{mid}/cues/link` | Links the OpenTranscribe file that holds this media item's voice context. |
 | `DELETE /api/projects/{pid}/media/{mid}/cues/link` | Forgets the link; the file stays in OpenTranscribe. |
+| `GET /api/projects/{pid}/sound-facts` | What the recordings sound like, as measured by the audio engine; starts a job for what is not heard yet. |
 
 ## Sound and narration
 
