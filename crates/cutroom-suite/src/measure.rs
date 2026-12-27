@@ -150,14 +150,15 @@ async fn write(mut answer: reqwest::Response, folder: &Path, dest: &Path) -> Res
 }
 
 /// A file removed when it goes out of use, however that comes about.
-struct Scratch(PathBuf);
+/// A file removed when the work on it ends, however it ends.
+pub(crate) struct Scratch(pub(crate) PathBuf);
 
 impl Drop for Scratch {
     fn drop(&mut self) {
         if let Err(error) = std::fs::remove_file(&self.0)
             && error.kind() != std::io::ErrorKind::NotFound
         {
-            tracing::warn!(%error, "could not remove a copy made for measuring");
+            tracing::warn!(%error, "could not remove a scratch copy");
         }
     }
 }

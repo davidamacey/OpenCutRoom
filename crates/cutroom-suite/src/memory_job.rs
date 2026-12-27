@@ -19,7 +19,7 @@ use crate::op::write::{LibraryJob, WriteClient};
 /// Longest sentence the library takes.
 const PROMPT_CHARS: usize = 500;
 /// Longest title or message of the library kept.
-const TEXT_CHARS: usize = 300;
+pub(crate) const TEXT_CHARS: usize = 300;
 /// What a draft that did not end says.
 const SENT: &str = "Your words were sent to the library, which goes on making the memory; only the wait ended.";
 
