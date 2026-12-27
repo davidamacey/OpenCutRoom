@@ -12,6 +12,8 @@ Ask the assistant for music, for example "add something calm under this". It can
 - copy the track it chose into the project's media. Copying places nothing on the timeline;
 - read the track's beats once it is in the project, and place it in a change you review: keep it, revise it or reject it.
 
+The assistant can also [make new music](generating.md#music-and-sound-effects) when you ask for it.
+
 Beats come from the editing engine, not from the library, so they are there for any music file in the project.
 
 ## A memory keeps its song

@@ -1,4 +1,4 @@
-# Generating pictures and video
+# Generating pictures, video and sound
 
 Generation uses models on your own hardware through [Hearth](../integrations/suite.md#hearth). It is off until a Hearth address is set, and the page says so with a link to **Settings**.
 
@@ -17,3 +17,15 @@ A first run can take minutes while the model loads.
 A clip made for a gap starts from the last frame of the shot before it. When the model also says it can end on a picture (`last-frame` among its capabilities in Hearth's status) and the clip is as long as the gap, it is given the first frame of the shot after the gap too, so it leads into it. The assistant can name both frames itself. Any other model gets the first frame only. No model in Hearth declares this today.
 
 When the video model cannot be given the second frame and you let the chat model write a fuller prompt, the chat model is shown both frames instead, so the prompt can lead from one to the other. A chat model that takes no pictures is asked with your words alone.
+
+## Music and sound effects
+
+With [OpenSoundRoom](../integrations/suite.md#hearth) behind Hearth, the assistant can make music and sound effects. Ask for what you want to hear, for example "make twenty seconds of calm piano for the opening" or "add rain on a tent under the camp shot".
+
+- It uses `generate_music` and `generate_sound_effect`. Given a time, the sound is proposed there, on an audio track named **Music** or **Effects**, and waits in **Review** until you keep it. Without one, it only joins the media bin. A track that is taken at that time is left alone and a new one of the same name is added.
+- Music can have a tempo, a key and words to sing. Without words it is instrumental. Not every model takes all of these, and each has a shortest and longest length: a request outside them is refused with the reason, not changed.
+- The tempo is a wish. Read the beats of the finished file before cutting to it.
+- The model, its exact version and its licence are kept with the file. A licence for home use only is said in the answer: do not publish a video with that sound.
+- **Cancel** ends the work on the server too, and leaves no file.
+
+Without OpenSoundRoom, pictures and video work as before, and a request for sound says why it cannot be made.

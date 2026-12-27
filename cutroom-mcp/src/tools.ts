@@ -124,7 +124,7 @@ export function registerCutroomTools(server: Pick<McpServer, "registerTool">, de
     "list_creative_models",
     {
       description:
-        "List the image and video generation models available now, with their state and capabilities. Call it before generating when the choice of model matters.",
+        "List the image, video and sound generation models available now, with their state and capabilities, and for sound models their limits and licence. Call it before generating when the choice of model matters.",
       inputSchema: {},
       annotations: { readOnlyHint: true },
     },
