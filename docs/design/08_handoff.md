@@ -29,10 +29,10 @@ Each fix starts with a test seen to fail.
 - **Done when:** a test pulls an item with a box and no route or tool a model can call returns it unblurred.
 - **Until then:** the privacy promise holds for `cutroom`'s own tools only. `docs-site/docs/integrations/suite.md` says so.
 
-### 1.2 Small ones
+### 1.2 Limits by design (features if wanted, not bugs)
 
-- Runs started on the "Make a video" box resume only in the same browser.
-- Saved grade stills are kept in the browser only.
+- A run of the "Make a video" box resumes only in the same browser.
+- Saved grade stills are kept in the browser.
 
 Fixed on 2026-12-27: a camera switch keeps the camera's grade, a restart no longer repeats a library draft, the engine's
 context note matches Claude Code 2.1.323 (the app itself guesses no size), and the engine's remux test passes with
