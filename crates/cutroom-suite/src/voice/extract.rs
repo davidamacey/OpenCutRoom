@@ -39,24 +39,50 @@ pub fn heard(selection: Option<&Value>, streams: usize) -> Heard {
     }
 }
 
-fn arguments(input: &Path, out: &Path, start: f64, length: f64, heard: Heard) -> Vec<OsString> {
-    let mut args: Vec<OsString> = ["-nostdin", "-v", "error", "-y"].map(OsString::from).to_vec();
-    args.extend(["-ss".into(), format!("{start:.6}").into(), "-t".into(), format!("{length:.6}").into()]);
-    args.extend(["-protocol_whitelist".into(), "file".into(), "-i".into(), input.into()]);
+/// Keeps the silence before a stream that starts after the recording, so times count from the player's second 0
+/// (Scarlet `packages/render/src/exec.ts`, `SOURCE_AUDIO_CLOCK`).
+const CLOCK: &str = "aresample=first_pts=0";
+/// What speech recognition reads.
+pub const SPEECH_HZ: u32 = 16_000;
+
+fn map(heard: Heard, filter: Option<&str>) -> Vec<OsString> {
     match heard {
-        Heard::One(stream) => args.extend(["-map".into(), format!("0:a:{stream}").into()]),
+        Heard::One(stream) => {
+            let mut args = vec!["-map".into(), format!("0:a:{stream}").into()];
+            args.extend(filter.into_iter().flat_map(|filter| ["-af".into(), filter.into()]));
+            args
+        }
         Heard::Mix(count) => {
             let inputs = (0..count).fold(String::new(), |mut inputs, i| {
                 // Writing to a String cannot fail.
                 let _ = write!(inputs, "[0:a:{i}]");
                 inputs
             });
-            let graph = format!("{inputs}amix=inputs={count}:normalize=0:duration=longest[heard]");
-            args.extend(["-filter_complex".into(), graph.into(), "-map".into(), "[heard]".into()]);
+            let filter = filter.map(|filter| format!(",{filter}")).unwrap_or_default();
+            let graph = format!("{inputs}amix=inputs={count}:normalize=0:duration=longest{filter}[heard]");
+            vec!["-filter_complex".into(), graph.into(), "-map".into(), "[heard]".into()]
         }
     }
-    args.extend(["-vn", "-sn", "-dn", "-c:a", "pcm_s24le"].map(OsString::from));
-    args.push(out.into());
+}
+
+fn read(input: &Path) -> [OsString; 4] {
+    ["-protocol_whitelist".into(), "file".into(), "-i".into(), input.into()]
+}
+
+fn window_arguments(input: &Path, start: f64, length: f64, heard: Heard) -> Vec<OsString> {
+    let mut args: Vec<OsString> =
+        vec!["-ss".into(), format!("{start:.6}").into(), "-t".into(), format!("{length:.6}").into()];
+    args.extend(read(input));
+    args.extend(map(heard, None));
+    args.extend(["-c:a", "pcm_s24le"].map(OsString::from));
+    args
+}
+
+fn speech_arguments(input: &Path, heard: Heard) -> Vec<OsString> {
+    let mut args = read(input).to_vec();
+    args.extend(map(heard, Some(CLOCK)));
+    args.extend(["-map_metadata", "-1", "-ac", "1", "-ar"].map(OsString::from));
+    args.extend([SPEECH_HZ.to_string().into(), "-c:a".into(), "pcm_s16le".into()]);
     args
 }
 
@@ -73,8 +99,35 @@ pub async fn window(
     heard: Heard,
     cancel: &CancellationToken,
 ) -> Result<(), VoiceError> {
+    run(ffmpeg, input, window_arguments(input, start, length, heard), out, cancel).await
+}
+
+/// Writes all of `input`'s sound to `out` as speech recognition reads it: 16 kHz, mono (WAV).
+///
+/// # Errors
+/// As [`window`].
+pub async fn speech(
+    ffmpeg: &Path,
+    input: &Path,
+    out: &Path,
+    heard: Heard,
+    cancel: &CancellationToken,
+) -> Result<(), VoiceError> {
+    run(ffmpeg, input, speech_arguments(input, heard), out, cancel).await
+}
+
+async fn run(
+    ffmpeg: &Path,
+    input: &Path,
+    arguments: Vec<OsString>,
+    out: &Path,
+    cancel: &CancellationToken,
+) -> Result<(), VoiceError> {
     let child = Command::new(ffmpeg)
-        .args(arguments(input, out, start, length, heard))
+        .args(["-nostdin", "-v", "error", "-y"])
+        .args(arguments)
+        .args(["-vn", "-sn", "-dn"])
+        .arg(out)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
@@ -110,12 +163,24 @@ mod tests {
         assert_eq!(heard(Some(&json!("all")), 1), Heard::One(0));
     }
 
+    fn line(args: &[OsString]) -> String {
+        args.iter().map(|a| a.to_string_lossy()).collect::<Vec<_>>().join(" ")
+    }
+
     #[test]
     fn the_window_seeks_the_input_and_keeps_the_source_rate() {
-        let args = arguments(Path::new("in.mov"), Path::new("out.wav"), 10.0, 4.5, Heard::Mix(2));
-        let line = args.iter().map(|a| a.to_string_lossy()).collect::<Vec<_>>().join(" ");
+        let line = line(&window_arguments(Path::new("in.mov"), 10.0, 4.5, Heard::Mix(2)));
         assert!(line.contains("-ss 10.000000 -t 4.500000 -protocol_whitelist file -i in.mov"), "{line}");
         assert!(line.contains("[0:a:0][0:a:1]amix=inputs=2:normalize=0:duration=longest[heard]"), "{line}");
-        assert!(line.ends_with("-c:a pcm_s24le out.wav") && !line.contains("-ar "), "{line}");
+        assert!(line.ends_with("-c:a pcm_s24le") && !line.contains("-ar "), "{line}");
+    }
+
+    #[test]
+    fn speech_is_the_whole_file_on_the_players_clock_at_16_khz_mono() {
+        let one = line(&speech_arguments(Path::new("in.mov"), Heard::One(1)));
+        assert!(one.contains("-i in.mov -map 0:a:1 -af aresample=first_pts=0 "), "{one}");
+        assert!(one.ends_with("-ac 1 -ar 16000 -c:a pcm_s16le") && !one.contains("-ss"), "{one}");
+        let mixed = line(&speech_arguments(Path::new("in.mov"), Heard::Mix(2)));
+        assert!(mixed.contains("duration=longest,aresample=first_pts=0[heard] -map [heard]"), "{mixed}");
     }
 }

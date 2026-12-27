@@ -14,13 +14,12 @@ mod http;
 pub mod jobs;
 pub mod openspeakers;
 pub mod project;
-pub mod proto;
 pub mod provider;
 pub mod routes;
 #[cfg(test)]
 mod tests;
 
-pub use audio_engine::{AudioEngineConfig, EngineAudio};
+pub use audio_engine::EngineAudio;
 pub use error::VoiceError;
 pub use jobs::{Keep, VoiceJob, Words, preview_path, run_voice_job, run_with};
 pub use openspeakers::{OpenSpeakers, SpeakersConfig};
@@ -30,6 +29,8 @@ pub use routes::{VoiceState, router};
 
 use std::fmt;
 use std::path::PathBuf;
+
+use crate::audio::EngineConfig;
 
 /// A key or token. Its `Debug` output is redacted.
 #[derive(Clone, PartialEq, Eq)]
@@ -66,7 +67,7 @@ pub struct VoiceConfig {
     /// Scarlet's editing engine; `None` while it is down.
     pub project_engine: Option<ProjectEngineAddress>,
     /// The audio engine (the same one that transcribes).
-    pub audio_engine: Option<AudioEngineConfig>,
+    pub audio_engine: Option<EngineConfig>,
     /// `OpenSpeakers`.
     pub speakers: Option<SpeakersConfig>,
 }

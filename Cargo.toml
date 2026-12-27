@@ -37,6 +37,7 @@ getrandom = "=0.4.4"
 nix = { version = "=0.32.0", default-features = false, features = ["signal"] }
 tracing-subscriber = { version = "=0.3.24", features = ["env-filter", "fmt"] }
 tempfile = "=3.27.0"
+tonic = { version = "=0.14.11", default-features = false }
 tower = { version = "=0.5.3", features = ["util"] }
 wiremock = "=0.6.5"
 base64 = { version = "=0.23.1", default-features = false, features = ["std"] }
