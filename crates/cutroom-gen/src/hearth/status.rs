@@ -4,8 +4,11 @@
 
 use serde::Deserialize;
 
-use super::{HearthConfig, http::one_line};
-use crate::provider::{Capability, Catalog, GenModel, ModelKind};
+use super::{HearthConfig, http::one_line, sound::Licence};
+use crate::{
+    provider::{Capability, Catalog, GenModel, ModelKind},
+    sound::{SoundLimits, SoundOption, TempoRange},
+};
 
 #[derive(Deserialize)]
 struct Feed {
@@ -23,6 +26,33 @@ struct Entry {
     capabilities: Option<Vec<String>>,
     summary: Option<String>,
     best_for: Option<String>,
+    // A sound model only. Read apart from the entry, so an odd one does not hide the model.
+    limits: Option<serde_json::Value>,
+    licence_info: Option<serde_json::Value>,
+}
+
+#[derive(Deserialize)]
+struct Limits {
+    min_seconds: f64,
+    max_seconds: f64,
+    max_count: u8,
+    bpm: Option<TempoRange>,
+    #[serde(default)]
+    accepts: Vec<serde_json::Value>,
+}
+
+impl From<Limits> for SoundLimits {
+    fn from(limits: Limits) -> Self {
+        // A word we do not know is a value we never send.
+        let known = |word| serde_json::from_value::<SoundOption>(word).ok();
+        Self {
+            min_seconds: limits.min_seconds,
+            max_seconds: limits.max_seconds,
+            max_count: limits.max_count,
+            bpm: limits.bpm,
+            accepts: limits.accepts.into_iter().filter_map(known).collect(),
+        }
+    }
 }
 
 impl Entry {
@@ -31,7 +61,7 @@ impl Entry {
     }
 }
 
-/// Read the feed. Sizes and clip lengths come from `config`: the feed does not carry them.
+/// Read the feed. Picture sizes and clip lengths come from `config`: the feed carries limits for sound models only.
 pub(super) fn parse(body: &[u8], config: &HearthConfig) -> Result<Catalog, serde_json::Error> {
     let feed: Feed = serde_json::from_slice(body)?;
     let mut catalog = Catalog { models: Vec::new(), chat_model: None };
@@ -44,6 +74,7 @@ pub(super) fn parse(body: &[u8], config: &HearthConfig) -> Result<Catalog, serde
         match entry.kind.as_str() {
             "image" => catalog.models.push(model(entry, ModelKind::Image, config)),
             "video" => catalog.models.push(model(entry, ModelKind::Video, config)),
+            "sound" => catalog.models.push(sound_model(entry)),
             "chat" if config.chat_url.is_some() && catalog.chat_model.is_none() && entry.usable() => {
                 catalog.chat_model = Some(entry.id);
             }
@@ -53,45 +84,73 @@ pub(super) fn parse(body: &[u8], config: &HearthConfig) -> Result<Catalog, serde
     Ok(catalog)
 }
 
-fn model(entry: Entry, kind: ModelKind, config: &HearthConfig) -> GenModel {
+fn named(entry: &Entry, words: &[(&str, Capability)]) -> Vec<Capability> {
     let listed = entry.capabilities.as_deref().unwrap_or_default();
-    let has = |word: &str| listed.iter().any(|c| c == word);
-    let capabilities = match kind {
-        // An image model draws from words whatever else it lists; Hearth keeps its photo edits switched off.
-        ModelKind::Image => vec![Capability::Image],
+    words.iter().filter(|(word, _)| listed.iter().any(|c| c == word)).map(|(_, capability)| *capability).collect()
+}
+
+fn model(entry: Entry, kind: ModelKind, config: &HearthConfig) -> GenModel {
+    let video = kind == ModelKind::Video;
+    let capabilities = if video {
         // Hearth's vocabulary has no word for a last frame yet; `last-frame` follows its spelling.
-        ModelKind::Video => [
+        let words = [
             ("text-to-video", Capability::T2v),
             ("image-to-video", Capability::I2v),
             ("last-frame", Capability::LastFrame),
-        ]
-        .into_iter()
-        .filter(|(word, _)| has(word))
-        .map(|(_, capability)| capability)
-        .collect(),
+        ];
+        named(&entry, &words)
+    } else {
+        // An image model draws from words whatever else it lists; Hearth keeps its photo edits switched off.
+        vec![Capability::Image]
     };
-    let mut available = entry.usable();
-    // The name and the reason end up in cutroom's error sentences.
-    let mut reason = entry.reason.as_deref().map(one_line);
-    if kind == ModelKind::Image && config.swap_url.is_none() {
-        available = false;
-        reason = Some("no image server address is set".into());
+    let mut model = GenModel {
+        sizes: if video { config.video.sizes.clone() } else { config.image_sizes.clone() },
+        default_size: Some(if video { config.video.default_size.clone() } else { config.default_image_size.clone() }),
+        default_seconds: video.then_some(config.video.default_seconds),
+        max_seconds: video.then_some(config.video.max_seconds),
+        ..bare(entry, kind, capabilities)
+    };
+    if !video && config.swap_url.is_none() {
+        model.available = false;
+        model.reason = Some("no image server address is set".into());
     }
-    let video = kind == ModelKind::Video;
+    model
+}
+
+fn sound_model(mut entry: Entry) -> GenModel {
+    let words = [("music", Capability::Music), ("sound-effects", Capability::SoundEffect)];
+    let capabilities = named(&entry, &words);
+    let limits = entry.limits.take().and_then(|v| serde_json::from_value::<Limits>(v).ok()).map(SoundLimits::from);
+    let licence = entry.licence_info.take().and_then(|v| serde_json::from_value::<Licence>(v).ok()).map(Into::into);
+    let mut model =
+        GenModel { max_seconds: limits.as_ref().map(|l| l.max_seconds), ..bare(entry, ModelKind::Sound, capabilities) };
+    if model.reason.is_none() && model.available && limits.is_none() {
+        model.reason = Some("its service does not say what it can make".into());
+    }
+    // The gateway keeps `available` true for a model whose own service says it cannot run, and passes on only why.
+    model.available &= model.reason.is_none();
+    GenModel { limits, licence, ..model }
+}
+
+/// What every kind of model has.
+fn bare(entry: Entry, kind: ModelKind, capabilities: Vec<Capability>) -> GenModel {
     GenModel {
+        available: entry.usable(),
+        // The name and the reason end up in cutroom's error sentences.
         name: entry.name.as_deref().map(one_line).filter(|n| !n.is_empty()).unwrap_or_else(|| entry.id.clone()),
+        reason: entry.reason.as_deref().map(one_line),
         id: entry.id,
         kind,
         capabilities,
-        available,
         state: entry.state.unwrap_or_default(),
-        reason,
         summary: entry.summary,
         best_for: entry.best_for,
-        sizes: if video { config.video.sizes.clone() } else { config.image_sizes.clone() },
-        default_size: if video { config.video.default_size.clone() } else { config.default_image_size.clone() },
-        default_seconds: video.then_some(config.video.default_seconds),
-        max_seconds: video.then_some(config.video.max_seconds),
+        sizes: Vec::new(),
+        default_size: None,
+        default_seconds: None,
+        max_seconds: None,
+        limits: None,
+        licence: None,
     }
 }
 
@@ -151,7 +210,7 @@ mod tests {
         assert_eq!(ids, ["flux-3-image-klein", "ltx-2.5-distilled", "wan"]);
         assert_eq!(catalog.models[0].capabilities, [Capability::Image]);
         assert_eq!(catalog.models[1].capabilities, [Capability::T2v, Capability::I2v]);
-        assert_eq!(catalog.models[1].default_size, "960x544");
+        assert_eq!(catalog.models[1].default_size.as_deref(), Some("960x544"));
         assert_eq!(catalog.models[1].max_seconds, Some(10.0));
         assert_eq!(catalog.models[0].max_seconds, None);
         assert_eq!(catalog.chat_model.as_deref(), Some("muse-glimmer-gptq"));
@@ -192,5 +251,52 @@ mod tests {
         assert_eq!(catalog.choose(Some("nope"), Capability::T2v).unwrap_err().code(), "invalid_request");
         assert_eq!(catalog.choose(Some("flux-3-image-klein"), Capability::T2v).unwrap_err().code(), "invalid_request");
         assert_eq!(catalog.choose(None, Capability::ImageEdit).unwrap_err().code(), "model_unavailable");
+    }
+
+    const SOUNDS: &str = r#"{"models":[
+      {"id":"ace","name":"ACE-Step","kind":"sound","state":"stopped","available":true,"reason":null,"licence":"MIT",
+       "capabilities":["music","vocals","tempo"],"licence_info":{"id":"MIT","url":"https://x.org/l","home_use_only":true},
+       "limits":{"min_seconds":10.0,"max_seconds":600.0,"max_count":4,"bpm":{"min":30,"max":300},
+                 "accepts":["bpm","key","stems","seed"]}},
+      {"id":"moss","name":"MOSS","kind":"sound","state":"stopped","available":true,"reason":"it is not downloaded",
+       "capabilities":["sound-effects"],
+       "limits":{"min_seconds":1,"max_seconds":30,"max_count":4,"accepts":["seed"]}},
+      {"id":"down","kind":"sound","state":"error","available":true,"reason":"its status feed is not reachable",
+       "capabilities":["music"]},
+      {"id":"mute","kind":"sound","state":"ready","available":true,"capabilities":["music"],"limits":{"odd":1}}]}"#;
+
+    #[test]
+    fn a_sound_model_is_listed_with_the_limits_and_licence_of_the_feed() {
+        let catalog = parse(SOUNDS.as_bytes(), &config()).unwrap();
+        let ace = &catalog.models[0];
+        assert_eq!(
+            (ace.kind, ace.available, &ace.capabilities[..]),
+            (ModelKind::Sound, true, &[Capability::Music][..])
+        );
+        assert_eq!((ace.default_size.as_deref(), ace.sizes.len(), ace.max_seconds), (None, 0, Some(600.0)));
+        let limits = ace.limits.as_ref().unwrap();
+        assert_eq!((limits.min_seconds, limits.max_count), (10.0, 4));
+        assert_eq!(limits.bpm, Some(TempoRange { min: 30, max: 300 }));
+        // A word this version does not know is left out.
+        assert_eq!(limits.accepts, [SoundOption::Bpm, SoundOption::Key, SoundOption::Seed]);
+        let licence = ace.licence.as_ref().unwrap();
+        assert_eq!((licence.id.as_str(), licence.home_use_only), ("MIT", true));
+    }
+
+    #[test]
+    fn a_sound_model_that_cannot_run_is_listed_with_why() {
+        let catalog = parse(SOUNDS.as_bytes(), &config()).unwrap();
+        let off: Vec<(&str, bool, &str)> =
+            catalog.models[1..].iter().map(|m| (m.id.as_str(), m.available, m.reason.as_deref().unwrap())).collect();
+        assert_eq!(
+            off,
+            [
+                ("moss", false, "it is not downloaded"),
+                ("down", false, "its status feed is not reachable"),
+                ("mute", false, "its service does not say what it can make"),
+            ]
+        );
+        let error = catalog.choose(None, Capability::SoundEffect).unwrap_err();
+        assert_eq!(error.to_string(), "Hearth's MOSS is not available: it is not downloaded.");
     }
 }

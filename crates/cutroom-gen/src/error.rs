@@ -21,11 +21,14 @@ pub enum GenError {
     /// The generation server has no model that can do this now.
     #[error("{0}")]
     Unavailable(String),
+    /// The engine has not finished reading a file yet.
+    #[error("{0}")]
+    NotReady(String),
     /// The generation server refused the key.
     #[error("Hearth refused the key; check it in Settings.")]
     Unauthorized,
     /// The generation server's queue is full.
-    #[error("Hearth has too many videos waiting; try again in {retry_after_s} seconds.")]
+    #[error("Hearth has too much waiting; try again in {retry_after_s} seconds.")]
     Busy {
         /// Seconds the server asked us to wait.
         retry_after_s: u64,
@@ -62,6 +65,7 @@ impl GenError {
             Self::NotFound(_) => "not_found",
             Self::NotConfigured => "generation_not_configured",
             Self::Unavailable(_) => "model_unavailable",
+            Self::NotReady(_) => "not_ready",
             Self::Unauthorized => "generation_unauthorized",
             Self::Busy { .. } => "generation_busy",
             Self::Upstream(_) => "generation_failed",
@@ -79,7 +83,7 @@ impl GenError {
         match self {
             Self::Invalid(_) => StatusCode::BAD_REQUEST,
             Self::NotFound(_) => StatusCode::NOT_FOUND,
-            Self::NotConfigured | Self::Unavailable(_) | Self::Cancelled => StatusCode::CONFLICT,
+            Self::NotConfigured | Self::Unavailable(_) | Self::NotReady(_) | Self::Cancelled => StatusCode::CONFLICT,
             Self::Busy { .. } => StatusCode::TOO_MANY_REQUESTS,
             Self::Unauthorized | Self::Upstream(_) | Self::Engine(_) | Self::Refused(_) => StatusCode::BAD_GATEWAY,
             Self::TimedOut(_) => StatusCode::GATEWAY_TIMEOUT,

@@ -26,6 +26,18 @@ impl GenerationProvider for Script {
     fn save_video<'a>(&'a self, _: &'a str, _: &'a Path) -> BoxFuture<'a, Result<(), GenError>> {
         Box::pin(async { Err(GenError::NotConfigured) })
     }
+    fn start_sound<'a>(&'a self, _: &'a SoundRequest) -> BoxFuture<'a, Result<String, GenError>> {
+        Box::pin(async { Err(GenError::NotConfigured) })
+    }
+    fn sound_state<'a>(&'a self, _: &'a str) -> BoxFuture<'a, Result<SoundState, GenError>> {
+        Box::pin(async { Err(GenError::NotConfigured) })
+    }
+    fn cancel_sound<'a>(&'a self, _: &'a str) -> BoxFuture<'a, Result<(), GenError>> {
+        Box::pin(async { Err(GenError::NotConfigured) })
+    }
+    fn save_sound<'a>(&'a self, _: &'a str, _: &'a Path) -> BoxFuture<'a, Result<(), GenError>> {
+        Box::pin(async { Err(GenError::NotConfigured) })
+    }
     fn rewrite<'a>(
         &'a self,
         _: &'a str,

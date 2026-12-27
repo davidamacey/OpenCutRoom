@@ -20,7 +20,7 @@ One card per service, each with an address and a key, a **Test** button that tri
 | Card | Unlocks | First value in `.env` |
 | --- | --- | --- |
 | OpenProcessor | albums, moment search and people; finished films into the library | `CUTROOM_OPENPROCESSOR_URL`, `CUTROOM_OPENPROCESSOR_KEY` |
-| Hearth | image and video generation; the card lists the models Hearth offers | `CUTROOM_HEARTH_URL`, `CUTROOM_HEARTH_KEY` |
+| Hearth | image, video and sound generation; the card lists the models Hearth offers | `CUTROOM_HEARTH_URL`, `CUTROOM_HEARTH_KEY` |
 | OpenTranscribe | transcripts with word times | `CUTROOM_TRANSCRIBE_URL`, `CUTROOM_TRANSCRIBE_KEY` |
 | OpenSpeakers | voices and narration; needs no key unless something in front of it asks for one | `CUTROOM_OPENSPEAKERS_URL`, `CUTROOM_OPENSPEAKERS_KEY` |
 

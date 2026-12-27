@@ -83,13 +83,57 @@ async fn a_video_request_is_queued_as_a_job() {
     let (status, body) = call(client.post(format!("{url}/api/projects/p1/gen/video")).json(&request)).await;
     assert_eq!((status, body["job"]["id"].as_str()), (202, Some("job-1")));
     let job = server.queued.lock().unwrap()[0].clone();
-    assert_eq!((job.kind(), job.project_id.as_str(), job.params.seconds), ("gen_video", "p1", Some(4.0)));
+    let seconds = serde_json::to_value(&job).unwrap()["params"]["seconds"].as_f64();
+    assert_eq!((job.kind(), job.project_id.as_str(), seconds), ("gen_video", "p1", Some(4.0)));
     let bad = json!({ "prompt": "x", "size": "huge" });
     let (status, body) = call(client.post(format!("{url}/api/projects/p1/gen/video")).json(&bad)).await;
     assert_eq!((status, body["error"]["code"].as_str()), (400, Some("invalid_request")));
     let (status, body) = call(client.post(format!("{url}/api/projects/p1/gen/video")).json(&json!({}))).await;
     assert_eq!((status, body["error"]["code"].as_str()), (400, Some("invalid_request")));
     assert_eq!(server.queued.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn a_sound_request_is_queued_and_a_wrong_one_is_not() {
+    let (url, server, _) = start(true).await;
+    let client = reqwest::Client::new();
+    let send = |body: Value| call(client.post(format!("{url}/api/projects/p1/gen/sound")).json(&body));
+    let (status, body) = send(json!({ "sound": "music", "prompt": "a piano", "seconds": 20, "at": 3 })).await;
+    assert_eq!((status, body["job"]["id"].as_str()), (202, Some("job-1")));
+    assert_eq!(server.queued.lock().unwrap()[0].kind(), "gen_sound");
+    for bad in [
+        json!({ "sound": "music", "prompt": "a piano" }),
+        json!({ "sound": "speech", "prompt": "a piano", "seconds": 20 }),
+        json!({ "sound": "music", "prompt": "a piano", "seconds": 20, "tempo": 90 }),
+    ] {
+        let (status, body) = send(bad).await;
+        assert_eq!((status, body["error"]["code"].as_str()), (400, Some("invalid_request")));
+    }
+    assert_eq!(server.queued.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn the_version_chosen_is_placed_as_one_change_to_review() {
+    let (url, _, log) = start(true).await;
+    let client = reqwest::Client::new();
+    let send = |body: Value| call(client.post(format!("{url}/api/projects/p1/gen/sound/place")).json(&body));
+    let (status, body) = send(json!({ "media_id": "new-media", "sound": "music", "at": 6, "seconds": 2 })).await;
+    assert_eq!((status, body["change_id"].as_str()), (200, Some("change-1")));
+    let change: Value = serde_json::from_str(&sent(&log, "/changes?summary=true").unwrap().body).unwrap();
+    let clip = &change["ops"][0]["clip"];
+    assert_eq!((clip["timelineIn"].as_f64(), clip["sourceOut"].as_f64()), (Some(6.0), Some(2.0)));
+    assert_eq!(body["clip_id"], clip["id"]);
+    assert!(change.get("autoApprove").is_none());
+    let (status, body) = send(json!({ "media_id": "reading", "sound": "music", "at": 6 })).await;
+    assert_eq!((status, body["error"]["code"].as_str()), (409, Some("not_ready")));
+    let both = json!({ "track_id": "A1", "start": 5, "end": 6 });
+    for bad in
+        [json!({}), json!({ "at": 1, "gap": both }), json!({ "gap": { "track_id": "V1", "start": 4, "end": 7 } })]
+    {
+        let mut request = json!({ "media_id": "new-media", "sound": "sound_effect" });
+        request.as_object_mut().unwrap().extend(bad.as_object().unwrap().clone());
+        assert_eq!(send(request).await.0, 400, "{bad}");
+    }
 }
 
 fn take(clip: Option<&str>, media: &str) -> NewTake {
@@ -172,6 +216,8 @@ fn the_openapi_document_lists_every_route() {
         [
             "/api/gen/models",
             "/api/projects/{pid}/gen/image",
+            "/api/projects/{pid}/gen/sound",
+            "/api/projects/{pid}/gen/sound/place",
             "/api/projects/{pid}/gen/video",
             "/api/projects/{pid}/takes",
             "/api/projects/{pid}/takes/{take}/use",

@@ -141,10 +141,18 @@ impl HttpEngine {
     /// # Errors
     /// [`GenError::Engine`].
     pub async fn timeline(&self, project: &str, version: &str) -> Result<TimelineView, GenError> {
+        serde_json::from_value(self.whole_timeline(project, version).await?).map_err(|_| unreadable())
+    }
+
+    /// The timeline at `version`, as the engine sends it.
+    ///
+    /// # Errors
+    /// [`GenError::Engine`].
+    pub async fn whole_timeline(&self, project: &str, version: &str) -> Result<Value, GenError> {
         let path =
             format!("/projects/{}/timeline?version={}", safe_id(project, "project")?, safe_id(version, "version")?);
         let mut value = Self::json(self.request(Method::GET, &path, READ)?).await?;
-        serde_json::from_value(value["timeline"].take()).map_err(|_| unreadable())
+        Ok(value["timeline"].take())
     }
 
     /// One media file of a project.
@@ -167,6 +175,15 @@ impl HttpEngine {
         let path = format!("/projects/{}/media/import", safe_id(project, "project")?);
         let value = Self::json(self.request(Method::POST, &path, IMPORT)?.json(body)).await?;
         value["media"]["id"].as_str().map(str::to_string).ok_or_else(unreadable)
+    }
+
+    /// Keep a line about a media file with it, such as its licence (at most 400 characters).
+    ///
+    /// # Errors
+    /// [`GenError::Refused`] when the engine did not take it, else [`GenError::Engine`].
+    pub async fn describe(&self, project: &str, media: &str, facts: &str) -> Result<(), GenError> {
+        let path = format!("/projects/{}/media/{}/facts", safe_id(project, "project")?, safe_id(media, "media")?);
+        Self::json(self.request(Method::PUT, &path, READ)?.json(&json!({ "facts": facts }))).await.map(drop)
     }
 
     /// Frame `frame` of the edited video at `version`.
