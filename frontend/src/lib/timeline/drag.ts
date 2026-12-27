@@ -34,6 +34,8 @@ export interface Drop {
 export interface Snapping {
   points: readonly number[];
   pps: number;
+  /** Beats of the music, which give way to `points`. */
+  beats?: readonly number[];
 }
 
 export interface DragResult {
@@ -70,7 +72,9 @@ function toolOps(
 
   if (zone !== 'body') {
     const time = (zone === 'head' ? clip.timelineIn : clipEnd(clip)) + drop.delta;
-    const snapped = snapping ? snapToEdge(time, snapping.points, snapping.pps) : null;
+    const snapped = snapping
+      ? snapToEdge(time, snapping.points, snapping.pps, snapping.beats)
+      : null;
     const at = snapped?.snapped ? snapped.value : frames(time);
     const [edit, label] =
       tool === 'ripple'
@@ -95,7 +99,7 @@ function toolOps(
 
   const start = clip.timelineIn + drop.delta;
   const snapped = snapping
-    ? snapClipMove(start, clipDuration(clip), snapping.points, snapping.pps)
+    ? snapClipMove(start, clipDuration(clip), snapping.points, snapping.pps, snapping.beats)
     : null;
   // A clip that is not dragged along the track keeps its time exactly.
   const to = snapped?.snapped ? snapped.value : drop.delta === 0 ? clip.timelineIn : frames(start);

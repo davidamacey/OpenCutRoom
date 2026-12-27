@@ -14,6 +14,7 @@
   import { DRAG_SLOP_PX } from '#lib/timeline/controller.svelte.js';
   import { commandFor } from '#lib/timeline/keyboard.js';
   import { engineWaveforms } from '#lib/timeline/waveforms.js';
+  import BeatMarks from './BeatMarks.svelte';
   import ClipMenu from './ClipMenu.svelte';
   import MarkerFlags from './MarkerFlags.svelte';
   import CueMarkers from '#lib/components/cues/CueMarkers.svelte';
@@ -281,6 +282,7 @@
           <Ruler {controller} />
           <MarkerFlags {controller} />
           <CueMarkers {controller} />
+          <BeatMarks {controller} />
           {#each controller.lanes as lane (lane.id)}
             <TrackLane {lane} {controller} {waveforms} {frameUrl} />
           {/each}

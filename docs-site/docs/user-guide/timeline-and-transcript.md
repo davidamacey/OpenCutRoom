@@ -36,6 +36,34 @@ ends. **X** marks the range of the clip under the playhead (the selected one, el
 clears the marks. **F** (or **Shift+F**, Final Cut's Reveal in Browser) is match frame: it opens that clip's file in
 the source monitor at the frame under the playhead.
 
+## Replace and fit to fill
+
+Open a file in the source monitor and mark it with **I** and **O** if you want only part of it. Then select a clip and
+choose **Replace** or **Fit to fill** in the toolbar, or in the clip's right-click menu. Both keep the clip's place,
+length and effects, replace the linked sound of the same recording with it, and are one undo step.
+
+- **Replace** plays the new file from its in mark at the clip's speed. The out mark is not used. A file too short for
+  the clip is refused.
+- **Fit to fill** changes the speed so that the whole marked stretch plays in the clip's time, and takes off a speed
+  ramp or freeze frame. It also fills a selected gap, or a marked range, when no clip is selected. A speed outside
+  0.1x to 32x is refused.
+
+## Split at shot changes
+
+Right-click a video clip and choose **Split at shot changes**. The engine reads the picture in the stretch the clip
+plays and the clip is split, with its linked sound, at every place the picture changes, on the first frame of the new
+shot. It is one edit, so one undo joins the pieces again. A long recording takes a while to read the first time.
+
+## Cutting to music
+
+Right-click a music clip on a sound track and choose **Show beats**. The engine measures the file, and its beats show
+as ticks under the ruler wherever the timeline plays that file, following each clip's trim and speed. The first beat of
+a bar has a taller tick. A very long file (over 20 minutes) is read only for the stretch the clip plays. **Hide beats**
+takes them off.
+
+With snapping on (**N**), clips, trims, drops and the blade also snap to beats. A clip edge, the playhead or a marker
+wins over a beat at the same distance. A clip you drag does not snap to its own beats.
+
 ## Monitors and timecode
 
 Times show as timecode, **HH:MM:SS:FF** (hours, minutes, seconds, frames). At 29.97 and 59.94 frames a second it is
@@ -90,55 +118,55 @@ Picture and sound can be linked, so they move, split and trim together:
   across the insert point is in its way.
 - **Detach sound** in the clip menu splits a clip you have already placed.
 
-| Keys | Action |
-| --- | --- |
-| Space | Play or pause |
-| J | Play backwards, faster each press |
-| K | Stop |
-| L | Play forwards, faster each press |
-| Left | Back one frame |
-| Right | Forward one frame |
-| Shift+Left | Back one second |
-| Shift+Right | Forward one second |
-| Home | Go to the start |
-| End | Go to the end |
-| V, A | Select: move clips, trim edges |
-| B | Blade: click a clip to split it |
-| T | Ripple: trim an edge and move what follows |
-| Shift+T | Roll: move a cut, nothing else moves |
-| Y | Slip: show other footage in place |
-| U | Slide: move a clip between its neighbours |
-| Ctrl+B, C, Ctrl+K | Split at the playhead |
-| Delete, Backspace | Delete, leaving the gap |
-| Shift+Delete, Shift+Backspace | Delete and close up |
-| [ | Trim the start to the playhead |
-| ] | Trim the end to the playhead |
-| Q | Ripple trim the start to the playhead |
-| W | Ripple trim the end to the playhead |
-| Ctrl+L | Link or unlink the selected clips |
-| Ctrl+Z | Undo |
-| Ctrl+Shift+Z, Ctrl+Y | Redo |
-| Esc | Cancel a drag, else clear the selection |
-| Up, ; | Go to the previous edit point |
-| Down, ' | Go to the next edit point |
-| Ctrl+P, = | Type a timecode, or + or - to move by that much |
-| Shift+M | Go to the next marker |
-| Ctrl+Shift+M | Go to the previous marker |
-| I | Mark in (on the source while it has the keys) |
-| O | Mark out (on the source while it has the keys) |
-| X | Mark the range of the clip under the playhead |
-| Alt+X | Clear the marks |
-| F, Shift+F | Match frame: open the source at the frame under the playhead |
-| , | Insert the source at the playhead, pushing the rest later |
-| . | Overwrite at the playhead |
-| E | Append the source to the end of its track |
-| M | Add a marker at the playhead; on a marker, open the list |
-| S | Skimming on or off: the playhead follows the mouse |
-| N | Snapping on or off |
-| Shift+Z | Fit the timeline to the window |
-| + | Zoom in |
-| - | Zoom out |
-| ? | Show the keyboard shortcuts |
+| Keys                          | Action                                                       |
+| ----------------------------- | ------------------------------------------------------------ |
+| Space                         | Play or pause                                                |
+| J                             | Play backwards, faster each press                            |
+| K                             | Stop                                                         |
+| L                             | Play forwards, faster each press                             |
+| Left                          | Back one frame                                               |
+| Right                         | Forward one frame                                            |
+| Shift+Left                    | Back one second                                              |
+| Shift+Right                   | Forward one second                                           |
+| Home                          | Go to the start                                              |
+| End                           | Go to the end                                                |
+| V, A                          | Select: move clips, trim edges                               |
+| B                             | Blade: click a clip to split it                              |
+| T                             | Ripple: trim an edge and move what follows                   |
+| Shift+T                       | Roll: move a cut, nothing else moves                         |
+| Y                             | Slip: show other footage in place                            |
+| U                             | Slide: move a clip between its neighbours                    |
+| Ctrl+B, C, Ctrl+K             | Split at the playhead                                        |
+| Delete, Backspace             | Delete, leaving the gap                                      |
+| Shift+Delete, Shift+Backspace | Delete and close up                                          |
+| [                             | Trim the start to the playhead                               |
+| ]                             | Trim the end to the playhead                                 |
+| Q                             | Ripple trim the start to the playhead                        |
+| W                             | Ripple trim the end to the playhead                          |
+| Ctrl+L                        | Link or unlink the selected clips                            |
+| Ctrl+Z                        | Undo                                                         |
+| Ctrl+Shift+Z, Ctrl+Y          | Redo                                                         |
+| Esc                           | Cancel a drag, else clear the selection                      |
+| Up, ;                         | Go to the previous edit point                                |
+| Down, '                       | Go to the next edit point                                    |
+| Ctrl+P, =                     | Type a timecode, or + or - to move by that much              |
+| Shift+M                       | Go to the next marker                                        |
+| Ctrl+Shift+M                  | Go to the previous marker                                    |
+| I                             | Mark in (on the source while it has the keys)                |
+| O                             | Mark out (on the source while it has the keys)               |
+| X                             | Mark the range of the clip under the playhead                |
+| Alt+X                         | Clear the marks                                              |
+| F, Shift+F                    | Match frame: open the source at the frame under the playhead |
+| ,                             | Insert the source at the playhead, pushing the rest later    |
+| .                             | Overwrite at the playhead                                    |
+| E                             | Append the source to the end of its track                    |
+| M                             | Add a marker at the playhead; on a marker, open the list     |
+| S                             | Skimming on or off: the playhead follows the mouse           |
+| N                             | Snapping on or off                                           |
+| Shift+Z                       | Fit the timeline to the window                               |
+| +                             | Zoom in                                                      |
+| -                             | Zoom out                                                     |
+| ?                             | Show the keyboard shortcuts                                  |
 
 On macOS, use Command in place of Ctrl and Option in place of Alt. Press **?** in the editor for the same list.
 

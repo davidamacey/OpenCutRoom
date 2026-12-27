@@ -150,10 +150,11 @@ export function dropStart(
   x: number,
   pps: number,
   duration: number,
-  points: readonly number[] | null
+  points: readonly number[] | null,
+  beats: readonly number[] = []
 ): { at: number; snapLine: number | null } {
   const start = Math.max(0, x / pps);
   if (!points) return { at: start, snapLine: null };
-  const snapped = snapClipMove(start, duration, points, pps);
+  const snapped = snapClipMove(start, duration, points, pps, beats);
   return { at: Math.max(0, snapped.value), snapLine: snapped.snapLine };
 }

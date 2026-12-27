@@ -6,9 +6,13 @@
 <script lang="ts">
   import { findClipLocation } from '@scarlet/timeline';
   import Kbd from '#lib/components/ui/Kbd.svelte';
+  import { engine } from '#lib/engine/client.js';
+  import { toggleBeats } from '#lib/timeline/beats.js';
+  import { replaceWithSource } from '#lib/timeline/fit.js';
   import type { TimelineController } from '#lib/timeline/controller.svelte.js';
   import { keyFor } from '#lib/timeline/keyboard.js';
   import { detachSoundOps } from '#lib/timeline/linked.js';
+  import { splitAtShotChanges } from '#lib/timeline/shotCuts.js';
 
   let { controller }: { controller: TimelineController } = $props();
 
@@ -52,6 +56,9 @@
             },
           ]
         : []),
+      ...replaceItems(clipId),
+      ...beatItem(clipId),
+      ...shotItem(clipId),
       {
         id: 'split',
         label: 'Split at the playhead',
@@ -69,6 +76,55 @@
         label: 'Delete and close up',
         combo: keyFor('rippleDelete'),
         run: () => void controller.run('rippleDelete'),
+      },
+    ];
+  }
+
+  /** The file open in the source monitor takes the clip's place. */
+  function replaceItems(clipId: string): Item[] {
+    const media = base && findClipLocation(base, clipId)?.clip.kind === 'media';
+    if (!media || !controller.session.sourceMediaId) return [];
+    return [
+      {
+        id: 'replace',
+        label: 'Replace with the source',
+        run: () => void replaceWithSource(controller, 'replace', clipId),
+      },
+      {
+        id: 'fit-fill',
+        label: 'Fit to fill with the source',
+        run: () => void replaceWithSource(controller, 'fit', clipId),
+      },
+    ];
+  }
+
+  /** Beats are read from a sound file playing on a sound track. */
+  function beatItem(clipId: string): Item[] {
+    const at = base && findClipLocation(base, clipId);
+    if (!at || at.track.kind !== 'audio' || at.clip.kind !== 'media') return [];
+    const { mediaId, sourceIn: from, sourceOut: to } = at.clip;
+    if (controller.media.get(mediaId)?.kind !== 'audio') return [];
+    const shown = controller.beatReading?.mediaId === mediaId;
+    return [
+      {
+        id: 'beats',
+        label: shown ? 'Hide beats' : 'Show beats',
+        disabled: controller.beatsLoading,
+        run: () => void toggleBeats(controller, engine, mediaId, { from, to }),
+      },
+    ];
+  }
+
+  /** Shot changes are found in a video's picture. */
+  function shotItem(clipId: string): Item[] {
+    const at = base && findClipLocation(base, clipId);
+    if (at?.track.kind !== 'video' || at.clip.kind !== 'media' || at.clip.freezeFrame) return [];
+    if (controller.media.get(at.clip.mediaId)?.kind !== 'video') return [];
+    return [
+      {
+        id: 'shots',
+        label: 'Split at shot changes',
+        run: () => void splitAtShotChanges(controller, clipId),
       },
     ];
   }

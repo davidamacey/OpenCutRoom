@@ -36,3 +36,23 @@ describe('snapClipMove', () => {
     expect(snapClipMove(0.05, 4, [0, 4], 100).value).toBe(0);
   });
 });
+
+describe('beats as weaker snap points', () => {
+  it('prefers a clip edge over a beat at equal distance', () => {
+    expect(snapToEdge(10, [9.95], 100, [10.05]).value).toBe(9.95);
+    expect(snapToEdge(10, [10.05], 100, [9.95]).value).toBe(10.05);
+  });
+
+  it('takes a beat that is nearer, or alone', () => {
+    expect(snapToEdge(10, [9.93], 100, [10.02]).value).toBe(10.02);
+    expect(snapToEdge(10, [], 100, [10.05]).value).toBe(10.05);
+    expect(snapToEdge(10, [], 100, [10.2]).snapped).toBe(false);
+  });
+
+  it('moves a clip onto its end edge over a start beat no nearer', () => {
+    // The start is 0.05 from a beat, the end 0.05 from an edge.
+    expect(snapClipMove(10, 2, [12.05], 100, [10.05]).value).toBeCloseTo(10.05);
+    expect(snapClipMove(10, 2, [11.95], 100, [10.05]).value).toBeCloseTo(9.95);
+    expect(snapClipMove(10, 2, [20], 100, [10.05]).value).toBe(10.05);
+  });
+});
