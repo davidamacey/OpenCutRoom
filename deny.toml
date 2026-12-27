@@ -37,6 +37,11 @@ ignore = [
     { id = "RUSTSEC-2026-0370", reason = "unmaintained, no flaw reported; zvariant, Linux desktop only, through the Tauri plugins' zbus 5; review by 2027-03-23" },
     { id = "RUSTSEC-2026-0371", reason = "unmaintained, no flaw reported; zbus_names, Linux desktop only, through the Tauri plugins' zbus 5; review by 2027-03-23" },
     { id = "RUSTSEC-2026-0372", reason = "unmaintained, no flaw reported; zvariant_derive, Linux desktop only, through the Tauri plugins' zbus 5; review by 2027-03-23" },
+    # A real flaw, desktop only (not in the server or the image): a message with an unknown header field, passed on by
+    # dbus-broker or dbus-daemon before 1.13, cuts the app off from D-Bus, so single-instance and "open" stop working
+    # until a restart. No code runs and no data leaks. Fixed in zbus 6.9.0, which no stable release of either plugin
+    # uses yet. Review by 2027-01-31.
+    { id = "RUSTSEC-2026-0724", reason = "no stable Tauri plugin uses the fixed zbus yet; denial of D-Bus service on the desktop only; review by 2027-01-31" },
 ]
 
 [bans]
