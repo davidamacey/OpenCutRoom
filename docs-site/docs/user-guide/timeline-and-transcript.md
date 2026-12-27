@@ -72,7 +72,7 @@ shot. It is one edit, so one undo joins the pieces again. A long recording takes
 
 Right-click a music clip on a sound track and choose **Show beats**. The engine measures the file, and its beats show
 as ticks under the ruler wherever the timeline plays that file, following each clip's trim and speed. The first beat of
-a bar has a taller tick. A very long file (over 20 minutes) is read only for the stretch the clip plays. **Hide beats**
+a bar has a taller tick. A file whose tempo is unclear shows no beats, and the reason. A very long file (over 20 minutes) is read only for the stretch the clip plays. **Hide beats**
 takes them off.
 
 With snapping on (**N**), clips, trims, drops and the blade also snap to beats. A clip edge, the playhead or a marker

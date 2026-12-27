@@ -1,6 +1,8 @@
 // The wire shapes of the generation routes, as `crates/cutroom-gen` serialises them, and of `GET /api/jobs` as
 // `cutroom-core` does. `npm run gen:api` types replace these once the routes are in openapi.json.
 
+import type { SoundLicence, SoundLimits, SoundParams } from '#lib/api/generated/types.gen.js';
+
 export type ModelKind = 'image' | 'video' | 'sound';
 export type Capability =
   't2v' | 'i2v' | 'last_frame' | 'image' | 'image_edit' | 'music' | 'sound_effect';
@@ -20,6 +22,9 @@ export interface GenModel {
   default_size: string | null;
   default_seconds: number | null;
   max_seconds: number | null;
+  /** A sound model only. */
+  limits?: SoundLimits | null;
+  licence?: SoundLicence | null;
 }
 
 export interface ModelsResponse {
@@ -51,10 +56,17 @@ export interface GenParams {
   branch?: string;
 }
 
-export interface GenRequest {
+export interface PictureRequest {
   video: boolean;
   params: GenParams;
 }
+
+/** `params.sound` tells it from a picture or video. */
+export interface SoundJobRequest {
+  params: SoundParams;
+}
+
+export type GenRequest = PictureRequest | SoundJobRequest;
 
 export type JobState = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
 

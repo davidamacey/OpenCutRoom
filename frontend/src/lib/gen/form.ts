@@ -1,6 +1,6 @@
 // The choices of the generate form, worked out from the models and the timeline.
 import { clipEnd, type Timeline } from '@scarlet/timeline';
-import type { Gap, GenModel, GenRequest, ModelKind } from './types.js';
+import type { Gap, GenModel, ModelKind, PictureRequest } from './types.js';
 
 /** Shorter stretches between clips are cut joins, not gaps to fill. */
 const MIN_GAP_SECONDS = 0.5;
@@ -69,9 +69,9 @@ export interface GenForm {
   target: Target;
 }
 
-export function buildRequest(form: GenForm): GenRequest {
+export function buildRequest(form: GenForm): PictureRequest {
   const { video, target } = form;
-  const request: GenRequest = {
+  const request: PictureRequest = {
     video,
     params: {
       prompt: form.prompt.trim(),

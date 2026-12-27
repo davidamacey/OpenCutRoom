@@ -26,6 +26,14 @@
       <li class="surface flex flex-col gap-1 p-2">
         {#if asset.status === 'failed'}
           <p class="text-meta text-danger-text">{asset.error ?? 'The file could not be read.'}</p>
+        {:else if asset.kind === 'audio'}
+          <audio
+            controls
+            preload="none"
+            class="w-full"
+            aria-label={asset.name}
+            src={engine.mediaFileUrl(asset.id)}
+          ></audio>
         {:else}
           <img
             src={engine.frameUrl(asset.id, 0, 320)}
