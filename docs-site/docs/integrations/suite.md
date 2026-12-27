@@ -18,7 +18,7 @@ What comes across is limited: place names, never coordinates, and only people so
 
 ## OpenTranscribe
 
-[OpenTranscribe](https://github.com/attevon-llc/OpenTranscribe)'s engine gives transcripts with a time for every word, which cutting by text and captions use. Give its address and its secret. Clearing the address stops sound being sent there, and the engine goes back to its own transcription.
+[OpenTranscribe](https://github.com/attevon-llc/OpenTranscribe)'s engine gives transcripts with a time for every word, which cutting by text and captions use. Give its address and its secret. While it does not answer, the engine keeps its own transcription, and the app asks again by itself, at least every five minutes. Clearing the address stops sound being sent there, and the engine goes back to its own transcription.
 
 ## Hearth
 

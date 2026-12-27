@@ -6,8 +6,8 @@
 //! its own binary and the "model file" to a 0600 JSON file with the address, key and model, which the adapter reads
 //! from `-m`, so the key never goes through an environment variable or a command line.
 //!
-//! The engine is only switched when the `OpenTranscribe` engine answers; otherwise its own transcription (whisper.cpp
-//! in the desktop build) is left as it is. Clearing the address takes it back: the file is removed and an engine still
+//! The engine is only switched when the `OpenTranscribe` engine answers; until then its own transcription (whisper.cpp
+//! in the desktop build) is left as it is, and `background::follow_transcription` asks again. Clearing the address takes it back: the file is removed and an engine still
 //! on the adapter returns to its own transcription.
 
 use std::io::ErrorKind;
@@ -25,6 +25,16 @@ use crate::private_file;
 
 /// Longest wait for the engine to say what its settings are.
 const SETTINGS_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// How far [`configure_engine`] got.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[must_use]
+pub enum Outcome {
+    /// The engine is set as the settings say, or cannot be.
+    Done,
+    /// A service or the engine did not answer; the same call may work later.
+    TryAgain,
+}
 
 /// Where the adapter's config lives.
 #[must_use]
@@ -57,7 +67,7 @@ fn uses_adapter(transcription: &Value, config_path: &Path) -> bool {
 
 /// With no address: removes the adapter's config, which holds the last address and key, and gives an engine that still
 /// transcribes through the adapter its own transcription back.
-async fn release_engine(config: &Config, engine: &EngineClient) {
+async fn release_engine(config: &Config, engine: &EngineClient) -> Outcome {
     let config_file = adapter_config_path(config);
     // First: without the file the adapter sends nothing, even if the engine cannot be told now.
     match tokio::fs::remove_file(&config_file).await {
@@ -71,40 +81,45 @@ async fn release_engine(config: &Config, engine: &EngineClient) {
         Ok(answer) => answer,
         Err(e) => {
             tracing::warn!(error = %e, "could not read the engine's transcription settings");
-            return;
+            return Outcome::TryAgain;
         }
     };
     if !uses_adapter(&answer["settings"]["transcription"], &config_file) {
-        return;
+        return Outcome::Done;
     }
     // `null` clears a field, so its default applies again (Scarlet `apps/server/src/repo/settings.ts`, `deepMerge`).
     let patch = json!({
         "transcription": { "provider": null, "localModel": null, "whisperCppPath": null, "whisperModelPath": null }
     });
     match engine.update_settings(&patch).await {
-        Ok(_) => tracing::info!("the engine transcribes by itself again"),
-        Err(e) => tracing::warn!(error = %e, "could not take the engine's transcription off OpenTranscribe"),
+        Ok(_) => {
+            tracing::info!("the engine transcribes by itself again");
+            Outcome::Done
+        }
+        Err(e) => {
+            tracing::warn!(error = %e, "could not take the engine's transcription off OpenTranscribe");
+            Outcome::TryAgain
+        }
     }
 }
 
 /// Tells the engine to transcribe through `cutroom transcribe` when an address is set and that engine answers; takes
 /// that back when no address is set.
-pub async fn configure_engine(config: &Config, settings: &Settings, engine: &EngineClient, http: &Clients) {
+pub async fn configure_engine(config: &Config, settings: &Settings, engine: &EngineClient, http: &Clients) -> Outcome {
     let Some(adapter) = adapter_config(settings) else {
-        release_engine(config, engine).await;
-        return;
+        return release_engine(config, engine).await;
     };
     // Before the check: an engine already on the adapter must not go on sending audio to an earlier address.
     write_adapter_config(config, settings).await;
     if !transcribe::healthy(http, &adapter).await {
         tracing::info!("the OpenTranscribe engine is not reachable; the engine is not switched to it");
-        return;
+        return Outcome::TryAgain;
     }
     let exe = match std::env::current_exe() {
         Ok(exe) => exe,
         Err(e) => {
             tracing::error!(error = %e, "cannot name this program for the engine's transcription adapter");
-            return;
+            return Outcome::Done;
         }
     };
     let patch = json!({
@@ -116,8 +131,14 @@ pub async fn configure_engine(config: &Config, settings: &Settings, engine: &Eng
         }
     });
     match engine.update_settings(&patch).await {
-        Ok(_) => tracing::info!("the engine transcribes through the OpenTranscribe engine"),
-        Err(e) => tracing::warn!(error = %e, "could not point the engine's transcription at OpenTranscribe"),
+        Ok(_) => {
+            tracing::info!("the engine transcribes through the OpenTranscribe engine");
+            Outcome::Done
+        }
+        Err(e) => {
+            tracing::warn!(error = %e, "could not point the engine's transcription at OpenTranscribe");
+            Outcome::TryAgain
+        }
     }
 }
 
@@ -179,9 +200,9 @@ mod tests {
             Self { dir, config, url, engine, patches, http, _status: status }
         }
 
-        async fn configure(&self, url: Option<&str>) {
+        async fn configure(&self, url: Option<&str>) -> Outcome {
             let settings = Settings { transcribe_url: url.map(str::to_owned), ..Settings::default() };
-            configure_engine(&self.config, &settings, &self.engine, &self.http).await;
+            configure_engine(&self.config, &settings, &self.engine, &self.http).await
         }
 
         /// The adapter's config as an earlier address left it.
@@ -215,7 +236,7 @@ mod tests {
         let other_data = Fake::new(|_| on_adapter(&this_program, Path::new("/old/data/transcribe.json"))).await;
         for fake in [after_update, other_data] {
             fake.leave_old_config();
-            fake.configure(None).await;
+            assert_eq!(fake.configure(None).await, Outcome::Done);
             assert!(!adapter_config_path(&fake.config).exists(), "the old address and key are still on disk");
             assert_eq!(fake.patches(), [revert()]);
         }
@@ -225,7 +246,7 @@ mod tests {
     async fn with_no_address_an_engine_that_is_not_on_the_adapter_is_left_alone() {
         let own = |_: &Path| on_adapter("/usr/bin/whisper-cli", Path::new("/models/ggml.bin"));
         for fake in [Fake::new(own).await, Fake::new(|_| json!({ "provider": "whispercpp" })).await] {
-            fake.configure(None).await;
+            assert_eq!(fake.configure(None).await, Outcome::Done);
             assert_eq!(fake.patches(), [] as [Value; 0]);
         }
     }
@@ -236,14 +257,15 @@ mod tests {
         fake.leave_old_config();
         let (_status, starting) = watch::channel(EngineStatus::Starting);
         let engine = EngineClient::new(EngineHandle::from_receiver(starting), fake.http.direct().clone());
-        configure_engine(&fake.config, &Settings::default(), &engine, &fake.http).await;
+        let outcome = configure_engine(&fake.config, &Settings::default(), &engine, &fake.http).await;
+        assert_eq!(outcome, Outcome::TryAgain);
         assert!(!adapter_config_path(&fake.config).exists());
     }
 
     #[tokio::test]
     async fn an_address_that_answers_puts_the_engine_on_the_adapter() {
         let fake = Fake::new(|config| on_adapter("/old/place/cutroom", config)).await;
-        fake.configure(Some(&fake.url)).await;
+        assert_eq!(fake.configure(Some(&fake.url)).await, Outcome::Done);
         let this_program = std::env::current_exe().unwrap().display().to_string();
         let expected = json!({ "transcription": on_adapter(&this_program, &adapter_config_path(&fake.config)) });
         assert_eq!(fake.patches(), [expected]);
@@ -255,7 +277,7 @@ mod tests {
         let fake = Fake::new(|config| on_adapter("/old/place/cutroom", config)).await;
         fake.leave_old_config();
         // Port 1 refuses the connection.
-        fake.configure(Some("http://127.0.0.1:1")).await;
+        assert_eq!(fake.configure(Some("http://127.0.0.1:1")).await, Outcome::TryAgain);
         let config = std::fs::read_to_string(adapter_config_path(&fake.config)).unwrap();
         assert!(config.contains("http://127.0.0.1:1") && !config.contains("old"), "{config}");
         assert_eq!(fake.patches(), [] as [Value; 0]);
