@@ -8,7 +8,7 @@ export CUTROOM_PASSWORD=placeholder-only CUTROOM_DATA_DIR=/placeholder CUTROOM_M
     CUTROOM_AUDIO_SHARE_HOST_DIR=/placeholder CUTROOM_AUDIO_ENGINE_SHARE_DIR=/placeholder \
     CUTROOM_OPENWEBUI_NETWORK=placeholder CUTROOM_PUBLIC_URL=https://placeholder.invalid \
     CUTROOM_GATE_SECRET_HOST_FILE=/placeholder CLAUDE_CODE_HOST_BIN=/placeholder \
-    CUTROOM_OPENPROCESSOR_NETWORK=placeholder ENGINE_IMAGE=placeholder:local \
+    CUTROOM_OPENPROCESSOR_NETWORK=placeholder CUTROOM_OPENSPEAKERS_NETWORK=placeholder ENGINE_IMAGE=placeholder:local \
     CUTROOM_ENGINE_MODELS_DIR=/placeholder CUTROOM_ENGINE_GPU=0
 unset ANTHROPIC_API_KEY
 
@@ -35,6 +35,7 @@ done
 resolves suite audio
 resolves openprocessor engine-shared audio
 resolves openprocessor suite
+resolves openprocessor openspeakers engine-shared audio
 resolves audio engine
 resolves prod openprocessor audio engine engine-gpu gate
 exit "$failed"

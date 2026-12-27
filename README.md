@@ -76,7 +76,7 @@ COMPOSE_FILE=docker-compose.yml:docker-compose.gpu.yml:docker-compose.openproces
 ```
 
 - `docker-compose.gpu.yml` adds NVENC encoding.
-- `./setup-opencutroom.sh` finds [OpenProcessor](https://github.com/davidamacey/OpenProcessor) and an [OpenTranscribe](https://github.com/attevon-llc/OpenTranscribe) engine that are running and joins them when you say so, or runs an engine of its own; Hearth and OpenSpeakers are given in Settings. See [suite integrations](docs-site/docs/integrations/suite.md).
+- `./setup-opencutroom.sh` finds [OpenProcessor](https://github.com/davidamacey/OpenProcessor) and an [OpenTranscribe](https://github.com/attevon-llc/OpenTranscribe) engine that are running and joins them when you say so, or runs an engine of its own. It also finds OpenSpeakers; Hearth is given in Settings. See [suite integrations](docs-site/docs/integrations/suite.md).
 - `docker-compose.openwebui.yml` joins Open WebUI's network for the [tool server](docs-site/docs/integrations/open-webui.md).
 
 Every file is described in [compose files](docs-site/docs/configuration/compose-files.md).

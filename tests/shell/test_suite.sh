@@ -67,11 +67,15 @@ env_file="$project/.env"
 unset COMPOSE_FILE COMPOSE_PROJECT_NAME CUTROOM_PASSWORD CUTROOM_PASSWORD_FILE CUTROOM_DATA_DIR CUTROOM_MEDIA_DIR \
     CUTROOM_SUITE_NETWORK NO_GPU DOCKER_NETWORKS DOCKER_IMAGES VERSION ENGINE_IMAGE CUTROOM_OPENPROCESSOR_URL \
     CUTROOM_OPENPROCESSOR_KEY CUTROOM_TRANSCRIBE_URL SETUP_OPENPROCESSOR_KEY SETUP_OPENPROCESSOR_WRITE_KEY \
+    CUTROOM_OPENSPEAKERS_URL CUTROOM_OPENSPEAKERS_KEY SETUP_OPENSPEAKERS_KEY \
     SETUP_ENGINE_SECRET_FILE SETUP_ENGINE_GPU INSTALLED DOCKER_CONTAINERS
 
 op='op-one|api|op-local/openprocessor:0.8.0|op-one-api-1|other_net,op-one_op_net'
 op_two='op-two|api|davidamacey/openprocessor-server:v0.7.0|op-two-api-1|op-two_default'
 test_stack='otfresh-9|api|otfresh-9/openprocessor:latest|otfresh-9-api-1|otfresh-9_default'
+voices='open_speakers|backend|open_speakers-backend:latest|open_speakers-backend|chat_net,open_speakers_default'
+voices_two='sp2|backend|davidamacey/openspeakers-backend:v0.3.0|sp2-backend|sp2_default'
+voices_worker='open_speakers|worker|open_speakers-worker:latest|open_speakers-worker|open_speakers_default'
 ours='opencutroom|ot-engine|engine:local|opencutroom-ot-engine|opencutroom_engine'
 shared='ot-shared|ot-engine|davidamacey/opentranscribe-engine:v0.7.0|ot-shared-ot-engine-1|ot-engine-shared'
 
@@ -148,6 +152,36 @@ setup NO_GPU=1 DOCKER_CONTAINERS="$test_stack" -- --openprocessor otfresh-9-api-
 check "a test stack cannot be named either" 1 "$status"
 setup NO_GPU=1 -- --env-only --openprocessor auto
 check "the suite options need Docker" 1 "$status"
+
+fresh
+setup NO_GPU=1 DOCKER_CONTAINERS="$voices"$'\n'"$voices_worker" --
+check_contains "a running OpenSpeakers is shown" "--openspeakers open_speakers-backend" "$output"
+check "and not its workers" "" "$(grep open_speakers-worker <<< "$output" || true)"
+check "nor joined unasked" "" "$(value CUTROOM_OPENSPEAKERS_URL)"
+setup NO_GPU=1 DOCKER_CONTAINERS="$voices"$'\n'"$voices_worker" -- --openspeakers auto
+check "--openspeakers auto joins the one that is running" 0 "$status"
+check "its overlay is added" docker-compose.yml:docker-compose.prod.yml:docker-compose.openspeakers.yml "$(files)"
+check "with the network of its own project" open_speakers_default "$(value CUTROOM_OPENSPEAKERS_NETWORK)"
+check "and its container as the address" http://open_speakers-backend:8080 "$(value CUTROOM_OPENSPEAKERS_URL)"
+check "it has no key of its own, so none is written" "" "$(value CUTROOM_OPENSPEAKERS_KEY_FILE)"
+check "and no other project's container is touched for it" "" "$(changed_others)"
+setup NO_GPU=1 DOCKER_CONTAINERS="$voices" SETUP_OPENSPEAKERS_KEY="$secret_read" --
+check "a key for a proxy in front is kept as a file" /data/secrets/openspeakers_key \
+    "$(value CUTROOM_OPENSPEAKERS_KEY_FILE)"
+check "which holds it" "$secret_read" "$(cat "$project/data/secrets/openspeakers_key")"
+check "and it is not printed" "" "$(grep -F "$secret_read" <<< "$output" || true)"
+setup NO_GPU=1 DOCKER_CONTAINERS="$voices"$'\n'"$voices_two" -- --openspeakers auto
+check "two are not picked between" 1 "$status"
+setup NO_GPU=1 DOCKER_CONTAINERS="$voices" -- --openspeakers gone
+check_contains "a name that is not running says which service" "no running OpenSpeakers matches gone" "$output"
+setup NO_GPU=1 -- --openspeakers http://voices.example:8080
+check "an address of OpenSpeakers needs no network" docker-compose.yml:docker-compose.prod.yml "$(files)"
+check "and it is written" http://voices.example:8080 "$(value CUTROOM_OPENSPEAKERS_URL)"
+check "the key does not follow to it" "" "$(value CUTROOM_OPENSPEAKERS_KEY_FILE)"
+setup NO_GPU=1 -- --openspeakers none
+check "none takes it out" "" "$(value CUTROOM_OPENSPEAKERS_URL)"
+setup NO_GPU=1 -- --env-only --openspeakers auto
+check "--openspeakers needs Docker too" 1 "$status"
 
 fresh
 setup NO_GPU=1 DOCKER_CONTAINERS="$shared" DOCKER_NETWORKS=ot-engine-shared --

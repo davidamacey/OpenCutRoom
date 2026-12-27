@@ -23,6 +23,7 @@ STANDALONE_FILES=(
     docker-compose.suite.yml
     docker-compose.audio.yml
     docker-compose.openprocessor.yml
+    docker-compose.openspeakers.yml
     docker-compose.engine.yml
     docker-compose.engine-gpu.yml
     docker-compose.engine-shared.yml
@@ -47,6 +48,7 @@ ENV_ONLY=false
 NEW_PASSWORD=false
 MODE="" # empty (keep .env's; a new .env uses the published image), build, prod or dev
 OPENPROCESSOR_CHOICE=""
+OPENSPEAKERS_CHOICE=""
 ENGINE_CHOICE=""
 
 usage() {
@@ -66,9 +68,11 @@ Without a mode a new .env uses the published image of VERSION, and an existing .
 The suite services are optional. Setup shows what is running and asks before it joins anything; with --yes, or with
 nobody to ask, it joins only what an option names:
   --openprocessor auto|CONTAINER|URL|none   the photo and video library
+  --openspeakers auto|CONTAINER|URL|none    voices and narration
   --audio-engine shared|own|none            sound features: a shared engine, one of our own (ENGINE_IMAGE), or none
 It never starts, stops or changes another project's containers. Keys are asked for without being shown, or taken from
-SETUP_OPENPROCESSOR_KEY, SETUP_OPENPROCESSOR_WRITE_KEY and SETUP_ENGINE_SECRET_FILE (a file).
+SETUP_OPENPROCESSOR_KEY, SETUP_OPENPROCESSOR_WRITE_KEY, SETUP_OPENSPEAKERS_KEY (only for a proxy in front of it) and
+SETUP_ENGINE_SECRET_FILE (a file).
 
 A setting of .env.example that is set in the environment is written to .env after asking. With --yes, or with nobody
 to ask, only CUTROOM_* settings and COMPOSE_PROJECT_NAME are. For example:
@@ -98,12 +102,16 @@ parse_args() {
         arg="$1"
         shift
         case "$arg" in
-            --openprocessor | --audio-engine)
+            --openprocessor | --openspeakers | --audio-engine)
                 [[ -n "${1:-}" ]] || {
                     echo "$arg needs a value" >&2
                     exit 1
                 }
-                if [[ "$arg" == --openprocessor ]]; then OPENPROCESSOR_CHOICE="$1"; else ENGINE_CHOICE="$1"; fi
+                case "$arg" in
+                    --openprocessor) OPENPROCESSOR_CHOICE="$1" ;;
+                    --openspeakers) OPENSPEAKERS_CHOICE="$1" ;;
+                    *) ENGINE_CHOICE="$1" ;;
+                esac
                 shift
                 ;;
             --yes | -y) ASSUME_YES=true ;;
@@ -491,8 +499,8 @@ main() {
     parse_args "$@"
     check_platform
     locate_project
-    if [[ "$ENV_ONLY" == true && -n "$OPENPROCESSOR_CHOICE$ENGINE_CHOICE" ]]; then
-        die "--openprocessor and --audio-engine look at Docker: leave --env-only out"
+    if [[ "$ENV_ONLY" == true && -n "$OPENPROCESSOR_CHOICE$OPENSPEAKERS_CHOICE$ENGINE_CHOICE" ]]; then
+        die "--openprocessor, --openspeakers and --audio-engine look at Docker: leave --env-only out"
     fi
     setup_env
     setup_folders
@@ -508,6 +516,7 @@ main() {
     check_claude
     check_suite_network
     setup_openprocessor
+    setup_openspeakers
     setup_engine
     setup_image
     log_header "Done"

@@ -49,6 +49,7 @@ All optional. They reach the app with any compose files; `./setup-opencutroom.sh
 | `CUTROOM_TRANSCRIBE_BACKEND_TOKEN_FILE` | the token from a file |
 | `CUTROOM_OPENSPEAKERS_URL`, `CUTROOM_OPENSPEAKERS_KEY` | voices and narration |
 | `CUTROOM_OPENSPEAKERS_KEY_FILE` | the key from a file |
+| `CUTROOM_OPENSPEAKERS_NETWORK` | the Docker network `docker-compose.openspeakers.yml` joins |
 
 ## Sound clean-up and separation
 
@@ -78,6 +79,7 @@ Setup also reads these from its environment, to run without questions. It never 
 | --- | --- |
 | `SETUP_OPENPROCESSOR_KEY` | the library's read key, stored as a secret file |
 | `SETUP_OPENPROCESSOR_WRITE_KEY` | the write key, stored as a secret file |
+| `SETUP_OPENSPEAKERS_KEY` | the key of a proxy in front of OpenSpeakers, stored as a secret file |
 | `SETUP_ENGINE_SECRET_FILE` | a shared engine's client secret, as a file |
 | `SETUP_ENGINE_GPU` | the card for our own engine |
 

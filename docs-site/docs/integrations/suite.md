@@ -14,12 +14,13 @@ OpenCutRoom can use other self-hosted apps. Each is optional: without them the e
 In Docker, `./setup-opencutroom.sh` shows what is running and asks before it joins anything. It only reads other projects' containers: it never starts, stops or changes one. With `--yes`, or with nobody to ask, it joins only what you name:
 
 ```bash
-./setup-opencutroom.sh --openprocessor auto --audio-engine shared
+./setup-opencutroom.sh --openprocessor auto --openspeakers auto --audio-engine shared
 ```
 
 | Option | Takes |
 | --- | --- |
 | `--openprocessor` | `auto` (the only one running), a container name, an address, or `none` |
+| `--openspeakers` | the same four |
 | `--audio-engine` | `shared`, `own` or `none` |
 
 You can also set an address and key in **Settings**, or first values in `.env` (see [environment variables](../configuration/environment-variables.md#suite-services)). What you save in Settings wins. The server holds the keys; the browser never gets them.
@@ -31,6 +32,22 @@ Each card in **Settings** says **Ready**, **Partly ready**, **Off** or **Not set
 **Test** checks what is typed before you save it, and saves nothing. A saved key is sent only to the address it was saved with, so type the key again to test a new address, and again when you save one: saving a new address without it removes the saved key.
 
 An address on this computer or your own network is always reached directly. For one on the internet, OpenCutRoom uses the standard proxy variables when they are set: see [behind a web proxy](../configuration/environment-variables.md#behind-a-web-proxy).
+
+## Model licences
+
+The AI models run in these services, not in OpenCutRoom, and each has a licence of its own. Some are not open source, and
+some allow no commercial use. The app shows them where you choose: on the **Generate** page and the Hearth card for
+pictures, video and sound, and in the **Narrate** dialog for voices. **Settings > About** and
+[About and licences](../about.md#ai-models) list the models known today, with links and credits.
+
+- **Hearth** states a licence for each model, and marks those that are for home use only.
+- **OpenSpeakers** states one for each voice model. The app warns when it is non-commercial or for research, such as
+  F5-TTS (CC-BY-NC) and Fish Audio (**Built with Fish Audio**).
+- **The OpenTranscribe engine** lists its models with their licences: `./opencutroom.sh engine-models --list` for an
+  engine of our own. Parakeet and pyannote are under CC BY 4.0 and are credited in the app.
+- **OpenProcessor** finds faces with InsightFace's models, which are for non-commercial research only.
+
+The app shows what a service states; the publisher's licence is what counts.
 
 ## OpenProcessor
 
@@ -150,7 +167,15 @@ A library that is switched off there or lacks its key is sent nothing, and the p
 
 ## OpenSpeakers
 
-Narration uses OpenSpeakers. Give its address on the **OpenSpeakers** card in Settings; the Narrate dialog and the assistant's voice tools work once it answers and has a voice ready. OpenSpeakers has no keys of its own, so leave the key empty unless something in front of it asks for one.
+Narration uses [OpenSpeakers](https://github.com/attevon-llc/OpenSpeakers). When it runs on this computer, setup finds it and asks before it joins its network (`docker-compose.openspeakers.yml`):
+
+```bash
+./setup-opencutroom.sh --openspeakers auto
+```
+
+It also takes a container's name, an address such as `http://voices.example:8080`, or `none`. Or give the address on the **OpenSpeakers** card in Settings; the Narrate dialog and the assistant's voice tools work once it answers and has a voice ready. OpenSpeakers has no keys of its own, so leave the key empty unless something in front of it asks for one (`SETUP_OPENSPEAKERS_KEY` gives it to setup).
+
+The voices are its models', each under its own [licence](#model-licences). Only clone a voice when the person has agreed.
 
 ## One network for all of them
 

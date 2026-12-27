@@ -21,7 +21,7 @@ When `start` fails it prints the app's last 30 log lines; `./opencutroom.sh logs
 - **Permission errors under `/data`:** user 1000 can't write to the data folder. Run the `install -d -o 1000 -g 1000 -m 700` line that setup printed.
 - **`frontend/build` is missing:** `docker-compose.override.yml` (development) serves the page from your checkout; run `npm run build` in `frontend/` first, or use `./setup-opencutroom.sh --build`.
 - **The build fails while fetching the engine:** the image build downloads the pinned source, so the host needs network access.
-- **A suite or engine network is missing:** start the other app first, or run setup again with `--openprocessor none` or `--audio-engine none`.
+- **A suite or engine network is missing:** start the other app first, or run setup again with `--openprocessor none`, `--openspeakers none` or `--audio-engine none`.
 - **"No such image" for the engine:** `ENGINE_IMAGE` names an image that is no longer on this computer. Build or load it again, or run setup with `--audio-engine none`.
 
 ## It is unhealthy or still starting

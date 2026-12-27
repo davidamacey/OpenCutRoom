@@ -24,6 +24,7 @@ Add these after the first part:
 | --- | --- | --- |
 | `docker-compose.gpu.yml` | NVENC encoding and CUDA decoding for renders | an NVIDIA GPU with the NVIDIA Container Toolkit; every GPU by default; `CUTROOM_GPUS` narrows them |
 | `docker-compose.openprocessor.yml` | the network OpenProcessor's API is on | `CUTROOM_OPENPROCESSOR_NETWORK` |
+| `docker-compose.openspeakers.yml` | the network OpenSpeakers' API is on | `CUTROOM_OPENSPEAKERS_NETWORK` |
 | `docker-compose.audio.yml` | the folder shared with the audio engine, for [sound features](../integrations/suite.md#opentranscribe-engine) | `CUTROOM_AUDIO_SHARE_HOST_DIR` and `CUTROOM_AUDIO_ENGINE_SHARE_DIR` |
 | `docker-compose.engine-shared.yml` | a shared audio engine's network, with the audio file | the network `CUTROOM_ENGINE_NETWORK` (default `ot-engine-shared`) exists |
 | `docker-compose.engine.yml` | our own audio engine beside the app, and its `engine-models` job, with the audio file | `ENGINE_IMAGE` (never pulled), `CUTROOM_ENGINE_MODELS_DIR`, the secret `secrets/engine_secret` in the data folder (setup makes it) |

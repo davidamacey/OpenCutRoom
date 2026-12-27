@@ -7,8 +7,8 @@
 ENGINE_URL=http://ot-engine:8710
 ENGINE_CLIENT=opencutroom
 
-# find_running openprocessor|engine: one PROJECT|CONTAINER|NETWORKS line per running container that could be it. Test
-# stacks (otfresh-*) and this instance's own containers are never offered.
+# find_running openprocessor|openspeakers|engine: one PROJECT|CONTAINER|NETWORKS line per running container that could
+# be it. Test stacks (otfresh-*) and this instance's own containers are never offered.
 find_running() {
     local kind="$1" own project service image name networks base
     own="$(project_name)"
@@ -19,6 +19,10 @@ find_running() {
         case "$kind" in
             openprocessor)
                 [[ "$service" == api && ("$base" == openprocessor || "$base" == openprocessor-server) ]] || continue
+                ;;
+            openspeakers)
+                [[ "$service" == backend && ("$base" == open_speakers-backend || "$base" == openspeakers-backend) ]] \
+                    || continue
                 ;;
             engine) [[ "$service" == ot-engine || "$base" == opentranscribe-engine ]] || continue ;;
         esac
@@ -37,10 +41,10 @@ show_found() {
     done
 }
 
-# pick CHOICE LINE...: the line CHOICE names, by container or project; `auto` takes the only one.
+# pick LABEL CHOICE LINE...: the line CHOICE names, by container or project; `auto` takes the only one.
 pick() {
-    local choice="$1" line project name names=()
-    shift
+    local label="$1" choice="$2" line project name names=()
+    shift 2
     for line in "$@"; do
         IFS='|' read -r project name _ <<< "$line"
         names+=("$name")
@@ -52,7 +56,7 @@ pick() {
     if [[ "$choice" == auto && $# -gt 1 ]]; then
         die "more than one is running: name one of ${names[*]}"
     fi
-    die "no running OpenProcessor matches $choice (running: ${names[*]:-none}); give its address instead"
+    die "no running $label matches $choice (running: ${names[*]:-none}); give its address instead"
 }
 
 # The network of PROJECT's own among NETWORKS (comma-separated), else the first.
@@ -123,22 +127,44 @@ forget_library_keys() {
     done
 }
 
-# ask_openprocessor LINE...: what a person chooses; nothing on Enter.
-ask_openprocessor() {
-    local project name
+# ask_service LABEL LINE...: what a person chooses; nothing on Enter.
+ask_service() {
+    local label="$1" project name
+    shift
     if (($# == 1)); then
         IFS='|' read -r project name _ <<< "$1"
-        ! confirm "Use the OpenProcessor in $name?" || printf '%s\n' "$name"
+        ! confirm "Use the $label in $name?" || printf '%s\n' "$name"
     elif (($# > 1)); then
         prompt_user "Which one (a container name above, an address, or Enter for none): " ""
     else
-        prompt_user "Address of OpenProcessor (Enter to leave it out): " ""
+        prompt_user "Address of $label (Enter to leave it out): " ""
     fi
+}
+
+# join_service LABEL OVERLAY NETWORK_SETTING PORT CHOICE LINE...: set $url to the address CHOICE stands for. A container
+# is reached on its own network, which its overlay joins; an address needs none.
+join_service() {
+    local label="$1" overlay="$2" setting="$3" port="$4" choice="$5" line project name networks
+    shift 5
+    case "$choice" in
+        http://* | https://*)
+            url="$choice"
+            remove_overlay "$overlay"
+            unset_env_value "$setting"
+            ;;
+        *)
+            line="$(pick "$label" "$choice" "$@")" || exit 1
+            IFS='|' read -r project name networks <<< "$line"
+            url="http://$name:$port"
+            write_setting "$setting" "$(own_network "$project" "$networks")"
+            add_overlay "$overlay"
+            ;;
+    esac
 }
 
 # setup_openprocessor: --openprocessor auto|CONTAINER|URL|none, else what a person answers.
 setup_openprocessor() {
-    local choice="${OPENPROCESSOR_CHOICE:-}" url old line project name networks
+    local choice="${OPENPROCESSOR_CHOICE:-}" url old project name
     local -a found
     log_header "Photo and video library (OpenProcessor)"
     mapfile -t found < <(find_running openprocessor)
@@ -159,35 +185,77 @@ setup_openprocessor() {
             fi
             return 0
         fi
-        choice="$(ask_openprocessor "${found[@]}")"
+        choice="$(ask_service OpenProcessor "${found[@]}")"
         [[ -n "$choice" ]] || return 0
     fi
-    case "$choice" in
-        none)
-            remove_overlay docker-compose.openprocessor.yml
-            unset_env_value CUTROOM_OPENPROCESSOR_URL
-            unset_env_value CUTROOM_OPENPROCESSOR_NETWORK
-            forget_library_keys
-            log_info "The library is left out."
-            return 0
-            ;;
-        http://* | https://*)
-            url="$choice"
-            remove_overlay docker-compose.openprocessor.yml
-            ;;
-        *)
-            line="$(pick "$choice" "${found[@]}")" || exit 1
-            IFS='|' read -r project name networks <<< "$line"
-            url="http://$name:8000"
-            write_setting CUTROOM_OPENPROCESSOR_NETWORK "$(own_network "$project" "$networks")"
-            add_overlay docker-compose.openprocessor.yml
-            ;;
-    esac
+    if [[ "$choice" == none ]]; then
+        remove_overlay docker-compose.openprocessor.yml
+        unset_env_value CUTROOM_OPENPROCESSOR_URL
+        unset_env_value CUTROOM_OPENPROCESSOR_NETWORK
+        forget_library_keys
+        log_info "The library is left out."
+        return 0
+    fi
+    join_service OpenProcessor docker-compose.openprocessor.yml CUTROOM_OPENPROCESSOR_NETWORK 8000 "$choice" \
+        "${found[@]}"
     # A key belongs to the library it was made in: it does not follow to another address.
     [[ -z "$old" || "$old" == "$url" ]] || forget_library_keys
     write_setting CUTROOM_OPENPROCESSOR_URL "$url"
     log_success "OpenProcessor: $url"
     library_keys
+}
+
+# OpenSpeakers has no key of its own; one for a proxy in front of it comes from SETUP_OPENSPEAKERS_KEY or Settings.
+speakers_key() {
+    [[ -z "${SETUP_OPENSPEAKERS_KEY:-}" ]] \
+        || store_key CUTROOM_OPENSPEAKERS_KEY openspeakers_key "$SETUP_OPENSPEAKERS_KEY" ""
+}
+
+forget_speakers_key() {
+    unset_env_value CUTROOM_OPENSPEAKERS_KEY
+    unset_env_value CUTROOM_OPENSPEAKERS_KEY_FILE
+}
+
+# setup_openspeakers: --openspeakers auto|CONTAINER|URL|none, else what a person answers.
+setup_openspeakers() {
+    local choice="${OPENSPEAKERS_CHOICE:-}" url old name
+    local -a found
+    log_header "Voices and narration (OpenSpeakers)"
+    mapfile -t found < <(find_running openspeakers)
+    show_found OpenSpeakers "${found[@]}"
+    old="$(get_env_value CUTROOM_OPENSPEAKERS_URL)"
+    if [[ -z "$choice" ]]; then
+        if [[ -n "$old" ]]; then
+            log_success "Set to $old"
+            speakers_key
+            return 0
+        fi
+        if ! is_interactive; then
+            if ((${#found[@]} > 0)); then
+                IFS='|' read -r _ name _ <<< "${found[0]}"
+                log_info "Not joined. To join it: ./setup-opencutroom.sh --openspeakers $name"
+            else
+                log_info "Left out: add it later in Settings, or run setup again."
+            fi
+            return 0
+        fi
+        choice="$(ask_service OpenSpeakers "${found[@]}")"
+        [[ -n "$choice" ]] || return 0
+    fi
+    if [[ "$choice" == none ]]; then
+        remove_overlay docker-compose.openspeakers.yml
+        unset_env_value CUTROOM_OPENSPEAKERS_URL
+        unset_env_value CUTROOM_OPENSPEAKERS_NETWORK
+        forget_speakers_key
+        log_info "Narration is left out."
+        return 0
+    fi
+    join_service OpenSpeakers docker-compose.openspeakers.yml CUTROOM_OPENSPEAKERS_NETWORK 8080 "$choice" "${found[@]}"
+    [[ -z "$old" || "$old" == "$url" ]] || forget_speakers_key
+    write_setting CUTROOM_OPENSPEAKERS_URL "$url"
+    log_success "OpenSpeakers: $url"
+    log_info "Its voices have licences of their own, some non-commercial: the Narrate dialog shows them."
+    speakers_key
 }
 
 # The folder sound goes through, on this computer.

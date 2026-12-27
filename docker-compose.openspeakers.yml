@@ -1,0 +1,9 @@
+# Join the Docker network OpenSpeakers' API is on, to reach it by container name. ./setup-opencutroom.sh reads the
+# network from the running container.
+services:
+  app:
+    networks: [default, openspeakers]
+networks:
+  openspeakers:
+    external: true
+    name: ${CUTROOM_OPENSPEAKERS_NETWORK:?set it in .env}

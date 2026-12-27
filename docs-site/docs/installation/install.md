@@ -39,7 +39,7 @@ Leave `--build` out to use the published image of the checkout's `VERSION`.
 6. checks Docker and the compose plugin;
 7. offers `docker-compose.gpu.yml` when Docker can use an NVIDIA GPU, and `docker-compose.suite.yml` when `CUTROOM_SUITE_NETWORK` names a network that exists;
 8. offers `docker-compose.claude.yml` when Claude Code is installed on this computer;
-9. shows the OpenProcessor and audio engines that are running and asks before it joins one, then asks for the library keys without showing them (see [suite integrations](../integrations/suite.md#setting-them-up));
+9. shows the OpenProcessor, OpenSpeakers and audio engines that are running and asks before it joins one, then asks for the library keys without showing them (see [suite integrations](../integrations/suite.md#setting-them-up));
 10. pulls the published image of `VERSION`, unless an image with that tag is already on this computer. The yes or no questions default to no. With `--build` or `--dev` it builds the image instead, which fetches and builds the editing engine at its pinned tag, so it takes a while.
 
 | Option | Does |
@@ -51,6 +51,7 @@ Leave `--build` out to use the published image of the checkout's `VERSION`.
 | `--env-only` | write `.env` and the folders, then stop; Docker is not needed |
 | `--new-password` | replace `CUTROOM_PASSWORD` (refused when `CUTROOM_PASSWORD_FILE` is set) |
 | `--openprocessor auto\|<container>\|<address>\|none` | the photo and video library |
+| `--openspeakers auto\|<container>\|<address>\|none` | voices and narration |
 | `--audio-engine shared\|own\|none` | sound features: a shared engine, one of our own, or none |
 | `--help` | list the options |
 
@@ -83,7 +84,7 @@ COMPOSE_FILE=docker-compose.yml:docker-compose.gpu.yml:docker-compose.openproces
 ```
 
 - `docker-compose.gpu.yml` gives renders NVENC encoding and CUDA decoding on every NVIDIA GPU, or on those `CUTROOM_GPUS` names. See [Several GPUs](#several-gpus).
-- `docker-compose.openprocessor.yml`, the audio and engine files and `docker-compose.suite.yml` reach the [suite services](../integrations/suite.md). Setup writes them; the [compose files](../configuration/compose-files.md#optional-additions) page lists what each needs.
+- `docker-compose.openprocessor.yml`, `docker-compose.openspeakers.yml`, the audio and engine files and `docker-compose.suite.yml` reach the [suite services](../integrations/suite.md). Setup writes them; the [compose files](../configuration/compose-files.md#optional-additions) page lists what each needs.
 - `docker-compose.openwebui.yml` joins Open WebUI's network for the [tool server](../integrations/open-webui.md).
 
 ## Several GPUs
