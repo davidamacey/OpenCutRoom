@@ -14,6 +14,6 @@ A first run can take minutes while the model loads.
 
 ## First and last frame
 
-A clip made for a gap starts from the last frame of the shot before it. When the model also says it can end on a picture (`last-frame` among its capabilities in Hearth's status) and the clip is as long as the gap, it is given the first frame of the shot after the gap too, so it leads into it. Any other model gets the first frame only. No model in Hearth declares this today.
+A clip made for a gap starts from the last frame of the shot before it. When the model also says it can end on a picture (`last-frame` among its capabilities in Hearth's status) and the clip is as long as the gap, it is given the first frame of the shot after the gap too, so it leads into it. The assistant can name both frames itself. Any other model gets the first frame only. No model in Hearth declares this today.
 
 When the video model cannot be given the second frame and you let the chat model write a fuller prompt, the chat model is shown both frames instead, so the prompt can lead from one to the other. A chat model that takes no pictures is asked with your words alone.

@@ -56,7 +56,7 @@ describe("registration", () => {
     expect(tools.has("timeline_propose")).toBe(true);
     const properties = (name: string) => Object.keys(tools.get(name)!.inputSchema.properties ?? {}).sort();
     expect(properties("generate_image")).toEqual(["job_id", "model", "prompt", "size"]);
-    expect(properties("generate_video")).toEqual(["from_frame", "job_id", "model", "prompt", "seconds", "size"]);
+    expect(properties("generate_video")).toEqual(["from_frame", "job_id", "model", "prompt", "seconds", "size", "to_frame"]);
     expect(properties("find_moments")).toEqual([
       ...["cursor", "favourite", "limit", "objects", "place", "q", "quality", "taken_from", "taken_to"],
     ]);
@@ -96,6 +96,16 @@ describe("calls", () => {
       ],
       ["GET", "/api/jobs/j1"],
     ]);
+  });
+
+  it("passes the frame to lead into, and refuses one with both a file and a version", async () => {
+    const { calls, call } = await connect(finished);
+    const frames = { from_frame: { version: "v3", time: 4 }, to_frame: { version: "v3", time: 7 } };
+    await call("generate_video", { prompt: "waves", seconds: 3, ...frames });
+    expect(calls[0]).toEqual(["POST", "/api/projects/p%201/gen/video", { prompt: "waves", seconds: 3, ...frames }]);
+    const to_frame = { media_id: "m1", version: "v1", time: 0 };
+    expect((await call("generate_video", { prompt: "x", seconds: 2, to_frame })).error).toBe(true);
+    expect(calls).toHaveLength(2);
   });
 
   it("returns the job id when it outlasts the call, and waits on it without starting again", async () => {
@@ -208,7 +218,7 @@ describe("shipped skills", () => {
     LIBRARY_PULL_TOOL_NAME,
   ]);
   const read = (name: string) => readFileSync(`${skills}/${name}/SKILL.md`, "utf8");
-  const ourArguments = new Set(["from_frame", "job_id", "project_id"]);
+  const ourArguments = new Set(["from_frame", "to_frame", "job_id", "project_id"]);
 
   it.each(readdirSync(skills))("%s has Scarlet's header and names only real tools", (name) => {
     const body = read(name);
