@@ -81,7 +81,7 @@ describe('quick-action skills', () => {
     ['chapters', ['timeline_transcript', 'timeline_propose']],
     ['script-cut', ['transcript_search', 'timeline_propose']],
     ['auto-mix', ['mix_loudness', 'timeline_propose']],
-    ['find-music', ['web_sound', 'web_video', 'asset_add']],
+    ['find-music', ['search_sounds', 'add_sound', 'web_sound', 'web_video', 'asset_add']],
   ] as [string, string[]][])('%s chains the tools it is meant to', (name, used) => {
     const content = library.find((s) => s.id === `skl_${name}`)!.content;
     for (const tool of used) expect(content).toContain(`\`${tool}\``);

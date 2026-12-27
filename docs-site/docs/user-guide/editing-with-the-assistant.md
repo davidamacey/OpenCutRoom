@@ -46,7 +46,7 @@ A skill is a written recipe for one kind of edit. Type `/` in the message box to
 | `/script-cut` | assembles a rough cut that follows a script you paste, noting the other takes |
 | `/auto-mix` | evens out voices, dips music under speech and sets the loudness |
 | `/music-fit` | cuts a song on its bars so that it ends with the video |
-| `/find-music` | finds free music, sound effects and clips on the web |
+| `/find-music` | finds [free music and sound effects](music.md#free-music-and-sounds) in public libraries, and those and clips on the web |
 
 The skills keep requests small: speech is read as sentences, with single words only around a cut, many files are looked
 at on one sheet, and single frames are checked at 640 pixels wide. No model hears the sound of your footage here, so the

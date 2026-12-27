@@ -12,6 +12,7 @@ import { CUTROOM_TOOL_NAMES, registerCutroomTools } from './tools.js';
 import { MUSIC_FIT_TOOL_NAMES } from './musicFitTools.js';
 import { MUSIC_TOOL_NAMES } from './musicTools.js';
 import { REEL_TOOL_NAMES } from './reelTools.js';
+import { SOUND_LIBRARY_TOOL_NAMES } from './soundLibraryTools.js';
 import { SOUND_TOOL_NAMES } from './soundTools.js';
 import { VOICE_TOOL_NAMES } from './voiceTools.js';
 
@@ -264,6 +265,7 @@ describe('shipped skills', () => {
     ...CUTROOM_TOOL_NAMES,
     ...CUE_TOOL_NAMES,
     ...SOUND_TOOL_NAMES,
+    ...SOUND_LIBRARY_TOOL_NAMES,
     ...REEL_TOOL_NAMES,
     ...MUSIC_TOOL_NAMES,
     ...MUSIC_FIT_TOOL_NAMES,

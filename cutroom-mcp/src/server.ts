@@ -8,6 +8,7 @@ import { registerMusicFitTools } from './musicFitTools.js';
 import { registerMusicTools } from './musicTools.js';
 import { registerReelTools } from './reelTools.js';
 import { registerSoundGenTools } from './soundGenTools.js';
+import { registerSoundLibraryTools } from './soundLibraryTools.js';
 import { registerSoundTools } from './soundTools.js';
 import { registerCutroomTools } from './tools.js';
 import { registerVoiceTools } from './voiceTools.js';
@@ -48,6 +49,7 @@ export async function createCutroomServer(opts: CliOptions, env: NodeJS.ProcessE
     registerCutroomTools(server, { api, projectId, resultChars, images });
     registerVoiceTools(server, { api, projectId, resultChars });
     registerSoundGenTools(server, { api, projectId, resultChars });
+    registerSoundLibraryTools(server, { api, projectId, resultChars });
     registerCueTools(server, { api, projectId, resultChars });
     registerMusicTools(server, { api, projectId, resultChars });
     registerMusicFitTools(server, { api, projectId, resultChars });
@@ -100,6 +102,12 @@ export async function createCutroomServer(opts: CliOptions, env: NodeJS.ProcessE
       resultChars,
     });
     registerSoundGenTools(server, {
+      api,
+      projectId: opts.project,
+      branch: task.context.branch,
+      resultChars,
+    });
+    registerSoundLibraryTools(server, {
       api,
       projectId: opts.project,
       branch: task.context.branch,
