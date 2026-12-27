@@ -174,6 +174,7 @@ export type ClaudePatch = {
    * Compact a session once it holds this many tokens, at least 100000; 0 leaves it to Claude Code.
    */
   compact_tokens?: number | null;
+  haiku_compaction?: HaikuCompaction | null;
   /**
    * A subscription token from `claude setup-token`; `""` removes it.
    */
@@ -189,6 +190,10 @@ export type ClaudeView = {
    * Sessions are compacted once they hold this many tokens; `None` leaves it to Claude Code.
    */
   compact_tokens?: number | null;
+  /**
+   * When Haiku 5.5 sessions are compacted.
+   */
+  haiku_compaction: HaikuCompaction;
   /**
    * Claude Code was found.
    */
@@ -674,6 +679,11 @@ export type GenParams = {
   size?: string | null;
 };
 
+/**
+ * When Haiku 5.5 sessions are compacted.
+ */
+export type HaikuCompaction = 'default' | 'price_step';
+
 export type HandoffBody = {
   /**
    * The mix being exported. The timeline files are titled after it; without one they read "Main".
@@ -816,6 +826,34 @@ export type KeyedPatch = {
 };
 
 /**
+ * A change to one model's own settings.
+ */
+export type LocalModelPatch = {
+  /**
+   * The context the server gives this model, in tokens; 0 removes it.
+   */
+  context_tokens?: number | null;
+  /**
+   * What this model takes; `text` is always added, and an empty list removes it.
+   */
+  inputs?: Array<ModelInput> | null;
+};
+
+/**
+ * What one model of the local server has of its own; what it leaves out is the server's.
+ */
+export type LocalModelSettings = {
+  /**
+   * The context the server gives this model, in tokens.
+   */
+  context_tokens?: number | null;
+  /**
+   * What this model takes, whatever the server lists.
+   */
+  inputs?: Array<ModelInput> | null;
+};
+
+/**
  * A change to the local model.
  */
 export type LocalPatch = {
@@ -824,8 +862,8 @@ export type LocalPatch = {
    */
   compact_tokens?: number | null;
   /**
-   * The context the server gives the model, in tokens; 0 removes it. It goes with the model, so a new address or
-   * model without it removes it.
+   * The context of a model without a size of its own, in tokens; 0 removes it. A new address removes it, and every
+   * model's own settings.
    */
   context_tokens?: number | null;
   /**
@@ -833,13 +871,19 @@ export type LocalPatch = {
    */
   enabled?: boolean | null;
   /**
-   * What it takes; `text` is always added.
+   * What a model without inputs of its own takes; `text` is always added.
    */
   inputs?: Array<ModelInput> | null;
   /**
    * The model id; `""` leaves the choice to the chat.
    */
   model?: string | null;
+  /**
+   * Changes to single models' own settings, by model id.
+   */
+  models?: {
+    [key: string]: LocalModelPatch;
+  } | null;
   /**
    * The address; `""` removes it.
    */
@@ -855,7 +899,8 @@ export type LocalView = {
    */
   compact_tokens?: number | null;
   /**
-   * The context the server gives the model, in tokens; `None` leaves it to Claude Code, which takes 200000.
+   * The context of a model without a size of its own, in tokens. `None` is unknown: Claude Code then assumes
+   * 1000000 for a model id it doesn't recognise.
    */
   context_tokens?: number | null;
   /**
@@ -863,13 +908,20 @@ export type LocalView = {
    */
   enabled: boolean;
   /**
-   * What it takes: always `text`, and `image` when it can look at frames.
+   * What a model without inputs of its own takes: always `text`, `image` when it can look at frames, `audio` when
+   * it can hear.
    */
   inputs: Array<ModelInput>;
   /**
    * The model id to use; `None` leaves the choice to the chat.
    */
   model?: string | null;
+  /**
+   * The models with settings of their own, by id.
+   */
+  models: {
+    [key: string]: LocalModelSettings;
+  };
   /**
    * Its address, without `/v1`.
    */
@@ -1103,6 +1155,10 @@ export type ModelChoice = {
  */
 export type ModelInfo = {
   /**
+   * The context the server gives it, in tokens, when it says (vLLM's `max_model_len`); `None` is unknown.
+   */
+  context_tokens?: number | null;
+  /**
    * The id the assistant is given.
    */
   id: string;
@@ -1119,7 +1175,7 @@ export type ModelInfo = {
 /**
  * What a model takes.
  */
-export type ModelInput = 'text' | 'image';
+export type ModelInput = 'text' | 'image' | 'audio';
 
 /**
  * What kind of thing a model makes.
