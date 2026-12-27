@@ -10,6 +10,7 @@
 | [05_release_plan.md](05_release_plan.md) | the v0.1.0 release: release scripts, installer, desktop packages, the release round and owner decisions | record |
 | [06_next_steps.md](06_next_steps.md) | after 0.1.1: the work left, in order, and how to resume | current |
 | [08_handoff.md](08_handoff.md) | after wave 4: known bugs, what is untried, features left (start here) | current |
+| [09_medium_items_plan.md](09_medium_items_plan.md) | who does the medium items, then the release | current |
 | [07_upstream_and_ai_media_plan.md](07_upstream_and_ai_media_plan.md) | upstream Scarlet features, AI media and context, and every review finding: lanes, waves and owner decisions | current |
 
 Change the plan before changing direction. Where the build plan corrects the plan, the build plan wins.
