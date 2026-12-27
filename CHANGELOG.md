@@ -12,19 +12,46 @@ All notable changes to this project are documented here. The format follows
   and tokens.
 - **Restore** in the transcript: choose words the video leaves out (struck through) and they return where they were cut,
   in sync on every track, a whole cut or only some of its words.
+- **Reorder by transcript:** drag or key paragraphs and words into another order; the picture, sound, captions and
+  markers under them move together, as one undo step.
+- **Quick actions:** clips from a long video, chapters, multicam by speaker, automatic mix, a rough cut from a script,
+  and free music, sound or clips from the web. New skills: `/chapters`, `/script-cut`, `/auto-mix` and `/find-music`.
+- **Beats:** show a music file's beats on the timeline and snap to them.
+- **Replace** and **Fit to fill** a clip from the source monitor, and split a clip at its picture's shot changes.
+- **Library facts:** what OpenProcessor knows about pulled files, and measured sharpness, cuts and faces for other
+  videos. The assistant ranks shots by them (`media_facts`, `shot_candidates`), every request starts from a short line
+  about each library file, and the editor's rating and keywords count. Library search also takes place, dates,
+  favourites, sharpness and kinds of object.
+- **Suite setup:** setup finds OpenProcessor and the audio engine (a shared one, or one of our own with
+  `./opencutroom.sh engine-models`). Each Settings card, `./opencutroom.sh health` and `cutroom services` say what a
+  service can do and why something is missing. OpenProcessor takes a separate, optional write key.
+- **OpenTranscribe engine:** one client for transcripts, speakers, clean-up, separation and loudness, over HTTP or as a
+  named client of a shared engine. Speakers are found once over a whole recording, so a person keeps one name.
+- The assistant can be told each model's context and compaction size (`PATCH /api/assistant`).
 
 ### Changed
 
-- The editing engine is Scarlet v0.1.1666 (was v0.1.1538), with OpenCutRoom's 13 patches moved onto it. Among its own
-  fixes: the engine no longer freezes or closes itself on recordings of about two hours and up while it places a
-  transcript's last words, keeping or rejecting a change on a long video no longer stalls, and stills of iPhone HDR
-  footage match playback. The engine updates its library on the first start: make a backup before you update.
+- The editing engine is Scarlet v0.1.1666 (was v0.1.1538), with OpenCutRoom's 13 patches moved onto it and a 14th for
+  outside speakers, library facts, context sizes and closed files. Among its own fixes: the engine no longer freezes or
+  closes itself on recordings of about two hours and up while it places a transcript's last words, keeping or rejecting
+  a change on a long video no longer stalls, and stills of iPhone HDR footage match playback. The engine updates its
+  library on the first start: make a backup before you update.
 - The engine no longer runs a final check of its own after a first cut or a large edit.
 - The texts for a new sound, a take and a filled gap say that it waits in **Review** instead of that it is in the cut.
   They open the Review tab, and a take that waits says so in place of **Use**. The assistant is told the same.
 - Setup refuses a password shorter than 12 characters, which the server would refuse.
 - With Claude Code mounted, its read rules are given as managed settings, because the engine's way of starting it
   ignores a user settings file. An organisation's own managed settings replace them.
+- Setup offers the shared `open-suite` network only when `CUTROOM_SUITE_NETWORK` names it, no longer because it
+  exists. An install that already uses `docker-compose.suite.yml` keeps it. Suite addresses and keys in `.env` now
+  reach the app without that file.
+
+### Security
+
+- The assistant's model gets a person's name only where someone confirmed the face in a video. Names on photos, names of
+  faces the library only recognized and the library's list of people are no longer sent, and the `list_people` tool and
+  the people filter of `find_moments` are gone. A person hidden in the library is no longer named from a photo.
+- The desktop assistant's shell and file tools can no longer read the app's files that hold keys and sign-ins.
 
 ### Fixed
 
