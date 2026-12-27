@@ -45,7 +45,9 @@ Third-party npm packages and Rust crates: listed with their licence texts in the
   (npm-*.txt, rust-crates*.txt).
 
 Ideas only, no code: LTX-Desktop (Lightricks, Apache-2.0, https://github.com/Lightricks/LTX-Desktop) shaped the
-  generation page's design. No LTX-Desktop code or data file is copied into OpenCutRoom.
+  generation page's design, and its timeline import (frontend/lib/timeline-import.ts) showed the way for reading Final
+  Cut's XML, which is written here from Apple's FCPXML Reference. No LTX-Desktop code or data file is copied
+  into OpenCutRoom.
 
 ================================================================================================================
 Separate programs shipped with OpenCutRoom

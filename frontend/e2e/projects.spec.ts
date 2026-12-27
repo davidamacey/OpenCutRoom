@@ -21,7 +21,7 @@ test('a new project gets a timeline, takes files from this computer and the serv
   const media = panel(page, 'Media');
   const add = page.getByRole('dialog', { name: 'Add media' });
   await media.getByRole('button', { name: 'Add', exact: true }).click();
-  // The dialog has a second file input, for an OTIO timeline.
+  // The dialog has more file inputs, for timelines from other editors.
   await add
     .getByRole('button', { name: 'Upload from this computer' })
     .setInputFiles(fixture('bars.mp4'));
