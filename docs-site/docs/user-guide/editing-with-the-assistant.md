@@ -32,6 +32,10 @@ A skill is a written recipe for one kind of edit. Type `/` in the message box to
 | `/broll-from-library` | covers talking with shots from your project and library |
 | `/vertical-short` | makes a version for phones, framed on the speaker |
 | `/fill-gap` | fills a gap in the cut with a generated shot |
+| `/chapters` | marks where each topic starts and lists the times and titles |
+| `/script-cut` | assembles a rough cut that follows a script you paste, noting the other takes |
+| `/auto-mix` | evens out voices, dips music under speech and sets the loudness |
+| `/find-music` | finds free music, sound effects and clips on the web |
 
 The skills keep requests small: speech is read as sentences, with single words only around a cut, many files are looked
 at on one sheet, and single frames are checked at 640 pixels wide. No model hears the sound of your footage here, so the
@@ -45,6 +49,23 @@ never part of one, and the assistant is told how many and can ask for the next p
 ## Quick edits
 
 The **Quick edits** tab has the common ones as buttons, with options such as length: remove silences, remove fillers and retakes, tighten pauses, make a vertical short, highlight reel, cut to the beat, add B-roll from the library, and music under speech.
+
+It also has:
+
+| Button | What it does |
+| --- | --- |
+| Clips from a long video | the strongest moments as separate mixes with captions |
+| Make chapters | a chapter marker where each topic starts |
+| Multicam by speaker | syncs the cameras and switches to whoever speaks; needs at least two video files |
+| Automatic mix | voices, music and loudness for online video, podcast or broadcast |
+| Rough cut from a script | paste the script under **Options**; the footage is assembled in its order |
+| Find free music, sound or clips | say under **Options** what to look for; each file's source and licence are recorded with it |
+
+What these change is listed in **Review**, like any other change.
+
+**Finding material on the web** sends your search words to the search service and sites used. Keep names and private
+details out of them. It works only with a model that can reach the web, and you should check a file's licence yourself
+before you publish.
 
 ## Review every change
 
