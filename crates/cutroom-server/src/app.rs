@@ -49,6 +49,7 @@ fn api_routes() -> OpenApiRouter<AppState> {
         .merge(crate::wire::music::router())
         .merge(crate::wire::op_write::router())
         .merge(crate::wire::overview::router())
+        .merge(crate::wire::reel::router())
         .merge(cutroom_suite::cues::router())
         .merge(cutroom_suite::audio::facts::routes::router())
         .merge(cutroom_suite::voice::router())
