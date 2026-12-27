@@ -14,4 +14,5 @@ pub fn register_jobs(jobs: &cutroom_core::Jobs) {
     suite::register(jobs);
     exports::register(jobs);
     voice::register(jobs);
+    crate::speakers::register(jobs);
 }

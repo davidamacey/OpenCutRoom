@@ -34,6 +34,10 @@ Cropwright UI kit: design tokens and controls from OpenProcessor (https://github
   OpenSpeakers (https://github.com/davidamacey/OpenSpeakers), AGPL-3.0, by the same author. Files carry a provenance
   header.
 
+OpenTranscribe engine contract: crates/cutroom-suite/proto/ot_engine/v1/ (engine.proto and event-vectors.json), copied
+  unchanged from OpenTranscribe (https://github.com/attevon-llc/OpenTranscribe) at the commit named in
+  crates/cutroom-suite/proto/engine.pin, AGPL-3.0-or-later. The client code is generated from it at build time.
+
 Timeline math: ported from OpenLTXUI (the author's run_ltx2 repository), by the same author. Files carry a header
   naming their source.
 

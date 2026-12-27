@@ -58,7 +58,9 @@ pub async fn check(http: &Clients, service: SuiteService, connection: SuiteConne
         match service {
             SuiteService::Openprocessor => openprocessor(url, key).await,
             SuiteService::Hearth => hearth(url, key).await,
-            SuiteService::Transcribe => transcribe_engine(http, AdapterConfig { url, key, model: None }).await,
+            SuiteService::Transcribe => {
+                transcribe_engine(http, AdapterConfig { url, key, model: None, named: None }).await
+            }
             SuiteService::Openspeakers => openspeakers(url, key).await,
         }
     };

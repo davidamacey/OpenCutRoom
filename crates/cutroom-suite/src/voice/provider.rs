@@ -8,9 +8,7 @@ use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 
 use super::{EngineAudio, OpenSpeakers, VoiceConfig, VoiceError};
-
-/// Reports progress (0 to 1) and the current step.
-pub type Progress<'a> = &'a (dyn Fn(f64, &str) + Send + Sync);
+pub use crate::audio::Progress;
 
 /// A voice of one model.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, utoipa::ToSchema)]

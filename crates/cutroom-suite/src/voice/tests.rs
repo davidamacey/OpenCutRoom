@@ -1,5 +1,5 @@
 //! Contract tests of the voice clients and jobs against recorded answer shapes (the contract notes the module was
-//! written from). The audio engine's gRPC calls have no server to test against yet.
+//! written from).
 
 use std::future::{Future, ready};
 use std::path::{Path, PathBuf};
@@ -13,9 +13,11 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::provider::Progress;
 use super::{
-    AudioEngineConfig, AudioProvider, Capabilities, Capability, EngineAudio, OpenSpeakers, ProjectEngineAddress,
-    Secret, SpeakersConfig, Speech, Voice, VoiceConfig, VoiceError, VoiceJob, Words, run_with,
+    AudioProvider, Capabilities, Capability, EngineAudio, OpenSpeakers, ProjectEngineAddress, Secret, SpeakersConfig,
+    Speech, Voice, VoiceConfig, VoiceError, VoiceJob, Words, run_with,
 };
+use crate::audio::fixtures::FakeEngine;
+use crate::audio::{EngineConfig, Share};
 
 fn ok(body: Value) -> ResponseTemplate {
     ResponseTemplate::new(200).set_body_json(body)
@@ -157,13 +159,14 @@ async fn a_failed_speech_job_says_why_and_a_cancelled_one_is_cancelled_there() {
     assert!(matches!(cancelled, Err(VoiceError::Cancelled)));
 }
 
-fn engine_config(url: &str) -> AudioEngineConfig {
-    AudioEngineConfig {
+fn engine_config(url: &str) -> EngineConfig {
+    EngineConfig {
         http_url: url.into(),
         grpc_url: None,
-        secret: Secret::new("s"),
-        share_dir: PathBuf::from("/nonexistent"),
-        engine_share_dir: "/scratch/x".into(),
+        client: None,
+        key: Some(cutroom_core::Secret::new("s")),
+        secret_file: None,
+        share: Some(Share { local: PathBuf::from("/nonexistent"), engine: "/scratch/x".into() }),
     }
 }
 
@@ -180,7 +183,11 @@ fn the_grpc_address_is_the_transcription_hosts_port_8711() {
 async fn the_engine_offers_what_its_health_lists() {
     let server = MockServer::start().await;
     get(&server, "/healthz", json!({ "status": "ok", "features": ["media.wav", "media.denoise"] })).await;
-    let engine = EngineAudio::new(engine_config(&server.uri())).unwrap();
+    // An engine from before `Capacity`.
+    let fake = FakeEngine::start(&[]).unwrap();
+    fake.script().capacity = false;
+    let config = EngineConfig { http_url: server.uri(), ..fake.config() };
+    let engine = EngineAudio::new(config).unwrap();
     let (clean, separate) = engine.capabilities().await;
     assert!(clean.ready);
     assert!(!separate.ready && separate.reason.unwrap().contains("separation"));
@@ -188,6 +195,7 @@ async fn the_engine_offers_what_its_health_lists() {
     let asked =
         engine.separate(dir.path(), "dog", &dir.path().join("o"), None, silent(), &CancellationToken::new()).await;
     assert!(matches!(asked, Err(VoiceError::Unavailable(_))), "{asked:?}");
+    assert!(fake.calls().is_empty());
 }
 
 /// A provider that answers with fixed bytes and records what it was given.

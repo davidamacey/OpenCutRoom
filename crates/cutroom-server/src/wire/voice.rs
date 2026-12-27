@@ -1,13 +1,11 @@
 //! Sound and narration (`cutroom_suite::voice`): the audio engine and `OpenSpeakers` from the settings, jobs on the
 //! job runner.
 
-use std::path::PathBuf;
 use std::time::Duration;
 
 use cutroom_core::{JobFailure, JobKind};
-use cutroom_suite::voice::{
-    self, AudioEngineConfig, ProjectEngineAddress, SpeakersConfig, VoiceConfig, VoiceError, VoiceJob, VoiceState,
-};
+use cutroom_suite::audio::EngineConfig;
+use cutroom_suite::voice::{self, ProjectEngineAddress, SpeakersConfig, VoiceConfig, VoiceError, VoiceJob, VoiceState};
 use serde_json::Value;
 
 use crate::state::AppState;
@@ -27,16 +25,6 @@ pub fn config(state: &AppState) -> VoiceConfig {
         voice::Secret::new(ready.editor_token.expose())
             .map(|token| ProjectEngineAddress { base_url: ready.base_url(), token })
     });
-    let audio_engine = match (&settings.transcribe_url, &settings.audio_share_dir, &settings.audio_engine_share_dir) {
-        (Some(url), Some(share), Some(engine_share)) => Some(AudioEngineConfig {
-            http_url: url.clone(),
-            grpc_url: settings.audio_grpc_url.clone(),
-            secret: settings.transcribe_key.as_ref().and_then(|k| voice::Secret::new(k.expose())),
-            share_dir: PathBuf::from(share),
-            engine_share_dir: engine_share.clone(),
-        }),
-        _ => None,
-    };
     let speakers = settings.openspeakers_url.clone().map(|url| SpeakersConfig {
         url,
         key: settings.openspeakers_key.as_ref().and_then(|k| voice::Secret::new(k.expose())),
@@ -45,7 +33,7 @@ pub fn config(state: &AppState) -> VoiceConfig {
         data_dir: state.config.data_dir.clone(),
         ffmpeg: state.config.ffmpeg.clone(),
         project_engine,
-        audio_engine,
+        audio_engine: EngineConfig::from_settings(&settings),
         speakers,
     }
 }
