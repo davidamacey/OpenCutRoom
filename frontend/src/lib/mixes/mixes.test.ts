@@ -26,6 +26,12 @@ describe('mixes', () => {
     expect(calls(e).calls[0]).toEqual(['p', '9:16', 'v9', '1:1', 'v5', { aspect: '9:16' }]);
   });
 
+  it('makes it from the main cut as open, not as last listed', async () => {
+    const e = engine();
+    await createMix(e, { id: 'p', head: 'v6', branch: 'main' }, [branch('main', 'v5')], '9:16');
+    expect(calls(e).calls[0]).toEqual(['p', '9:16', 'v6', 'main', 'v6', { aspect: '9:16' }]);
+  });
+
   it('starts from the footage before the first saved edit', async () => {
     const e = engine();
     await createMix(e, { id: 'p', head: null, branch: undefined }, [], '1:1');

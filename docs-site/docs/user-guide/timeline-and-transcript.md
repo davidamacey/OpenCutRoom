@@ -236,4 +236,4 @@ In the key list you can change a key's curve, move it to the playhead, or remove
 
 ## Mixes
 
-A mix is a version of the cut with its own shape, such as vertical or square. The bar above the timeline makes one from the main cut, opens it and says so, and switches between them. Edits and exports apply to the open mix.
+A mix is a version of the cut with its own shape, such as vertical or square. The bar above the timeline makes one from the main cut, opens it and says so, and switches between them. Edits and exports apply to the open mix. A mix opens once the edits made before it are saved; an edit made while it opens is dropped, with a message, so it can't land on the wrong mix.

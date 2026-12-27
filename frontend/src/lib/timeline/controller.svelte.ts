@@ -16,6 +16,7 @@ import type { MediaAsset } from '@scarlet/timeline';
 import type { ScarletClient } from '@scarlet/shared';
 import type { EditorSession } from '#lib/editor/session.svelte.js';
 import { sourceHasKeys } from '#lib/editor/source.svelte.js';
+import { MAIN_MIX } from '#lib/mixes/mixes.js';
 import { engineError, lockedMessage } from '#lib/engine/errors.js';
 import { toast } from '#lib/stores/toast.svelte.js';
 import { dragOps, type DragResult, type Gesture, type Tool, type Zone } from './drag';
@@ -88,6 +89,8 @@ const SWITCH_WORDS: Record<TrackSwitch, [string, string]> = {
 /** An edit shown and queued, not yet saved. */
 interface Pending {
   ops: TimelineOp[];
+  /** The mix it was made on. */
+  mix: string;
   /** False on a video where the ops no longer mean what they did. */
   holds?: (timeline: Timeline) => boolean;
 }
@@ -374,11 +377,14 @@ export class TimelineController {
       case 'undo':
       case 'redo':
         // After the edits queued before it, on the head they left.
-        await this.#enqueue(null, () =>
-          historyStep(this.#engine, session.project, command, async () => {
-            await session.refresh();
-            return session.project;
-          })
+        await this.#enqueue(
+          null,
+          this.#onThisMix(command === 'undo' ? 'Undo' : 'Redo', () =>
+            historyStep(this.#engine, session.project, command, async () => {
+              await session.refresh();
+              return session.project;
+            })
+          )
         );
         return;
     }
@@ -470,10 +476,10 @@ export class TimelineController {
       toast.error(engineError(e, (id) => base.tracks.find((t) => t.id === id)?.name));
       return null;
     }
-    const entry: Pending = { ops, holds };
+    const entry: Pending = { ops, holds, mix: this.#mix() };
     this.#pending = [...this.#pending, entry];
     this.#optimistic = result;
-    const saved = this.#enqueue(entry, () => {
+    const write = this.#onThisMix(description, () => {
       const head = this.#current();
       if (!head)
         return Promise.resolve({
@@ -493,7 +499,23 @@ export class TimelineController {
       }
       return saveOps(this.#engine, this.session.projectId, head.version, ops, description);
     });
-    return saved.then((r) => r.ok);
+    return this.#enqueue(entry, write).then((r) => r.ok);
+  }
+
+  #mix(): string {
+    return this.session.project?.branch ?? MAIN_MIX;
+  }
+
+  /**
+   * `write` for the mix open now, refused when another was opened before its turn: mixes share their clips' ids, so it
+   * would change the wrong one.
+   */
+  #onThisMix(description: string, write: () => Promise<SaveResult>): () => Promise<SaveResult> {
+    const mix = this.#mix();
+    return async () =>
+      mix === this.#mix()
+        ? write()
+        : { ok: false, message: `${description}: not done, another mix was opened before it.` };
   }
 
   /**
@@ -507,7 +529,7 @@ export class TimelineController {
     holds?: (timeline: Timeline) => boolean
   ): Promise<SaveResult> {
     if (!steps.length) return Promise.resolve({ ok: false, message: 'Nothing to save.' });
-    return this.#enqueue(null, () => {
+    const write = this.#onThisMix(description, () => {
       const head = this.#current();
       if (!head)
         return Promise.resolve({
@@ -518,11 +540,12 @@ export class TimelineController {
         return Promise.resolve({ ok: false, message: changedUnder(description) });
       return saveOps(this.#engine, this.session.projectId, head.version, steps, description);
     });
+    return this.#enqueue(null, write);
   }
 
   /**
-   * Run `write`, a change of the video made elsewhere (a decision on the Review tab), in its turn: after the edits
-   * before it, with those after it waiting. False when it threw, which is said here.
+   * Run `write`, a change of the video made elsewhere (a decision on the Review tab, another mix opened), in its turn:
+   * after the edits before it, with those after it waiting. False when it threw, which is said here.
    */
   async inTurn(write: () => Promise<void>): Promise<boolean> {
     const { ok } = await this.#enqueue(null, async () => {
@@ -571,8 +594,9 @@ export class TimelineController {
   /** The saved timeline with the edits still on their way; one that no longer fits is left to its own turn to say so. */
   #replay(): Timeline | null {
     const head = this.#current();
-    if (!head || !this.#pending.length) return null;
-    return this.#pending.reduce((tl, { ops, holds }) => {
+    const pending = this.#pending.filter((p) => p.mix === this.#mix());
+    if (!head || !pending.length) return null;
+    return pending.reduce((tl, { ops, holds }) => {
       try {
         // One already doomed is not shown, so the next edit is not aimed at it.
         if (holds && !holds(tl)) return tl;
