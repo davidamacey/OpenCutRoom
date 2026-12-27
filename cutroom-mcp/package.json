@@ -12,7 +12,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "1.32.2",
+    "@modelcontextprotocol/sdk": "1.32.3",
     "@scarlet/mcp": "file:../engine/.scarlet/packages/mcp",
     "@scarlet/shared": "file:../engine/.scarlet/packages/shared",
     "zod": "4.6.6"

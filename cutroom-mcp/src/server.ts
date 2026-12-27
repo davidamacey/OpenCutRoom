@@ -30,9 +30,10 @@ export async function createCutroomServer(opts: CliOptions, env: NodeJS.ProcessE
       workDir: opts.workDir,
       author,
     });
-    registerCutroomTools(server, { api, projectId });
-    registerVoiceTools(server, { api, projectId });
-    registerCueTools(server, { api, projectId });
+    const { resultChars } = agentCapabilities(opts.agent, env.SCARLET_AGENT_CAPS, opts.model);
+    registerCutroomTools(server, { api, projectId, resultChars });
+    registerVoiceTools(server, { api, projectId, resultChars });
+    registerCueTools(server, { api, projectId, resultChars });
     return server;
   }
 
@@ -59,12 +60,13 @@ export async function createCutroomServer(opts: CliOptions, env: NodeJS.ProcessE
     workDir: opts.workDir,
     author,
   });
+  const { resultChars } = taskCapabilities(task, env.SCARLET_AGENT_CAPS);
   // A check that may only read evidence gets nothing of ours: generation spends GPU time.
   if (!task.context.evidenceOnly) {
-    registerCutroomTools(server, { api, projectId: opts.project });
-    registerVoiceTools(server, { api, projectId: opts.project, branch: task.context.branch });
+    registerCutroomTools(server, { api, projectId: opts.project, resultChars });
+    registerVoiceTools(server, { api, projectId: opts.project, branch: task.context.branch, resultChars });
   }
   // Cues only read: a check that may only read evidence gets them too.
-  registerCueTools(server, { api, projectId: opts.project });
+  registerCueTools(server, { api, projectId: opts.project, resultChars });
   return server;
 }

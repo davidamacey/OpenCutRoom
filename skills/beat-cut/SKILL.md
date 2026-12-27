@@ -17,7 +17,7 @@ A montage in which every picture cut lands on a beat of the music. The request s
 
 ## The shots
 
-- Look before choosing (`frame_contact_sheet`, `media_frame`). Work only on the selected clips or the marked stretch when the request names them.
+- Look before choosing: many files at once with `frame_contact_sheet_batch`, one moment with `media_frame`. Work only on the selected clips or the marked stretch when the request names them.
 - Take sharp, steady, lively moments. Leave out blurred, dark, accidental and repeated ones.
 - One shot fills each slot. Vary wide, medium and close, and do not put two nearly identical framings side by side.
 - Longer holds in quiet sections, shorter ones in the loud ones, always a whole number of beats.
@@ -32,4 +32,4 @@ A montage in which every picture cut lands on a beat of the music. The request s
 
 ## Before you hand it back
 
-Check with `timeline_get` that every picture cut is on a beat and there are no gaps, and look through the result (`frame_contact_sheet`). Say in a sentence the tempo you found, how often it cuts and how long it runs.
+Check with `timeline_get` that every picture cut is on a beat and there are no gaps, and look through the result (`frame_contact_sheet_batch`; single moments with `timeline_frame` at width 640). Say in a sentence the tempo you found, how often it cuts and how long it runs.

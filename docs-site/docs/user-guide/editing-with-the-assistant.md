@@ -20,16 +20,27 @@ was cancelled.
 
 ## Skills
 
-A skill is a written recipe for one kind of edit. Type `/` in the message box to pick one. The engine's own skills are there, plus these:
+A skill is a written recipe for one kind of edit. Type `/` in the message box to pick one. The engine's own skills are there, plus these. Our
+`/highlight-reel` replaces the engine's skill of the same name.
 
 | Skill | What it does |
 | --- | --- |
 | `/family-film` | turns home videos and photos into one film |
+| `/highlight-reel` | cuts a recap or montage to music around the best moments |
 | `/tighten-pauses` | shortens the waits between words and sentences |
 | `/beat-cut` | places picture cuts on the beat of a music track |
 | `/broll-from-library` | covers talking with shots from your project and library |
 | `/vertical-short` | makes a version for phones, framed on the speaker |
 | `/fill-gap` | fills a gap in the cut with a generated shot |
+
+The skills keep requests small: speech is read as sentences, with single words only around a cut, many files are looked
+at on one sheet, and single frames are checked at 640 pixels wide. No model hears the sound of your footage here, so the
+skills go by the transcript, the measured beats and any [editing cues](editing-cues.md).
+
+Skills that use your photo and video library ask before they copy anything into the project.
+
+A long search or list from our tools is shortened to what your assistant's model can take: whole entries are left out,
+never part of one, and the assistant is told how many and can ask for the next page.
 
 ## Quick edits
 
