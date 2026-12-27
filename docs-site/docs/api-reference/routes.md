@@ -68,6 +68,7 @@ The routes of `/auth`, `/healthz` and `/api`, from `crates/cutroom-server/openap
 | `PUT /api/projects/{pid}/media/{mid}/cues/link` | Links the OpenTranscribe file that holds this media item's voice context. |
 | `DELETE /api/projects/{pid}/media/{mid}/cues/link` | Forgets the link; the file stays in OpenTranscribe. |
 | `GET /api/projects/{pid}/sound-facts` | What the recordings sound like, as measured by the audio engine; starts a job for what is not heard yet. |
+| `GET /api/projects/{pid}/reel-check` | Measures the newest timeline, or a mix's (`mix=`), as a finished cut: beats, gaps, repeats, near copies, words and laughs cut, loud or noisy footage, length against `target_s=`, short shots; `music=` names the music. Reads only. |
 
 ## Sound and narration
 
