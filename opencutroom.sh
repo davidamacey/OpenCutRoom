@@ -80,7 +80,12 @@ start() {
         --build) args+=(--build) ;;
         *) die "unknown option for start: $1 (the mode is COMPOSE_FILE in .env)" ;;
     esac
-    docker compose "${args[@]}"
+    if ! docker compose "${args[@]}"; then
+        # The reason (a password, the data folder) is in the app's log, not in what Compose says.
+        log_error "OpenCutRoom did not start. The app's last log lines:"
+        docker compose logs --no-color --tail 30 "$SERVICE" >&2 || true
+        die "What they mean: https://davidamacey.github.io/OpenCutRoom/docs/operations/troubleshooting"
+    fi
     access_info
 }
 

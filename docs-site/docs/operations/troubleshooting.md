@@ -4,6 +4,8 @@ Start with `./opencutroom.sh health` and `./opencutroom.sh logs`. Running `./set
 
 ## It does not start
 
+When `start` fails it prints the app's last 30 log lines; `./opencutroom.sh logs` shows the rest.
+
 - **"needs Linux on x86_64":** the web app's image is built for that only. Use the [desktop app](../installation/desktop.md) elsewhere.
 - **"Docker Compose … is too old":** [update Compose](https://docs.docker.com/compose/install/) to 2.24.4 or newer.
 - **"your user is not allowed to use Docker":** add it to the `docker` group, then sign out and in again. "The Docker daemon is not reachable" means it is not running.

@@ -33,6 +33,15 @@ fi
 case "$*" in
     "compose "*build* | "compose "*pull* | "compose "*up*) echo "${VERSION:-}" >> "$DOCKER_LOG.version" ;;
 esac
+if [[ -n "${DOCKER_UP_FAIL:-}" ]]; then
+    case "$*" in
+        "compose up"*)
+            echo "$*" >> "$DOCKER_LOG"
+            exit 1
+            ;;
+        "compose logs"*) echo "app-1  | set CUTROOM_PASSWORD" ;;
+    esac
+fi
 exec "${0%/*}/docker.shared" "$@"
 FAKE
 chmod +x "$tmp/bin/docker"
@@ -107,6 +116,14 @@ sed -i '/^CUTROOM_PORT=\|^CUTROOM_BIND_ADDR=/d' "$project/.env"
 check "docker-compose.yml publishes CUTROOM_PORT, 5673 unless set" \
     '    ports: ["${CUTROOM_BIND_ADDR:-127.0.0.1}:${CUTROOM_PORT:-5673}:5673"]' \
     "$(grep '^    ports:' "$ROOT/docker-compose.yml")"
+# A start that fails says why: the last lines of the app's log and where to read on.
+run DOCKER_UP_FAIL=1 -- start
+check "a failed start fails" 1 "$status"
+check_contains "it prints the app's last log lines" "compose logs --no-color --tail 30 app" "$calls"
+check_contains "which reach the user" "set CUTROOM_PASSWORD" "$output"
+check_contains "and links the troubleshooting page" \
+    "https://davidamacey.github.io/OpenCutRoom/docs/operations/troubleshooting" "$output"
+check "and does not claim it is open" "" "$(grep 'http://127.0.0.1:5673' <<< "$output" || true)"
 run -- start --build
 check "start --build builds" "compose up -d --wait --wait-timeout 300 --build" "$calls"
 run -- start --bogus
