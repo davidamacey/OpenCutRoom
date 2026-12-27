@@ -115,8 +115,33 @@ const V7: &str = "
 CREATE INDEX jobs_unfinished_project ON jobs (project, id) WHERE state IN ('queued', 'running');
 ";
 
+/// What the library said about a pulled item, and what the editor and our own measuring say about any media item.
+const V8: &str = "
+ALTER TABLE suite_links ADD COLUMN file_name TEXT;    -- the original's name in the library
+ALTER TABLE suite_links ADD COLUMN caption TEXT;
+ALTER TABLE suite_links ADD COLUMN people TEXT;       -- JSON: [{name, confirmed}]
+ALTER TABLE suite_links ADD COLUMN place TEXT;        -- a name, never coordinates
+ALTER TABLE suite_links ADD COLUMN taken_local TEXT;
+ALTER TABLE suite_links ADD COLUMN favourite INTEGER NOT NULL DEFAULT 0 CHECK (favourite IN (0, 1));
+ALTER TABLE suite_links ADD COLUMN stack_id TEXT;     -- the library's stack of near copies
+ALTER TABLE suite_links ADD COLUMN analysis TEXT;     -- JSON: what the library found in a video
+ALTER TABLE suite_links ADD COLUMN read_at INTEGER;   -- NULL: the library is still to be asked
+-- suite_links::library_facts: WHERE project = ? AND service = ? AND media_id IN (...)
+CREATE INDEX suite_links_project_media ON suite_links (project, service, media_id);
+
+CREATE TABLE media_facts (
+    id INTEGER PRIMARY KEY,
+    project TEXT NOT NULL,                 -- the engine's project id
+    media_id TEXT NOT NULL,                -- the engine's media id
+    rating INTEGER NOT NULL DEFAULT 0 CHECK (rating BETWEEN 0 AND 5),  -- 0: not rated
+    keywords TEXT NOT NULL DEFAULT '[]',   -- JSON: [text]
+    measured TEXT,                         -- JSON: what was measured in a file the library does not have
+    UNIQUE (project, media_id)             -- media_facts::SET_MARKS, SET_MEASURED, OF_MEDIA
+) STRICT;
+";
+
 fn migrations() -> Migrations<'static> {
-    Migrations::new(vec![M::up(V1), M::up(V2), M::up(V3), M::up(V4), M::up(V5), M::up(V6), M::up(V7)])
+    Migrations::new([V1, V2, V3, V4, V5, V6, V7, V8].map(M::up).to_vec())
 }
 
 /// Brings `conn`'s schema to the latest version.
@@ -175,6 +200,19 @@ mod tests {
         assert_eq!(one::<String>(&conn, "SELECT op_project FROM suite_links"), "family");
         let dropped = "SELECT COUNT(*) FROM sqlite_schema WHERE name = 'suite_links_project_id'";
         assert_eq!(one::<i64>(&conn, dropped), 0);
+    }
+
+    /// An item pulled before its facts were kept is marked as still to be read.
+    #[test]
+    fn links_from_before_the_facts_are_kept_and_wait_to_be_read() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        migrations().to_version(&mut conn, 7).unwrap();
+        conn.execute_batch(V1_ROWS).unwrap();
+        migrate(&mut conn).unwrap();
+        let kept = "SELECT COUNT(*) FROM suite_links WHERE remote_id = 'a1' AND media_id = 'm' AND read_at IS NULL \
+                    AND caption IS NULL AND favourite = 0";
+        assert_eq!(one::<i64>(&conn, kept), 1);
+        assert!(conn.execute("INSERT INTO media_facts (project, media_id, rating) VALUES ('p', 'm', 6)", []).is_err());
     }
 
     #[test]
