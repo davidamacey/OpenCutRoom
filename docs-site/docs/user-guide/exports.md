@@ -25,7 +25,7 @@ Choose **Compressed**, **High** or **Original quality**, then **Export film**. T
 
 When the project has more than one mix, tick the ones to make a film of (up to 20) and choose **Export films**. Each film is a job of its own, with its own progress and **Cancel**; one that fails leaves the others. A mix with nothing saved yet can't be ticked. If the queue is full, the page names the mixes that were not queued.
 
-A mix set differently from the one open in the editor (another size or frame rate) may fail with a message to open that mix and export it from there: the engine can only be relied on to draw the open mix's settings. Nothing is saved for a film that fails this way.
+Each film is drawn with its own mix's cut, size and frame rate, whichever mix is open in the editor. If a mix's settings change while its film is being asked for, that film fails with a message to export it again, and nothing is saved for it.
 
 ### The check of a finished film
 
