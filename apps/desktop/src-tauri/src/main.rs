@@ -89,7 +89,6 @@ fn start(
         let host = env::Host {
             os: Os::CURRENT,
             home: &home,
-            data: &folders.data,
             bin_dir: &layout.bin_dir,
             chrome: layout.chrome.is_file().then_some(layout.chrome.as_path()),
             node_bins: &node_bins,
