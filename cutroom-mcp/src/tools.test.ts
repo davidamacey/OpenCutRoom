@@ -9,6 +9,7 @@ import { ApiError, type CutroomApi } from "./api.js";
 import { CUE_TOOL_NAMES } from "./cueTools.js";
 import { LIBRARY_PULL_TOOL_NAME } from "./libraryPullTools.js";
 import { CUTROOM_TOOL_NAMES, registerCutroomTools } from "./tools.js";
+import { MUSIC_TOOL_NAMES } from "./musicTools.js";
 import { SOUND_TOOL_NAMES } from "./soundTools.js";
 import { VOICE_TOOL_NAMES } from "./voiceTools.js";
 
@@ -202,6 +203,7 @@ describe("shipped skills", () => {
     ...CUTROOM_TOOL_NAMES,
     ...CUE_TOOL_NAMES,
     ...SOUND_TOOL_NAMES,
+    ...MUSIC_TOOL_NAMES,
     ...VOICE_TOOL_NAMES,
     LIBRARY_PULL_TOOL_NAME,
   ]);
@@ -239,6 +241,16 @@ describe("shipped skills", () => {
       if (at >= 0) expect(at, looking).toBeGreaterThan(first);
     }
     expect(body).toContain("`shot_candidates`");
+  });
+
+  it.each(["family-film", "highlight-reel"])("%s takes the sound from sound_facts and music from the library", (name) => {
+    const body = read(name);
+    expect(body).toContain(
+      "Use `sound_facts` for laughter, loud moments, long pauses, raised or faster voices; `sounds` (e.g. applause) searches chosen files. Scores are hints; you cannot hear audio.",
+    );
+    expect(body.indexOf("`sound_facts`")).toBeGreaterThan(body.indexOf("`media_facts`"));
+    expect(body).toContain("`list_music`");
+    expect(body).toContain("`add_music`");
   });
 
   it("replaces Scarlet's highlight-reel with a copy that says where it came from", () => {
