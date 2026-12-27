@@ -43,12 +43,12 @@ not pass a cloned voice off as the person speaking. See [AI models](../about.md#
 
 ## Clean a clip's sound
 
-Select one video or sound clip, open the **Sound** tab of the inspector and press **Clean with OpenAudio**.
+Select one video or sound clip, open the **Sound** tab of the inspector and press **Clean the sound**.
 
 ## Keep or take out one sound
 
 In the same place, describe the sound in English (for example `wind` or `a dog barking`), then press **Remove it** or
-**Keep only it**. These controls show only when the audio engine offers separation.
+**Keep only it**. When the audio engine does not offer separation, the reason stands there instead.
 
 ## What changes
 
