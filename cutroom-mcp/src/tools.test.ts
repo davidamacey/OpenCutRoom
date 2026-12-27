@@ -10,6 +10,7 @@ import { CUE_TOOL_NAMES } from "./cueTools.js";
 import { LIBRARY_PULL_TOOL_NAME } from "./libraryPullTools.js";
 import { CUTROOM_TOOL_NAMES, registerCutroomTools } from "./tools.js";
 import { MUSIC_TOOL_NAMES } from "./musicTools.js";
+import { REEL_TOOL_NAMES } from "./reelTools.js";
 import { SOUND_TOOL_NAMES } from "./soundTools.js";
 import { VOICE_TOOL_NAMES } from "./voiceTools.js";
 
@@ -213,6 +214,7 @@ describe("shipped skills", () => {
     ...CUTROOM_TOOL_NAMES,
     ...CUE_TOOL_NAMES,
     ...SOUND_TOOL_NAMES,
+    ...REEL_TOOL_NAMES,
     ...MUSIC_TOOL_NAMES,
     ...VOICE_TOOL_NAMES,
     LIBRARY_PULL_TOOL_NAME,
@@ -236,13 +238,13 @@ describe("shipped skills", () => {
     expect(read(name).match(/\b(listen\w*|source_audio|watch_video|transcript_get)\b/gi)).toBeNull();
   });
 
-  it.each(["family-film", "broll-from-library", "highlight-reel"])("%s brings library items in with pull_moments", (name) => {
+  it.each(["family-film", "broll-from-library", "highlight-reel", "prompt-reel"])("%s brings library items in with pull_moments", (name) => {
     expect(read(name)).toContain("`find_moments`");
     expect(read(name)).toContain("`pull_moments`");
   });
 
   // What is known costs a few thousand characters; every frame looked at costs more.
-  it.each(["family-film", "broll-from-library", "highlight-reel"])("%s reads what is known before it looks", (name) => {
+  it.each(["family-film", "broll-from-library", "highlight-reel", "prompt-reel"])("%s reads what is known before it looks", (name) => {
     const body = read(name);
     const first = body.indexOf("`media_facts`");
     expect(first).toBeGreaterThan(0);
@@ -254,7 +256,7 @@ describe("shipped skills", () => {
   });
 
   // One call shows every file; a sheet a file is for a closer look.
-  it.each(["family-film", "highlight-reel"])("%s takes its first look with media_overview", (name) => {
+  it.each(["family-film", "highlight-reel", "prompt-reel"])("%s takes its first look with media_overview", (name) => {
     const body = read(name);
     expect(body).toContain("`media_overview`");
     expect(body.indexOf("`media_overview`")).toBeLessThan(body.indexOf("`frame_contact_sheet_batch`"));
@@ -268,6 +270,16 @@ describe("shipped skills", () => {
     expect(body.indexOf("`sound_facts`")).toBeGreaterThan(body.indexOf("`media_facts`"));
     expect(body).toContain("`list_music`");
     expect(body).toContain("`add_music`");
+  });
+
+  it("prompt-reel works from the facts to a checked cut, in the order of the plan", () => {
+    const body = read("prompt-reel");
+    const steps = ["media_facts", "sound_facts", "media_overview", "shot_candidates", "music_beats", "timeline_propose", "reel_check"];
+    const at = [...steps.map((step) => body.indexOf(`\`${step}\``)), body.indexOf("**Double-check**")];
+    expect(at.every((position) => position > 0), String(at)).toBe(true);
+    expect(at).toEqual([...at].sort((a, b) => a - b));
+    expect(body).toContain("A check marked not_done was not made.");
+    expect(body).toContain("do not guess who they are");
   });
 
   it("replaces Scarlet's highlight-reel with a copy that says where it came from", () => {

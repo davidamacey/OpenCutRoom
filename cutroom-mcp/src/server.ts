@@ -5,6 +5,7 @@ import { createApi } from "./api.js";
 import { registerCueTools } from "./cueTools.js";
 import { loadConfig } from "./config.js";
 import { registerMusicTools } from "./musicTools.js";
+import { registerReelTools } from "./reelTools.js";
 import { registerSoundTools } from "./soundTools.js";
 import { registerCutroomTools } from "./tools.js";
 import { registerVoiceTools } from "./voiceTools.js";
@@ -38,6 +39,7 @@ export async function createCutroomServer(opts: CliOptions, env: NodeJS.ProcessE
     registerCueTools(server, { api, projectId, resultChars });
     registerMusicTools(server, { api, projectId, resultChars });
     registerSoundTools(server, { api, projectId, resultChars });
+    registerReelTools(server, { api, projectId, resultChars });
     return server;
   }
 
@@ -73,7 +75,8 @@ export async function createCutroomServer(opts: CliOptions, env: NodeJS.ProcessE
     // Listening spends GPU time, so it is not for a check that may only read evidence.
     registerSoundTools(server, { api, projectId: opts.project, resultChars });
   }
-  // Cues only read: a check that may only read evidence gets them too.
+  // Cues and the reel check only read: a check that may only read evidence gets them too.
   registerCueTools(server, { api, projectId: opts.project, resultChars });
+  registerReelTools(server, { api, projectId: opts.project, branch: task.context.branch, resultChars });
   return server;
 }

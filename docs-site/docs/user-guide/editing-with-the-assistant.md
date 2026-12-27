@@ -34,6 +34,7 @@ A skill is a written recipe for one kind of edit. Type `/` in the message box to
 
 | Skill | What it does |
 | --- | --- |
+| `/prompt-reel` | makes a video from one sentence: picks shots and music, assembles the cut and [checks it](#the-reel-check) |
 | `/family-film` | turns home videos and photos into one film |
 | `/highlight-reel` | cuts a recap or montage to music around the best moments |
 | `/tighten-pauses` | shortens the waits between words and sentences |
@@ -58,6 +59,26 @@ model that takes only text gets the known facts instead and no picture. Which pi
 under [OpenProcessor](../integrations/suite.md#openprocessor).
 
 Skills that use your photo and video library ask before they copy anything into the project.
+
+## The reel check
+
+`/prompt-reel` ends by measuring its own cut, and you can ask for the same check on any timeline ("check the reel,
+it should be 30 seconds"). It changes nothing. The assistant fixes what it finds, as changes you review.
+
+| Check | What is found |
+| --- | --- |
+| Beats | picture cuts more than 0.07 s from a beat of the music |
+| Gaps | stretches with no picture |
+| Repeats | the same stretch of a file shown twice |
+| Near copies | files of one stack in your photo library |
+| Words, laughs | a clip that starts or ends inside a spoken word or a laugh |
+| Loud, noisy | footage whose sound is 8 dB or more above the clips beside it |
+| Length | more than a second (or 5 %) from the length asked for |
+| Short shots | shots under half a second |
+
+A check whose facts are missing is reported as **not done**, never as passed: near copies need files pulled from the
+library, words need a transcript, laughs and levels need [sound facts](editing-cues.md). The levels are each whole
+file's, with the clip's volume applied but not its effects. No name, word or caption of your footage is in the report.
 
 A long search or list from our tools is shortened to what your assistant's model can take: whole entries are left out,
 never part of one, and the assistant is told how many and can ask for the next page.
