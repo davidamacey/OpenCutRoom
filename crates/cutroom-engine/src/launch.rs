@@ -17,9 +17,10 @@ pub fn cutroom_env_names() -> Vec<OsString> {
 }
 
 /// The engine's launch: `node <scarlet>/apps/server/dist/cli.js` or the single binary, `--data <data>/library`.
-/// `skills_seed` is the merged folder from [`crate::skills::build_seed`], when it could be built.
+/// `skills_seed` is the merged folder from [`crate::skills::build_seed`], when it could be built. With
+/// `speakers_from_outside` Scarlet waits for `cutroom` to say who speaks in a recording before it looks for itself.
 #[must_use]
-pub fn engine(config: &Config, skills_seed: Option<PathBuf>) -> EngineLaunch {
+pub fn engine(config: &Config, skills_seed: Option<PathBuf>, speakers_from_outside: bool) -> EngineLaunch {
     let (program, args, work_dir) = match &config.engine {
         EngineProgram::Source { node, scarlet } => {
             (node.clone(), vec![scarlet.join("apps/server/dist/cli.js").into_os_string()], scarlet.clone())
@@ -37,6 +38,9 @@ pub fn engine(config: &Config, skills_seed: Option<PathBuf>) -> EngineLaunch {
     ];
     if let Some(seed) = skills_seed {
         env.push(("SCARLET_SKILLS_SEED".into(), seed.into_os_string()));
+    }
+    if speakers_from_outside {
+        env.push(("SCARLET_SPEAKERS".into(), "external".into()));
     }
     EngineLaunch {
         program,
@@ -106,13 +110,16 @@ mod tests {
             _ => None,
         })
         .unwrap();
-        let launch = engine(&config, Some("/d/cutroom/skills-seed".into()));
+        let launch = engine(&config, Some("/d/cutroom/skills-seed".into()), false);
         assert_eq!(launch.program, PathBuf::from("node"));
         assert_eq!(launch.args, vec![OsString::from("/s/apps/server/dist/cli.js")]);
         assert_eq!(launch.data_dir, PathBuf::from("/d/library"));
         let env = |k: &str| launch.env.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone());
         assert_eq!(env("SCARLET_TELEMETRY_ENABLED"), Some("false".into()));
         assert_eq!(env("SCARLET_SKILLS_SEED"), Some("/d/cutroom/skills-seed".into()));
+        assert_eq!(env("SCARLET_SPEAKERS"), None);
+        let waiting = engine(&config, None, true).env;
+        assert!(waiting.contains(&("SCARLET_SPEAKERS".into(), "external".into())), "{waiting:?}");
         let host = agent(&config, Some(exit_on_eof_path(&config)));
         assert_eq!(host.token_file, PathBuf::from("/d/library/access-token"));
         assert_eq!(host.exit_on_eof, Some(PathBuf::from("/d/cutroom/exit-on-eof.cjs")));

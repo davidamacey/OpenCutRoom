@@ -23,6 +23,7 @@ pub mod login_slots;
 mod private_file;
 pub mod proxy;
 mod security;
+mod speakers;
 pub mod state;
 mod suite_check;
 mod trace;
@@ -238,7 +239,10 @@ pub async fn serve_behind_gate(
     let tools = cutroom_tools::Tools::open(&config.data_dir, cutroom_tools::public_url_from_env()).await?;
 
     let seed = skills_seed(&config).await;
-    let (engine, engine_task) = cutroom_engine::supervisor::spawn(launch::engine(&config, seed), engine_stop.clone());
+    // Read once: Scarlet takes it at its start. Turns that come without it still replace Scarlet's own.
+    let speakers_from_outside = settings.transcribe_url.is_some();
+    let launch = launch::engine(&config, seed, speakers_from_outside);
+    let (engine, engine_task) = cutroom_engine::supervisor::spawn(launch, engine_stop.clone());
 
     let mut state = AppState {
         config: Arc::clone(&config),
@@ -278,6 +282,7 @@ pub async fn serve_behind_gate(
         None
     };
     tasks.spawn(background::follow_transcription(state.clone(), stop.child_token()));
+    tasks.spawn(speakers::follow(state.clone(), speakers_from_outside, stop.child_token()));
     tasks.spawn(background::purge_sessions(state.clone(), stop.child_token()));
 
     let served = serve_until(listener, app::build(state), &jobs, shutdown, DRAIN_GRACE).await;
