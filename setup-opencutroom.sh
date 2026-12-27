@@ -22,6 +22,7 @@ STANDALONE_FILES=(
     docker-compose.audio.yml
     docker-compose.openwebui.yml
     docker-compose.claude.yml
+    docker-compose.gate.yml
     docker/seccomp.json
     .env.example
     VERSION

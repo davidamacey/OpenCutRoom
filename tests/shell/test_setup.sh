@@ -325,6 +325,12 @@ for path in "${standalone[@]}"; do
 done
 check "every standalone file is there" "" "$missing"
 check "the list is not empty" yes "$( ((${#standalone[@]} > 0)) && echo yes || echo no)"
+# Every compose file the install pages tell a user to add came with them.
+named="$(cd "$ROOT/docs-site/docs/installation" && grep -ohE 'docker-compose(\.[a-z]+)?\.yml' ./*.md | sort -u)"
+check "the install pages name compose files" yes "$([[ -n "$named" ]] && echo yes)"
+for path in $named; do
+    check "a one-line install has $path" yes "$([[ -f "$tmp/install/$path" ]] && echo yes)"
+done
 # What the fetched compose files mount from the project folder came with them.
 for path in $(sed -n 's/.*"seccomp:\([^"]*\)".*/\1/p' "$ROOT/docker-compose.yml"); do
     check "the profile $path is there" yes "$([[ -f "$tmp/install/$path" ]] && echo yes)"
