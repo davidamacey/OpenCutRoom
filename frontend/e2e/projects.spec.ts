@@ -27,7 +27,7 @@ test('a new project gets a timeline, takes files from this computer and the serv
     .setInputFiles(fixture('bars.mp4'));
   await expect(add).toBeHidden();
   await project.waitForMedia(1);
-  await expect(media.getByRole('button', { name: /bars\.mp4/ })).toContainText('0:08');
+  await expect(media.getByRole('button', { name: /^bars\.mp4/ })).toContainText('0:08');
 
   await media.getByRole('button', { name: 'Add', exact: true }).click();
   const importCard = add.getByRole('button', { name: 'Import card.png' });
