@@ -1,6 +1,7 @@
 //! The suite routes of cutroom's API (build plan §3, the rows marked `suite`). Handlers check the request, call
 //! the `OpenProcessor` client, filter the answer and return it.
 
+use std::collections::BTreeSet;
 use std::future::Future;
 
 use axum::Json;
@@ -9,20 +10,26 @@ use axum::extract::{Path, Query, State};
 use axum::http::{StatusCode, header};
 use axum::response::IntoResponse;
 use axum::routing::{get, post};
+use cutroom_core::Store;
 use cutroom_core::id::safe_segment;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use utoipa::{OpenApi, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
 
-use crate::SuiteError;
-use crate::op::{OpClient, Page, wire};
+use crate::measure::EngineReads;
+use crate::op::{Filter, OpClient, Page, Quality, wire};
 use crate::privacy::{self, List};
 use crate::pull::PullRequest;
+use crate::{SuiteError, facts, shots};
 
 const DEFAULT_LIMIT: u32 = 50;
 const MAX_LIMIT: u32 = 200;
 const MAX_QUERY_CHARS: usize = 500;
+/// Most chips dropped, picked or applied at once (`OpenProcessor`'s own bound is 20 of each).
+const MAX_CHOICES: usize = 20;
+/// How the keys `OpenProcessor` gives its places begin.
+const PLACE_KEYS: [&str; 3] = ["country:", "admin1:", "locality:"];
 
 /// A pull waiting to run: what [`SuiteState::submit_pull`] queues and hands to [`crate::run_pull`].
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -48,7 +55,14 @@ pub struct SuiteLink {
 }
 
 /// What the suite routes need from the server.
-pub trait SuiteState: Clone + Send + Sync + 'static {
+pub trait SuiteState: EngineReads + Clone + 'static {
+    /// Our records.
+    fn store(&self) -> &Store;
+
+    /// Queue [`crate::run_facts`] for a project as a job, unless one is waiting or running, and return the job as the
+    /// API shows it; `None` when the last one failed just now, so that a page left open does not retry at every look.
+    fn start_facts(&self, project: &str) -> impl Future<Output = Result<Option<Value>, SuiteError>> + Send;
+
     /// A client built from the current settings; [`SuiteError::NotConfigured`] when there is no address.
     fn op_client(&self) -> impl Future<Output = Result<OpClient, SuiteError>> + Send;
 
@@ -62,7 +76,7 @@ pub trait SuiteState: Clone + Send + Sync + 'static {
 
 /// The `OpenAPI` paths and schemas of these routes.
 #[derive(OpenApi)]
-#[openapi(paths(projects, albums, items, item, thumbnail, memories, moments, people, links, pull))]
+#[openapi(paths(projects, albums, items, item, thumbnail, memories, moments, understand, people, links, pull))]
 struct SuiteApi;
 
 /// The answer to a pull request.
@@ -82,9 +96,12 @@ pub fn router<S: SuiteState>() -> OpenApiRouter<S> {
         .route("/api/op/projects/{id}/thumbnails/{image_id}", get(thumbnail::<S>))
         .route("/api/op/projects/{id}/memories", get(memories::<S>))
         .route("/api/op/moments", get(moments::<S>))
+        .route("/api/op/understand", get(understand::<S>))
         .route("/api/op/people", get(people::<S>))
         .route("/api/op/links", get(links::<S>))
         .route("/api/projects/{pid}/pull", post(pull::<S>))
+        .merge(facts::router())
+        .merge(shots::router())
 }
 
 /// The query of every list: paging plus the filters the routes use.
@@ -99,6 +116,33 @@ struct ListQuery {
     /// Person ids, comma separated.
     #[serde(default)]
     person: String,
+    /// Object classes, comma separated.
+    #[serde(default)]
+    object: String,
+    /// A place's name, or place keys, comma separated.
+    #[serde(default)]
+    place: String,
+    taken_from: Option<String>,
+    taken_to: Option<String>,
+    favourite: Option<bool>,
+    quality: Option<Quality>,
+    media_kind: Option<wire::MediaKind>,
+}
+
+/// The parts of a comma separated value.
+fn listed(value: &str) -> Vec<String> {
+    value.split(',').map(str::trim).filter(|v| !v.is_empty()).map(str::to_owned).collect()
+}
+
+/// A day, `2026-06-14`.
+fn day(value: Option<&String>) -> Result<Option<String>, SuiteError> {
+    let Some(value) = value.map(|v| v.trim()).filter(|v| !v.is_empty()) else { return Ok(None) };
+    let digits = |at: std::ops::Range<usize>| value.as_bytes()[at].iter().all(u8::is_ascii_digit);
+    let shaped = value.len() == 10 && digits(0..4) && digits(5..7) && digits(8..10);
+    if !shaped || value.as_bytes()[4] != b'-' || value.as_bytes()[7] != b'-' {
+        return Err(SuiteError::BadRequest("Write a day as 2026-06-14.".into()));
+    }
+    Ok(Some(value.to_owned()))
 }
 
 impl ListQuery {
@@ -112,6 +156,23 @@ impl ListQuery {
             return Err(SuiteError::BadRequest("The search text is too long.".into()));
         }
         Ok(q)
+    }
+
+    /// The search terms asked for. A place given by name is not looked up yet.
+    fn filter(&self) -> Result<Filter, SuiteError> {
+        if [&self.person, &self.object, &self.place].iter().any(|v| v.chars().count() > MAX_QUERY_CHARS) {
+            return Err(SuiteError::BadRequest("A search filter is too long.".into()));
+        }
+        Ok(Filter {
+            person: listed(&self.person),
+            place: listed(&self.place),
+            class_name: listed(&self.object),
+            taken_from: day(self.taken_from.as_ref())?,
+            taken_to: day(self.taken_to.as_ref())?,
+            favourite: self.favourite,
+            quality: self.quality,
+            media_kind: self.media_kind,
+        })
     }
 
     async fn library(&self, client: &OpClient) -> Result<String, SuiteError> {
@@ -184,8 +245,10 @@ async fn item<S: SuiteState>(
     ids: Ids<(String, String)>,
 ) -> Result<Json<privacy::ItemDetail>, SuiteError> {
     let (project, image) = path(ids)?;
-    let answer = state.op_client().await?.detail(&project, &image).await?;
-    Ok(Json(privacy::detail(answer)))
+    let client = state.op_client().await?;
+    let answer = client.detail(&project, &image).await?;
+    let visible = if answer.people.is_empty() { BTreeSet::new() } else { client.visible_people(&project).await? };
+    Ok(Json(privacy::detail(answer, &visible)))
 }
 
 /// The thumbnail needs the key, so the browser gets it through cutroom.
@@ -219,9 +282,15 @@ async fn memories<S: SuiteState>(
     Ok(Json(privacy::memories(answer)))
 }
 
-/// Library search; a video that matched carries the span.
+/// Library search by words, by filters or by both; a video that matched carries the span.
 #[utoipa::path(get, path = "/api/op/moments", tag = "suite",
     params(("q" = Option<String>, Query), ("person" = Option<String>, Query, description = "Person ids, comma separated"),
+        ("place" = Option<String>, Query, description = "A place's name, or place keys, comma separated"),
+        ("object" = Option<String>, Query, description = "Kinds of object, comma separated"),
+        ("taken_from" = Option<String>, Query, description = "First day, `2026-06-14`"),
+        ("taken_to" = Option<String>, Query, description = "Last day"),
+        ("favourite" = Option<bool>, Query), ("quality" = Option<Quality>, Query),
+        ("media_kind" = Option<wire::MediaKind>, Query),
         ("op_project" = Option<String>, Query), ("cursor" = Option<String>, Query), ("limit" = Option<u32>, Query)),
     responses((status = 200, body = List<privacy::Item>), (status = 400), (status = 409), (status = 502)))]
 async fn moments<S: SuiteState>(
@@ -230,14 +299,63 @@ async fn moments<S: SuiteState>(
 ) -> Result<Json<List<privacy::Item>>, SuiteError> {
     let query = query(parsed)?;
     let words = query.words()?;
-    let persons: Vec<String> = query.person.split(',').filter(|p| !p.is_empty()).map(str::to_owned).collect();
-    if words.is_empty() && persons.is_empty() {
-        return Err(SuiteError::BadRequest("Type what to look for, or pick a person.".into()));
+    let mut filter = query.filter()?;
+    if words.is_empty() && filter.is_empty() {
+        return Err(SuiteError::BadRequest("Type what to look for, or pick a person or another filter.".into()));
     }
     let client = state.op_client().await?;
     let project = query.library(&client).await?;
-    let answer: wire::Tiles = client.search(&project, words, &persons, &query.page()).await?;
+    if !filter.place.iter().all(|place| PLACE_KEYS.iter().any(|key| place.starts_with(key))) {
+        let name = query.place.trim();
+        filter.place = client
+            .place_named(&project, name)
+            .await?
+            .ok_or_else(|| SuiteError::BadRequest(format!("The library has no place called \"{name}\".")))?;
+    }
+    let answer: wire::Tiles = client.search(&project, words, &filter, &query.page()).await?;
     Ok(Json(privacy::tiles(answer)))
+}
+
+/// A typed sentence as the filters and words `GET /api/op/moments` takes. `drop`, `pick` and `apply` name a chip each
+/// and may be repeated.
+#[utoipa::path(get, path = "/api/op/understand", tag = "suite",
+    params(("q" = String, Query), ("op_project" = Option<String>, Query),
+        ("drop" = Option<Vec<String>>, Query, description = "Chips taken away"),
+        ("pick" = Option<Vec<String>>, Query, description = "Alternatives chosen in place of a chip"),
+        ("apply" = Option<Vec<String>>, Query, description = "Offered chips turned into filters")),
+    responses((status = 200, body = privacy::Understood), (status = 400), (status = 409), (status = 502)))]
+async fn understand<S: SuiteState>(
+    State(state): State<S>,
+    parsed: Result<Query<Vec<(String, String)>>, QueryRejection>,
+) -> Result<Json<privacy::Understood>, SuiteError> {
+    let Query(pairs) = parsed.map_err(|e| SuiteError::BadRequest(e.body_text()))?;
+    let one = |name: &str| pairs.iter().find(|(key, _)| key == name).map(|(_, value)| value.trim());
+    let sentence = one("q").filter(|q| (1..=MAX_QUERY_CHARS).contains(&q.chars().count()));
+    let sentence = sentence.ok_or_else(|| SuiteError::BadRequest("Type a sentence of up to 500 characters.".into()))?;
+    let choice =
+        |(key, value): &&(String, String)| matches!(key.as_str(), "drop" | "pick" | "apply") && !value.is_empty();
+    let mut choices: Vec<_> = pairs.iter().filter(choice).map(|(k, v)| (k.as_str(), v.as_str())).collect();
+    if choices.len() > MAX_CHOICES {
+        return Err(SuiteError::BadRequest("Change at most 20 chips at a time.".into()));
+    }
+    let client = state.op_client().await?;
+    let project = match one("op_project") {
+        Some(slug) => slug.to_owned(),
+        None => client.default_library().await?,
+    };
+    let mut answer = client.understand(&project, sentence, &choices).await?;
+    let people = answer.chips.iter().any(|chip| chip.kind == "person");
+    let visible = if people { client.visible_people(&project).await? } else { BTreeSet::new() };
+    let refused: Vec<_> =
+        answer.chips.iter().filter(|c| c.applied && !privacy::carries(c, &visible)).take(MAX_CHOICES).collect();
+    let left_out: Vec<String> = refused.iter().map(|chip| chip.typed.clone()).collect();
+    if !refused.is_empty() {
+        // Dropped, a chip's words go back into the words to search with, so nothing typed is lost.
+        let ids: Vec<String> = refused.iter().map(|chip| chip.chip_id.clone()).collect();
+        choices.extend(ids.iter().map(|id| ("drop", id.as_str())));
+        answer = client.understand(&project, sentence, &choices).await?;
+    }
+    Ok(Json(privacy::understood(answer, left_out, &visible)))
 }
 
 #[utoipa::path(get, path = "/api/op/people", tag = "suite",

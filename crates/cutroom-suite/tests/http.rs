@@ -7,9 +7,11 @@ use std::future::{Future, ready};
 use std::sync::{Arc, Mutex};
 
 use common::{LIBRARY, get, ok};
-use cutroom_suite::{OpClient, PullJob, SuiteError, SuiteLink, SuiteState, router};
+use cutroom_core::Store;
+use cutroom_suite::{EngineReads, OpClient, PullJob, SuiteError, SuiteLink, SuiteState, router};
 use serde_json::{Value, json};
-use wiremock::MockServer;
+use wiremock::matchers::{method, path, query_param};
+use wiremock::{Mock, MockServer};
 
 #[derive(Clone, Default)]
 struct State {
@@ -18,7 +20,26 @@ struct State {
 }
 
 #[cfg(test)]
+impl EngineReads for State {
+    fn read(&self, path: &str) -> impl Future<Output = Result<Value, SuiteError>> + Send {
+        ready(Err(SuiteError::NotFound(path.into())))
+    }
+
+    fn open(&self, path: &str) -> impl Future<Output = Result<reqwest::Response, SuiteError>> + Send {
+        ready(Err(SuiteError::NotFound(path.into())))
+    }
+}
+
+#[cfg(test)]
 impl SuiteState for State {
+    fn store(&self) -> &Store {
+        unreachable!("no route tested here keeps anything")
+    }
+
+    fn start_facts(&self, _: &str) -> impl Future<Output = Result<Option<Value>, SuiteError>> + Send {
+        ready(Ok(None))
+    }
+
     fn op_client(&self) -> impl Future<Output = Result<OpClient, SuiteError>> + Send {
         ready(self.op.clone().ok_or(SuiteError::NotConfigured))
     }
@@ -114,6 +135,125 @@ async fn links_can_be_narrowed_to_a_library() {
     assert_eq!(status, 400);
 }
 
+/// What the library was asked at `path`: the query of each request.
+#[cfg(test)]
+async fn asked(server: &MockServer, path: &str) -> Vec<Vec<(String, String)>> {
+    let requests = server.received_requests().await.unwrap();
+    let to = requests.iter().filter(|r| r.url.path() == format!("{LIBRARY}{path}"));
+    to.map(|r| r.url.query_pairs().into_owned().collect()).collect()
+}
+
+#[tokio::test]
+async fn every_filter_of_a_search_reaches_the_library() {
+    let server = MockServer::start().await;
+    get(&server, &format!("{LIBRARY}/search"), ok(json!({"photos": []}))).await;
+    let suggested = json!({"items": [
+        {"kind": "keyword", "label": "Lisbon", "filter": {"keyword": ["Lisbon"]}},
+        {"kind": "place", "label": "Lisbon", "filter": {"place": ["admin1:PT.14"]}}]});
+    get(&server, &format!("{LIBRARY}/search/suggest"), ok(suggested)).await;
+    let base = serve(State { op: Some(common::client(&server)), ..State::default() }).await;
+    let http = reqwest::Client::new();
+    let moments = format!("{base}/api/op/moments?op_project=family");
+
+    let every = "&person=a,b&place=Lisbon&object=dog,car&taken_from=2026-06-01&taken_to=2026-06-30&favourite=true\
+                 &quality=ok&media_kind=video&limit=5";
+    let (status, body) = call(http.get(format!("{moments}{every}"))).await;
+    assert_eq!(status, 200, "{body}");
+    // Words are not needed when a filter is given.
+    let pairs = asked(&server, "/search").await.remove(0);
+    let pairs: Vec<_> = pairs.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+    let expected = [
+        ("q", ""),
+        ("person", "a"),
+        ("person", "b"),
+        ("place", "admin1:PT.14"),
+        ("class_name", "dog"),
+        ("class_name", "car"),
+        ("taken_from", "2026-06-01"),
+        ("taken_to", "2026-06-30"),
+        ("favourite", "true"),
+        ("quality", "ok"),
+        ("media_kind", "video"),
+        ("limit", "5"),
+    ];
+    assert_eq!(pairs, expected);
+
+    // A key is used as it is.
+    call(http.get(format!("{moments}&place=country:PT,country:ES"))).await;
+    let pairs = asked(&server, "/search").await.remove(1);
+    let places: Vec<_> = pairs.iter().filter(|(k, _)| k == "place").map(|(_, v)| v.as_str()).collect();
+    assert_eq!(places, ["country:PT", "country:ES"]);
+
+    for wrong in ["taken_from=June", "taken_from=2026-06-0%C3%A9", "quality=best", "favourite=maybe", ""] {
+        let (status, _) = call(http.get(format!("{moments}&{wrong}"))).await;
+        assert_eq!(status, 400, "{wrong}");
+    }
+}
+
+#[tokio::test]
+async fn a_place_the_library_does_not_know_is_said_so() {
+    let server = MockServer::start().await;
+    get(&server, &format!("{LIBRARY}/search/suggest"), ok(json!({"items": []}))).await;
+    let base = serve(State { op: Some(common::client(&server)), ..State::default() }).await;
+    let url = format!("{base}/api/op/moments?op_project=family&place=Atlantis");
+    let (status, body) = call(reqwest::Client::new().get(url)).await;
+    assert_eq!((status, &body["error"]["message"]), (400, &json!("The library has no place called \"Atlantis\".")));
+}
+
+/// `search/understand` reads "at Ana's cabin 2019" as a date and an area of the map, which cutroom does not pass on.
+#[tokio::test]
+async fn a_sentence_is_read_without_the_terms_cutroom_does_not_pass_on() {
+    let server = MockServer::start().await;
+    let date = json!({"chip_id": "date:2019", "kind": "date", "label": "2019", "typed": "2019", "applied": true,
+        "source": "parser", "filter": {"taken_from": "2019-01-01", "taken_to": "2019-12-31"}, "alternatives": []});
+    let area = json!({"chip_id": "area:1", "kind": "place", "label": "38.72", "typed": "at the cabin", "applied": true,
+        "source": "parser", "filter": {"geo_bbox": [1.0, 2.0, 3.0, 4.0]}, "alternatives": []});
+    let answer = |chips: Value, query: &str, filter: Value| {
+        ok(json!({"sentence": "s", "chips": chips, "query": query, "filter": filter, "unsure": false, "note": null,
+                  "language": "en"}))
+    };
+    let at = format!("{LIBRARY}/search/understand");
+    let kept = json!({"taken_from": "2019-01-01", "taken_to": "2019-12-31", "visibility": "default"});
+    Mock::given(method("GET"))
+        .and(path(&at))
+        .and(query_param("drop", "area:1"))
+        .respond_with(answer(json!([date]), "at the cabin", kept))
+        .with_priority(1)
+        .mount(&server)
+        .await;
+    let both = json!({"geo_bbox": [1.0, 2.0, 3.0, 4.0], "taken_from": "2019-01-01"});
+    get(&server, &at, answer(json!([date, area]), "", both)).await;
+    let base = serve(State { op: Some(common::client(&server)), ..State::default() }).await;
+    let http = reqwest::Client::new();
+
+    let (status, body) =
+        call(http.get(format!("{base}/api/op/understand?op_project=family&q=at+the+cabin+2019&apply=k"))).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["q"], "at the cabin");
+    assert_eq!(body["filter"], json!({"taken_from": "2019-01-01", "taken_to": "2019-12-31"}));
+    assert_eq!(body["left_out"], json!(["at the cabin"]));
+    assert_eq!(body["chips"].as_array().map(Vec::len), Some(1));
+    assert!(!body.to_string().contains("38.72"), "{body}");
+    let second = asked(&server, "/search/understand").await.remove(1);
+    assert!(second.contains(&("apply".into(), "k".into())), "the caller's own choice is kept: {second:?}");
+
+    let (status, _) = call(http.get(format!("{base}/api/op/understand"))).await;
+    assert_eq!(status, 400);
+}
+
+#[tokio::test]
+async fn an_item_names_nobody_a_person_hid() {
+    let server = MockServer::start().await;
+    let detail = json!({"image_id": "ab", "media_kind": "photo", "file_name": "a.jpg",
+        "people": [{"person_id": "p1", "name": "Ana"}, {"person_id": "p2", "name": "Rui"}]});
+    get(&server, &format!("{LIBRARY}/photos/ab"), ok(detail)).await;
+    let people = json!({"people": [{"person_id": "p1", "name": "Ana", "hidden": false}], "next_cursor": null});
+    get(&server, &format!("{LIBRARY}/people"), ok(people)).await;
+    let base = serve(State { op: Some(common::client(&server)), ..State::default() }).await;
+    let (_, body) = call(reqwest::Client::new().get(format!("{base}/api/op/projects/family/items/ab"))).await;
+    assert_eq!(body["people"], json!(["Ana"]));
+}
+
 #[test]
 fn every_route_is_in_the_openapi_document() {
     let (_, document) = router::<State>().split_for_parts();
@@ -131,7 +271,11 @@ fn every_route_is_in_the_openapi_document() {
             "/api/op/projects/{id}/items/{image_id}",
             "/api/op/projects/{id}/memories",
             "/api/op/projects/{id}/thumbnails/{image_id}",
+            "/api/op/understand",
+            "/api/projects/{pid}/media-facts",
+            "/api/projects/{pid}/media/{mid}/marks",
             "/api/projects/{pid}/pull",
+            "/api/projects/{pid}/shots",
         ]
     );
 }

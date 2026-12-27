@@ -61,6 +61,8 @@ describe.each([
   it.each([
     ["find_moments", { q: "cake", limit: 200 }],
     ["list_people", { limit: 200 }],
+    ["media_facts", { limit: 200 }],
+    ["shot_candidates", { limit: 200 }],
     ["list_voices", { limit: 200 }],
     ["list_creative_models", {}],
   ])("%s fits, parses and keeps a cursor that matches what it shows", async (name, args) => {

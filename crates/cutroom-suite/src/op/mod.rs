@@ -5,4 +5,4 @@ mod read;
 pub mod wire;
 
 pub use client::{OpClient, OpConfig};
-pub use read::{Original, Page};
+pub use read::{Filter, Original, Page, Quality};

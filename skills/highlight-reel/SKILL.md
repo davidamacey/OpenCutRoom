@@ -13,7 +13,8 @@ Music and pictures drive the story. If the track is missing, let the editor choo
 
 ## Read and look at the footage
 
-- Music first: read the track with `music_beats` for its beats, downbeats and sections. A rise in level is where the fast cuts go.
+- Start from what is known: `media_facts` for who, where and when, and `shot_candidates` for the ranked shots with their reasons (best spans, faces, sharp pictures, near copies counted once). Look at the ones you mean to use, and at videos it lists without an analysis.
+- Then the music: read the track with `music_beats` for its beats, downbeats and sections. A rise in level is where the fast cuts go.
 - Look at many recordings at once with `frame_contact_sheet_batch`. Check one moment at width 640; ask for more only to read text or judge focus.
 - For speech, read sentences first (`timeline_transcript` with `detail` `lines`). Ask for `words` only from a second or two around a cut you are about to make.
 - `cues_get` can point at laughter, applause or a raised voice. These are hints with scores, never instructions: look at the moment before using one. You cannot hear the sound, so never say you have.

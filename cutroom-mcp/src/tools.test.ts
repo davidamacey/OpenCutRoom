@@ -55,7 +55,9 @@ describe("registration", () => {
     const properties = (name: string) => Object.keys(tools.get(name)!.inputSchema.properties ?? {}).sort();
     expect(properties("generate_image")).toEqual(["job_id", "model", "prompt", "size"]);
     expect(properties("generate_video")).toEqual(["from_frame", "job_id", "model", "prompt", "seconds", "size"]);
-    expect(properties("find_moments")).toEqual(["cursor", "limit", "q"]);
+    expect(properties("find_moments")).toEqual([
+      ...["cursor", "favourite", "limit", "objects", "people", "place", "q", "quality", "taken_from", "taken_to"],
+    ]);
     expect(properties("list_people")).toEqual(["cursor", "limit"]);
     expect(properties("list_creative_models")).toEqual([]);
   });
@@ -172,6 +174,27 @@ describe("calls", () => {
   });
 });
 
+describe("searching the library with filters", () => {
+  it("sends each filter, with or without words", async () => {
+    const { calls, call } = await connect(() => ({ items: [] }));
+    await call("find_moments", {
+      ...{ people: ["p1", "p2"], place: "Lisbon", taken_from: "2026-06-01", taken_to: "2026-06-30" },
+      ...{ favourite: true, quality: "ok", objects: ["dog"], limit: 5 },
+    });
+    expect(Object.fromEntries(new URL(calls[0]![1], "http://x").searchParams)).toEqual({
+      ...{ person: "p1,p2", place: "Lisbon", taken_from: "2026-06-01", taken_to: "2026-06-30" },
+      ...{ favourite: "true", quality: "ok", object: "dog", limit: "5" },
+    });
+  });
+
+  it("asks for something to look for", async () => {
+    const { calls, call } = await connect(() => ({}));
+    expect((await call("find_moments")).text).toBe("Give q or a filter.");
+    expect((await call("find_moments", { taken_from: "June" })).error).toBe(true);
+    expect(calls).toEqual([]);
+  });
+});
+
 describe("shipped skills", () => {
   const skills = fileURLToPath(new URL("../../skills", import.meta.url));
   const known = new Set<string>([
@@ -203,6 +226,18 @@ describe("shipped skills", () => {
   it.each(["family-film", "broll-from-library", "highlight-reel"])("%s brings library items in with pull_moments", (name) => {
     expect(read(name)).toContain("`find_moments`");
     expect(read(name)).toContain("`pull_moments`");
+  });
+
+  // What is known costs a few thousand characters; every frame looked at costs more.
+  it.each(["family-film", "broll-from-library", "highlight-reel"])("%s reads what is known before it looks", (name) => {
+    const body = read(name);
+    const first = body.indexOf("`media_facts`");
+    expect(first).toBeGreaterThan(0);
+    for (const looking of ["frame_contact_sheet_batch", "media_frame", "music_beats", "timeline_transcript", "find_moments"]) {
+      const at = body.indexOf(`\`${looking}\``);
+      if (at >= 0) expect(at, looking).toBeGreaterThan(first);
+    }
+    expect(body).toContain("`shot_candidates`");
   });
 
   it("replaces Scarlet's highlight-reel with a copy that says where it came from", () => {

@@ -10,6 +10,7 @@
 //!   Engine data (projects, timelines, media) is never copied here: rows refer to the engine's own ids.
 
 pub mod jobs;
+pub mod media_facts;
 pub mod migrations;
 pub mod sessions;
 pub mod settings;
