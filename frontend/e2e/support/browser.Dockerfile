@@ -6,3 +6,5 @@ FROM mcr.microsoft.com/playwright:v${PLAYWRIGHT_VERSION}-noble
 RUN apt-get update \
   && apt-get install -y --no-install-recommends ffmpeg \
   && rm -rf /var/lib/apt/lists/*
+# The image ships this unprivileged user. scripts/e2e.sh runs it as the calling user.
+USER pwuser
