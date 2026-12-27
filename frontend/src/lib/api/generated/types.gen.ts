@@ -133,6 +133,20 @@ export type AssistantView = {
 export type AuthMode = 'password' | 'desktop';
 
 /**
+ * How far a picture cut is from the nearest beat.
+ */
+export type BeatOffset = {
+  /**
+   * The cut, timeline seconds.
+   */
+  at_s: number;
+  /**
+   * Seconds after the beat; negative before it.
+   */
+  off_s: number;
+};
+
+/**
  * What can run now.
  */
 export type Capabilities = {
@@ -153,7 +167,33 @@ export type Capabilities = {
 /**
  * One thing a model (and its provider) can do.
  */
-export type Capability = 't2v' | 'i2v' | 'image' | 'image_edit';
+export type Capability = 't2v' | 'i2v' | 'last_frame' | 'image' | 'image_edit';
+
+/**
+ * One check of a cut.
+ */
+export type Check = {
+  /**
+   * How many were found; `findings` may hold fewer.
+   */
+  count: number;
+  /**
+   * What was found, in timeline order.
+   */
+  findings: Array<Finding>;
+  /**
+   * `beats`, `gaps`, `repeats`, `near_copies`, `words`, `laughs`, `loud`, `noisy`, `length` or `short_shots`.
+   */
+  name: string;
+  /**
+   * What could not be checked, and why.
+   */
+  reason?: string | null;
+  /**
+   * How it ended.
+   */
+  status: Status;
+};
 
 /**
  * `POST /api/assistant/check`: a provider and the values typed on its card, tested without saving them. A value
@@ -578,6 +618,32 @@ export type FilmMix = {
 };
 
 /**
+ * One thing a check found.
+ */
+export type Finding = {
+  /**
+   * Where on the timeline, seconds.
+   */
+  at_s: number;
+  /**
+   * How much: seconds off the beat, of gap, of repeated footage, of shot or past the target; dB over the neighbours.
+   */
+  by?: number | null;
+  /**
+   * The clips concerned.
+   */
+  clips?: Array<string>;
+  /**
+   * Which end of the clip cuts a word or a laugh: `start` or `end`.
+   */
+  edge?: string | null;
+  /**
+   * The media concerned.
+   */
+  media?: Array<string>;
+};
+
+/**
  * Where the first frame of an image-to-video clip comes from.
  */
 export type FromFrame = {
@@ -705,6 +771,7 @@ export type GenParams = {
    * `WxH`; the model's default when absent.
    */
   size?: string | null;
+  to_frame?: FromFrame | null;
 };
 
 /**
@@ -2074,6 +2141,24 @@ export type Quality = 'compressed' | 'high' | 'original';
 export type Readiness = 'ready' | 'partly' | 'off';
 
 /**
+ * The check of one cut.
+ */
+export type ReelReport = {
+  /**
+   * Each picture cut's distance from a beat.
+   */
+  beat_offsets: Array<BeatOffset>;
+  /**
+   * Every check, done or not.
+   */
+  checks: Array<Check>;
+  /**
+   * The length of the cut, seconds.
+   */
+  duration_s: number;
+};
+
+/**
  * What a key may do.
  */
 export type Scope = 'read' | 'read+run';
@@ -2638,6 +2723,11 @@ export type SoundFactsPage = {
    */
   skipped: Array<string>;
 };
+
+/**
+ * How a check ended.
+ */
+export type Status = 'passed' | 'found' | 'not_done';
 
 /**
  * `GET /api/status` answer.
@@ -3950,6 +4040,86 @@ export type PullResponses = {
 };
 
 export type PullResponse = PullResponses[keyof PullResponses];
+
+export type ReelCheckData = {
+  body?: never;
+  path: {
+    pid: string;
+  };
+  query?: {
+    mix?: string;
+    music?: string;
+    target_s?: number;
+  };
+  url: '/api/projects/{pid}/reel-check';
+};
+
+export type ReelCheckErrors = {
+  400: unknown;
+  404: unknown;
+  502: unknown;
+};
+
+export type ReelCheckResponses = {
+  200: ReelReport;
+};
+
+export type ReelCheckResponse = ReelCheckResponses[keyof ReelCheckResponses];
+
+export type ScopesData = {
+  body?: never;
+  path: {
+    /**
+     * Project id
+     */
+    pid: string;
+  };
+  query: {
+    /**
+     * Timeline version
+     */
+    version: string;
+    /**
+     * Seconds on the timeline
+     */
+    t: number;
+    /**
+     * waveform, parade, vectorscope or histogram
+     */
+    kind: string;
+  };
+  url: '/api/projects/{pid}/scopes';
+};
+
+export type ScopesErrors = {
+  /**
+   * Bad time or version, or outside the timeline
+   */
+  400: ErrorBody;
+  /**
+   * No such kind of scope
+   */
+  422: ErrorBody;
+  /**
+   * Busy, or the engine is starting
+   */
+  503: ErrorBody;
+  /**
+   * Drawing took too long
+   */
+  504: ErrorBody;
+};
+
+export type ScopesError = ScopesErrors[keyof ScopesErrors];
+
+export type ScopesResponses = {
+  /**
+   * The scope
+   */
+  200: Array<number>;
+};
+
+export type ScopesResponse = ScopesResponses[keyof ScopesResponses];
 
 export type List6Data = {
   body?: never;

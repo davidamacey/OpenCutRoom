@@ -1986,6 +1986,168 @@
         }
       }
     },
+    "/api/projects/{pid}/reel-check": {
+      "get": {
+        "tags": [
+          "suite"
+        ],
+        "summary": "Checks the newest timeline of a project (or of one mix) as a finished cut.",
+        "operationId": "reel_check",
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "mix",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "music",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "target_s",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "format": "double"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReelReport"
+                }
+              }
+            }
+          },
+          "400": {},
+          "404": {},
+          "502": {}
+        }
+      }
+    },
+    "/api/projects/{pid}/scopes": {
+      "get": {
+        "tags": [
+          "files"
+        ],
+        "operationId": "scopes",
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "description": "Project id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "version",
+            "in": "query",
+            "description": "Timeline version",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "t",
+            "in": "query",
+            "description": "Seconds on the timeline",
+            "required": true,
+            "schema": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "description": "waveform, parade, vectorscope or histogram",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The scope",
+            "content": {
+              "image/png": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad time or version, or outside the timeline",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "No such kind of scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Busy, or the engine is starting",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Drawing took too long",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/projects/{pid}/shots": {
       "get": {
         "tags": [
@@ -3050,6 +3212,26 @@
           "desktop"
         ]
       },
+      "BeatOffset": {
+        "type": "object",
+        "description": "How far a picture cut is from the nearest beat.",
+        "required": [
+          "at_s",
+          "off_s"
+        ],
+        "properties": {
+          "at_s": {
+            "type": "number",
+            "format": "double",
+            "description": "The cut, timeline seconds."
+          },
+          "off_s": {
+            "type": "number",
+            "format": "double",
+            "description": "Seconds after the beat; negative before it."
+          }
+        }
+      },
       "Capabilities": {
         "type": "object",
         "description": "What can run now.",
@@ -3079,9 +3261,49 @@
         "enum": [
           "t2v",
           "i2v",
+          "last_frame",
           "image",
           "image_edit"
         ]
+      },
+      "Check": {
+        "type": "object",
+        "description": "One check of a cut.",
+        "required": [
+          "name",
+          "status",
+          "count",
+          "findings"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "description": "How many were found; `findings` may hold fewer.",
+            "minimum": 0
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Finding"
+            },
+            "description": "What was found, in timeline order."
+          },
+          "name": {
+            "type": "string",
+            "description": "`beats`, `gaps`, `repeats`, `near_copies`, `words`, `laughs`, `loud`, `noisy`, `length` or `short_shots`."
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What could not be checked, and why."
+          },
+          "status": {
+            "$ref": "#/components/schemas/Status",
+            "description": "How it ended."
+          }
+        }
       },
       "CheckRequest": {
         "type": "object",
@@ -3790,6 +4012,49 @@
         },
         "additionalProperties": false
       },
+      "Finding": {
+        "type": "object",
+        "description": "One thing a check found.",
+        "required": [
+          "at_s"
+        ],
+        "properties": {
+          "at_s": {
+            "type": "number",
+            "format": "double",
+            "description": "Where on the timeline, seconds."
+          },
+          "by": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "How much: seconds off the beat, of gap, of repeated footage, of shot or past the target; dB over the neighbours."
+          },
+          "clips": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The clips concerned."
+          },
+          "edge": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Which end of the clip cuts a word or a laugh: `start` or `end`."
+          },
+          "media": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The media concerned."
+          }
+        }
+      },
       "FromFrame": {
         "type": "object",
         "description": "Where the first frame of an image-to-video clip comes from.",
@@ -4006,6 +4271,17 @@
               "null"
             ],
             "description": "`WxH`; the model's default when absent."
+          },
+          "to_frame": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FromFrame",
+                "description": "The picture to lead into (video only); used by a model that can end on it."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -6249,6 +6525,36 @@
           "off"
         ]
       },
+      "ReelReport": {
+        "type": "object",
+        "description": "The check of one cut.",
+        "required": [
+          "duration_s",
+          "checks",
+          "beat_offsets"
+        ],
+        "properties": {
+          "beat_offsets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BeatOffset"
+            },
+            "description": "Each picture cut's distance from a beat."
+          },
+          "checks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Check"
+            },
+            "description": "Every check, done or not."
+          },
+          "duration_s": {
+            "type": "number",
+            "format": "double",
+            "description": "The length of the cut, seconds."
+          }
+        }
+      },
       "Scope": {
         "type": "string",
         "description": "What a key may do.",
@@ -7167,6 +7473,15 @@
             "description": "Parts that are not there, with why."
           }
         }
+      },
+      "Status": {
+        "type": "string",
+        "description": "How a check ended.",
+        "enum": [
+          "passed",
+          "found",
+          "not_done"
+        ]
       },
       "StatusView": {
         "type": "object",

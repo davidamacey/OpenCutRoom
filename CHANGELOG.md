@@ -7,6 +7,13 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- **Titles**: six templates, add and edit titles, and safe zones for 9:16, 4:5 and 1:1 with caption warnings.
+- **Video scopes** beside the player.
+- **Several films at once**: export several mixes in one go, set up for YouTube, Shorts, Reels or TikTok, with a
+  check of each finished file.
+- **Reel check**: the assistant checks a finished reel against what was asked.
+- **Open WebUI tools**: create a project, find in the library, pull items and start a reel.
+- **Gap fills** can lead into the next shot when the video model takes a last frame.
 - **Sound facts**: the assistant can ask where the laughter, loud moments, long pauses and raised voices are.
 - **Library overview**: the assistant sees many clips at once as labelled contact sheets; blurred areas are kept out.
 - **Reel music**: list and add library tracks with their licence and credit; a memory keeps its song.
