@@ -1,7 +1,7 @@
 // The media of one project, kept current from the engine's events, and the two ways in: a path on the server, or an
 // upload.
 import { ScarletApiError } from '@scarlet/shared';
-import type { MediaAsset } from '@scarlet/timeline';
+import { MediaFolderPath, type MediaAsset } from '@scarlet/timeline';
 import { coalesce } from '#lib/editor/coalesce.js';
 import { engine, engineError } from '#lib/engine/client.js';
 import { engineEvents, type EngineEvent } from '#lib/engine/events.svelte.js';
@@ -15,14 +15,17 @@ export class MediaLibrary {
   items = $state.raw<MediaAsset[]>([]);
   loaded = $state(false);
   error = $state<string | null>(null);
+  /** Files set aside: out of the project's list, still on disk. */
+  removed = $state.raw<{ id: string; name: string }[]>([]);
   /** Names of the files being imported or uploaded now. */
   pending = $state<string[]>([]);
 
   constructor(readonly projectId: string) {}
 
-  /** Load the list and follow the engine; returns the stop function. */
+  /** Load the lists and follow the engine; returns the stop function. */
   start(): () => void {
     void this.refresh();
+    void this.loadRemoved();
     return engineEvents.on((event) => this.apply(event));
   }
 
@@ -44,6 +47,64 @@ export class MediaLibrary {
       this.items = this.items.filter((m) => m.id !== event.mediaId);
     } else if (event.type === 'project.subscribed') {
       void this.refresh();
+    }
+  }
+
+  async loadRemoved(): Promise<void> {
+    try {
+      this.removed = (await engine.removedMedia(this.projectId)).files;
+    } catch (e) {
+      toast.error(engineError(e));
+    }
+  }
+
+  /** `null` takes the file out of every folder. */
+  async move(asset: MediaAsset, folder: string | null): Promise<void> {
+    await this.#organize(asset.name, async () => {
+      const { media } = await engine.organizeMedia(this.projectId, asset.id, {
+        action: 'move',
+        folder,
+      });
+      if (media) this.items = upsertMedia(this.items, media);
+    });
+  }
+
+  async setAside(asset: MediaAsset): Promise<void> {
+    await this.#organize(asset.name, async () => {
+      await engine.organizeMedia(this.projectId, asset.id, { action: 'remove', name: asset.name });
+      this.items = this.items.filter((m) => m.id !== asset.id);
+      await this.loadRemoved();
+    });
+  }
+
+  async restore(id: string): Promise<void> {
+    const name = this.removed.find((file) => file.id === id)?.name ?? 'File';
+    await this.#organize(name, async () => {
+      const { media } = await engine.organizeMedia(this.projectId, id, { action: 'restore' });
+      if (media) this.items = upsertMedia(this.items, media);
+      this.removed = this.removed.filter((file) => file.id !== id);
+    });
+  }
+
+  /** A folder of its own, without a file in it. The engine removes only an empty one. */
+  async folder(action: 'create' | 'remove', folder: string): Promise<boolean> {
+    if (!MediaFolderPath.safeParse(folder).success) {
+      toast.error('Use a short folder name without special path characters.');
+      return false;
+    }
+    let done = false;
+    await this.#organize(folder, async () => {
+      await engine.updateProject(this.projectId, { mediaFolder: { action, folder } });
+      done = true;
+    });
+    return done;
+  }
+
+  async #organize(name: string, change: () => Promise<void>): Promise<void> {
+    try {
+      await change();
+    } catch (e) {
+      toast.error(`${name}: ${engineError(e)}`);
     }
   }
 
