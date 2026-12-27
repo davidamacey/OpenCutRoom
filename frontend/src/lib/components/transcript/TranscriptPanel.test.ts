@@ -36,6 +36,7 @@ const mocks = vi.hoisted(() => {
       proposeChangeSummary: vi.fn(async () => ({ change: { id: 'chg_1' } })),
       transcribe: vi.fn(async () => ({ task: {} })),
       settings: vi.fn(async () => ({ transcriptionAvailable: true })),
+      tasks: vi.fn(async (): Promise<{ tasks: unknown[] }> => ({ tasks: [] })),
     },
     events: { send: (() => {}) as (event: unknown) => void },
     session: {
@@ -389,5 +390,62 @@ describe('TranscriptPanel', () => {
     } finally {
       tracks.splice(1);
     }
+  });
+});
+
+const job = (state: string, id = 'tsk_1') => ({
+  id,
+  projectId: 'prj_1',
+  kind: 'transcribe',
+  state,
+  context: { mediaId: 'med_2' },
+});
+const tell = (event: Record<string, unknown>) => {
+  mocks.events.send({ projectId: 'prj_1', ...event });
+  flushSync();
+};
+
+describe('TranscriptPanel: a transcription under way', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    // A recording without words yet, shown in the source monitor.
+    mocks.session.sourceMediaId = 'med_2';
+    mocks.engine.tasks.mockResolvedValue({ tasks: [] });
+  });
+
+  it('is still shown after a reload, from the engine', async () => {
+    mocks.engine.tasks.mockResolvedValue({ tasks: [job('running')] });
+    const target = await open(0);
+    await vi.waitFor(() => expect(target.textContent).toContain('Transcribing'));
+    expect(button(target, 'Transcribe')).toBeUndefined();
+    expect(mocks.engine.tasks).toHaveBeenCalledWith('prj_1');
+  });
+
+  it('goes by the newest request for a file, and an old failure raises no error', async () => {
+    mocks.engine.tasks.mockResolvedValue({ tasks: [job('failed', 'tsk_2'), job('running')] });
+    const target = await open(0);
+    await vi.waitFor(() => expect(mocks.engine.tasks).toHaveBeenCalled());
+    expect(button(target, 'Transcribe')).toBeDefined();
+    expect(target.textContent).not.toContain('Transcription failed');
+  });
+
+  it('is not brought back by a list older than the event that ended it', async () => {
+    let answer = (_: { tasks: unknown[] }) => {};
+    mocks.engine.tasks.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    const target = await open(0);
+    tell({ type: 'task.updated', task: job('done') });
+    answer({ tasks: [job('running')] });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    flushSync();
+    expect(button(target, 'Transcribe')).toBeDefined();
+  });
+
+  it('is read again after a reconnect, so a missed end is seen', async () => {
+    mocks.engine.tasks.mockResolvedValue({ tasks: [job('running')] });
+    const target = await open(0);
+    await vi.waitFor(() => expect(target.textContent).toContain('Transcribing'));
+    mocks.engine.tasks.mockResolvedValue({ tasks: [job('done')] });
+    tell({ type: 'project.subscribed' });
+    await vi.waitFor(() => expect(button(target, 'Transcribe')).toBeDefined());
   });
 });
