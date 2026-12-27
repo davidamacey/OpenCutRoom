@@ -137,7 +137,8 @@ repos:
         entry: bash -c 'cd frontend && exec node_modules/.bin/vitest run'
         language: system
         pass_filenames: false
-        files: ^frontend/src/
+        # quick/skills.test.ts reads the tool names from cutroom-mcp/src and our skills.
+        files: ^(frontend/src|cutroom-mcp/src|skills)/
         stages: [pre-push]
       # The kit's id (templates/pre-commit/40-typescript.yaml), so standards_drift.py finds it.
       - id: ts-typecheck
@@ -147,6 +148,17 @@ repos:
         pass_filenames: false
         files: ^(cutroom-mcp|skills)/
         stages: [pre-push]
+      # Prettier reads its ignore list itself (package-lock.json).
+      - id: mcp-prettier
+        name: prettier (cutroom-mcp)
+        entry: bash -c 'cd cutroom-mcp && exec node_modules/.bin/prettier --check "${@#cutroom-mcp/}"' --
+        language: system
+        files: ^cutroom-mcp/(src/.*\.ts|[^/]*\.(js|ts|json))$
+      - id: mcp-eslint
+        name: eslint (cutroom-mcp, staged files)
+        entry: bash -c 'cd cutroom-mcp && exec node_modules/.bin/eslint --no-warn-ignored "${@#cutroom-mcp/}"' --
+        language: system
+        files: ^cutroom-mcp/.*\.(js|ts)$
       - id: mcp-vitest
         name: vitest (cutroom-mcp unit)
         entry: bash -c 'cd cutroom-mcp && exec node_modules/.bin/vitest run'

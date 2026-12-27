@@ -32,23 +32,24 @@ Both fail CI. The config was fixed in `fa7ad9c`, and a recreate was asked for on
   - Read the type errors, fix the code or hold back the one package, and record why in `.github/dependabot.yml`.
 - Merge each with a merge commit once it is green; never squash.
 
-### 2. Suite connectors and proxies (decided: respect the standard variables)
+### 2. Suite connectors and proxies (done)
 
-The suite clients ignore `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY` (release audit). Industry practice, and reqwest's
-default, is to respect them.
+The suite and provider clients take their builder from `cutroom_core::net`, which uses the standard proxy variables for
+addresses on the internet and reaches addresses at home directly. `tests/proxy.rs` in `cutroom-engine`, `-suite` and
+`-gen` check it with a mock proxy, and `docs-site/docs/configuration/environment-variables.md` documents it.
 
-- Find each `reqwest::Client` builder in `crates/cutroom-suite` and `crates/cutroom-gen`, and any `.no_proxy()`.
-- Keep loopback and the engine on `NO_PROXY`.
-- Test with a mock proxy, and document it on the suite settings page in `docs-site/docs/`.
+### 3. Render watchdog: the final join (done)
 
-### 3. Render watchdog: measure the final join
+A film render stops after 30 minutes without progress. Once every section is drawn (engine progress 0.97) the engine
+reports nothing while it finishes the sound mix and joins the sections, so that step has its own 2-hour window
+(`ASSEMBLY_STALL` in `crates/cutroom-engine/src/exports/film.rs`).
 
-A film render stops after 30 minutes without progress (`crates/cutroom-engine/src/exports/film.rs`, `RENDER_STALL`).
-
-- **The gap:** progress sits at 0.97 while the engine joins the finished sections. On a very long film that join
-  might pass 30 minutes. It has not been measured.
-- **To do:** render a two-hour 4K timeline on the CPU and time the 0.97-to-done step. If it can come near 30 minutes,
-  count engine-reported joining as progress, or give that step its own window.
+Measured on 2026-12-27 with FFmpeg alone, not through the engine: a stream-copy concat with `+faststart` of 4K H.264
+took 10 s for 5 minutes of film (1.6 GB) and 23 s for 15 minutes (4.9 GB) on a local SSD. Extrapolated to two hours
+(about 40 GB) that is about 3 minutes; a slower disk or a longer, higher-bitrate film takes several times that. The
+engine normally copies the packets itself (`joinMovies`), which was not measured; FFmpeg is its fallback.
+The sound mix can also finish inside this step (for example when every section is cached): encoding two hours of
+AAC alone took 7 minutes on the same, busy machine.
 
 ### 4. A smaller desktop package
 

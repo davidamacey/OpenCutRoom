@@ -131,7 +131,7 @@ impl IntoResponse for ApiError {
             ExportError::Engine(_) => (StatusCode::BAD_GATEWAY, "engine_failed"),
             ExportError::Busy => (StatusCode::SERVICE_UNAVAILABLE, "busy"),
             ExportError::Render(_)
-            | ExportError::Stalled
+            | ExportError::Stalled(_)
             | ExportError::Timeout
             | ExportError::Cancelled
             | ExportError::Io { .. } => (StatusCode::INTERNAL_SERVER_ERROR, "export_failed"),
