@@ -1,7 +1,7 @@
 //! Holds what the page sends through `/engine/*` to what it may do (review D2).
 //!
 //! The engine trusts the desktop: its import, relink, learn, LUT, transition, kit and style routes copy any absolute
-//! path they are given (`{path}`, `{paths}`, `{folder}`; Scarlet `apps/server/src/routes/mediaImportAccess.ts`,
+//! path they are given (`{path}`, `{paths}`, `{folder}`, `{sources}`; Scarlet `apps/server/src/routes/mediaImportAccess.ts`,
 //! `libraryAccess.test.ts`). Through the proxy a signed-in page could copy `cutroom.sqlite` or Claude's sign-in into a
 //! project and download it. So the proxy reads JSON bodies that name a path and lets one through only when the path,
 //! with its links resolved, lies inside a media folder or one of cutroom's own import folders.
@@ -24,7 +24,7 @@ pub const BODY_MAX: usize = 2 * 1024 * 1024;
 /// on a proposed change and an OTIO import.
 pub const TIMELINE_BODY_MAX: usize = 32 * 1024 * 1024;
 /// Keys whose string values the engine reads as files or folders.
-const PATH_KEYS: [&str; 4] = ["path", "paths", "folder", "folders"];
+const PATH_KEYS: [&str; 5] = ["path", "paths", "folder", "folders", "sources"];
 /// The engine settings the page writes (`frontend/src/lib/components/settings/ai/engineDefault.ts`).
 const PAGE_SETTINGS: [&str; 1] = ["defaultAgent"];
 /// The byte-order mark the engine's `TextDecoder` drops from the start of a body.
@@ -184,6 +184,29 @@ mod tests {
         assert_eq!(refused_path(&body(&json!({"folder": climb})), &roots).await, Some(Refused::Path(climb)));
         let home = Some(Refused::Path("~/.ssh/id".into()));
         assert_eq!(refused_path(&body(&json!({"path": "~/.ssh/id"})), &roots).await, home);
+    }
+
+    /// The other engine bodies that name a file or folder, as its schemas have them (Scarlet `routes/luts.ts`, `kits.ts`,
+    /// `projectBackups.ts`, `learn.ts`, `styleGuides.ts`, `watchedFolders.ts`, `devices.ts`).
+    #[tokio::test]
+    async fn every_engine_body_that_names_a_file_is_held_to_the_folders() {
+        for outside in [
+            json!({"path": "/etc/look.cube", "name": "Look"}),
+            json!({"path": "/etc/house.scarletkit", "digest": "d", "choices": {}, "preferences": {}}),
+            json!({"folder": "/etc", "jobId": "9f1c2f4e-0f5b-4f0e-9a55-0d8f4f1f2f11", "includeExport": true}),
+            json!({"folder": "/etc", "recursive": true, "mediaFolder": "Trip"}),
+            json!({"destination": "d", "projectId": "p", "sources": ["https://example.com/a", "/etc/passwd"]}),
+        ] {
+            assert!(refused(&body(&outside)).await, "{outside}");
+        }
+        for allowed in [
+            // A LUT of the project or the library: the engine looks it up in those folders only (`resolveLutFile`).
+            json!({"projectId": "p", "lutFile": "looks/warm.cube"}),
+            json!({"watching": "auto", "transcriptionProvider": "whispercpp"}),
+            json!({"sources": ["https://example.com/a"]}),
+        ] {
+            assert!(!refused(&body(&allowed)).await, "{allowed}");
+        }
     }
 
     /// Whether the guard refuses `body`, with a media folder that does not hold `/etc`.

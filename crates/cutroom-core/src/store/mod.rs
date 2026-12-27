@@ -23,6 +23,7 @@ use std::time::Duration;
 use deadpool_sqlite::{Hook, HookError, Pool, PoolError, Runtime};
 use rusqlite::Connection;
 
+use crate::paths::private_database;
 use crate::{Error, Result};
 
 const POOL_SIZE: usize = 8;
@@ -46,12 +47,10 @@ impl Store {
     /// Opens (or creates) the database at `path` and brings its schema up to date.
     ///
     /// # Errors
-    /// [`Error::Io`] when the folder cannot be made, [`Error::Pool`] or [`Error::Migration`] when the file cannot be
+    /// [`Error::Io`] when the folder or file cannot be made, [`Error::Pool`] or [`Error::Migration`] when the file cannot be
     /// opened or migrated.
     pub async fn open(path: &Path) -> Result<Self> {
-        if let Some(dir) = path.parent() {
-            tokio::fs::create_dir_all(dir).await.map_err(|e| Error::io(dir, e))?;
-        }
+        private_database(path).await.map_err(|e| Error::io(path, e))?;
         let Ok(builder) = deadpool_sqlite::Config::new(path).builder(Runtime::Tokio1);
         let pool = builder
             .max_size(POOL_SIZE)
@@ -115,5 +114,29 @@ pub(crate) mod test_support {
         let mut conn = Connection::open_in_memory().unwrap();
         migrations::migrate(&mut conn).unwrap();
         conn
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use std::os::unix::fs::PermissionsExt;
+
+    use super::*;
+
+    /// Other people on this computer cannot read the suite keys, those of an install from before this rule included.
+    #[tokio::test]
+    async fn the_database_files_are_the_owners_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("cutroom.sqlite");
+        let files = ["cutroom.sqlite", "cutroom.sqlite-wal", "cutroom.sqlite-shm"].map(|name| dir.path().join(name));
+        let modes = || files.each_ref().map(|f| std::fs::metadata(f).unwrap().permissions().mode() & 0o777);
+        let store = Store::open(&path).await.unwrap();
+        assert_eq!(modes(), [0o600; 3], "a new database");
+        for file in &files {
+            std::fs::set_permissions(file, std::fs::Permissions::from_mode(0o644)).unwrap();
+        }
+        let _again = Store::open(&path).await.unwrap();
+        assert_eq!(modes(), [0o600; 3], "a database from before");
+        drop(store);
     }
 }

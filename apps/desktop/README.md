@@ -86,7 +86,7 @@ Windows: run the installer. It installs for the current user and downloads Micro
 
 macOS 13.5 or later: open the dmg and drag the app to Applications. With an ad hoc signature, macOS blocks the first start until you allow the app under System Settings, Privacy & Security.
 
-The assistant needs a sign-in, an API key or a local model, set in Settings. A Claude sign-in made in the app is kept in the app's data folder, apart from the one in your terminal. Claude Code itself is not bundled: install it, and the app finds it on your `PATH` or in the usual user folders.
+The assistant needs a sign-in, an API key or a local model, set in Settings. Claude is the one your terminal uses (`~/.claude`, or your own `CLAUDE_CONFIG_DIR`): signed in there, you are signed in here, and signing out in the app signs out the terminal too. (0.1.1 kept a sign-in of its own in `claude/` in the data folder; that folder is no longer used and can be deleted.) Claude Code itself is not bundled: install it, and the app finds it on your `PATH` or in the usual user folders.
 
 ## Where things are
 
@@ -97,6 +97,8 @@ The assistant needs a sign-in, an API key or a local model, set in Settings. A C
 | Finished films | `~/Videos/OpenCutRoom/` | `%USERPROFILE%\Videos\OpenCutRoom\` | `~/Movies/OpenCutRoom/` |
 
 Final Cut handoff folders go in `handoff` under the data folder.
+
+On Linux and macOS only you can open the data folder (mode 0700): it holds the keys of your services. The app sets this at each start.
 
 The file browser shows your Videos (macOS: Movies), Pictures, Desktop and Downloads folders, read-only, not your whole home folder. To change that, choose "Edit media folders" in the menu, edit the list (one folder a line, for example an external drive) and start the app again.
 

@@ -89,7 +89,6 @@ fn start(
         let host = env::Host {
             os: Os::CURRENT,
             home: &home,
-            data: &folders.data,
             bin_dir: &layout.bin_dir,
             chrome: layout.chrome.is_file().then_some(layout.chrome.as_path()),
             node_bins: &node_bins,
@@ -106,6 +105,9 @@ fn start(
 
     for folder in [&folders.data, &folders.films, &folders.handoff] {
         std::fs::create_dir_all(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+    }
+    if let Err(error) = platform::keep_private(&folders.data) {
+        tracing::warn!(%error, "other users of this computer may be able to read the app's data folder");
     }
     if let Err(error) = platform::contain_app_children() {
         tracing::warn!(%error, "programs the app starts may outlive it after a crash");

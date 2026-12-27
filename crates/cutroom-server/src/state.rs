@@ -14,7 +14,6 @@
 //!     std::sync::Arc<cutroom_core::Config>: FromRef<S>,
 //!     cutroom_engine::EngineHandle: FromRef<S>,
 //!     cutroom_engine::EngineClient: FromRef<S>,
-//!     reqwest::Client: FromRef<S>,
 //! { ... }
 //! ```
 //!
@@ -24,6 +23,7 @@
 use std::sync::{Arc, PoisonError, RwLock};
 
 use axum::extract::FromRef;
+use cutroom_core::net::Clients;
 use cutroom_core::{Config, Jobs, Secret, Settings, Store};
 use cutroom_engine::providers::Providers;
 use cutroom_engine::{AgentHandle, EngineClient, EngineHandle};
@@ -67,8 +67,8 @@ pub struct AppState {
     pub engine: EngineHandle,
     /// The assistant host.
     pub agent: AgentHandle,
-    /// Client for outgoing calls to suite services and the engine's typed routes (timeouts set).
-    pub http: reqwest::Client,
+    /// Clients for outgoing calls to suite services (timeouts set).
+    pub http: Clients,
     /// Client for the engine proxy (long reads: renders hold a request open).
     pub engine_http: reqwest::Client,
     /// Bearer token `cutroom-mcp` uses for `/api` (random per run).
@@ -141,11 +141,5 @@ impl FromRef<AppState> for AgentHandle {
 impl FromRef<AppState> for EngineClient {
     fn from_ref(state: &AppState) -> Self {
         state.engine_client.clone()
-    }
-}
-
-impl FromRef<AppState> for reqwest::Client {
-    fn from_ref(state: &AppState) -> Self {
-        state.http.clone()
     }
 }

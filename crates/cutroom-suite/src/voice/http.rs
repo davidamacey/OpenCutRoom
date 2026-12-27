@@ -1,4 +1,4 @@
-//! Bounded HTTP helpers shared by the voice clients: no redirects, no proxy, size limits on every body.
+//! Bounded HTTP helpers shared by the voice clients: no redirects, size limits on every body.
 
 use std::path::Path;
 use std::time::Duration;
@@ -18,8 +18,12 @@ pub(super) const REQUEST: Duration = Duration::from_secs(30);
 pub(super) const TRANSFER: Duration = Duration::from_secs(1800);
 const MAX_JSON: usize = 32 * 1024 * 1024;
 
-pub(super) fn client(service: &'static str) -> Result<Client, VoiceError> {
-    crate::net::client_builder(CONNECT).build().map_err(|e| VoiceError::transport(service, e))
+/// A client for the server at `address` ([`cutroom_core::net`]).
+pub(super) fn client(service: &'static str, address: &str) -> Result<Client, VoiceError> {
+    cutroom_core::net::client_builder(address)
+        .connect_timeout(CONNECT)
+        .build()
+        .map_err(|e| VoiceError::transport(service, e))
 }
 
 /// The base URL without a trailing slash; only `http` and `https` are taken.
@@ -115,7 +119,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let dest = dir.path().join("source");
 
-        let request = client("the editor").unwrap().get(url);
+        let request = client("the editor", &url).unwrap().get(url);
         let error = download("the editor", request, &dest, u64::MAX).await.unwrap_err();
 
         assert!(error.to_string().contains("free disk space"), "{error}");

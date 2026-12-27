@@ -3,7 +3,7 @@
 //!
 //! Contract: the audio engine plan's `core-01` / `core-15` lanes, not yet merged (UNVERIFIED). `/healthz`, which
 //! says whether the engine offers the calls, is in the merged engine.
-//! tonic client: <https://docs.rs/tonic/0.14.9/tonic/client/struct.Grpc.html>.
+//! tonic client: <https://docs.rs/tonic/0.14.11/tonic/client/struct.Grpc.html>.
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -157,7 +157,7 @@ impl EngineAudio {
     pub fn new(config: AudioEngineConfig) -> Result<Self, VoiceError> {
         let http_url = http::base_url(SERVICE, &config.http_url)?;
         let grpc_url = config.grpc()?;
-        Ok(Self { config, http: http::client(SERVICE)?, http_url, grpc_url })
+        Ok(Self { config, http: http::client(SERVICE, &http_url)?, http_url, grpc_url })
     }
 
     async fn features(&self) -> Result<Vec<String>, VoiceError> {

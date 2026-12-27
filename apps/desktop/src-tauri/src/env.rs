@@ -16,8 +16,6 @@ pub struct Host<'a> {
     pub os: Os,
     /// The user's home.
     pub home: &'a Path,
-    /// The app's data folder.
-    pub data: &'a Path,
     /// The bundled programs.
     pub bin_dir: &'a Path,
     /// The bundled headless browser, when it is there.
@@ -54,12 +52,11 @@ pub fn changes(host: Host<'_>, get: impl Fn(&str) -> Option<OsString>) -> Change
             "SCARLET_HOME",
         ],
     };
-    let defaults: [(&'static str, Option<OsString>); 4] = [
+    let defaults: [(&'static str, Option<OsString>); 3] = [
         ("SCARLET_BIN_DIR", Some(host.bin_dir.into())),
         ("SCARLET_CHROME", host.chrome.map(Into::into)),
         // Node's four default threads make a playing video queue behind every other file read.
         ("UV_THREADPOOL_SIZE", Some("16".into())),
-        ("CLAUDE_CONFIG_DIR", Some(host.data.join("claude").into())),
     ];
     for (name, value) in defaults {
         if let Some(value) = value.filter(|_| get(name).is_none_or(|v| v.is_empty())) {
@@ -114,7 +111,6 @@ mod tests {
         let host = Host {
             os: Os::Linux,
             home: Path::new("/h"),
-            data: Path::new("/d"),
             bin_dir: Path::new("/res/bin"),
             chrome,
             node_bins: &node_bins,
@@ -145,7 +141,9 @@ mod tests {
         assert_eq!(set(&c, "SCARLET_CHROME"), chrome.to_str());
         assert_eq!(set(&c, "SCARLET_BIN_DIR"), Some("/res/bin"));
         assert_eq!(set(&c, "UV_THREADPOOL_SIZE"), Some("16"));
-        assert_eq!(set(&c, "CLAUDE_CONFIG_DIR"), Some("/d/claude"));
+        // Unset, Claude Code uses `~/.claude`: the sign-in the user already has (`Mode::Desktop` in cutroom-engine).
+        assert_eq!(set(&c, "CLAUDE_CONFIG_DIR"), None);
+        assert!(!c.remove.contains(&"CLAUDE_CONFIG_DIR"), "a folder the user chose is kept");
         assert_eq!(set(&c, "DISABLE_TELEMETRY"), Some("1"));
         assert_eq!(set(&c, "DISABLE_ERROR_REPORTING"), Some("1"));
         for name in ["CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "SCARLET_SERVER", "SCARLET_TOKEN", "SCARLET_DATA"] {

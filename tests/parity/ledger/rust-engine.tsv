@@ -1,0 +1,4 @@
+# Parity ledger: one row per deleted or renamed test. <test id><TAB><replacement id or reason>
+crates/cutroom-suite/tests/proxy.rs::keyed_clients_do_not_use_a_proxy_from_the_environment	crates/cutroom-suite/tests/proxy.rs::keyed_clients_use_a_proxy_for_the_internet_only (owner decision, 06_next_steps §2)
+crates/cutroom-gen/tests/proxy.rs::the_hearth_client_does_not_use_a_proxy_from_the_environment	crates/cutroom-gen/tests/proxy.rs::the_hearth_client_uses_a_proxy_for_the_internet_only (owner decision, 06_next_steps §2)
+crates/cutroom-engine/src/providers/config.rs::local_addresses	crates/cutroom-core/src/net.rs::home_addresses_are_told_from_the_internet

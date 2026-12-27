@@ -10,6 +10,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use cutroom_core::net::Clients;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
@@ -186,11 +187,10 @@ pub async fn run(args: AdapterArgs) -> Result<(), TranscribeError> {
         }
     };
     report(0);
-    let http = reqwest::Client::builder()
+    let http = cutroom_core::net::client_builder(&config.url)
         .connect_timeout(Duration::from_secs(10))
         // The engine's own deadline for a job is 6 h (contracts/suite.md §3).
         .timeout(Duration::from_secs(6 * 3600))
-        .no_proxy()
         .build()?;
     let file = reqwest::multipart::Part::file(&args.input)
         .await
@@ -236,12 +236,11 @@ pub async fn run(args: AdapterArgs) -> Result<(), TranscribeError> {
 ///
 /// # Errors
 /// When there is no answer.
-pub async fn models_status(
-    http: &reqwest::Client,
-    config: &AdapterConfig,
-) -> Result<reqwest::StatusCode, reqwest::Error> {
-    let mut request =
-        http.get(format!("{}/v1/models", config.url.trim_end_matches('/'))).timeout(Duration::from_secs(5));
+pub async fn models_status(http: &Clients, config: &AdapterConfig) -> Result<reqwest::StatusCode, reqwest::Error> {
+    let mut request = http
+        .to(&config.url)
+        .get(format!("{}/v1/models", config.url.trim_end_matches('/')))
+        .timeout(Duration::from_secs(5));
     if let Some(key) = &config.key {
         request = request.bearer_auth(key);
     }
@@ -249,7 +248,7 @@ pub async fn models_status(
 }
 
 /// Whether the `OpenTranscribe` engine at `config` answers (`GET /v1/models`, 200) within a few seconds.
-pub async fn healthy(http: &reqwest::Client, config: &AdapterConfig) -> bool {
+pub async fn healthy(http: &Clients, config: &AdapterConfig) -> bool {
     matches!(models_status(http, config).await, Ok(status) if status.is_success())
 }
 

@@ -34,6 +34,7 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
+use cutroom_core::net::Clients;
 use cutroom_core::{Config, Jobs, Secret, Settings, Store};
 use cutroom_engine::providers::{Mode, Providers, ProvidersOptions, Seed, model_proxy};
 use cutroom_engine::{AgentHandle, EngineClient, launch, skills};
@@ -87,19 +88,12 @@ async fn write_mcp_config(config: &Config, url: &str, token: &Secret) {
     private_file::write_logged(config.agent_home.join("cutroom-mcp.json"), mcp, "cutroom-mcp config").await;
 }
 
-fn clients() -> Result<(reqwest::Client, reqwest::Client), reqwest::Error> {
-    let http = reqwest::Client::builder()
-        .connect_timeout(Duration::from_secs(5))
-        .timeout(Duration::from_secs(120))
-        .no_proxy()
-        .build()?;
+/// Clients for ordinary calls, and for those that stay open.
+fn clients() -> Result<(Clients, Clients), reqwest::Error> {
+    let http = Clients::build(|b| b.connect_timeout(Duration::from_secs(5)).timeout(Duration::from_secs(120)))?;
     // Render waits and media uploads keep a request open; the read timeout bounds silence, not length.
-    let engine = reqwest::Client::builder()
-        .connect_timeout(Duration::from_secs(5))
-        .read_timeout(Duration::from_secs(3600))
-        .no_proxy()
-        .build()?;
-    Ok((http, engine))
+    let long = Clients::build(|b| b.connect_timeout(Duration::from_secs(5)).read_timeout(Duration::from_secs(3600)))?;
+    Ok((http, long))
 }
 
 async fn skills_seed(config: &Config) -> Option<std::path::PathBuf> {
@@ -129,7 +123,7 @@ fn mode(config: &Config) -> Mode {
 /// Opens the providers, with the modalities proxy listening on loopback in front of the local model.
 async fn providers(
     config: &Config,
-    http: &reqwest::Client,
+    http: &Clients,
     tasks: &TaskTracker,
     stop: &CancellationToken,
 ) -> Result<Providers, ServeError> {
@@ -231,7 +225,7 @@ pub async fn serve_behind_gate(
     cutroom_core::sweep::sweep(&config.data_dir).await;
     let jobs = Jobs::start(store.clone(), MAX_PENDING_JOBS).await?;
     wire::register_jobs(&jobs);
-    let (http, engine_http) = clients()?;
+    let (http, long_http) = clients()?;
     let stop = CancellationToken::new();
     let engine_stop = CancellationToken::new();
     let tasks = TaskTracker::new();
@@ -240,7 +234,7 @@ pub async fn serve_behind_gate(
     let api_url = format!("http://127.0.0.1:{}", listener.local_addr()?.port());
     let settings = Settings::load(&store, &config).await?;
     write_mcp_config(&config, &api_url, &api_token).await;
-    let providers = providers(&config, &engine_http, &tasks, &stop).await?;
+    let providers = providers(&config, &long_http, &tasks, &stop).await?;
     let tools = cutroom_tools::Tools::open(&config.data_dir, cutroom_tools::public_url_from_env()).await?;
 
     let seed = skills_seed(&config).await;
@@ -252,10 +246,10 @@ pub async fn serve_behind_gate(
         jobs: jobs.clone(),
         engine: engine.clone(),
         agent: AgentHandle::off(),
-        engine_client: EngineClient::new(engine.clone(), http.clone()),
+        engine_client: EngineClient::new(engine.clone(), http.direct().clone()),
         gen_engine: wire::generation::engine(engine.clone())?,
         http,
-        engine_http,
+        engine_http: long_http.direct().clone(),
         api_token,
         api_url,
         gate: gate.map(Arc::new),

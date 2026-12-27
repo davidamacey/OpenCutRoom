@@ -8,6 +8,7 @@ use axum::body::Body;
 use axum::extract::{Request, State};
 use axum::http::{Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
+use cutroom_core::net::Clients;
 use serde_json::Value;
 
 use super::{LocalModelTarget, ModelInput, Providers};
@@ -19,12 +20,12 @@ const LIST_MAX: usize = 4 * 1024 * 1024;
 #[derive(Clone)]
 struct Proxy {
     providers: Providers,
-    http: reqwest::Client,
+    http: Clients,
 }
 
 /// The proxy's routes; serve them on a loopback listener and give its address as `ProvidersOptions::local_proxy`.
 /// `http` should bound silence, not length (a model's answer streams for minutes).
-pub fn model_proxy(providers: Providers, http: reqwest::Client) -> Router {
+pub fn model_proxy(providers: Providers, http: Clients) -> Router {
     Router::new().fallback(forward_request).with_state(Proxy { providers, http })
 }
 
@@ -60,7 +61,7 @@ async fn forward_request(State(proxy): State<Proxy>, request: Request) -> Respon
     let (parts, body) = request.into_parts();
     let headers = forward::request_headers(&parts.headers, &[]);
     let url = format!("{}{path}", target.url.trim_end_matches('/'));
-    let reply = match forward::send(&proxy.http, parts.method, &url, headers, body).await {
+    let reply = match forward::send(proxy.http.to(&target.url), parts.method, &url, headers, body).await {
         Ok(reply) => reply,
         Err(error) => {
             tracing::warn!(%error, "the local model did not answer");
@@ -118,9 +119,10 @@ mod tests {
         })
         .await
         .unwrap();
-        let http = reqwest::Client::builder().no_proxy().build().unwrap();
+        let http = Clients::build(|builder| builder).unwrap();
         let proxy = serve(model_proxy(providers, http.clone())).await;
-        let asked = http.get(format!("{proxy}/v1/models")).timeout(std::time::Duration::from_secs(20)).send().await;
+        let asked =
+            http.direct().get(format!("{proxy}/v1/models")).timeout(std::time::Duration::from_secs(20)).send().await;
         assert_eq!(asked.expect("an answer before the list ends").status(), StatusCode::BAD_GATEWAY);
     }
 

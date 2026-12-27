@@ -8,6 +8,7 @@
 
 use std::time::Duration;
 
+use cutroom_core::net::Clients;
 use cutroom_core::{SuiteConnection, SuiteService};
 use cutroom_engine::transcribe::{self, AdapterConfig};
 use cutroom_gen::error::GenError;
@@ -50,7 +51,7 @@ impl ServiceCheck {
 }
 
 /// Tests `service` over `connection`.
-pub async fn check(http: &reqwest::Client, service: SuiteService, connection: SuiteConnection) -> ServiceCheck {
+pub async fn check(http: &Clients, service: SuiteService, connection: SuiteConnection) -> ServiceCheck {
     let Some(url) = connection.url else { return ServiceCheck::failed("Add the address first.") };
     let key = connection.key.map(|k| k.expose().to_owned());
     let test = async {
@@ -95,7 +96,7 @@ async fn hearth(url: String, key: Option<String>) -> ServiceCheck {
     }
 }
 
-async fn transcribe_engine(http: &reqwest::Client, config: AdapterConfig) -> ServiceCheck {
+async fn transcribe_engine(http: &Clients, config: AdapterConfig) -> ServiceCheck {
     match transcribe::models_status(http, &config).await {
         Ok(status) if status.is_success() => ServiceCheck::passed("Connected."),
         Ok(status) if matches!(status.as_u16(), 401 | 403) => ServiceCheck::refused(config.key.is_some()),
@@ -174,7 +175,7 @@ mod tests {
 
     async fn run(service: SuiteService, url: Option<&str>, key: Option<&str>) -> ServiceCheck {
         let connection = SuiteConnection { url: url.map(str::to_owned), key: key.map(Secret::new) };
-        let http = reqwest::Client::builder().no_proxy().build().unwrap();
+        let http = Clients::build(|builder| builder).unwrap();
         check(&http, service, connection).await
     }
 

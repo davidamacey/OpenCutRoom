@@ -316,6 +316,26 @@ pub fn opener_command(target: &str) -> Command {
     command
 }
 
+/// Leaves `folder` to its owner alone (mode 0700): the suite keys and the engine's token are in it. Applied at each
+/// start, so an earlier install is changed too.
+///
+/// # Errors
+/// When the mode cannot be set, for example on a disk that has none.
+#[cfg(not(target_os = "windows"))]
+pub fn keep_private(folder: &Path) -> io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(folder, std::fs::Permissions::from_mode(0o700))
+}
+
+/// Nothing to do: the per-user data folder's ACL already gives only its owner access.
+///
+/// # Errors
+/// Never.
+#[cfg(target_os = "windows")]
+pub fn keep_private(_folder: &Path) -> io::Result<()> {
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -461,5 +481,18 @@ mod tests {
         }
         // Finder can pass a process serial number.
         assert!(!Os::Mac.is_adapter_call(&args(&["-psn_0_12345"])));
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    #[test]
+    fn the_data_folder_is_the_users_alone() {
+        use std::os::unix::fs::PermissionsExt;
+        let data = std::env::temp_dir().join(format!("opencutroom-private-{}", std::process::id()));
+        std::fs::create_dir_all(&data).unwrap();
+        // As an install from before this rule left it.
+        std::fs::set_permissions(&data, std::fs::Permissions::from_mode(0o755)).unwrap();
+        keep_private(&data).unwrap();
+        assert_eq!(std::fs::metadata(&data).unwrap().permissions().mode() & 0o777, 0o700);
+        std::fs::remove_dir_all(&data).unwrap();
     }
 }

@@ -46,7 +46,7 @@ The release notes say how a release's packages are signed. Unless they say other
 
 ## Differences from the web app
 
-- Claude Code is not bundled. Install it, and the app finds it on your `PATH`.
+- Claude Code is not bundled. Install it, and the app finds it on your `PATH`. It uses the same sign-in as your terminal, so signing out in the app signs out both. After an update from 0.1.1, sign in once more if you had only signed in inside the app.
 - The file browser shows your video, picture, desktop and download folders, read-only. Choose **Edit media folders** in the menu to change the list, then restart.
 - Finished films go to an `OpenCutRoom` folder in your videos folder.
 - On Ubuntu 24.04 and later, install the `.deb` rather than the AppImage: captions and motion graphics need a sandbox permission that only the `.deb` installs.

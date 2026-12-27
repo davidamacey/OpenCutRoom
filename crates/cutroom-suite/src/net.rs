@@ -1,19 +1,10 @@
-//! Rules the outbound calls of this crate share: how the client of a keyed server is built, what must be free on disk
-//! before a file is fetched, and how a service's own words are quoted.
+//! Rules the outbound calls of this crate share: what must be free on disk before a file is fetched, and how a service's
+//! own words are quoted. How a client is built is [`cutroom_core::net`]'s.
 
 use std::path::Path;
-use std::time::Duration;
-
-use reqwest::{Client, ClientBuilder, redirect};
 
 /// Free space kept beyond the file being written.
 const SPARE_BYTES: u64 = 1024 * 1024 * 1024;
-
-/// A client builder for a server that is sent a key: no redirects and no proxy, so the key goes to the configured
-/// address only.
-pub(crate) fn client_builder(connect: Duration) -> ClientBuilder {
-    Client::builder().connect_timeout(connect).redirect(redirect::Policy::none()).no_proxy()
-}
 
 /// Whether the disk of `folder` holds a file of `size` bytes and still has room to spare.
 pub(crate) async fn has_room(folder: &Path, size: u64) -> std::io::Result<bool> {

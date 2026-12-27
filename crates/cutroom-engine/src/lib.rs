@@ -25,4 +25,5 @@ pub mod transcribe;
 
 pub use agent::{AgentHandle, AgentLaunch, AgentStatus};
 pub use client::{ClientError, EngineClient};
+pub use process::Backoff;
 pub use supervisor::{EngineHandle, EngineLaunch, EngineReady, EngineStatus};
