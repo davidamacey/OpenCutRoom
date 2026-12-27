@@ -1,13 +1,15 @@
-# Handoff: what is left after the fourth wave
+# Handoff: what is left after 0.2.0
 
 State on 2026-12-27, written so a fresh session can pick up any item alone. Read the root `CLAUDE.md`, then this page.
-Lane cards are in [`07_upstream_and_ai_media_plan.md`](07_upstream_and_ai_media_plan.md); older open items are still
-in [`06_next_steps.md`](06_next_steps.md). Do the sections in order.
+Lane cards are in [`07_upstream_and_ai_media_plan.md`](07_upstream_and_ai_media_plan.md) and
+[`09_medium_items_plan.md`](09_medium_items_plan.md); older open items are still in
+[`06_next_steps.md`](06_next_steps.md).
 
 ## Done
 
-- Waves 0 to 4 of plan 07 are merged and passed the release round (precommit, frontend, docs, images, stack, e2e,
-  fresh install). Not released: the last release is 0.1.1.
+- Waves 0 to 4 of plan 07 and every small and medium item of plan 09: music and sound effects (generate, and search
+  free libraries), fit music to the cut, level meters and loudness, two-up trim view, keyframe curves, changeable
+  shortcuts, FCPXML import, smooth slow motion, the Styles page, a longer limit for a long film's last join.
 - Engine: Scarlet v0.1.1666 with patches `0001` to `0016` (`opencutroom/fixes-v0.1.1666` in the Scarlet checkout).
 - A new engine migrates the library's database. Back up before updating an install: `./opencutroom.sh backup`.
 
@@ -28,51 +30,70 @@ Nothing below blocks normal use. Anything taken up starts with a test seen to fa
 - **Meanwhile:** the privacy promise holds for `cutroom`'s own tools only. `docs-site/docs/integrations/suite.md`
   says so.
 
-### 1.2 Limits by design
+### 1.2 By design
 
-- A run of the "Make a video" box resumes only in the same browser.
-- Saved grade stills are kept in the browser.
+- A run of the "Make a video" box resumes only in the same browser. Saved grade stills are kept in the browser.
 - A change you ask the assistant for is made at once; **Reject** takes it back. Only its suggestions wait for approval.
-- A further cut next to a kept one is listed in the same **Review** card, which still reads **Kept**. This is how the
-  engine groups neighbouring cuts; what **Reject** takes back on such a card has not been checked.
+- A further cut next to a kept one is listed in the same **Review** card, which still reads **Kept**: the engine groups
+  neighbouring cuts.
+
+### 1.3 Edges of the newer features
+
+| Feature | Edge |
+| --- | --- |
+| Styles | picking one writes a pointer the assistant must open with `style_guide_get` (untried with a real model); no draft editing, skill management or style delete |
+| Meters | off at first on touch screens; the desktop app routes sound through Web Audio (try Safari) |
+| Trim view | only while dragging with Ripple, Roll, Slip or Slide |
+| Keyframe curves | no curve choice for speed or sound keys; the Resolve preset keeps Q, W and Y |
+| FCPXML import | never read a file written by Final Cut itself; titles, effects and colour are listed as left out |
+| Fit music | one join per song; refused when the bars are unclear or the song is retimed |
+| Smooth slow motion | copies are 8-bit (HDR tags kept); Log and see-through video are refused; about 1.4 frames a second at 720p on a busy host, so a minute of HD can take an hour |
+| Sound generation | no key, lyrics or seed fields on the page; "Waits in Review" is forgotten on a reload, so **Add** can be pressed twice |
+| Free sound search | the credit line is shown and kept with the file but not put on the closing card; Freesound files are its MP3 previews; adding twice imports twice |
+| Free sound search | searches leave the house from OpenSoundRoom, which ignores proxy variables (`trust_env=False`); change that in its repo if searches must use a proxy |
 
 ## 2. Tried against the real thing
 
-On 2026-12-27, against the running web app:
+On 2026-12-27, against the running web app (`frontend/e2e/live-*.spec.ts`, run with `E2E_ASSISTANT=1`,
+`E2E_HEARTH=1`, `E2E_LIBRARY=1`, `BASE_URL` and `E2E_PASSWORD`):
 
-- **The assistant** (a cloud model, by API key): a requested cut, then **Keep**, and a cut, then **Reject**
-  (`frontend/e2e/live-assistant.spec.ts`).
-- **Hearth**: a picture generated into a new project (`frontend/e2e/live-hearth.spec.ts`).
-- **The new screens** at 1440x900: media bin, colour, export, settings, editor. On a phone only the projects page.
+- **The assistant** (a cloud model, by API key): a requested cut, then **Keep**, and a cut, then **Reject**.
+- **Hearth**: a picture generated into a new project.
+- **OpenProcessor**: its library found, a moment search, a memory's photos copied into a project.
 
-This found and fixed five faults: a mounted Claude Code was not found; **Keep** seemed to do nothing; an empty project
-could not generate; a saved default model showed as blank; two media filters were cut off.
+It needs both keys to carry `curation.read`, and OpenProcessor's image engine running. Its built-in library (`core`)
+is never in its project list, so `cutroom` asks for it by name.
 
 Still to try. Each needs a running service and, where it sends footage to a model, the owner's test key.
 
 | Check | How | Pass |
 | --- | --- | --- |
-| OpenProcessor library | create an API key in OpenProcessor, set it in Settings; pull an album, ask for an overview, add reel music | facts and sheets appear; unconfirmed names do not |
 | Draft from a sentence, send footage | with the write key and `CUTROOM_OP_FILMS_DIR` | one memory; the sent files are analysed |
 | OpenTranscribe audio engine | start the shared engine, then `scripts/test/suite_live.sh` | words with times and speakers; missing features say why |
 | Sound facts | same engine | laughter and pauses listed; clean-up and loudness wait for the engine's release |
 | A local model | choose one in Settings | the context limit is passed; answers are capped |
 | Last-frame gap fill | needs Hearth to offer capability `last-frame` | off until then |
+| Fit music, smooth slow motion, FCPXML | a real song, real footage, a file from Final Cut | usable results |
 | Cameras, titles, scopes and the make box by eye | with two cameras of one event | usable at 1440x900 and on a phone |
 | Desktop packages | `scripts/build_desktop.sh`, `scripts/build_desktop.ps1` | each installer driven on its own OS |
 
-## 3. Features left (all optional), in order
+## 3. Large items (not started, on purpose)
 
-1. **Sound in the editor** (lane cards in the suite's sound generation plan, section 10): `gen-sound` (generation kind
-   and Hearth client in `crates/cutroom-gen`, tools `generate_music` and `generate_sound_effect`), `sound-page`,
-   `sound-library`, `beat-info`, one end-to-end test with a fake sound service. The service exists: Hearth's
-   `/v1/sound`.
-2. **PostgreSQL for the server build; desktop keeps SQLite** (suite shared platform plan, section 7.1): plan and docs
-   change first, then the store behind a feature with one contract test suite run on both, then compose overlay, setup,
-   data move, backup and restore. Stores today: `crates/cutroom-core/src/store/` and `crates/cutroom-tools/src/store.rs`.
-3. **Waves 5 to 8** of plan 07: editing desk; engine clips, import and desktop; nested timelines and slow motion; AI
-   masks (the owner must accept the mask model's licence).
-4. **Finish:** whole-code audit, fresh install, docs, version bump, release as in `06_next_steps.md`.
+Each needs its own plan file in `docs/design/` before code.
+
+| Item | What | Where and how |
+| --- | --- | --- |
+| Direct play | play a stretch that is one untouched clip from its file, not from a preview render | plan 07 card `direct-play`; `frontend/src/lib/player/`, `frontend/e2e/playback.spec.ts`; finding in `06_next_steps.md` §6 |
+| Adjustment clips | a clip whose colour and effects apply to everything under it | plan 07 wave 6; engine timeline model and render (patches), inspector |
+| Compound clips | a nested timeline used as one clip | plan 07 wave 7; engine model first, the largest engine change |
+| Smaller desktop package | the Linux package ships tools it could fetch or share | plan 07 card `desktop-slim`; `scripts/build_desktop.sh`, `apps/desktop/` |
+| PostgreSQL server build | the server build on PostgreSQL, desktop keeps SQLite | suite shared platform plan §7.1: plan and docs first, then one contract test suite run on both stores (`crates/cutroom-core/src/store/`, `crates/cutroom-tools/src/store.rs`), compose overlay, setup, data move, backup |
+| AI masks | masks of people and objects through OpenProcessor segmentation | plan 07 wave 8 (decision D6); blocked until the owner accepts the mask model's licence and OpenProcessor offers video masks |
+| macOS and Windows packages | built and driven by a person | `docs/release/desktop_checklist.md`, skill `tauri-desktop` |
+| Small follow-ups | `knip` for dead frontend code (needs a config to skip the generated API and routes) | `frontend/` |
+
+Waiting on the owner: the LTX-2 weights licence (D7); OpenProcessor write access for library ingest beyond a personal
+key (D8).
 
 ## 4. Elsewhere in the suite
 
@@ -91,8 +112,12 @@ These live in their own repos, with their own plans (media generation and shared
 1. One seam commit, one worktree per lane under `.claude/worktrees/`, one owner of the API contract.
 2. Merge with `--no-ff`. Never put a time limit on `git merge` or `git commit`.
 3. Regenerate the contract: run `cargo test -p cutroom-server the_committed_openapi_contract_is_current` twice, then
-   `npm run gen:api` in `frontend/`. Run `engine/prepare.sh` if patches changed.
-4. Lanes may share one Cargo target; `touch crates/*/src/*.rs` before testing the merged tree.
+   `npm run gen:api` in `frontend/`. Run `engine/prepare.sh` if patches changed. Run `npm ci` in `frontend/` and
+   `cutroom-mcp/` if a lock file changed.
+4. Give each lane its own Cargo target, or `touch crates/*/src/*.rs` before building: a shared one can serve another
+   lane's crates.
 5. `scripts/test/round.sh --expect-head <sha>`. Push only a commit that passed every tier.
 6. Tests that run a fake program write it with `cutroom_core::fixtures::write_program`.
 7. A new frontend page test must answer every request the page makes, or it fails when the page grows.
+8. A new screen gets a browser spec in `frontend/e2e/` before it is called done. Unit tests missed a clipped button, a
+   layout that shrank the player and a wrong route.
