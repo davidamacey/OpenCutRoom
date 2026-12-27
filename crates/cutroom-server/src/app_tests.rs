@@ -70,13 +70,13 @@ async fn fake_engine() -> u16 {
     port
 }
 
-struct Harness {
-    state: AppState,
+pub(crate) struct Harness {
+    pub(crate) state: AppState,
     engine: watch::Sender<EngineStatus>,
     dir: tempfile::TempDir,
 }
 
-async fn harness(desktop: bool) -> Harness {
+pub(crate) async fn harness(desktop: bool) -> Harness {
     let dir = tempfile::tempdir().unwrap();
     let static_dir = dir.path().join("static");
     std::fs::create_dir_all(&static_dir).unwrap();
@@ -354,6 +354,37 @@ async fn the_websocket_proxy_reaches_the_engine_with_its_token() {
 
     let unsigned = format!("ws://{addr}/engine/ws").into_client_request().unwrap();
     assert!(tokio_tungstenite::connect_async(unsigned).await.is_err());
+}
+
+#[tokio::test]
+async fn a_websocket_over_the_limit_is_refused_until_one_closes() {
+    let h = harness(false).await;
+    h.ready().await;
+    let cookie = h.login().await;
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let app = crate::app::build(h.state.clone());
+    tokio::spawn(async move { axum::serve(listener, app).await });
+    let open = || {
+        let mut request = format!("ws://{addr}/engine/ws").into_client_request().unwrap();
+        request.headers_mut().insert(header::COOKIE, cookie.parse().unwrap());
+        tokio_tungstenite::connect_async(request)
+    };
+
+    let mut sockets = Vec::new();
+    for _ in 0..crate::proxy::WS_MAX {
+        sockets.push(open().await.unwrap().0);
+    }
+    let one_more = open().await.map(|_| ());
+    let refused = |e: &_| matches!(e, tokio_tungstenite::tungstenite::Error::Http(r) if r.status() == 503);
+    assert!(one_more.as_ref().is_err_and(refused), "{one_more:?}");
+    sockets.pop().unwrap().close(None).await.unwrap();
+    let place = async {
+        while open().await.is_err() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(5), place).await.expect("the place of a closed connection is free again");
 }
 
 #[tokio::test]
