@@ -20,14 +20,8 @@ import { MAIN_MIX } from '#lib/mixes/mixes.js';
 import { engineError, lockedMessage } from '#lib/engine/errors.js';
 import { toast } from '#lib/stores/toast.svelte.js';
 import { dragOps, type DragResult, type Gesture, type Tool, type Zone } from './drag';
-import {
-  captionImportOps,
-  newTrack,
-  removeOps,
-  rippleDeleteOps,
-  splitOps,
-  type TrackTarget,
-} from './edits';
+import { newTrack, removeOps, rippleDeleteOps, splitOps, type TrackTarget } from './edits';
+import { finishCaptionImport, importSrt, type CaptionImport } from './captionImport';
 import type { Command } from './keyboard';
 import {
   destination,
@@ -47,7 +41,7 @@ import { addMarkerOps, markerAt, markerBeside, type MarkerKind } from './markers
 import { formatDb, formatPan } from './mix';
 import { historyStep, saveOps, type SaveResult, type TimelineEngine } from './save';
 import { snapPoints, snapToEdge } from './snap';
-import { MAX_SRT_BYTES, parseSrt } from './srt';
+
 import { mediaById, toPlayheadOps, type Edge, type EditContext } from './trim';
 import { changedUnder, unmoved } from './unmoved';
 import { lanes, visibleWindow, zoomAround, type Lane } from './view';
@@ -147,6 +141,8 @@ export class TimelineController {
   dropGhost = $state.raw<{ laneId: string; start: number; end: number } | null>(null);
   shortcutsOpen = $state(false);
   markersOpen = $state(false);
+  /** Captions read from a file, waiting for the choice to replace the ones there are or add to them. */
+  captionImport = $state.raw<CaptionImport | null>(null);
   /** The clip menu open at a point of the page. */
   menu = $state.raw<{ clipId: string; x: number; y: number } | null>(null);
   #drag: Drag | null = null;
@@ -895,17 +891,12 @@ export class TimelineController {
     return this.#place(plan.placement);
   }
 
-  async importSrt(file: File): Promise<void> {
-    if (file.size > MAX_SRT_BYTES) {
-      toast.error('This subtitle file is too large to import.');
-      return;
-    }
-    const cues = parseSrt(await file.text());
-    if (!cues.length) {
-      toast.error('No captions found in this file.');
-      return;
-    }
-    if (this.base) await this.commit(captionImportOps(this.base, cues), 'Import captions');
+  importSrt(file: File): Promise<void> {
+    return importSrt(this, file);
+  }
+
+  finishCaptionImport(replace: boolean): Promise<void> {
+    return finishCaptionImport(this, replace);
   }
 
   async toggleTrack(track: Track, field: TrackSwitch): Promise<void> {

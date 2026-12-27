@@ -150,6 +150,12 @@ playhead or the timeline's in mark. The playhead then moves to the end of what y
 The keys work wherever the focus is, except in a text field, a dialog or a menu. With the focus in the media bin, the
 review or another panel beside the player, Delete, Enter, Up and Down act there and not on the timeline.
 
+## Import captions
+
+**Import SRT** in the toolbar puts a subtitle file's captions on the caption track. If the track has captions already,
+choose **Replace** or **Add**. Blocks with no times, no text or an end before their start are skipped, and a message
+says how many; the number line above the times may be missing. One file can bring up to 5,000 captions.
+
 ## Markers
 
 Press **M** to add a note marker at the playhead. Press it again on a marker to open the list. **Markers** in the toolbar opens the same list: it adds a note, to-do or chapter marker at the playhead, and lets you rename, retype or remove the ones there are.

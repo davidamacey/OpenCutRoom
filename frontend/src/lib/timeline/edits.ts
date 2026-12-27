@@ -152,12 +152,21 @@ export function moveOps(
   return ops;
 }
 
-/** Add imported cues to the first caption track, making one when the timeline has none. */
-export function captionImportOps(timeline: Timeline, cues: readonly Cue[]): TimelineOp[] {
+/** The track imported captions go on. */
+export const captionTrack = (timeline: Timeline): Track | undefined =>
+  timeline.tracks.find((t) => t.kind === 'caption');
+
+/** Add imported cues to the first caption track, or put them in place of its captions, making one when there is none. */
+export function captionImportOps(
+  timeline: Timeline,
+  cues: readonly Cue[],
+  replace = false
+): TimelineOp[] {
   if (!cues.length) return [];
-  const existing = timeline.tracks.find((t) => t.kind === 'caption');
+  const existing = captionTrack(timeline);
   const track: Track = existing ?? newTrack('caption', 'Captions');
   const ops: TimelineOp[] = existing ? [] : [{ op: 'addTrack', track }];
+  if (replace) for (const { id } of track.clips) ops.push({ op: 'removeClip', clipId: id });
   for (const cue of cues) {
     ops.push({
       op: 'addClip',

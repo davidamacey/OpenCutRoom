@@ -277,6 +277,43 @@ describe('with no timeline', () => {
   });
 });
 
+describe('importing captions over others', () => {
+  const pick = async (el: HTMLElement) => {
+    const input = el.querySelector<HTMLInputElement>('input[type="file"]')!;
+    const file = new File(['00:00:01,000 --> 00:00:02,000\nhi'], 'a.srt');
+    Object.defineProperty(input, 'files', { value: [file] });
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    await vi.waitFor(() => {
+      flushSync();
+      expect(el.querySelector('dialog[aria-label="Import captions"]')).not.toBeNull();
+    });
+  };
+  const press = (el: HTMLElement, name: string) => {
+    [...el.querySelectorAll<HTMLButtonElement>('dialog button')]
+      .find((b) => b.textContent?.trim() === name)!
+      .click();
+    flushSync();
+  };
+
+  it('asks, and replaces the ones there are', async () => {
+    const el = mountUi(Timeline as never);
+    await pick(el);
+    press(el, 'Replace');
+    expect(el.querySelector('dialog')).toBeNull();
+    await vi.waitFor(() => expect(fake.engine.proposeChangeSummary).toHaveBeenCalled());
+    const { ops } = fake.engine.proposeChangeSummary.mock.calls[0][1];
+    expect(ops.map((o: { op: string }) => o.op)).toEqual(['removeClip', 'addClip']);
+  });
+
+  it('changes nothing on Cancel', async () => {
+    const el = mountUi(Timeline as never);
+    await pick(el);
+    press(el, 'Cancel');
+    expect(el.querySelector('dialog')).toBeNull();
+    expect(fake.engine.proposeChangeSummary).not.toHaveBeenCalled();
+  });
+});
+
 describe('Timeline', () => {
   it('draws the default lanes, the clips and their pictures and sound', () => {
     const el = mountUi(Timeline as never);

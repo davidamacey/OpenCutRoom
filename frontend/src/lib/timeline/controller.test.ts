@@ -4,7 +4,7 @@ import type { EditorSession } from '#lib/editor/session.svelte.js';
 import { SourceMonitorState } from '#lib/editor/source.svelte.js';
 import { toast } from '#lib/stores/toast.svelte.js';
 import { TimelineController, type ControllerEngine } from './controller.svelte';
-import { FPS, asset, media, timeline, track } from './testFixtures';
+import { FPS, asset, caption, media, timeline, track } from './testFixtures';
 
 vi.mock('#lib/api/transport.js', () => ({ ENGINE_BASE: 'http://cutroom.test/engine' }));
 vi.mock('#lib/stores/toast.svelte.js', () => ({
@@ -209,6 +209,37 @@ describe('importSrt', () => {
     const { controller, saved } = setup();
     await controller.importSrt(new File(['1\n00:00:01,000 --> 00:00:02,000\nhi'], 'a.srt'));
     expect(saved().ops.map((o: { op: string }) => o.op)).toEqual(['addTrack', 'addClip']);
+  });
+
+  const srt = (...blocks: string[]) => new File([blocks.join('\n\n')], 'a.srt');
+  const HI = '1\n00:00:01,000 --> 00:00:02,000\nhi';
+  const captioned = timeline([
+    track('v1', 'video', [media('a', 0, 10, 14)]),
+    track('c1', 'caption', [caption('old', 0, 1)]),
+  ]);
+
+  it('says how many blocks it could not read', async () => {
+    const { controller, saved } = setup();
+    await controller.importSrt(srt(HI, 'no time\nhere', '3\n00:00:04,000 --> 00:00:03,000\nback'));
+    expect(saved().ops).toHaveLength(2);
+    expect(toast.info).toHaveBeenCalledWith(
+      'Imported 1 caption. 2 blocks were skipped: no times, no text, an end before its start, or past the first 5,000.'
+    );
+  });
+
+  it.each([
+    [true, ['removeClip', 'addClip'], 'Replace captions'],
+    [false, ['addClip'], 'Import captions'],
+  ])('asks before a second set of captions: replace %s', async (replace, ops, said) => {
+    const { controller, session, engine, saved } = setup();
+    session.timeline = captioned;
+    await controller.importSrt(srt(HI));
+    expect(engine.proposeChangeSummary).not.toHaveBeenCalled();
+    expect(controller.captionImport).toMatchObject({ existing: 1, cues: [{ text: 'hi' }] });
+    await controller.finishCaptionImport(replace);
+    expect(controller.captionImport).toBeNull();
+    expect(saved()).toMatchObject({ description: said });
+    expect(saved().ops.map((o: { op: string }) => o.op)).toEqual(ops);
   });
 
   it('says when a file holds no captions', async () => {

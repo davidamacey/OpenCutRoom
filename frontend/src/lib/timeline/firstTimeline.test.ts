@@ -85,6 +85,19 @@ describe('the first timeline of a new project', () => {
     ]);
   });
 
+  it('is made for imported captions', async () => {
+    const { controller, session, engine } = setup();
+    engine.timeline.mockResolvedValue({ timeline: first });
+    session.refresh.mockImplementation(async () => {
+      session.timeline = first;
+    });
+    await controller.importSrt(new File(['1\n00:00:01,000 --> 00:00:02,000\nhi'], 'a.srt'));
+    expect(engine.proposeChangeSummary.mock.calls.at(-1)?.[1]).toMatchObject({
+      fromVersion: 'first',
+      description: 'Import captions',
+    });
+  });
+
   it('is tried again after the engine could not make one', async () => {
     const { controller, session, engine } = setup();
     engine.timeline.mockRejectedValueOnce(new Error('engine down')).mockResolvedValue({});
