@@ -95,7 +95,7 @@ impl HttpEngine {
         let message = value["error"]["message"]
             .as_str()
             .map_or_else(|| format!("The engine answered {}.", status.as_u16()), |m| m.chars().take(300).collect());
-        Err(GenError::Engine(message))
+        Err(if status.is_client_error() { GenError::Refused(message) } else { GenError::Engine(message) })
     }
 
     async fn json(request: RequestBuilder) -> Result<Value, GenError> {
@@ -162,7 +162,7 @@ impl HttpEngine {
     /// Import a file the engine can read; returns the media id.
     ///
     /// # Errors
-    /// [`GenError::Engine`].
+    /// [`GenError::Refused`] when the engine did not take the file, else [`GenError::Engine`].
     pub async fn import(&self, project: &str, body: &Value) -> Result<String, GenError> {
         let path = format!("/projects/{}/media/import", safe_id(project, "project")?);
         let value = Self::json(self.request(Method::POST, &path, IMPORT)?.json(body)).await?;
