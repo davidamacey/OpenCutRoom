@@ -50,5 +50,6 @@ The release notes say how a release's packages are signed. Unless they say other
 - The file browser shows your video, picture, desktop and download folders, read-only. Choose **Edit media folders** in the menu to change the list, then restart.
 - Finished films go to an `OpenCutRoom` folder in your videos folder.
 - On Ubuntu 24.04 and later, install the `.deb` rather than the AppImage: captions and motion graphics need a sandbox permission that only the `.deb` installs.
+- The assistant's shell and file tools cannot read the app's own files that hold keys and sign-ins. If the data folder's path holds `*`, `?`, `[`, `]` (or, outside Windows, `:` or `\`), the assistant refuses to start a request rather than leave them open.
 
 Other computers' services, such as generation or transcription on a home server, are set up in **Settings** as in the web app.
