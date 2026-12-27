@@ -145,7 +145,12 @@ async fn run(state: AppState, job: PullJob, ctx: JobContext) -> Result<Value, Jo
     let client = op_client(&state.settings.get()).map_err(JobFailure::from)?;
     let imports = state.config.data_dir.join("imports");
     let engine = PullClient { engine: &state.engine_client, store: &state.store, partial: &ctx.partial };
-    pull(&client, &engine, &imports, &job, &ctx).await
+    let pulled = pull(&client, &engine, &imports, &job, &ctx).await?;
+    // Asks the library for the rest and tells the engine, before the first request about the new files.
+    if let Err(error) = state.start_facts(&job.project_id).await {
+        tracing::warn!(%error, "could not start reading what is known of the pulled files");
+    }
+    Ok(pulled)
 }
 
 async fn pull(
@@ -216,6 +221,11 @@ impl EngineReads for AppState {
     async fn open(&self, path: &str) -> Result<reqwest::Response, SuiteError> {
         self.engine_client.stream(path, ENGINE_FILE).await.map_err(read_error)
     }
+
+    async fn put(&self, path: &str, body: &Value) -> Result<(), SuiteError> {
+        let written = self.engine_client.call::<Value>(Method::PUT, path, Some(body), ENGINE_CALL).await;
+        written.map(drop).map_err(engine_error)
+    }
 }
 
 /// The engine's project ids now, or `None` when the engine does not answer.
@@ -285,12 +295,14 @@ mod tests {
     use axum::extract::Path as Id;
     use axum::routing::{get, post};
     use axum::{Json, Router};
-    use cutroom_core::{Job, JobState, Jobs, Secret};
+    use cutroom_core::{Job, JobFilter, JobState, Jobs, PageRequest, Secret};
     use cutroom_engine::{EngineHandle, EngineReady, EngineStatus};
     use cutroom_suite::PullRequest;
     use tokio::sync::{Notify, watch};
 
     use super::*;
+    use crate::app_tests::harness;
+    use crate::state::SettingsCache;
 
     async fn serve(app: Router) -> u16 {
         let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
@@ -301,6 +313,10 @@ mod tests {
 
     /// A library in which every id is a photo.
     async fn library() -> OpClient {
+        OpClient::new(&OpConfig { base_url: library_url().await, api_key: None }).unwrap()
+    }
+
+    async fn library_url() -> String {
         let detail = |Id(id): Id<String>| async move {
             Json(json!({ "image_id": id, "media_kind": "photo", "file_name": "a.jpg", "file_size_bytes": 1,
                 "capture": { "taken_local": format!("2026-01-01T00:00:0{id}") } }))
@@ -308,8 +324,7 @@ mod tests {
         let app = Router::new()
             .route("/curation/projects/family/library/photos/{id}", get(detail))
             .route("/curation/projects/family/images/{id}/file", get(|| async { "x" }));
-        let base_url = format!("http://127.0.0.1:{}", serve(app).await);
-        OpClient::new(&OpConfig { base_url, api_key: None }).unwrap()
+        format!("http://127.0.0.1:{}", serve(app).await)
     }
 
     /// An engine that imports photos 1 and 2 and never answers about photo 3, which it tells `stuck`.
@@ -383,6 +398,32 @@ mod tests {
         let copied: Vec<_> =
             kept["items"].as_array().unwrap().iter().map(|i| i["source"]["image_id"].clone()).collect();
         assert_eq!(copied, ["1", "2"]);
+    }
+
+    /// So that the engine has the library's words before the first request about the new files.
+    #[tokio::test]
+    async fn a_pull_is_followed_by_the_reading_of_what_is_known() {
+        let mut harness = harness(false).await;
+        let (client, _status) = engine(Arc::new(Notify::new())).await;
+        harness.state.engine_client = client;
+        let openprocessor_url = Some(library_url().await);
+        let settings = cutroom_core::Settings { openprocessor_url, ..cutroom_core::Settings::default() };
+        harness.state.settings = SettingsCache::new(settings);
+        let request =
+            PullRequest { op_project: Some("family".into()), item_ids: vec!["1".into()], ..PullRequest::default() };
+        harness.state.submit_pull(PullJob { project_id: "p1".into(), request }).await.unwrap();
+
+        let read = async {
+            loop {
+                let jobs = &harness.state.jobs;
+                let jobs = jobs.list(JobFilter::default(), PageRequest::first()).await.unwrap().items;
+                if jobs.iter().any(|job| job.kind == FACTS_KIND) {
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(10), read).await.expect("no reading of facts after the pull");
     }
 
     #[tokio::test]

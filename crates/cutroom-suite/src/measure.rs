@@ -32,13 +32,16 @@ const MAX_KEPT: usize = 2000;
 /// Longest note kept.
 const NOTE_CHARS: usize = 200;
 
-/// The engine reads this crate makes, over the server's client.
+/// The engine calls this crate makes, over the server's client.
 pub trait EngineReads: Send + Sync {
     /// `GET /api<path>` as JSON.
     fn read(&self, path: &str) -> impl Future<Output = Result<Value, SuiteError>> + Send;
 
     /// The answer of `GET /api<path>`, for a file to be read from it.
     fn open(&self, path: &str) -> impl Future<Output = Result<reqwest::Response, SuiteError>> + Send;
+
+    /// `PUT /api<path>` with a JSON body.
+    fn put(&self, path: &str, body: &Value) -> impl Future<Output = Result<(), SuiteError>> + Send;
 }
 
 /// How blurred the picture is at one moment.
@@ -280,6 +283,10 @@ mod tests {
             } else {
                 Ok(axum::http::Response::new("video").into())
             })
+        }
+
+        fn put(&self, path: &str, _: &Value) -> impl Future<Output = Result<(), SuiteError>> + Send {
+            std::future::ready(Err(SuiteError::Internal(format!("a measurement writes nothing: {path}"))))
         }
     }
 
