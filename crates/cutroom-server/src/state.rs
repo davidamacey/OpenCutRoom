@@ -95,6 +95,8 @@ pub struct AppState {
     pub tools: Tools,
     /// The engine client generation jobs use.
     pub gen_engine: HttpEngine,
+    /// Plays the free sound libraries' previews.
+    pub sound_previews: cutroom_gen::library::preview::Previews,
     /// What each suite service could do in the last minute.
     pub suite_checks: Arc<suite_check::Cache>,
 }

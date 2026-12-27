@@ -17,19 +17,20 @@ use crate::{
 pub(super) const MAX_SOUND: u64 = 512 * 1024 * 1024;
 
 #[derive(Deserialize)]
-struct Accepted {
-    job_id: String,
+pub(super) struct Accepted {
+    pub(super) job_id: String,
 }
 
+/// A job of the service whose files are described by `O`.
 #[derive(Deserialize)]
-struct Job {
+pub(super) struct Job<O> {
     status: String,
     #[serde(default)]
     progress: f64,
     #[serde(default)]
     summary: String,
-    #[serde(default)]
-    outputs: Vec<Output>,
+    #[serde(default = "Vec::new")]
+    outputs: Vec<O>,
     error: Option<String>,
 }
 
@@ -50,8 +51,8 @@ struct Origin {
 }
 
 #[derive(Deserialize)]
-struct Measured {
-    seconds: f64,
+pub(super) struct Measured {
+    pub(super) seconds: f64,
     loudness_lufs: Option<f64>,
 }
 
@@ -72,24 +73,28 @@ impl From<Licence> for SoundLicence {
     }
 }
 
-fn unusable(what: &str) -> GenError {
+pub(super) fn unusable(what: &str) -> GenError {
     GenError::Upstream(format!("Hearth sent an unusable {what}."))
+}
+
+/// The extension of a sound file of this type.
+pub(super) fn extension(media_type: &str) -> Result<&'static str, GenError> {
+    Ok(match media_type {
+        "audio/flac" => "flac",
+        "audio/wav" => "wav",
+        "audio/mpeg" => "mp3",
+        "audio/ogg" => "ogg",
+        _ => return Err(unusable("kind of sound file")),
+    })
 }
 
 impl TryFrom<Output> for MadeSound {
     type Error = GenError;
 
     fn try_from(output: Output) -> Result<Self, GenError> {
-        let extension = match output.media_type.as_str() {
-            "audio/flac" => "flac",
-            "audio/wav" => "wav",
-            "audio/mpeg" => "mp3",
-            "audio/ogg" => "ogg",
-            _ => return Err(unusable("kind of sound file")),
-        };
         Ok(Self {
+            extension: extension(&output.media_type)?,
             id: output.id,
-            extension,
             seconds: output.measured.seconds,
             loudness_lufs: output.measured.loudness_lufs,
             revision: one_line(&output.origin.revision),
@@ -99,22 +104,28 @@ impl TryFrom<Output> for MadeSound {
     }
 }
 
-impl Job {
-    fn state(self) -> SoundState {
+impl<O> Job<O> {
+    /// Where the job stands. `read` turns the files of a finished one into the result, and `could_not` is the sentence
+    /// for one that failed, without its stop.
+    pub(super) fn state<T>(
+        self,
+        could_not: &str,
+        read: impl FnOnce(Vec<O>) -> Result<T, GenError>,
+    ) -> Polled<SoundProgress, T> {
         match self.status.as_str() {
-            "succeeded" => match self.outputs.into_iter().map(MadeSound::try_from).collect::<Result<Vec<_>, _>>() {
-                Ok(made) if !made.is_empty() => Polled::Done(made),
-                Ok(_) => Polled::Failed("Hearth made no sound.".into()),
+            "succeeded" if self.outputs.is_empty() => Polled::Failed("Hearth made no sound.".into()),
+            "succeeded" => match read(self.outputs) {
+                Ok(made) => Polled::Done(made),
                 Err(error) => Polled::Failed(error.to_string()),
             },
             "failed" => Polled::Failed(match self.error {
-                Some(why) => format!("Hearth could not make the sound: {}.", one_line(&why)),
-                None => "Hearth could not make the sound.".into(),
+                Some(why) => format!("{could_not}: {}.", one_line(&why)),
+                None => format!("{could_not}."),
             }),
             "cancelled" => Polled::Failed("The sound was cancelled on the server.".into()),
             _ => {
                 let message = one_line(&self.summary);
-                let message = if message.is_empty() { "Waiting for the sound model".into() } else { message };
+                let message = if message.is_empty() { "Waiting for the sound server".into() } else { message };
                 Polled::Waiting(SoundProgress { fraction: self.progress, message })
             }
         }
@@ -133,15 +144,11 @@ fn body(request: &SoundRequest) -> Value {
     set("bpm", request.bpm.map(Value::from));
     set("key", request.key.clone().map(Value::from));
     set("seed", request.seed.map(Value::from));
-    let operation = match request.sound {
-        SoundKind::Music => {
-            set("instrumental", Some(request.lyrics.is_none().into()));
-            set("lyrics", request.lyrics.clone().map(Value::from));
-            "music"
-        }
-        SoundKind::SoundEffect => "sound_effect",
-    };
-    json!({ "operation": operation, "params": params })
+    if request.sound == SoundKind::Music {
+        set("instrumental", Some(request.lyrics.is_none().into()));
+        set("lyrics", request.lyrics.clone().map(Value::from));
+    }
+    json!({ "operation": request.sound.operation(), "params": params })
 }
 
 impl HearthProvider {
@@ -160,8 +167,9 @@ impl HearthProvider {
 
     pub(super) async fn read_sound(&self, id: &str) -> Result<SoundState, GenError> {
         let call = self.client.get(self.sound_url("jobs", id, "")?).bearer_auth(&self.config.api_key);
-        let job: Job = self.read_json(call.timeout(SHORT), MAX_STATUS).await?;
-        Ok(job.state())
+        let job: Job<Output> = self.read_json(call.timeout(SHORT), MAX_STATUS).await?;
+        let read = |outputs: Vec<Output>| outputs.into_iter().map(MadeSound::try_from).collect();
+        Ok(job.state("Hearth could not make the sound", read))
     }
 
     pub(super) async fn end_sound(&self, id: &str) -> Result<(), GenError> {

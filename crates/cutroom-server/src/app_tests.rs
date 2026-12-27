@@ -124,6 +124,7 @@ pub(crate) async fn harness(desktop: bool) -> Harness {
         tools,
         suite_checks: Arc::default(),
         gen_engine: crate::wire::generation::engine(engine.clone()).unwrap(),
+        sound_previews: cutroom_gen::library::preview::Previews::new().unwrap(),
         config: Arc::new(config),
         store,
         jobs,

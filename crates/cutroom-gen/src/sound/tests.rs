@@ -52,7 +52,7 @@ impl Rig {
         let job = GenJob { project_id: "p1".into(), work: GenWork::Sound(params(more)) };
         match run_job(&job, &self.deps, &control(CancellationToken::new())).await? {
             GenResult::Sound(made) => Ok(made),
-            GenResult::Visual(other) => Err(GenError::Store(format!("not a sound: {other:?}"))),
+            other => Err(GenError::Store(format!("not a sound: {other:?}"))),
         }
     }
 

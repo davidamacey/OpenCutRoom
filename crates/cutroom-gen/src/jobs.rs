@@ -19,6 +19,7 @@ use crate::{
     engine::{HttpEngine, safe_id},
     error::GenError,
     gapfill::{ClipView, Gap, frame_at},
+    library::{self, AddSound, AddedSound},
     prompt::rewrite_messages,
     provider::{
         Capability, GenModel, GenerationProvider, ImageRequest, Picture, PollPolicy, Shown, VideoRequest, VideoState,
@@ -31,6 +32,8 @@ use crate::{
 const IMAGE_KIND: &str = "gen_image";
 const VIDEO_KIND: &str = "gen_video";
 const SOUND_KIND: &str = "gen_sound";
+/// Not `gen_`: nothing is generated, so it is not in the Generate page's queue.
+const LIBRARY_KIND: &str = "library_sound";
 /// The provider recorded with a generated take.
 pub(crate) const PROVIDER: &str = "hearth";
 const PROMPT_CHARS: usize = 4000;
@@ -87,6 +90,8 @@ pub enum GenWork {
     Video(GenParams),
     /// Music or a sound effect.
     Sound(SoundParams),
+    /// A sound of a free library, fetched rather than made.
+    LibrarySound(AddSound),
 }
 
 /// One generation to run. It is the stored input of the job.
@@ -134,7 +139,7 @@ struct Visual<'a> {
 
 impl GenJob {
     /// Every job kind of this crate, for the server to register a lane for.
-    pub const KINDS: [&'static str; 3] = [IMAGE_KIND, VIDEO_KIND, SOUND_KIND];
+    pub const KINDS: [&'static str; 4] = [IMAGE_KIND, VIDEO_KIND, SOUND_KIND, LIBRARY_KIND];
 
     /// The job kind.
     #[must_use]
@@ -143,6 +148,7 @@ impl GenJob {
             GenWork::Image(_) => IMAGE_KIND,
             GenWork::Video(_) => VIDEO_KIND,
             GenWork::Sound(_) => SOUND_KIND,
+            GenWork::LibrarySound(_) => LIBRARY_KIND,
         }
     }
 
@@ -156,6 +162,7 @@ impl GenJob {
             GenWork::Image(params) => Visual { project_id: &self.project_id, video: false, params }.validate(),
             GenWork::Video(params) => Visual { project_id: &self.project_id, video: true, params }.validate(),
             GenWork::Sound(params) => params.validate(),
+            GenWork::LibrarySound(sound) => sound.validate(),
         }
     }
 }
@@ -272,6 +279,8 @@ pub enum GenResult {
     Visual(GenOutput),
     /// Of music or a sound effect.
     Sound(SoundResult),
+    /// Of a sound from a free library.
+    LibrarySound(AddedSound),
 }
 
 /// Where the result goes, checked against the timeline before anything is generated.
@@ -293,6 +302,9 @@ pub async fn run<T: TakesStore>(job: &GenJob, deps: &JobDeps<T>, control: &JobCo
         GenWork::Image(params) => (false, params),
         GenWork::Video(params) => (true, params),
         GenWork::Sound(params) => return sound::run(project_id, params, deps, control).await.map(GenResult::Sound),
+        GenWork::LibrarySound(sound) => {
+            return library::run(project_id, sound, deps, control).await.map(GenResult::LibrarySound);
+        }
     };
     run_visual(&Visual { project_id, video, params }, deps, control).await.map(GenResult::Visual)
 }

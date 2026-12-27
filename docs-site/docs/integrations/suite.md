@@ -139,6 +139,15 @@ Hearth is the gateway to the image, video and sound models. It powers [generatio
 
 Music and sound effects come from OpenSoundRoom, an app of its own that Hearth passes requests to. Nothing is set here for it: when Hearth lists its models, the Hearth card shows **Music and sound effects** as ready. Without it the card can still say **Ready**, and names what is missing.
 
+### Free music and sounds
+
+OpenSoundRoom also searches Openverse and Freesound for [free music and sounds](../user-guide/music.md#free-music-and-sounds) and fetches what you add. The accounts are entered in OpenSoundRoom's own settings, never here:
+
+- **Openverse** works without an account for about 10 searches a day. A registered client, which asks for a contact address, allows far more.
+- **Freesound** needs a key of your own, free for non-commercial use of its API.
+
+A library that is switched off there or lacks its key is sent nothing, and the panel says why. Search words go from OpenSoundRoom to the library. To play a result, OpenCutRoom fetches it from the file servers of Freesound, Jamendo or Wikimedia over HTTPS. It uses the `HTTPS_PROXY` of its environment when there is one, and sends neither its own name nor yours.
+
 ## OpenSpeakers
 
 Narration uses OpenSpeakers. Give its address on the **OpenSpeakers** card in Settings; the Narrate dialog and the assistant's voice tools work once it answers and has a voice ready. OpenSpeakers has no keys of its own, so leave the key empty unless something in front of it asks for one.

@@ -33,6 +33,18 @@ pub enum GenError {
         /// Seconds the server asked us to wait.
         retry_after_s: u64,
     },
+    /// Free sounds cannot be searched or fetched as things are set up.
+    #[error("{0}")]
+    LibraryOff(String),
+    /// A sound library takes no more searches for now.
+    #[error(
+        "The library takes no more searches for now; try again in {retry_after_s} seconds. An account of your own, \
+         entered in OpenSoundRoom's settings, allows more."
+    )]
+    LibraryLimit {
+        /// Seconds the library asked us to wait.
+        retry_after_s: u64,
+    },
     /// The generation server answered with a failure or something unreadable.
     #[error("{0}")]
     Upstream(String),
@@ -68,6 +80,8 @@ impl GenError {
             Self::NotReady(_) => "not_ready",
             Self::Unauthorized => "generation_unauthorized",
             Self::Busy { .. } => "generation_busy",
+            Self::LibraryOff(_) => "sound_library_off",
+            Self::LibraryLimit { .. } => "sound_library_limit",
             Self::Upstream(_) => "generation_failed",
             Self::TimedOut(_) => "timed_out",
             Self::Engine(_) | Self::Refused(_) => "engine_failed",
@@ -83,8 +97,10 @@ impl GenError {
         match self {
             Self::Invalid(_) => StatusCode::BAD_REQUEST,
             Self::NotFound(_) => StatusCode::NOT_FOUND,
-            Self::NotConfigured | Self::Unavailable(_) | Self::NotReady(_) | Self::Cancelled => StatusCode::CONFLICT,
-            Self::Busy { .. } => StatusCode::TOO_MANY_REQUESTS,
+            Self::NotConfigured | Self::Unavailable(_) | Self::NotReady(_) | Self::LibraryOff(_) | Self::Cancelled => {
+                StatusCode::CONFLICT
+            }
+            Self::Busy { .. } | Self::LibraryLimit { .. } => StatusCode::TOO_MANY_REQUESTS,
             Self::Unauthorized | Self::Upstream(_) | Self::Engine(_) | Self::Refused(_) => StatusCode::BAD_GATEWAY,
             Self::TimedOut(_) => StatusCode::GATEWAY_TIMEOUT,
             Self::Store(_) | Self::Io(_) => StatusCode::INTERNAL_SERVER_ERROR,
@@ -97,7 +113,7 @@ impl IntoResponse for GenError {
     fn into_response(self) -> Response {
         let body = Json(serde_json::json!({ "error": { "code": self.code(), "message": self.to_string() } }));
         match self {
-            Self::Busy { retry_after_s } => {
+            Self::Busy { retry_after_s } | Self::LibraryLimit { retry_after_s } => {
                 (self.status(), [(header::RETRY_AFTER, retry_after_s.to_string())], body).into_response()
             }
             _ => (self.status(), body).into_response(),

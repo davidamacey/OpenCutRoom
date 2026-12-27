@@ -38,7 +38,7 @@ pub(super) async fn checked(response: Response) -> Result<Response, GenError> {
 
 /// The message of `{"detail": "..."}`, `{"error": {"message": "..."}}` or the sound service's `{"message": "..."}`, on
 /// one line and shortened.
-fn detail(body: &[u8]) -> Option<String> {
+pub(super) fn detail(body: &[u8]) -> Option<String> {
     let value: serde_json::Value = serde_json::from_slice(body).ok()?;
     let text = value["detail"]
         .as_str()
@@ -49,9 +49,13 @@ fn detail(body: &[u8]) -> Option<String> {
 
 /// Server text made safe to quote: one line, no control characters, no trailing stop, at most 200 characters.
 pub(super) fn one_line(text: &str) -> String {
+    whole_line(text).chars().take(200).collect::<String>().trim_end_matches(['.', ' ']).to_string()
+}
+
+/// Server text on one line without control characters, at its full length.
+pub(super) fn whole_line(text: &str) -> String {
     let words = text.split(|c: char| c.is_whitespace() || c.is_control()).filter(|w| !w.is_empty());
-    let line = words.collect::<Vec<_>>().join(" ");
-    line.chars().take(200).collect::<String>().trim_end_matches(['.', ' ']).to_string()
+    words.collect::<Vec<_>>().join(" ")
 }
 
 /// The whole body, refused past `max` bytes.

@@ -19,6 +19,7 @@ use tokio_util::sync::CancellationToken;
 use crate::{
     engine::{EngineConnection, HttpEngine},
     error::GenError,
+    library::{AddSound, ImportState, ImportedSound, LibrarySound, LibrarySounds, SoundSearch, SoundSource, credit},
     provider::{
         BoxFuture, Capability, Catalog, GenModel, GenerationProvider, ImageRequest, ModelKind, Picture, Polled, Shown,
         SoundProgress, SoundState, VideoRequest, VideoState,
@@ -183,6 +184,10 @@ pub(crate) struct FakeProvider {
     pub sound_never_ends: bool,
     /// A Hearth without a sound service.
     pub without_sound: bool,
+    pub searches: Mutex<Vec<SoundSearch>>,
+    pub imports: Mutex<Vec<AddSound>>,
+    /// The library names nobody for a sound that needs a credit.
+    pub uncredited: bool,
 }
 
 impl FakeProvider {
@@ -206,6 +211,32 @@ fn sound(id: &str, capability: Capability, (min, max): (f64, f64), accepts: &[So
         limits: Some(limits),
         licence: Some(licence()),
         ..model(id, ModelKind::Sound, &[capability])
+    }
+}
+
+/// A library sound under CC BY.
+fn library_sound(attribution: &str) -> LibrarySound {
+    let licence = SoundLicence {
+        id: "CC-BY-4.0".into(),
+        url: Some("https://creativecommons.org/licenses/by/4.0/".into()),
+        home_use_only: false,
+    };
+    let (credit, unusable) = match credit("Rain: on/tin", Some("Ann"), &licence, attribution) {
+        Ok(credit) => (credit, None),
+        Err(why) => (None, Some(why)),
+    };
+    LibrarySound {
+        source: SoundSource::Freesound,
+        item_id: "77".into(),
+        title: "Rain: on/tin".into(),
+        creator: Some("Ann".into()),
+        page_url: Some("https://freesound.org/s/77/".into()),
+        preview_url: Some("https://cdn.freesound.org/previews/77.mp3".into()),
+        seconds: Some(2.5),
+        bpm: None,
+        licence,
+        credit,
+        unusable,
     }
 }
 
@@ -311,6 +342,39 @@ impl GenerationProvider for FakeProvider {
 
     fn save_sound<'a>(&'a self, _: &'a str, target: &'a Path) -> BoxFuture<'a, Result<(), GenError>> {
         Box::pin(async move { self.saved(target) })
+    }
+
+    fn library_ready(&self) -> BoxFuture<'_, Result<(), GenError>> {
+        Box::pin(async {
+            if self.without_sound { Err(GenError::LibraryOff("No OpenSoundRoom.".into())) } else { Ok(()) }
+        })
+    }
+
+    fn search_sounds<'a>(&'a self, search: &'a SoundSearch) -> BoxFuture<'a, Result<LibrarySounds, GenError>> {
+        self.searches.lock().unwrap().push(search.clone());
+        let items = vec![library_sound("\"Rain\" by Ann, CC BY 4.0")];
+        Box::pin(async { Ok(LibrarySounds { items, next_cursor: Some("2".into()) }) })
+    }
+
+    fn start_import<'a>(&'a self, sound: &'a AddSound) -> BoxFuture<'a, Result<String, GenError>> {
+        self.imports.lock().unwrap().push(sound.clone());
+        Box::pin(async { Ok("import-1".into()) })
+    }
+
+    fn import_state<'a>(&'a self, _: &'a str) -> BoxFuture<'a, Result<ImportState, GenError>> {
+        Box::pin(async {
+            if self.sound_never_ends {
+                return Ok(Polled::Waiting(SoundProgress { fraction: 0.5, message: "Downloading".into() }));
+            }
+            let attribution = if self.uncredited { "" } else { "\"Rain\" by Ann, CC BY 4.0" };
+            Ok(Polled::Done(ImportedSound {
+                id: "file-1".into(),
+                extension: "mp3",
+                seconds: 2.5,
+                preview: true,
+                sound: library_sound(attribution),
+            }))
+        })
     }
 
     fn rewrite<'a>(

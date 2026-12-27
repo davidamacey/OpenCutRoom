@@ -30,6 +30,9 @@ impl GenState for Server {
     fn data_dir(&self) -> PathBuf {
         self.folder.path().to_path_buf()
     }
+    fn previews(&self) -> Previews {
+        Previews::from_anywhere()
+    }
     fn submit(&self, job: GenJob) -> impl Future<Output = Result<Value, GenError>> + Send {
         self.queued.lock().unwrap().push(job);
         ready(Ok(json!({ "id": "job-1" })))
@@ -136,6 +139,53 @@ async fn the_version_chosen_is_placed_as_one_change_to_review() {
     }
 }
 
+#[tokio::test]
+async fn free_sounds_are_searched_only_with_words_and_added_as_a_job() {
+    let (url, server, _) = start(true).await;
+    let provider = server.provider.clone().unwrap();
+    let client = reqwest::Client::new();
+    let (_, library) = call(client.get(format!("{url}/api/sounds"))).await;
+    assert_eq!(library, json!({ "available": true, "reason": null }));
+    for bad in ["q=&sound=music", "q=rain", "q=rain&sound=speech", "q=rain&sound=music&limit=51", "q=a&sound=music&x=1"]
+    {
+        let (status, body) = call(client.get(format!("{url}/api/sounds/search?{bad}"))).await;
+        assert_eq!((status, body["error"]["code"].as_str()), (400, Some("invalid_request")), "{bad}");
+    }
+    // Neither opening the panel nor a wrong request sends a word to a library.
+    assert!(provider.searches.lock().unwrap().is_empty());
+    let (status, found) = call(client.get(format!("{url}/api/sounds/search?q=rain&sound=sound_effect"))).await;
+    assert_eq!((status, found["next_cursor"].as_str()), (200, Some("2")));
+    assert_eq!(found["items"][0]["credit"], "\"Rain\" by Ann, CC BY 4.0");
+
+    let send = |body: Value| call(client.post(format!("{url}/api/projects/p1/sounds")).json(&body));
+    let (status, body) =
+        send(json!({ "source": "freesound", "item_id": "77", "sound": "sound_effect", "at": 3 })).await;
+    assert_eq!((status, body["job"]["id"].as_str()), (202, Some("job-1")));
+    let job = server.queued.lock().unwrap()[0].clone();
+    assert_eq!(job.kind(), "library_sound");
+    // A retry reads the stored input.
+    let stored = serde_json::to_value(&job).unwrap();
+    assert_eq!(serde_json::from_value::<GenJob>(stored).unwrap(), job);
+    for bad in
+        [json!({ "item_id": "../x" }), json!({ "at": -1 }), json!({ "at": null, "seconds": 3 }), json!({ "x": 1 })]
+    {
+        let mut request = json!({ "source": "freesound", "item_id": "77", "sound": "music", "at": 1 });
+        request.as_object_mut().unwrap().extend(bad.as_object().unwrap().clone());
+        assert_eq!(send(request).await.0, 400, "{bad}");
+    }
+}
+
+#[tokio::test]
+async fn without_hearth_free_sounds_are_off_with_a_reason() {
+    let (url, ..) = start(false).await;
+    let client = reqwest::Client::new();
+    let (status, library) = call(client.get(format!("{url}/api/sounds"))).await;
+    assert_eq!((status, library["available"].as_bool()), (200, Some(false)));
+    assert!(library["reason"].as_str().unwrap().contains("Settings"));
+    let (status, _) = call(client.get(format!("{url}/api/sounds/search?q=rain&sound=music"))).await;
+    assert_eq!(status, 409);
+}
+
 fn take(clip: Option<&str>, media: &str) -> NewTake {
     NewTake {
         project: "p1".into(),
@@ -219,8 +269,12 @@ fn the_openapi_document_lists_every_route() {
             "/api/projects/{pid}/gen/sound",
             "/api/projects/{pid}/gen/sound/place",
             "/api/projects/{pid}/gen/video",
+            "/api/projects/{pid}/sounds",
             "/api/projects/{pid}/takes",
             "/api/projects/{pid}/takes/{take}/use",
+            "/api/sounds",
+            "/api/sounds/preview",
+            "/api/sounds/search",
         ]
     );
 }

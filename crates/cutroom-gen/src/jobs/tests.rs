@@ -40,7 +40,7 @@ fn job(video: bool, params: GenParams) -> GenJob {
 async fn run(job: &GenJob, deps: &JobDeps<MemoryTakes>, control: &JobControl) -> Result<GenOutput, GenError> {
     match super::run(job, deps, control).await? {
         GenResult::Visual(output) => Ok(output),
-        GenResult::Sound(other) => Err(GenError::Store(format!("not a picture: {other:?}"))),
+        other => Err(GenError::Store(format!("not a picture: {other:?}"))),
     }
 }
 

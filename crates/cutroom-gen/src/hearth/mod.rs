@@ -2,6 +2,7 @@
 //! server. Field names follow `hearth/gateway/hearth_gateway/{routes,jobs,status}.py` on `feat/hearth`.
 
 mod http;
+mod library;
 mod sound;
 mod status;
 
@@ -15,6 +16,7 @@ use serde_json::{Value, json};
 
 use crate::{
     error::GenError,
+    library::{AddSound, ImportState, LibrarySounds, SoundSearch},
     provider::{
         BoxFuture, Capability, Catalog, GenerationProvider, ImageRequest, Picture, Shown, SoundState, VideoRequest,
         VideoState,
@@ -352,6 +354,22 @@ impl GenerationProvider for HearthProvider {
         })
     }
 
+    fn library_ready(&self) -> BoxFuture<'_, Result<(), GenError>> {
+        Box::pin(self.library_state())
+    }
+
+    fn search_sounds<'a>(&'a self, search: &'a SoundSearch) -> BoxFuture<'a, Result<LibrarySounds, GenError>> {
+        Box::pin(self.search_library(search))
+    }
+
+    fn start_import<'a>(&'a self, sound: &'a AddSound) -> BoxFuture<'a, Result<String, GenError>> {
+        Box::pin(self.queue_import(sound))
+    }
+
+    fn import_state<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<ImportState, GenError>> {
+        Box::pin(self.read_import(id))
+    }
+
     fn rewrite<'a>(
         &'a self,
         model: &'a str,
@@ -375,6 +393,8 @@ impl GenerationProvider for HearthProvider {
     }
 }
 
+#[cfg(test)]
+mod library_tests;
 #[cfg(test)]
 mod sound_tests;
 #[cfg(test)]

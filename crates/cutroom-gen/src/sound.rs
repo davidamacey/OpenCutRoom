@@ -24,10 +24,10 @@ const PROMPT_CHARS: usize = 2000;
 const LYRICS_CHARS: usize = 4000;
 const MAX_COUNT: u8 = 4;
 /// The engine's longest line about a file.
-const FACTS_CHARS: usize = 400;
+pub(crate) const FACTS_CHARS: usize = 400;
 /// How long telling the server to stop may take: less than the job system leaves a cancelled job.
 const STOP: Duration = CANCEL_GRACE.saturating_sub(Duration::from_secs(1));
-const IN_THE_BIN: &str = "The sound is in the media bin.";
+pub(crate) const IN_THE_BIN: &str = "The sound is in the media bin.";
 
 /// Music or a sound effect.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -44,6 +44,14 @@ impl SoundKind {
         match self {
             Self::Music => Capability::Music,
             Self::SoundEffect => Capability::SoundEffect,
+        }
+    }
+
+    /// The word the sound service has for it.
+    pub(crate) fn operation(self) -> &'static str {
+        match self {
+            Self::Music => "music",
+            Self::SoundEffect => "sound_effect",
         }
     }
 
@@ -158,7 +166,7 @@ fn invalid<T>(message: impl Into<String>) -> Result<T, GenError> {
     Err(GenError::Invalid(message.into()))
 }
 
-fn is_time(at: f64) -> bool {
+pub(crate) fn is_time(at: f64) -> bool {
     (0.0..=DAY).contains(&at)
 }
 
@@ -171,7 +179,7 @@ fn is_key(key: &str) -> bool {
         && matches!(mode, "major" | "minor")
 }
 
-fn check_mix(branch: Option<&str>) -> Result<(), GenError> {
+pub(crate) fn check_mix(branch: Option<&str>) -> Result<(), GenError> {
     if branch.is_some_and(|mix| !mix_name(mix)) { invalid("That is not the name of a mix.") } else { Ok(()) }
 }
 
@@ -328,7 +336,7 @@ enum Target {
 }
 
 /// A place on the timeline.
-enum Spot {
+pub(crate) enum Spot {
     At(f64),
     Gap(Gap),
 }
@@ -435,7 +443,8 @@ pub(crate) async fn run<T: TakesStore>(
     let first = made.first().ok_or_else(|| GenError::Upstream("Hearth made no sound.".into()))?;
     let (revision, licence) = (first.revision.clone(), first.licence.clone());
 
-    let files = download(project, deps, control, &made).await?;
+    let sounds: Vec<_> = made.iter().map(|sound| (sound.id.as_str(), sound.extension)).collect();
+    let files = download(project, deps, control, &sounds).await?;
     let mut items = add(project, deps, &request, &made, files).await?;
     let media_id = items.first().map(|item| item.media_id.clone()).unwrap_or_default();
     let (mut change_id, mut clip_id) = (None, None);
@@ -470,7 +479,7 @@ pub(crate) async fn run<T: TakesStore>(
 }
 
 /// A refusal of the place says that the sound itself was not lost.
-fn kept(error: GenError) -> GenError {
+pub(crate) fn kept(error: GenError) -> GenError {
     match error {
         GenError::Invalid(why) => GenError::Invalid(format!("{why} {IN_THE_BIN}")),
         GenError::Refused(why) => GenError::Refused(format!("{why} {IN_THE_BIN}")),
@@ -486,28 +495,34 @@ async fn make<T>(deps: &JobDeps<T>, control: &JobControl, request: &SoundRequest
     };
     let made = wait_for_sound(deps.provider.as_ref(), &id, deps.poll, &on_state, &control.cancel).await;
     if made.is_err() {
-        match tokio::time::timeout(STOP, deps.provider.cancel_sound(&id)).await {
-            Ok(Ok(())) => {}
-            Ok(Err(error)) => tracing::warn!(%error, "the sound job may still run on the server"),
-            Err(_) => tracing::warn!("the server did not confirm in time that the sound job ended"),
-        }
+        end_on_server(deps, &id).await;
     }
     made
 }
 
-/// Copy every sound into the project's folder. A failed or cancelled run leaves nothing behind.
-async fn download<T>(
+/// Tell the server to stop a sound job nobody waits for any more.
+pub(crate) async fn end_on_server<T>(deps: &JobDeps<T>, id: &str) {
+    match tokio::time::timeout(STOP, deps.provider.cancel_sound(id)).await {
+        Ok(Ok(())) => {}
+        Ok(Err(error)) => tracing::warn!(%error, "the sound job may still run on the server"),
+        Err(_) => tracing::warn!("the server did not confirm in time that the sound job ended"),
+    }
+}
+
+/// Copy every sound, given by its id on the server and its extension, into the project's folder. A failed or cancelled
+/// run leaves nothing behind.
+pub(crate) async fn download<T>(
     project: &str,
     deps: &JobDeps<T>,
     control: &JobControl,
-    made: &[MadeSound],
+    sounds: &[(&str, &str)],
 ) -> Result<Vec<PathBuf>, GenError> {
     let folder = folder(deps, project).await?;
-    let mut files = Vec::with_capacity(made.len());
+    let mut files = Vec::with_capacity(sounds.len());
     let mut outcome = Ok(());
-    for sound in made {
-        let file = folder.join(format!("{}.{}", Uuid::new_v4().simple(), sound.extension));
-        outcome = abortable(&control.cancel, deps.provider.save_sound(&sound.id, &file)).await;
+    for (id, extension) in sounds {
+        let file = folder.join(format!("{}.{extension}", Uuid::new_v4().simple()));
+        outcome = abortable(&control.cancel, deps.provider.save_sound(id, &file)).await;
         files.push(file);
         if outcome.is_err() {
             break;
@@ -576,11 +591,11 @@ fn facts(request: &SoundRequest, sound: &MadeSound) -> String {
 
 /// A sound in the project's media to propose on the timeline.
 #[derive(Clone, Copy)]
-struct Placing<'a> {
-    project: &'a str,
-    mix: Option<&'a str>,
-    sound: SoundKind,
-    media_id: &'a str,
+pub(crate) struct Placing<'a> {
+    pub(crate) project: &'a str,
+    pub(crate) mix: Option<&'a str>,
+    pub(crate) sound: SoundKind,
+    pub(crate) media_id: &'a str,
 }
 
 /// A proposed sound.
@@ -593,7 +608,7 @@ pub struct PlacedSound {
 }
 
 /// Propose the sound at `spot`, no longer than `longest`, on the timeline as it is now.
-async fn place(
+pub(crate) async fn place(
     engine: &HttpEngine,
     on: Placing<'_>,
     spot: &Spot,

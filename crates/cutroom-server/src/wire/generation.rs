@@ -122,6 +122,10 @@ impl GenState for AppState {
         self.gen_engine.clone()
     }
 
+    fn previews(&self) -> cutroom_gen::library::preview::Previews {
+        self.sound_previews.clone()
+    }
+
     fn takes(&self) -> StoreTakes {
         StoreTakes(self.store.clone())
     }
