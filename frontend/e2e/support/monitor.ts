@@ -34,6 +34,9 @@ export class Monitor {
     });
     context.on('weberror', (error) => this.#seen.push(`pageerror ${error.error().message}`));
     context.on('requestfailed', (request) => {
+      // Leaving a page cancels its font downloads. A font that is really missing answers with an HTTP error instead.
+      if (request.resourceType() === 'font' && request.failure()?.errorText === 'net::ERR_ABORTED')
+        return;
       this.#seen.push(
         `requestfailed ${request.resourceType()} ${request.method()} ${path(request.url())} ${request.failure()?.errorText ?? ''}`
       );
