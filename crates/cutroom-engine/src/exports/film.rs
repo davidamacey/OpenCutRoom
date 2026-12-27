@@ -272,13 +272,12 @@ async fn wait_for<E: ExportEngine>(
     }
 }
 
-/// Refuses a render drawn with other settings than the mix's own, which is what the engine does with a mix that is
-/// not open when it does not read the name (it draws with the open mix's).
+/// Refuses a render drawn with other settings than the mix's own, so a film never carries a mix's name in another
+/// shape: the mix may have been set anew between reading its settings and asking for the render.
 fn check_shape(inputs: &FilmInputs, expected: Option<Shape>, render: &Render) -> Result<(), ExportError> {
     match (&inputs.mix, expected) {
         (Some(mix), Some(expected)) if render.settings != Some(expected) => Err(ExportError::Invalid(format!(
-            "the engine draws with the settings of the mix open in the editor, and {mix} is set differently. \
-             Open {mix} in the editor and export it from there"
+            "the engine drew this film with other settings than {mix} has. Export it again"
         ))),
         _ => Ok(()),
     }
@@ -927,14 +926,14 @@ mod tests {
     #[tokio::test]
     async fn a_mix_drawn_in_another_shape_than_its_own_is_refused_and_leaves_nothing() {
         let dir = Scratch::new("film-wrong-shape");
-        // The engine drew with the open mix's settings.
+        // The engine drew with another mix's settings.
         let engine = FakeEngine::shaped(WIDE, TALL);
 
         let error = run_film(&engine, &FakeLibrary::new(Ok(None)), &of_mix(dir.path(), "9:16"), &Control::default())
             .await
             .expect_err("refused");
 
-        assert!(error.to_string().contains("Open 9:16 in the editor"), "{error}");
+        assert!(error.to_string().contains("other settings than 9:16 has"), "{error}");
         assert_eq!(engine.released(), ["r1"]);
         assert_eq!(names(&dir.path().join("films")), [] as [String; 0]);
     }
