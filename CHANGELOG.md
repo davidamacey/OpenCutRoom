@@ -7,6 +7,15 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- **Sound facts**: the assistant can ask where the laughter, loud moments, long pauses and raised voices are.
+- **Library overview**: the assistant sees many clips at once as labelled contact sheets; blurred areas are kept out.
+- **Reel music**: list and add library tracks with their licence and credit; a memory keeps its song.
+- **From a sentence** and **send to library**: a first-draft memory from a prompt, and project footage sent to
+  OpenProcessor. Both only when you start them, with the write key.
+- **Per-model context and inputs** for local models, with fields on the settings page.
+- **Media bin**: add library picks to an open project, folders, set aside and restore, ratings, keywords, filters.
+- **Colour grade panel**: wheels, curves, hue bands, qualifier, tracked window, matte view, saved stills.
+- **Cameras panel**: up to nine synced angles; click or press 1 to 9 to cut.
 - **Double-check** in the chat: switch it on before you send, and once the edit is saved the assistant goes over it
   again, fixes clear mistakes and flags what needs your decision. It is off for each new request, as it takes more time
   and tokens.
