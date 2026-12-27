@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::SuiteError;
+use crate::music::{self, AddRequest, AddedTrack, MusicContext};
 use crate::op::wire::{Detail, MediaKind, TimelineDocument};
 use crate::op::{OpClient, Original};
 use crate::privacy::{self, ItemDetail};
@@ -210,7 +211,10 @@ pub async fn run_pull<E: PullEngine>(ctx: PullContext<'_, E>, request: &PullRequ
     };
     let sources = copy_all(&ctx, planned, &mut result).await?;
     if !result.cancelled && !sources.is_empty() {
-        propose(&ctx, request, memory.as_ref(), &sources, &mut result).await;
+        let song = song_of(&ctx, memory.as_ref(), &mut result).await;
+        if !result.cancelled {
+            propose(&ctx, request, memory.as_ref(), song.as_ref(), &sources, &mut result).await;
+        }
     }
     Ok(result)
 }
@@ -355,10 +359,34 @@ fn stamp(taken: &str) -> Option<String> {
     (digits(date) && digits(time)).then(|| format!("{date}_{}", time.replace(':', "")))
 }
 
+/// The memory's song, copied into the project. The pull goes on without it.
+async fn song_of<E: PullEngine>(
+    ctx: &PullContext<'_, E>,
+    memory: Option<&TimelineDocument>,
+    result: &mut PullResult,
+) -> Option<AddedTrack> {
+    let music = memory?.music.as_ref()?;
+    if (ctx.cancelled)() {
+        result.cancelled = true;
+        return None;
+    }
+    let request = AddRequest { op_project: Some(result.op_project.clone()), track_id: music.track_id.clone() };
+    let context = MusicContext { client: ctx.client, engine: ctx.engine, imports: ctx.imports, project: ctx.project };
+    match music::add_track(context, &request).await {
+        Ok(song) => Some(song),
+        Err(error) => {
+            tracing::warn!(?error, "a memory's song was not copied");
+            result.warnings.push(format!("The memory's song could not be copied: {error}"));
+            None
+        }
+    }
+}
+
 async fn propose<E: PullEngine>(
     ctx: &PullContext<'_, E>,
     request: &PullRequest,
     memory: Option<&TimelineDocument>,
+    song: Option<&AddedTrack>,
     sources: &HashMap<String, SourceMedia>,
     result: &mut PullResult,
 ) {
@@ -368,7 +396,7 @@ async fn propose<E: PullEngine>(
     let outcome = async {
         let tracks = timeline::tracks_of(&ctx.engine.timeline(ctx.project).await?)?;
         let proposal = match memory {
-            Some(document) => timeline::from_memory(document, sources, &tracks),
+            Some(document) => timeline::from_memory(document, sources, &tracks, song),
             None => timeline::from_moments(&request.moments, sources, &tracks),
         };
         let Proposal { ops, clips, warnings } = proposal;

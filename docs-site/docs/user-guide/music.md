@@ -14,6 +14,16 @@ Ask the assistant for music, for example "add something calm under this". It can
 
 Beats come from the editing engine, not from the library, so they are there for any music file in the project.
 
+## A memory keeps its song
+
+Importing a memory that has a song copies the song too and puts it, in the proposal, on a track named Music: from the
+same place in the song, at the same level and with the same fades. A licence that asks for a line adds it to the closing
+card, or makes a card for it.
+
+When the song cannot come along (the library no longer has it, or it asks for a credit and names no artist) the memory
+is imported without it and the job says why. A song shorter than the film ends early; it is not looped. The library dips
+its music under a clip's own sound when it renders a memory; here, use **Music under speech** for that.
+
 ## Licences
 
 The licence of a copied track is kept with the file in the project, together with the line it asks for on the closing

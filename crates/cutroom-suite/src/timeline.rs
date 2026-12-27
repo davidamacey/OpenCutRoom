@@ -9,13 +9,18 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::SuiteError;
-use crate::op::wire::{MediaKind, Motion, Shot, TimelineDocument};
+use crate::music::AddedTrack;
+use crate::op::wire::{EndCard, MediaKind, Motion, Music, Shot, TimelineDocument};
 use crate::pull::MomentRange;
 
 /// Seconds a photo stays when nothing says how long.
 const PHOTO_SECONDS: f64 = 3.0;
 /// Seconds a chapter title stands when the memory gives none.
 const CHAPTER_SECONDS: f64 = 2.0;
+/// Seconds a closing card stands when it is made only to name the song.
+const CARD_SECONDS: f64 = 3.0;
+/// The levels a song may be set to, in decibels.
+const GAIN_DB: (f64, f64) = (-60.0, 24.0);
 /// Scarlet's longest transition.
 const MAX_TRANSITION: f64 = 10.0;
 /// Shorter than a frame at 25 fps: not worth a clip.
@@ -131,11 +136,15 @@ impl Builder {
             if let Some(track) = self.tracks.iter().filter(|t| t.kind == kind).nth(nth) {
                 return track.id.clone();
             }
-            let id = format!("op-{kind}-{}", Uuid::new_v4().simple());
-            let name = if kind == "caption" { "Captions" } else { "Library" };
-            self.ops.push(json!({"op": "addTrack", "track": {"id": id, "kind": kind, "name": name, "clips": []}}));
-            self.tracks.push(TrackState { id: id.clone(), kind: kind.to_owned(), end: 0.0 });
+            self.new_track(kind, if kind == "caption" { "Captions" } else { "Library" });
         }
+    }
+
+    fn new_track(&mut self, kind: &str, name: &str) -> String {
+        let id = format!("op-{kind}-{}", Uuid::new_v4().simple());
+        self.ops.push(json!({"op": "addTrack", "track": {"id": id, "kind": kind, "name": name, "clips": []}}));
+        self.tracks.push(TrackState { id: id.clone(), kind: kind.to_owned(), end: 0.0 });
+        id
     }
 
     fn add(&mut self, track: &str, mut clip: Value) {
@@ -242,12 +251,56 @@ fn frames(items: &[Shot]) -> Vec<Frame<'_>> {
     frames
 }
 
-/// The memory's title card, shots, captions and end card. Music is not copied.
+/// The closing card: the memory's lines, and the song's credit unless a line already names the song and its artist.
+fn closing(card: Option<&EndCard>, song: Option<&AddedTrack>) -> Option<(f64, Vec<String>)> {
+    let mut lines = card.map(|c| c.lines.clone()).unwrap_or_default();
+    let mut duration = card.map_or(0.0, |c| c.duration_s);
+    if let Some(AddedTrack { track, .. }) = song
+        && let Some(credit) = &track.credit
+    {
+        let names = |line: &String| {
+            let line = line.to_lowercase();
+            let named = |name: &str| !name.is_empty() && line.contains(&name.to_lowercase());
+            line == credit.to_lowercase() || (named(&track.title) && named(&track.artist))
+        };
+        if !lines.iter().any(names) {
+            lines.push(credit.clone());
+            if duration < MIN_SECONDS {
+                duration = CARD_SECONDS;
+            }
+        }
+    }
+    (duration >= MIN_SECONDS).then_some((duration, lines))
+}
+
+/// The song on a track of its own, from the place in it the memory starts at, under the `length` of the film.
+fn add_song(builder: &mut Builder, music: &Music, song: &AddedTrack, length: f64, warnings: &mut Vec<String>) {
+    let start = music.start_s.max(0.0);
+    // A length the library does not know is taken to be long enough.
+    let left = if song.track.duration_s > 0.0 { song.track.duration_s - start } else { length };
+    let span = length.min(left);
+    if span + MIN_SECONDS < length {
+        warnings.push("The memory's song ends before the film does.".to_owned());
+    }
+    if span < MIN_SECONDS {
+        return;
+    }
+    let fade = |seconds: f64| seconds.clamp(0.0, span / 2.0);
+    let clip = json!({"kind": "media", "mediaId": song.media_id, "timelineIn": builder.offset,
+        "sourceIn": start, "sourceOut": start + span,
+        "volume": 10_f64.powf(music.gain_db.clamp(GAIN_DB.0, GAIN_DB.1) / 20.0),
+        "audioFadeIn": fade(music.fade_in_s), "audioFadeOut": fade(music.fade_out_s)});
+    let track = builder.new_track("audio", "Music");
+    builder.add(&track, clip);
+}
+
+/// The memory's title card, shots, captions, end card and, once it is in the project, its song.
 #[must_use]
 pub fn from_memory(
     document: &TimelineDocument,
     media: &HashMap<String, SourceMedia>,
     tracks: &[TrackState],
+    song: Option<&AddedTrack>,
 ) -> Proposal {
     let mut builder = Builder::new(tracks);
     let canvas = match document.preset.as_str() {
@@ -268,15 +321,20 @@ pub fn from_memory(
         let text = [Some(card.title.as_str()), card.subtitle.as_deref()].into_iter().flatten();
         builder.caption(0.0, card.duration_s, &text.collect::<Vec<_>>().join("\n"));
     }
-    if let Some(card) = document.end_card.as_ref().filter(|c| c.duration_s >= MIN_SECONDS) {
-        let start = frames.last().map_or(0.0, |f| f.end);
-        let at = builder.offset + start;
-        builder.card(at, at + card.duration_s);
-        builder.caption(start, start + card.duration_s, &card.lines.join("\n"));
+    let shots_end = frames.last().map_or(0.0, |f| f.end);
+    let mut length = shots_end.max(document.title_card.as_ref().map_or(0.0, |card| card.duration_s));
+    if let Some((duration, lines)) = closing(document.end_card.as_ref(), song) {
+        let at = builder.offset + shots_end;
+        builder.card(at, at + duration);
+        builder.caption(shots_end, shots_end + duration, &lines.join("\n"));
+        length = length.max(shots_end + duration);
     }
     let mut warnings = Vec::new();
-    if document.music.is_some() {
-        warnings.push("The memory's music track is not copied. Add music in the editor.".to_owned());
+    if let Some(music) = &document.music {
+        match song {
+            Some(song) => add_song(&mut builder, music, song, length, &mut warnings),
+            None => warnings.push("The memory's music is not on the timeline. Add music in the editor.".to_owned()),
+        }
     }
     builder.finish(warnings)
 }
@@ -440,7 +498,7 @@ mod tests {
         .unwrap();
         let sources = media(&[("p", MediaKind::Photo), ("v", MediaKind::Video)]);
         let tracks = [TrackState { id: "v1".into(), kind: "video".into(), end: 0.0 }];
-        let proposal = from_memory(&document, &sources, &tracks);
+        let proposal = from_memory(&document, &sources, &tracks, None);
 
         let pictures = clips(&proposal, "media");
         assert!(close(&pictures[0]["sourceOut"], 2.0), "cut short where the next shot starts");
@@ -461,6 +519,77 @@ mod tests {
         assert!(proposal.warnings.iter().any(|w| w.contains("music")));
     }
 
+    /// A memory of nine seconds and a two second closing card, its song from the tenth second on.
+    fn with_song(end_lines: Option<&[&str]>) -> TimelineDocument {
+        let end = end_lines.map(|lines| json!({"lines": lines, "duration_s": 2.0}));
+        serde_json::from_value(json!({
+            "version": 1,
+            "music": {"track_id": "t", "start_s": 10.0, "gain_db": -6.0, "fade_in_s": 1.0, "fade_out_s": 2.0},
+            "items": [{"image_id": "p", "start_s": 0.0, "duration_s": 9.0, "transition": "cut", "transition_s": 0}],
+            "end_card": end
+        }))
+        .unwrap()
+    }
+
+    fn song(duration_s: f64) -> AddedTrack {
+        let track = serde_json::from_value::<crate::op::wire::MusicTrack>(json!(
+            {"track_id": "t", "title": "Dawn", "artist": "A. Artist", "licence": "cc_by", "duration_s": duration_s}
+        ));
+        AddedTrack { media_id: "m-song".into(), track: track.unwrap().into() }
+    }
+
+    fn laid(document: &TimelineDocument, song: &AddedTrack) -> Proposal {
+        let tracks = [
+            TrackState { id: "v1".into(), kind: "video".into(), end: 4.0 },
+            TrackState { id: "a1".into(), kind: "audio".into(), end: 1.0 },
+        ];
+        from_memory(document, &media(&[("p", MediaKind::Photo)]), &tracks, Some(song))
+    }
+
+    fn played(proposal: &Proposal) -> (Value, String) {
+        let add = proposal.ops.iter().find(|op| op["clip"]["mediaId"] == "m-song").expect("no song clip");
+        let track = proposal.ops.iter().find(|op| op["track"]["id"] == add["trackId"]).expect("not on its own track");
+        (add["clip"].clone(), track["track"]["name"].as_str().unwrap().to_owned())
+    }
+
+    fn lines(proposal: &Proposal) -> String {
+        let captions = clips(proposal, "caption");
+        captions.iter().filter_map(|c| c["text"].as_str()).collect::<Vec<_>>().join("\n")
+    }
+
+    #[test]
+    fn a_memorys_song_plays_under_the_film_from_its_place_at_its_level() {
+        let proposal = laid(&with_song(Some(&["The end"])), &song(142.0));
+        let (clip, track) = played(&proposal);
+        assert_eq!(track, "Music", "a track of its own, not the one with sound on it");
+        assert!(close(&clip["timelineIn"], 4.0), "{clip}");
+        assert!(close(&clip["sourceIn"], 10.0) && close(&clip["sourceOut"], 21.0), "{clip}");
+        assert!((clip["volume"].as_f64().unwrap() - 0.501_187).abs() < 1e-5, "{clip}");
+        assert!(close(&clip["audioFadeIn"], 1.0) && close(&clip["audioFadeOut"], 2.0), "{clip}");
+        assert_eq!(lines(&proposal), "The end\nMusic: Dawn by A. Artist, CC BY");
+        assert_eq!(proposal.clips, 1, "the song is not counted as a picture");
+        assert!(proposal.warnings.is_empty(), "{:?}", proposal.warnings);
+    }
+
+    #[test]
+    fn a_song_is_credited_once_on_a_card_made_when_there_is_none() {
+        let named = laid(&with_song(Some(&["Dawn, A. Artist (CC BY 4.0)"])), &song(142.0));
+        assert_eq!(lines(&named), "Dawn, A. Artist (CC BY 4.0)");
+
+        let proposal = laid(&with_song(None), &song(142.0));
+        assert_eq!(lines(&proposal), "Music: Dawn by A. Artist, CC BY");
+        let card = &clips(&proposal, "color")[0];
+        assert!(close(&card["timelineIn"], 13.0) && close(&card["timelineOut"], 16.0), "{card}");
+        assert!(close(&played(&proposal).0["sourceOut"], 22.0), "and the song carries on under it");
+    }
+
+    #[test]
+    fn a_song_that_is_too_short_says_so() {
+        let proposal = laid(&with_song(None), &song(15.0));
+        assert!(close(&played(&proposal).0["sourceOut"], 15.0));
+        assert!(proposal.warnings.iter().any(|w| w.contains("ends before")), "{:?}", proposal.warnings);
+    }
+
     #[test]
     fn a_shared_frame_uses_one_track_per_cell() {
         let shot = |id: &str, slot: u8| {
@@ -471,7 +600,7 @@ mod tests {
             serde_json::from_value(json!({"version": 1, "items": [shot("a", 0), shot("b", 1)]})).unwrap();
         let sources = media(&[("a", MediaKind::Photo), ("b", MediaKind::Photo)]);
         let tracks = [TrackState { id: "v1".into(), kind: "video".into(), end: 0.0 }];
-        let proposal = from_memory(&document, &sources, &tracks);
+        let proposal = from_memory(&document, &sources, &tracks, None);
         let adds: Vec<_> = proposal.ops.iter().filter(|op| op["op"] == "addClip").collect();
         assert_ne!(adds[0]["trackId"], adds[1]["trackId"]);
         assert!(close(&adds[0]["clip"]["transform"]["x"], -0.25));
