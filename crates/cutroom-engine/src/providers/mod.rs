@@ -272,7 +272,22 @@ impl Providers {
     /// The assistant host's extra environment (give it to the host launcher; never log it: it holds a key).
     #[must_use]
     pub fn host_env(&self) -> Vec<(String, String)> {
-        compose::host_env(&self.config(), &self.claude_home())
+        let mut env = compose::host_env(&self.config(), &self.claude_home());
+        env.extend(self.path_with_claude().map(|path| ("PATH".to_owned(), path)));
+        env
+    }
+
+    /// The host's search path with the folder of a `claude` named by its path put first: the host looks the program
+    /// up by name, and a mounted one (`/opt/claude/claude`) is on no path. `None` leaves the path as it is.
+    fn path_with_claude(&self) -> Option<String> {
+        let program = &self.0.options.claude_program;
+        let folder = program.parent().filter(|_| program.is_absolute())?;
+        let search = self.search().path;
+        if std::env::split_paths(&search).any(|entry| entry == folder) {
+            return None;
+        }
+        let entries = std::iter::once(folder.to_path_buf()).chain(std::env::split_paths(&search));
+        std::env::join_paths(entries).ok()?.into_string().ok()
     }
 
     /// The local model the modalities proxy forwards to, when one is set up and on.
@@ -508,6 +523,22 @@ mod tests {
     }
 
     #[expect(clippy::unwrap_used, reason = "a test fixture")]
+    async fn open_with(dir: &Path, claude_program: PathBuf, search_path: &str) -> Providers {
+        Providers::open(ProvidersOptions {
+            dir: dir.join("ai"),
+            agent_json: dir.join("agent").join("agent.json"),
+            claude_program,
+            mode: Mode::Web,
+            seed: Seed::default(),
+            local_proxy: None,
+            search_path: Some(search_path.into()),
+            home: None,
+        })
+        .await
+        .unwrap()
+    }
+
+    #[expect(clippy::unwrap_used, reason = "a test fixture")]
     async fn open_seeded(dir: &Path, mode: Mode, seed: Seed) -> Providers {
         Providers::open(ProvidersOptions {
             dir: dir.join("ai"),
@@ -521,6 +552,21 @@ mod tests {
         })
         .await
         .unwrap()
+    }
+
+    /// The host looks `claude` up by name, so a program named by its path must be on the path it searches.
+    #[tokio::test]
+    async fn the_host_searches_the_folder_of_a_claude_named_by_its_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = |providers: &Providers| providers.host_env().into_iter().find(|(name, _)| name == "PATH");
+
+        let mounted = open_with(dir.path(), dir.path().join("mounted/claude"), "/usr/bin:/bin").await;
+        let wanted = format!("{}:/usr/bin:/bin", dir.path().join("mounted").display());
+        assert_eq!(path(&mounted).map(|(_, value)| value), Some(wanted));
+
+        // A plain name is looked up on the path as it is, and a folder already there is not added again.
+        assert_eq!(path(&open_with(dir.path(), "claude".into(), "/usr/bin").await), None);
+        assert_eq!(path(&open_with(dir.path(), "/usr/bin/claude".into(), "/usr/bin:/bin").await), None);
     }
 
     #[tokio::test]
