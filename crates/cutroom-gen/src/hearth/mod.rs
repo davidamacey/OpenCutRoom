@@ -221,12 +221,18 @@ impl HearthProvider {
             .text("prompt", request.prompt.clone())
             .text("seconds", request.seconds.to_string())
             .text("size", request.size.clone());
-        if let Some(frame) = &request.first_frame {
-            let part = multipart::Part::bytes(frame.bytes.clone())
-                .file_name(format!("frame.{}", frame.extension()))
-                .mime_str(&frame.content_type)
-                .map_err(|_| GenError::Invalid("The first frame has no usable type.".into()))?;
-            form = form.part("input_reference", part);
+        // Hearth's gateway takes `input_reference` only; a model declaring `last-frame` means it takes the other too.
+        for (field, name, frame) in [
+            ("input_reference", "frame", &request.first_frame),
+            ("last_frame_reference", "last-frame", &request.last_frame),
+        ] {
+            if let Some(frame) = frame {
+                let part = multipart::Part::bytes(frame.bytes.clone())
+                    .file_name(format!("{name}.{}", frame.extension()))
+                    .mime_str(&frame.content_type)
+                    .map_err(|_| GenError::Invalid("A frame has no usable type.".into()))?;
+                form = form.part(field, part);
+            }
         }
         let call = self.client.post(self.gateway("/v1/videos")).bearer_auth(&self.config.api_key);
         let record: VideoRecord = self.read_json(call.multipart(form).timeout(UPLOAD), MAX_STATUS).await?;
@@ -260,7 +266,7 @@ fn sniff(bytes: &[u8]) -> Option<&'static str> {
 
 impl GenerationProvider for HearthProvider {
     fn capabilities(&self) -> &'static [Capability] {
-        &[Capability::T2v, Capability::I2v, Capability::Image]
+        &[Capability::T2v, Capability::I2v, Capability::LastFrame, Capability::Image]
     }
 
     fn catalog(&self) -> BoxFuture<'_, Result<Catalog, GenError>> {

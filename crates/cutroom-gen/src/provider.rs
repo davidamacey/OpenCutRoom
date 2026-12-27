@@ -20,6 +20,8 @@ pub enum Capability {
     T2v,
     /// Video from words and a first picture.
     I2v,
+    /// A video that also ends on a given picture.
+    LastFrame,
     /// A picture from words.
     Image,
     /// Editing a picture.
@@ -150,6 +152,8 @@ pub struct VideoRequest {
     pub size: String,
     /// The first frame, for image-to-video.
     pub first_frame: Option<Picture>,
+    /// The picture to end on; only for a model with [`Capability::LastFrame`].
+    pub last_frame: Option<Picture>,
 }
 
 /// Where a video job stands on the server.

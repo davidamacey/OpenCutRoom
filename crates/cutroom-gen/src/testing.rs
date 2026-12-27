@@ -195,7 +195,7 @@ fn model(id: &str, kind: ModelKind, capabilities: &[Capability]) -> GenModel {
 
 impl GenerationProvider for FakeProvider {
     fn capabilities(&self) -> &'static [Capability] {
-        &[Capability::T2v, Capability::I2v, Capability::Image]
+        &[Capability::T2v, Capability::I2v, Capability::LastFrame, Capability::Image]
     }
 
     fn catalog(&self) -> BoxFuture<'_, Result<Catalog, GenError>> {
@@ -205,6 +205,7 @@ impl GenerationProvider for FakeProvider {
                     model("pic", ModelKind::Image, &[Capability::Image]),
                     model("vid", ModelKind::Video, &[Capability::T2v, Capability::I2v]),
                     model("words-only", ModelKind::Video, &[Capability::T2v]),
+                    model("bridge", ModelKind::Video, &[Capability::T2v, Capability::I2v, Capability::LastFrame]),
                 ],
                 chat_model: Some("chat".into()),
             })

@@ -142,6 +142,14 @@ impl Gap {
         let before = neighbours.before?;
         ((self.start - before.end()).abs() <= TOUCHING).then(|| (before.end() - 1.0 / fps).max(0.0))
     }
+
+    /// The time of the first frame after the gap, when a clip starts right where it ends: the generated clip leads
+    /// into it.
+    #[must_use]
+    pub fn end_frame_time(&self, neighbours: Neighbours<'_>) -> Option<f64> {
+        let after = neighbours.after?;
+        ((after.timeline_in - self.end).abs() <= TOUCHING).then_some(after.timeline_in)
+    }
 }
 
 impl Neighbours<'_> {
@@ -197,6 +205,16 @@ mod tests {
         assert_eq!((around.before.unwrap().id.as_str(), around.after.unwrap().id.as_str()), ("a", "b"));
         assert!((gap.start_frame_time(around, 25.0).unwrap() - 3.96).abs() < 1e-9);
         assert_eq!(around.describe(), "The clip fills a gap in an edit. Before it: The beach. After it: another shot.");
+    }
+
+    #[test]
+    fn the_frame_to_lead_into_is_the_first_of_a_clip_that_starts_where_the_gap_ends() {
+        let timeline = timeline();
+        let touching = gap(4.0, 7.0);
+        let time = touching.end_frame_time(touching.neighbours(&timeline).unwrap()).unwrap();
+        assert!((time - 7.0).abs() < 1e-9);
+        let short = gap(4.0, 6.0);
+        assert_eq!(short.end_frame_time(short.neighbours(&timeline).unwrap()), None);
     }
 
     #[test]

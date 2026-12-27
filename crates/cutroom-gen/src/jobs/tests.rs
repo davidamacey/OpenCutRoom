@@ -218,3 +218,50 @@ fn validation_refuses_bad_requests() {
         job(true, GenParams { size: Some("544x960".into()), seconds: Some(4.0), ..asking("x") }).validate().is_ok()
     );
 }
+
+fn filling(model: &str) -> GenParams {
+    let gap = Gap { track_id: "V1".into(), start: 4.0, end: 7.0 };
+    GenParams { gap: Some(gap), model: Some(model.into()), ..asking("x") }
+}
+
+#[tokio::test]
+async fn a_model_that_ends_on_a_picture_gets_the_frame_after_the_gap() {
+    let rig = rig().await;
+    run(&job(true, filling("bridge")), &rig.deps, &quiet()).await.unwrap();
+    let request = rig.provider.videos.lock().unwrap()[0].clone();
+    assert!(request.first_frame.is_some() && request.last_frame.is_some());
+    // The first frame of the clip after the gap, at 25 fps.
+    assert!(sent(&rig.log, "/versions/v7/frame?frame=175&view=monitor").is_some());
+}
+
+#[tokio::test]
+async fn no_second_picture_goes_to_a_model_that_does_not_declare_it() {
+    let rig = rig().await;
+    run(&job(true, filling("vid")), &rig.deps, &quiet()).await.unwrap();
+    let frame = FromFrame { media_id: Some("m2".into()), version: None, time: 0.0 };
+    let first = FromFrame { media_id: Some("m1".into()), version: None, time: 3.0 };
+    let params = GenParams { from_frame: Some(first), to_frame: Some(frame), model: Some("vid".into()), ..asking("x") };
+    run(&job(true, params), &rig.deps, &quiet()).await.unwrap();
+    assert!(rig.provider.videos.lock().unwrap().iter().all(|v| v.first_frame.is_some() && v.last_frame.is_none()));
+    // Nor is it even read.
+    assert!(sent(&rig.log, "frame=175").is_none() && sent(&rig.log, "/media/m2/frame").is_none());
+}
+
+#[tokio::test]
+async fn a_clip_that_will_not_reach_the_next_shot_is_not_told_to_end_on_it() {
+    let rig = rig().await;
+    for seconds in [2.0, 6.0] {
+        let params = GenParams { seconds: Some(seconds), ..filling("bridge") };
+        run(&job(true, params), &rig.deps, &quiet()).await.unwrap();
+    }
+    assert!(rig.provider.videos.lock().unwrap().iter().all(|v| v.last_frame.is_none()));
+    assert!(sent(&rig.log, "frame=175").is_none());
+}
+
+#[test]
+fn a_picture_has_no_last_frame_and_its_time_is_checked() {
+    let at = |time| Some(FromFrame { media_id: None, version: None, time });
+    assert!(job(false, GenParams { to_frame: at(1.0), ..asking("x") }).validate().is_err());
+    assert!(job(true, GenParams { to_frame: at(-1.0), ..asking("x") }).validate().is_err());
+    assert!(job(true, GenParams { to_frame: at(1.0), ..asking("x") }).validate().is_ok());
+}
