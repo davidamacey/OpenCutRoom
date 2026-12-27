@@ -1,8 +1,8 @@
 # Music
 
 With [OpenProcessor](../integrations/suite.md) set up, the assistant can use the music of your library: the starter
-tracks that come with it and the ones you added there. Without it, add a music file to the project yourself, or use
-`/find-music`; everything else on this page about beats still works.
+tracks that come with it and the ones you added there. Without it, [find free music](#free-music-and-sounds) or add a
+music file to the project yourself; everything else on this page about beats still works.
 
 ## Asking for music
 
@@ -15,6 +15,33 @@ Ask the assistant for music, for example "add something calm under this". It can
 The assistant can also [make new music](generating.md#music-and-sound-effects) when you ask for it.
 
 Beats come from the editing engine, not from the library, so they are there for any music file in the project.
+
+## Free music and sounds
+
+**Sounds** at the top of the **Media** panel searches two public libraries for music and sound effects: Openverse and
+Freesound. It needs [OpenSoundRoom](../integrations/suite.md#free-music-and-sounds) behind Hearth; without it the panel
+says what is missing.
+
+1. Choose **Music** or **Sound effects** and a library, type a few words and press **Search**.
+2. Press play on a result to hear it.
+3. **Add to media** puts it in the project. **Add at** the playhead also proposes it there, on a track named **Music**
+   or **Effects**, and it waits in **Review** until you keep it.
+
+**Your search words leave the house.** They are sent to the library you chose, and only when you press **Search**, so
+leave out names of people and places. Playing or adding a result fetches it from the library. This server does that, not
+your browser.
+
+- Results are CC0, public domain or CC BY. Kinds that forbid commercial use or ask you to share alike appear only when
+  they are switched on in OpenSoundRoom. A licence for home use only is marked: do not publish a video with that sound.
+- Each result shows its licence and the credit line it asks for. A sound whose licence asks for a credit, but whose
+  library gives none, cannot be added.
+- After adding, the panel shows the line to put on your closing card. The licence and the line also stay with the file,
+  and the assistant sees them with every request.
+- From Freesound, the file is its high-quality MP3 preview; the original needs a personal sign-in there.
+- A tempo shown with a result is what the library says. Read the beats of the file before cutting to it.
+
+The assistant does the same with `search_sounds` and `add_sound`, when you ask for free music or a sound. It cannot hear
+the results. `/find-music` starts with these libraries and goes on to the web when they have nothing or are off.
 
 ## A memory keeps its song
 

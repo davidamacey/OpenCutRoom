@@ -1,6 +1,7 @@
 <!-- The project's media: what each file is, how far its preparation is, and a way to add more. -->
 <script lang="ts">
   import { untrack } from 'svelte';
+  import SoundLibraryDialog from '#lib/components/sounds/SoundLibraryDialog.svelte';
   import AddFromLibraryDialog from '#lib/components/suite/AddFromLibraryDialog.svelte';
   import SendToLibrary from '#lib/components/suite/SendToLibrary.svelte';
   import ErrorState from '#lib/components/ui/ErrorState.svelte';
@@ -27,6 +28,7 @@
   });
   let adding = $state(false);
   let browsing = $state(false);
+  let findingSounds = $state(false);
   let view = $state.raw<MediaView>(ALL_MEDIA);
   let detailId = $state<string | null>(null);
 
@@ -70,6 +72,9 @@
     <div class="flex gap-1">
       <button type="button" class="btn-sm btn-ghost" onclick={() => (browsing = true)}>
         <Icon name="library" size={14} /> Library
+      </button>
+      <button type="button" class="btn-sm btn-ghost" onclick={() => (findingSounds = true)}>
+        <Icon name="audio-lines" size={14} /> Sounds
       </button>
       <button type="button" class="btn-sm" onclick={() => (adding = true)}>
         <Icon name="plus" size={14} /> Add
@@ -129,6 +134,9 @@
     onclose={() => (browsing = false)}
     onqueued={(job) => void pulls.follow(job)}
   />
+{/if}
+{#if findingSounds}
+  <SoundLibraryDialog onclose={() => (findingSounds = false)} />
 {/if}
 {#if detail}
   <MediaDetailsDialog
