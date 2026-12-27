@@ -67,19 +67,20 @@
 </script>
 
 <section aria-label="Media" class="flex flex-col gap-2 p-2">
-  <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+  <div class="flex items-center justify-between gap-2">
     <h2 class="text-body font-semibold">Media</h2>
-    <div class="ml-auto flex flex-wrap justify-end gap-1">
-      <button type="button" class="btn-sm btn-ghost" onclick={() => (browsing = true)}>
-        <Icon name="library" size={14} /> Library
-      </button>
-      <button type="button" class="btn-sm btn-ghost" onclick={() => (findingSounds = true)}>
-        <Icon name="audio-lines" size={14} /> Sounds
-      </button>
-      <button type="button" class="btn-sm" onclick={() => (adding = true)}>
-        <Icon name="plus" size={14} /> Add
-      </button>
-    </div>
+    <button type="button" class="btn-sm" onclick={() => (adding = true)}>
+      <Icon name="plus" size={14} /> Add
+    </button>
+  </div>
+  <!-- Where to find something that is not on this computer yet. -->
+  <div class="flex flex-wrap gap-1">
+    <button type="button" class="btn-sm btn-ghost" onclick={() => (browsing = true)}>
+      <Icon name="library" size={14} /> Library
+    </button>
+    <button type="button" class="btn-sm btn-ghost" onclick={() => (findingSounds = true)}>
+      <Icon name="audio-lines" size={14} /> Sounds
+    </button>
   </div>
   {#if library.error}
     <ErrorState message={library.error} onretry={() => library.refresh()} />

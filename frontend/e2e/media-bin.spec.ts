@@ -16,6 +16,8 @@ test('a file moved to a folder is found there, and set aside and restored', asyn
   await bin.getByRole('button', { name: 'New folder' }).click();
   await bin.getByRole('textbox', { name: 'Folder name' }).fill('Interviews');
   await bin.getByRole('button', { name: 'Create' }).click();
+  // The new folder is shown once it exists; choosing another before then would be overridden.
+  await expect(folder).toHaveValue('Interviews');
   await folder.selectOption('');
   await bin.getByRole('button', { name: 'Details of bars.mp4' }).click();
   await details.getByRole('combobox', { name: 'In folder' }).selectOption('Interviews');
