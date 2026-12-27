@@ -789,6 +789,7 @@ name = "cutroom-core"
 version = "0.1.1"
 dependencies = [
  "deadpool-sqlite",
+ "reqwest",
  "rusqlite",
  "rusqlite_migration",
  "serde",

@@ -115,12 +115,8 @@ impl OpenSpeakers {
     /// # Errors
     /// [`VoiceError::NotConfigured`] when the address is not usable.
     pub fn new(config: SpeakersConfig) -> Result<Self, VoiceError> {
-        Ok(Self {
-            base: http::base_url(SERVICE, &config.url)?,
-            http: http::client(SERVICE)?,
-            key: config.key,
-            poll: POLL,
-        })
+        let base = http::base_url(SERVICE, &config.url)?;
+        Ok(Self { http: http::client(SERVICE, &base)?, base, key: config.key, poll: POLL })
     }
 
     /// Changes how often a speech job is polled.

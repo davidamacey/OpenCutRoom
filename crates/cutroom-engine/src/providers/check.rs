@@ -10,7 +10,8 @@
 
 use std::time::Duration;
 
-use reqwest::{Client, StatusCode};
+use cutroom_core::net::Clients;
+use reqwest::StatusCode;
 use serde_json::Value;
 
 use super::config::{AiConfig, ModelInput, can_send_key};
@@ -38,13 +39,9 @@ impl Default for Endpoints {
     }
 }
 
-/// The client for checks: a deadline on every request and no redirects (a key must not follow one elsewhere).
-pub(crate) fn client() -> Result<Client, reqwest::Error> {
-    Client::builder()
-        .timeout(PROBE_TIMEOUT)
-        .connect_timeout(PROBE_TIMEOUT)
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
+/// The clients for checks: a deadline on every request.
+pub(crate) fn clients() -> Result<Clients, reqwest::Error> {
+    Clients::build(|builder| builder.timeout(PROBE_TIMEOUT).connect_timeout(PROBE_TIMEOUT))
 }
 
 struct Reply {
@@ -176,7 +173,7 @@ fn listed(provider: ProviderId, has_key: bool, reply: &Reply, models: Vec<ModelI
 
 /// Tests one network provider. Claude Code's sign-in is asked through the program instead (`detect`).
 pub(crate) async fn check(
-    client: &Client,
+    clients: &Clients,
     endpoints: &Endpoints,
     config: &AiConfig,
     provider: ProviderId,
@@ -184,7 +181,8 @@ pub(crate) async fn check(
     match provider {
         ProviderId::Anthropic => {
             let Some(key) = config.anthropic_key() else { return unconfigured(provider, "No API key is saved.") };
-            let request = client
+            let request = clients
+                .to(&endpoints.anthropic)
                 .get(format!("{}/v1/models?limit=100", endpoints.anthropic))
                 .header("x-api-key", key.expose())
                 .header("anthropic-version", ANTHROPIC_VERSION);
@@ -200,6 +198,7 @@ pub(crate) async fn check(
             let Some(key) = &config.openrouter.key else {
                 return unconfigured(provider, "No OpenRouter key is saved.");
             };
+            let client = clients.to(&endpoints.openrouter);
             let models = client.get(format!("{}/v1/models?supported_parameters=tools", endpoints.openrouter));
             let key_check = client.get(format!("{}/v1/key", endpoints.openrouter)).bearer_auth(key.expose());
             let (models, key_check) = tokio::join!(get(models), get(key_check));
@@ -214,7 +213,7 @@ pub(crate) async fn check(
         }
         ProviderId::Local => {
             let Some(url) = &config.local.url else { return unconfigured(provider, "No address is saved.") };
-            match get(client.get(format!("{url}/v1/models"))).await {
+            match get(clients.to(url).get(format!("{url}/v1/models"))).await {
                 Ok(reply) => {
                     let mut models = model_list(&reply.body);
                     // The proxy adds the inputs the owner set to models that list none.
@@ -231,7 +230,7 @@ pub(crate) async fn check(
         ProviderId::Ollama => {
             let url =
                 config.ollama.url.clone().unwrap_or_else(|| format!("http://127.0.0.1:{}", super::config::OLLAMA_PORT));
-            match get(client.get(format!("{url}/api/tags"))).await {
+            match get(clients.to(&url).get(format!("{url}/api/tags"))).await {
                 Ok(reply) => {
                     let models = ollama_list(&reply.body);
                     listed(provider, false, &reply, models)
@@ -241,7 +240,7 @@ pub(crate) async fn check(
         }
         ProviderId::Custom => {
             let Some(url) = &config.custom.url else { return unconfigured(provider, "No address is saved.") };
-            let mut request = client.get(format!("{url}/v1/models"));
+            let mut request = clients.to(url).get(format!("{url}/v1/models"));
             if let Some(key) = &config.custom.key {
                 if !can_send_key(url) {
                     return unreachable(provider, "A key goes only to an https:// address or this computer.".into());
@@ -300,7 +299,7 @@ mod tests {
     async fn an_anthropic_key_is_tried_and_judged() {
         let base = serve(fake_anthropic()).await;
         let endpoints = Endpoints { anthropic: base, openrouter: String::new() };
-        let client = client().unwrap();
+        let client = clients().unwrap();
         let key = |k: &str| {
             config(AssistantPatch { anthropic: Some(KeyPatch { key: Some(k.into()) }), ..AssistantPatch::default() })
         };
@@ -331,7 +330,7 @@ mod tests {
         let seed = Seed { anthropic_key: Some(Secret::new("good")), ..Seed::default() };
         let config = saved.with_environment(&seed);
 
-        let found = check(&client().unwrap(), &endpoints, &config, ProviderId::Anthropic).await;
+        let found = check(&clients().unwrap(), &endpoints, &config, ProviderId::Anthropic).await;
         assert_eq!(found.signed_in, Some(true), "{found:?}");
         assert!(crate::providers::privacy::claude_ready(&config, true, false));
     }
@@ -357,7 +356,7 @@ mod tests {
                 }),
             );
         let endpoints = Endpoints { anthropic: String::new(), openrouter: serve(app).await };
-        let client = client().unwrap();
+        let client = clients().unwrap();
         let key = |k: &str| {
             config(AssistantPatch {
                 openrouter: Some(KeyedPatch { key: Some(k.into()), enabled: None }),
@@ -378,7 +377,7 @@ mod tests {
             route(|| async { axum::Json(json!({"object": "list", "data": [{"id": "glimmer"}, {"id": "bge-embed"}]})) }),
         );
         let base = serve(app).await;
-        let client = client().unwrap();
+        let client = clients().unwrap();
         let local = |url: &str| {
             config(AssistantPatch {
                 local: Some(LocalPatch {

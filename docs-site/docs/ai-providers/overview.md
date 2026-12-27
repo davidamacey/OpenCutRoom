@@ -13,6 +13,8 @@ The assistant needs a model. Set one up in **Settings**. Keys are stored in the 
 
 **Test** tries what is typed on the card before you save it, and saves nothing. A saved key is sent only to the address it was saved with, so type the key again to test a new address, and again when you save one: saving a new address without it removes the saved key. A Claude subscription token can't be checked until it is saved.
 
+A provider on the internet is reached through your web proxy when one is set, and one at home never is: see [behind a web proxy](../configuration/environment-variables.md#behind-a-web-proxy).
+
 An `ANTHROPIC_API_KEY` in the server's environment is used whenever no Anthropic key is saved, and the card says **From the server's environment**. A key saved in Settings wins. Removing the saved key goes back to the environment's; to use none, take the variable out of the environment.
 
 Settings also lists the agent programs it finds (`claude`, `codex`, `agy`, `opencode`). Every provider above runs through Claude Code, so the assistant needs it, whichever model you choose.

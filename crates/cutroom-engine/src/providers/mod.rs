@@ -36,6 +36,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+use cutroom_core::net::Clients;
 use serde_json::Value;
 use tokio::sync::watch;
 
@@ -174,7 +175,7 @@ struct Inner {
     config: Mutex<AiConfig>,
     writes: tokio::sync::Mutex<()>,
     detected: tokio::sync::Mutex<Option<Detected>>,
-    http: reqwest::Client,
+    http: Clients,
     endpoints: Endpoints,
     login: ClaudeLogin,
     revision: Arc<watch::Sender<u64>>,
@@ -215,7 +216,7 @@ impl Providers {
             None => Ok(AiConfig::seeded(&seed)),
         })
         .await?;
-        let http = check::client().map_err(|_| ProviderError::Unavailable("No HTTP client.".into()))?;
+        let http = check::clients().map_err(|_| ProviderError::Unavailable("No HTTP client.".into()))?;
         let (revision, _) = watch::channel(0);
         let revision = Arc::new(revision);
         Ok(Self(Arc::new(Inner {

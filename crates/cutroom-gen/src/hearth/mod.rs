@@ -143,15 +143,14 @@ fn root(url: &str) -> &str {
 }
 
 impl HearthProvider {
-    /// A provider that follows no redirects and uses no proxy, so the key never leaves the configured servers.
+    /// A provider that follows no redirects, so the key never leaves the configured servers. A proxy from the
+    /// environment is used as [`cutroom_core::net`] says; the picture and chat servers are beside the gateway.
     ///
     /// # Errors
     /// When the HTTP client cannot be built.
     pub fn new(config: HearthConfig) -> Result<Self, GenError> {
-        let client = Client::builder()
+        let client = cutroom_core::net::client_builder(&config.gateway_url)
             .connect_timeout(CONNECT)
-            .redirect(reqwest::redirect::Policy::none())
-            .no_proxy()
             .build()
             .map_err(|e| http::transport(&e))?;
         Ok(Self { config, client })

@@ -5,7 +5,9 @@
 use serde::Serialize;
 use utoipa::ToSchema;
 
-use super::config::{AgentId, AiConfig, ClaudeAuth, ModelChoice, is_local_address};
+use cutroom_core::net::is_local_address;
+
+use super::config::{AgentId, AiConfig, ClaudeAuth, ModelChoice};
 use super::view::DefaultOption;
 
 /// Why the default is what it is.

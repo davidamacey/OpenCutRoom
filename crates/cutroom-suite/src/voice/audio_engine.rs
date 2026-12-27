@@ -157,7 +157,7 @@ impl EngineAudio {
     pub fn new(config: AudioEngineConfig) -> Result<Self, VoiceError> {
         let http_url = http::base_url(SERVICE, &config.http_url)?;
         let grpc_url = config.grpc()?;
-        Ok(Self { config, http: http::client(SERVICE)?, http_url, grpc_url })
+        Ok(Self { config, http: http::client(SERVICE, &http_url)?, http_url, grpc_url })
     }
 
     async fn features(&self) -> Result<Vec<String>, VoiceError> {

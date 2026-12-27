@@ -7,9 +7,8 @@
 //! only over https or to this computer (`canSendCustomKey`), and a model id has Scarlet's `MODEL_ID` form. The custom
 //! endpoint's key stays with its address: a change of address without the key removes it.
 
-use std::net::IpAddr;
-
 use cutroom_core::Secret;
+use cutroom_core::net::Host;
 use reqwest::Url;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -415,43 +414,14 @@ pub(crate) fn clean_url(raw: &str, default_port: Option<u16>) -> Result<Option<S
     Ok(Some(format!("{}{path}", url.origin().ascii_serialization())))
 }
 
-/// The host of an address, as a name or an IP address.
-enum Host {
-    Name(String),
-    Ip(IpAddr),
-}
-
-fn host(address: &str) -> Option<(String, Host)> {
-    let url = Url::parse(address).ok()?;
-    let raw = url.host_str()?;
-    let bare = raw.trim_start_matches('[').trim_end_matches(']');
-    let host = bare.parse::<IpAddr>().map_or_else(|_| Host::Name(bare.to_ascii_lowercase()), Host::Ip);
-    Some((url.scheme().to_owned(), host))
-}
-
 /// A key may go over plain http only to this computer (Scarlet `canSendCustomKey`).
 pub(crate) fn can_send_key(address: &str) -> bool {
-    match host(address) {
-        Some((scheme, _)) if scheme == "https" => true,
-        Some((scheme, Host::Name(name))) if scheme == "http" => name == "localhost",
-        Some((scheme, Host::Ip(ip))) if scheme == "http" => ip.is_loopback(),
+    let Ok(url) = Url::parse(address) else { return false };
+    match (url.scheme(), Host::of(&url)) {
+        ("https", Some(_)) => true,
+        ("http", Some(Host::Name(name))) => name == "localhost",
+        ("http", Some(Host::Ip(ip))) => ip.is_loopback(),
         _ => false,
-    }
-}
-
-/// Whether an address is on this computer or this network rather than the internet (Scarlet `onTheInternet`,
-/// turned around, plus private IP ranges).
-pub(crate) fn is_local_address(address: &str) -> bool {
-    match host(address) {
-        Some((_, Host::Ip(IpAddr::V4(ip)))) => ip.is_loopback() || ip.is_private() || ip.is_link_local(),
-        Some((_, Host::Ip(IpAddr::V6(ip)))) => ip.is_loopback() || ip.is_unique_local(),
-        Some((_, Host::Name(name))) => {
-            !name.contains('.')
-                || [".localhost", ".local", ".lan", ".internal", ".home.arpa", ".ts.net"]
-                    .iter()
-                    .any(|suffix| name.ends_with(suffix))
-        }
-        None => false,
     }
 }
 
@@ -603,15 +573,5 @@ mod tests {
             })
             .unwrap();
         assert!(!format!("{config:?}").contains("sk-ant-secret"));
-    }
-
-    #[test]
-    fn local_addresses() {
-        assert!(is_local_address("http://127.0.0.1:8000"));
-        assert!(is_local_address("http://gpu:8000"));
-        assert!(is_local_address("http://10.0.0.20:8000"));
-        assert!(is_local_address("http://box.lan:8000"));
-        assert!(!is_local_address("https://openrouter.ai/api"));
-        assert!(!is_local_address("https://gw.example.com"));
     }
 }

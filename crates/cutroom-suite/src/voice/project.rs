@@ -78,7 +78,7 @@ impl ProjectEngine {
     /// [`VoiceError`] when the address is not usable.
     pub fn new(address: ProjectEngineAddress) -> Result<Self, VoiceError> {
         let base = http::base_url(SERVICE, &address.base_url)?;
-        Ok(Self { http: http::client(SERVICE)?, address, base })
+        Ok(Self { http: http::client(SERVICE, &base)?, address, base })
     }
 
     fn request(&self, method: Method, path: &str, timeout: Duration) -> RequestBuilder {

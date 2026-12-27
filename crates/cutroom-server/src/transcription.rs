@@ -14,6 +14,7 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use cutroom_core::net::Clients;
 use cutroom_core::{Config, Settings};
 use cutroom_engine::EngineClient;
 use cutroom_engine::transcribe::{self, AdapterConfig};
@@ -88,7 +89,7 @@ async fn release_engine(config: &Config, engine: &EngineClient) {
 
 /// Tells the engine to transcribe through `cutroom transcribe` when an address is set and that engine answers; takes
 /// that back when no address is set.
-pub async fn configure_engine(config: &Config, settings: &Settings, engine: &EngineClient, http: &reqwest::Client) {
+pub async fn configure_engine(config: &Config, settings: &Settings, engine: &EngineClient, http: &Clients) {
     let Some(adapter) = adapter_config(settings) else {
         release_engine(config, engine).await;
         return;
@@ -140,7 +141,7 @@ mod tests {
         url: String,
         engine: EngineClient,
         patches: Arc<Mutex<Vec<Value>>>,
-        http: reqwest::Client,
+        http: Clients,
         _status: watch::Sender<EngineStatus>,
     }
 
@@ -172,8 +173,8 @@ mod tests {
             tokio::spawn(async move { axum::serve(listener, app).await });
             let ready = EngineReady { port, editor_token: Secret::new("editor"), version: None };
             let (status, rx) = watch::channel(EngineStatus::Ready(ready));
-            let http = reqwest::Client::builder().no_proxy().build().unwrap();
-            let engine = EngineClient::new(EngineHandle::from_receiver(rx), http.clone());
+            let http = Clients::build(|builder| builder).unwrap();
+            let engine = EngineClient::new(EngineHandle::from_receiver(rx), http.direct().clone());
             let url = format!("http://127.0.0.1:{port}");
             Self { dir, config, url, engine, patches, http, _status: status }
         }
@@ -234,7 +235,7 @@ mod tests {
         let fake = Fake::new(|_| json!({})).await;
         fake.leave_old_config();
         let (_status, starting) = watch::channel(EngineStatus::Starting);
-        let engine = EngineClient::new(EngineHandle::from_receiver(starting), fake.http.clone());
+        let engine = EngineClient::new(EngineHandle::from_receiver(starting), fake.http.direct().clone());
         configure_engine(&fake.config, &Settings::default(), &engine, &fake.http).await;
         assert!(!adapter_config_path(&fake.config).exists());
     }

@@ -13,7 +13,7 @@ use uuid::Uuid;
 use super::CueError;
 use super::model::Read;
 use super::wire::{SegmentsPage, VoiceEventPage};
-use crate::net;
+use cutroom_core::net::client_builder;
 
 const CONNECT: Duration = Duration::from_secs(5);
 const REQUEST: Duration = Duration::from_secs(30);
@@ -56,7 +56,11 @@ impl TranscribeBackend {
             let path = format!("{}/", base.path());
             base.set_path(&path);
         }
-        let http = net::client_builder(CONNECT).timeout(REQUEST).build().map_err(CueError::Transport)?;
+        let http = client_builder(base.as_str())
+            .connect_timeout(CONNECT)
+            .timeout(REQUEST)
+            .build()
+            .map_err(CueError::Transport)?;
         Ok(Self { http, base, token: token.trim().to_owned() })
     }
 

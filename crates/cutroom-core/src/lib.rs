@@ -16,6 +16,7 @@ pub mod error;
 pub mod fixtures;
 pub mod id;
 pub mod jobs;
+pub mod net;
 pub mod page;
 pub mod paths;
 pub mod settings;

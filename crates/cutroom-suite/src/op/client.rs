@@ -4,6 +4,7 @@ use std::fmt;
 use std::path::Path;
 use std::time::Duration;
 
+use cutroom_core::net::client_builder;
 use reqwest::header::{AUTHORIZATION, CONTENT_LENGTH, CONTENT_TYPE, RETRY_AFTER};
 use reqwest::{Method, RequestBuilder, Response, StatusCode, Url};
 use serde::de::DeserializeOwned;
@@ -55,7 +56,8 @@ impl fmt::Debug for OpClient {
 }
 
 impl OpClient {
-    /// Build a client. Redirects are not followed and no proxy is used, so the key never goes to another address.
+    /// Build a client. Redirects are not followed, so the key never goes to another address; a proxy from the
+    /// environment is used as [`cutroom_core::net`] says.
     ///
     /// # Errors
     /// [`SuiteError::BadBaseUrl`] when the address is not an http(s) URL.
@@ -64,8 +66,11 @@ impl OpClient {
         if !matches!(base.scheme(), "http" | "https") || base.host_str().is_none() {
             return Err(SuiteError::BadBaseUrl);
         }
-        let http =
-            net::client_builder(CONNECT_TIMEOUT).read_timeout(READ_TIMEOUT).build().map_err(SuiteError::Transport)?;
+        let http = client_builder(base.as_str())
+            .connect_timeout(CONNECT_TIMEOUT)
+            .read_timeout(READ_TIMEOUT)
+            .build()
+            .map_err(SuiteError::Transport)?;
         let key = config.api_key.clone().filter(|key| !key.is_empty());
         Ok(Self { http, base, key })
     }

@@ -103,7 +103,7 @@ async fn harness(desktop: bool) -> Harness {
     crate::wire::register_jobs(&jobs);
     let (engine_tx, engine_rx) = watch::channel(EngineStatus::Starting);
     let engine = EngineHandle::from_receiver(engine_rx);
-    let http = reqwest::Client::builder().no_proxy().build().unwrap();
+    let http = cutroom_core::net::Clients::build(|builder| builder).unwrap();
     let providers = cutroom_engine::providers::Providers::open(cutroom_engine::providers::ProvidersOptions {
         dir: config.data_dir.join("ai"),
         agent_json: config.agent_home.join("agent.json"),
@@ -128,9 +128,9 @@ async fn harness(desktop: bool) -> Harness {
         jobs,
         engine: engine.clone(),
         agent: AgentHandle::off(),
-        engine_client: EngineClient::new(engine, http.clone()),
-        http: http.clone(),
-        engine_http: http,
+        engine_client: EngineClient::new(engine, http.direct().clone()),
+        engine_http: http.direct().clone(),
+        http,
         api_token: Secret::new(API_TOKEN),
         api_url: "http://127.0.0.1:5673".into(),
         gate: None,

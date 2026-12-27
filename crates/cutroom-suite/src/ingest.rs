@@ -4,8 +4,8 @@
 
 use std::time::Duration;
 
-use reqwest::redirect::Policy;
-use reqwest::{Client, StatusCode, Url};
+use cutroom_core::net::client_builder;
+use reqwest::{StatusCode, Url};
 use serde::{Deserialize, Serialize};
 
 const TIMEOUT: Duration = Duration::from_secs(30);
@@ -91,8 +91,7 @@ pub async fn ingest_folder(
     folder: &str,
     idempotency_key: &str,
 ) -> Result<IngestRun, IngestError> {
-    // No redirects and no proxy: the key goes to the configured address only.
-    let client = Client::builder().timeout(TIMEOUT).redirect(Policy::none()).no_proxy().build()?;
+    let client = client_builder(base_url).timeout(TIMEOUT).build()?;
     let mut response = client
         .post(url(base_url, project)?)
         .bearer_auth(api_key)

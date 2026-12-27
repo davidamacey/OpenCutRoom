@@ -56,6 +56,20 @@ The audio engine reads the sound from a folder that it and OpenCutRoom both moun
 | `CUTROOM_AUDIO_SHARE_DIR` | `/audio-share` | where the folder is mounted inside OpenCutRoom |
 | `CUTROOM_AUDIO_GRPC_URL` | the transcription host, port 8711 | the engine's gRPC address (needs only the suite file) |
 
+## Behind a web proxy
+
+If the internet is only reachable through a proxy, give the container the standard variables. `.env` does not pass them on: set them in [Docker's own proxy settings](https://docs.docker.com/engine/cli/proxy/), which every container gets, or under `environment:` in a compose file of your own. The desktop app takes them from its environment.
+
+| Variable | What it is |
+| --- | --- |
+| `HTTP_PROXY`, `HTTPS_PROXY` | the proxy for `http://` and for `https://` addresses |
+| `ALL_PROXY` | the proxy for both, where the one above is not set |
+| `NO_PROXY` | addresses to reach directly, separated by commas |
+
+OpenCutRoom uses them for the suite services and the model providers. An address at home never goes through the proxy, whatever these say, so its key is not shown to it: this computer, a private IP address, a name without a dot (such as a Docker service) and names ending in `.local`, `.lan`, `.internal`, `.home.arpa`, `.localhost` or `.ts.net`. Add any other name of a server at home to `NO_PROXY`. A proxy can read a key sent to an `http://` address, so use `https://` on the internet.
+
+Sound clean-up and separation always connect directly. Claude Code reads the same variables itself, so put `localhost,127.0.0.1` in `NO_PROXY` if you use a local model.
+
 ## Behind the home gate
 
 Off by default. These apply when `docker-compose.gate.yml` is in `COMPOSE_FILE`; see [behind the home gate](../installation/security.md#behind-the-home-gate).

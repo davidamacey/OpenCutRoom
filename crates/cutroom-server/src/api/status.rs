@@ -6,6 +6,7 @@ use axum::Json;
 use axum::extract::State;
 use axum::response::{IntoResponse, Response};
 use cutroom_core::Settings;
+use cutroom_core::net::Clients;
 use cutroom_engine::{AgentStatus, EngineStatus};
 use serde::Serialize;
 
@@ -92,11 +93,11 @@ fn engine_view(status: EngineStatus) -> EngineView {
     }
 }
 
-async fn probe(http: &reqwest::Client, url: Option<&str>) -> ServiceStatus {
+async fn probe(http: &Clients, url: Option<&str>) -> ServiceStatus {
     let Some(url) = url else {
         return ServiceStatus { configured: false, reachable: false, reason: Some("Not set up.".into()) };
     };
-    match http.get(url).timeout(PROBE_TIMEOUT).send().await {
+    match http.to(url).get(url).timeout(PROBE_TIMEOUT).send().await {
         Ok(_) => ServiceStatus { configured: true, reachable: true, reason: None },
         Err(e) if e.is_timeout() => {
             ServiceStatus { configured: true, reachable: false, reason: Some("It did not answer in time.".into()) }
