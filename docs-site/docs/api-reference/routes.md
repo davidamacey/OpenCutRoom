@@ -54,7 +54,7 @@ The routes of `/auth`, `/healthz` and `/api`, from `crates/cutroom-server/openap
 
 | Route | What |
 | --- | --- |
-| `GET /api/gen/models` | The image, video and sound models Hearth offers; a sound model comes with its `limits` and `licence`. |
+| `GET /api/gen/models` | The image, video and sound models Hearth offers; each with its `licence` when Hearth states one, and a sound model with its `limits`. |
 | `POST /api/projects/{pid}/gen/image` | Generates a picture into the project; starts a job. |
 | `POST /api/projects/{pid}/gen/video` | Generates a video into the project, for example to fill a gap; starts a job. |
 | `POST /api/projects/{pid}/gen/sound` | Makes music or a sound effect (`sound`: `music` or `sound_effect`) and adds it to the project's media; with `at` or `gap` it is also proposed for review, with `clip_id` it becomes a take of that sound clip. `count` makes up to four versions to choose from. Starts a job whose result is a `SoundResult`. |
@@ -88,7 +88,7 @@ Each route that starts work answers `202` with the job. See [narration and sound
 | Route | What |
 | --- | --- |
 | `GET /api/voice/capabilities` | Which of clean, separate and narrate can run now, and why not. |
-| `GET /api/voice/voices` | One page of the voices that can speak now, by model and voice. |
+| `GET /api/voice/voices` | One page of the voices that can speak now, by model and voice, each with its model's `licence`. |
 | `POST /api/voice/previews` | Speaks a short text to hear a voice; starts a job. |
 | `GET /api/voice/previews/{id}` | A preview's audio. |
 | `POST /api/projects/{pid}/audio/clean` | Takes the noise out of a clip's sound; starts a job. |

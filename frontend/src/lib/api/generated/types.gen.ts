@@ -97,7 +97,7 @@ export type AddedSound = {
   /**
    * Its terms, also kept with the file.
    */
-  licence: SoundLicence;
+  licence: Licence;
   /**
    * The imported file.
    */
@@ -828,7 +828,7 @@ export type GenModel = {
    * Image, video or sound.
    */
   kind: ModelKind;
-  licence?: SoundLicence | null;
+  licence?: Licence | null;
   limits?: SoundLimits | null;
   /**
    * Longest clip it makes (video and sound).
@@ -1067,7 +1067,7 @@ export type LibrarySound = {
   /**
    * Its terms.
    */
-  licence: SoundLicence;
+  licence: Licence;
   /**
    * Its page, a web address.
    */
@@ -1106,6 +1106,24 @@ export type LibrarySounds = {
    * Pass as `cursor` for more.
    */
   next_cursor?: string | null;
+};
+
+/**
+ * The terms a model or a sound is under.
+ */
+export type Licence = {
+  /**
+   * Not for anything published or sold.
+   */
+  home_use_only: boolean;
+  /**
+   * Its short name, such as `MIT`.
+   */
+  id: string;
+  /**
+   * Its text, a web address.
+   */
+  url?: string | null;
 };
 
 /**
@@ -3018,24 +3036,6 @@ export type SoundLibrary = {
 };
 
 /**
- * The terms a sound is under.
- */
-export type SoundLicence = {
-  /**
-   * Not for anything published or sold.
-   */
-  home_use_only: boolean;
-  /**
-   * Its short name, such as `MIT`.
-   */
-  id: string;
-  /**
-   * Its text, a web address.
-   */
-  url?: string | null;
-};
-
-/**
  * What a sound model can be asked for, as its server says.
  */
 export type SoundLimits = {
@@ -3137,7 +3137,7 @@ export type SoundResult = {
   /**
    * The terms the sounds are under; also kept with each file.
    */
-  licence: SoundLicence;
+  licence: Licence;
   /**
    * The first (often the only) file.
    */
@@ -3424,6 +3424,7 @@ export type Voice = {
    * BCP-47 code, when known.
    */
   language?: string | null;
+  licence?: VoiceLicence | null;
   /**
    * Longest text the model speaks in one request.
    */
@@ -3468,6 +3469,28 @@ export type VoiceCapability = {
    * Why it cannot, as a sentence for the user.
    */
   reason?: string | null;
+};
+
+/**
+ * The licence of the model behind a voice.
+ */
+export type VoiceLicence = {
+  /**
+   * A line its publisher asks to be shown.
+   */
+  credit?: string | null;
+  /**
+   * Its name, such as `Apache-2.0`.
+   */
+  id: string;
+  /**
+   * The model may not be used for commercial work.
+   */
+  non_commercial: boolean;
+  /**
+   * Its text, a web address, when known.
+   */
+  url?: string | null;
 };
 
 /**

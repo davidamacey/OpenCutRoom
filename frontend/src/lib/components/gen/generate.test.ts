@@ -49,6 +49,46 @@ describe('generation that cannot be used', () => {
   });
 });
 
+describe('the licence of the chosen model', () => {
+  const model = (id: string, extra: object = {}) => ({
+    id,
+    name: id,
+    kind: 'video',
+    capabilities: ['t2v'],
+    available: true,
+    sizes: ['960x544'],
+    default_size: '960x544',
+    default_seconds: 5,
+    max_seconds: 10,
+    ...extra,
+  });
+  const form = async (item: object) => {
+    fake.genModels.mockResolvedValue({ ...off(true, ''), available: true, items: [item] });
+    const el = mountUi(GenerateForm as never, { queue: { submit: vi.fn() } });
+    await vi.waitFor(() => expect(el.querySelector('form')).not.toBeNull());
+    return el;
+  };
+
+  it('is shown for a video model, with a warning when it is for home use only', async () => {
+    const licence = { id: 'FLUX Non-Commercial', url: null, home_use_only: true };
+    const text = (await form(model('flux', { licence }))).textContent;
+    expect(text).toContain('FLUX Non-Commercial');
+    expect(text).toContain('home use only');
+    // One wording for sounds, pictures and video.
+    expect(text).not.toContain('this sound');
+  });
+
+  it('is said to be missing when the server does not state it', async () => {
+    expect((await form(model('own'))).textContent).toContain('Licence: not stated');
+  });
+
+  it('comes with a note that the result is AI-generated', async () => {
+    const el = await form(model('own'));
+    expect(el.textContent).toContain('AI-generated');
+    expect(el.querySelector('a[href="/settings#ai-model-licences"]')).not.toBeNull();
+  });
+});
+
 describe('generation in a new project', () => {
   it('makes a picture before the project has a timeline', async () => {
     const picture = {

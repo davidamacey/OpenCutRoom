@@ -1,5 +1,6 @@
 <!-- The generation models cutroom reports; what cannot run is greyed with its reason. -->
 <script lang="ts">
+  import LicenceNote from '#lib/components/gen/LicenceNote.svelte';
   import { errorMessage } from '#lib/api/http.js';
   import { genModels } from '#lib/gen/api.js';
   import type { ModelsResponse } from '#lib/gen/types.js';
@@ -32,6 +33,7 @@
               .filter(Boolean)
               .join(', ')}
           </span>
+          <LicenceNote licence={model.licence} />
         </li>
       {/each}
     </ul>

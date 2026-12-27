@@ -11,6 +11,26 @@ export const VOICE_TOOL_NAMES = [
   'narrate',
 ] as const;
 
+interface VoiceLicence {
+  id: string;
+  non_commercial: boolean;
+  credit?: string | null;
+}
+
+/** The terms of the voice that spoke, and what the editor has to be told about them. */
+function voiceTerms({ licence }: Record<string, unknown>) {
+  const terms = licence as VoiceLicence | null | undefined;
+  const tell = [
+    terms?.non_commercial &&
+      'The voice is licensed for non-commercial use only: not for a video that is sold or earns money.',
+    terms?.credit && `The voice's publisher asks for this credit: ${terms.credit}.`,
+  ].filter(Boolean);
+  return {
+    licence: terms?.id ?? 'not stated',
+    ...(tell.length && { tellEditor: tell.join(' ') }),
+  };
+}
+
 /**
  * Starts the sound job at `path` in the project, or picks up `job_id`, and waits for the change it proposes. `more` picks
  * what else of the job's result to answer with.
@@ -97,7 +117,7 @@ export function registerVoiceTools(server: Pick<McpServer, 'registerTool'>, deps
     'list_voices',
     {
       description:
-        "List the voices OpenSpeakers can narrate in now. A voice belongs to a model: pass both model and id to narrate. Saved voices are the owner's cloned ones.",
+        "List the voices OpenSpeakers can narrate in now. A voice belongs to a model: pass both model and id to narrate. Saved voices are the owner's cloned ones. Each comes with its model's `licence`: prefer one that is not `non_commercial`, and tell the editor when you use one that is, or one with a `credit` line.",
       inputSchema: {
         limit: z
           .number()
@@ -137,7 +157,7 @@ export function registerVoiceTools(server: Pick<McpServer, 'registerTool'>, deps
     'narrate',
     {
       description:
-        'Speak a text in one of the list_voices voices and lay it on a narration audio track at a timeline time, as a change for review. Write the words the editor asked for; keep each call to a few sentences so lines can be timed against the picture.',
+        "Speak a text in one of the list_voices voices and lay it on a narration audio track at a timeline time, as a change for review. Write the words the editor asked for; keep each call to a few sentences so lines can be timed against the picture. The answer names the voice's licence; pass on what `tellEditor` says.",
       inputSchema: {
         text: z
           .string()
@@ -171,6 +191,14 @@ export function registerVoiceTools(server: Pick<McpServer, 'registerTool'>, deps
       },
     },
     async (args, extra) =>
-      voiceJob(deps, 'narrate', 'narrate', args, ['text', 'model', 'voice', 'at'], extra.signal)
+      voiceJob(
+        deps,
+        'narrate',
+        'narrate',
+        args,
+        ['text', 'model', 'voice', 'at'],
+        extra.signal,
+        voiceTerms
+      )
   );
 }

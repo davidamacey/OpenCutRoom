@@ -108,9 +108,9 @@ pub struct SoundLimits {
     pub accepts: Vec<SoundOption>,
 }
 
-/// The terms a sound is under.
+/// The terms a model or a sound is under.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
-pub struct SoundLicence {
+pub struct Licence {
     /// Its short name, such as `MIT`.
     pub id: String,
     /// Its text, a web address.
@@ -285,7 +285,7 @@ pub struct MadeSound {
     /// The model's exact version.
     pub revision: String,
     /// The terms it was made under.
-    pub licence: SoundLicence,
+    pub licence: Licence,
     /// The seed used.
     pub seed: Option<u32>,
 }
@@ -325,7 +325,7 @@ pub struct SoundResult {
     /// Its exact version.
     pub revision: String,
     /// The terms the sounds are under; also kept with each file.
-    pub licence: SoundLicence,
+    pub licence: Licence,
 }
 
 /// Where the result goes, checked against the timeline before anything is generated.
@@ -582,7 +582,7 @@ async fn add<T>(
 
 /// The line the engine keeps with the file.
 fn facts(request: &SoundRequest, sound: &MadeSound) -> String {
-    let SoundLicence { id, url, home_use_only } = &sound.licence;
+    let Licence { id, url, home_use_only } = &sound.licence;
     let address = url.as_ref().map(|url| format!(" ({url})")).unwrap_or_default();
     let terms = if *home_use_only { " For home use only." } else { "" };
     let line = format!("Licence: {id}{address}.{terms} Generated with {}, revision {}.", request.model, sound.revision);

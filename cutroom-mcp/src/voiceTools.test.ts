@@ -173,6 +173,40 @@ describe('voice tools', () => {
     ]);
   });
 
+  it("passes the voice's licence on, with what to tell the editor", async () => {
+    const licence = {
+      id: 'Fish Audio Research License',
+      url: 'https://x.org/l',
+      non_commercial: true,
+      credit: 'Built with Fish Audio',
+    };
+    const narrated = (terms: unknown) =>
+      connect(
+        () => ({
+          job: {
+            id: 'j1',
+            state: 'succeeded',
+            result: { media_id: 'm9', change_id: 'ch1', licence: terms },
+          },
+        }),
+        'p1'
+      );
+    const words = { text: 'Hi', model: 'fish', voice: 'v', at: 0 };
+    const fish = JSON.parse((await (await narrated(licence)).call('narrate', words)).text);
+    expect(fish.licence).toBe('Fish Audio Research License');
+    expect(fish.tellEditor).toMatch(/non-commercial/);
+    expect(fish.tellEditor).toContain('Built with Fish Audio');
+
+    const free = { id: 'MIT', url: null, non_commercial: false, credit: null };
+    const plain = JSON.parse((await (await narrated(free)).call('narrate', words)).text);
+    expect(plain.licence).toBe('MIT');
+    expect(plain).not.toHaveProperty('tellEditor');
+    expect(JSON.parse((await (await narrated(null)).call('narrate', words)).text)).toMatchObject({
+      status: 'done',
+      licence: 'not stated',
+    });
+  });
+
   it('lists voices a page at a time', async () => {
     const { calls, call } = await connect(
       () => ({ items: [{ id: 'v' }], next_cursor: null }),

@@ -7,7 +7,9 @@
   import { errorMessage } from '#lib/api/http.js';
   import { onMount, untrack } from 'svelte';
   import { timelineDuration } from '@scarlet/timeline';
+  import AiMadeNote from './AiMadeNote.svelte';
   import CutFrame from './CutFrame.svelte';
+  import LicenceNote from './LicenceNote.svelte';
   import SoundForm from './SoundForm.svelte';
   import EmptyState from '#lib/components/ui/EmptyState.svelte';
   import ErrorState from '#lib/components/ui/ErrorState.svelte';
@@ -216,6 +218,7 @@
             {/each}
           </select>
           {#if model?.best_for}<p class="mt-1 text-meta text-fg-2">{model.best_for}</p>{/if}
+          {#if model}<div class="mt-1"><LicenceNote licence={model.licence} /></div>{/if}
         </div>
         <div>
           <label class="label" for="{uid}-size">Size</label>
@@ -275,4 +278,5 @@
       </button>
     </form>
   {/if}
+  {#if answer?.available}<AiMadeNote />{/if}
 </section>

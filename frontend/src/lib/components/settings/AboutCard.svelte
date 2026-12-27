@@ -1,8 +1,9 @@
 <!--
-  About: the version, the licence (GNU AGPL v3 or later), where the source is (AGPL-3.0 section 13), the NOTICE and
+  About: the version, the licence (GNU AGPL v3 or later), where the source is (AGPL-3.0 section 13), the AI models, the NOTICE and
   every third-party licence the build ships. Each file opens here as text.
 -->
 <script lang="ts">
+  import AiModelList from './AiModelList.svelte';
   import { errorMessage } from '#lib/api/http.js';
   import Modal from '#lib/components/Modal.svelte';
   import ErrorState from '#lib/components/ui/ErrorState.svelte';
@@ -74,6 +75,8 @@
       {/each}
     </ul>
   </div>
+
+  <AiModelList />
 
   {#if error}
     <ErrorState message={error} onretry={load} />

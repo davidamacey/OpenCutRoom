@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mountUi } from '#lib/test/mountUi.js';
 import AboutCard from './AboutCard.svelte';
 import SourceNotice from './SourceNotice.svelte';
+import { AI_MODELS } from './aiModels.js';
 import { loadLicences, readLicence, thirdParty } from './about.js';
 
 const index = {
@@ -98,6 +99,31 @@ describe('AboutCard', () => {
     serve({ '/licenses/index.json': 404 });
     const el = mountUi(AboutCard, { version: undefined });
     await vi.waitFor(() => expect(el.textContent).toContain('no licence files'));
+  });
+});
+
+describe('the AI models in About', () => {
+  it('names each model with its licence, a link and the credit its publisher asks for', () => {
+    serve({ '/licenses/index.json': 404 });
+    const el = mountUi(AboutCard, { version: undefined });
+    const row = (name: string) =>
+      [...el.querySelectorAll('li')].find((li) => li.textContent?.includes(name));
+    expect(row('Kokoro')?.textContent).toContain('Open source');
+    // Published weights are not always open source.
+    for (const name of ['LTX-2.5', 'FLUX.3', 'FLUX.2 dev', 'SAM Audio', 'F5-TTS', 'InsightFace']) {
+      expect(row(name)?.textContent, name).toContain('Not open source');
+    }
+    expect(row('Fish Audio S2 Pro')?.textContent).toContain('Built with Fish Audio');
+    expect(row('Parakeet')?.textContent).toContain('NVIDIA');
+    expect(row('pyannote')?.textContent).toContain('CC-BY-4.0');
+    expect(el.querySelector('#ai-model-licences')).not.toBeNull();
+  });
+
+  it('links every licence over https', () => {
+    for (const model of AI_MODELS.flatMap((group) => group.models)) {
+      expect(model.href, model.name).toMatch(/^https:\/\//);
+      if (model.terms === 'credit') expect(model.credit, model.name).toBeTruthy();
+    }
   });
 });
 

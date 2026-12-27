@@ -106,7 +106,7 @@ async fn cancelling_ends_the_fetch_on_the_server() {
 
 #[test]
 fn a_credit_is_asked_for_unless_the_licence_is_known_to_need_none() {
-    let licence = |id: &str| SoundLicence { id: id.into(), url: None, home_use_only: false };
+    let licence = |id: &str| Licence { id: id.into(), url: None, home_use_only: false };
     for free in ["CC0-1.0", "LicenseRef-PDM-1.0"] {
         assert_eq!(credit("Rain", None, &licence(free), "\"Rain\""), Ok(None));
     }

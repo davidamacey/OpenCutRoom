@@ -145,7 +145,7 @@
         The generation server has no model for this. It needs OpenSoundRoom behind Hearth.
       </p>
     {/if}
-    {#if model?.licence}<div class="mt-1"><LicenceNote licence={model.licence} /></div>{/if}
+    {#if model}<div class="mt-1"><LicenceNote licence={model.licence} /></div>{/if}
   </div>
 
   <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">

@@ -20,7 +20,7 @@ One card per service, each with an address and a key, a **Test** button that tri
 | Card | Unlocks | First value in `.env` |
 | --- | --- | --- |
 | OpenProcessor | albums, moment search and people; finished films into the library | `CUTROOM_OPENPROCESSOR_URL`, `CUTROOM_OPENPROCESSOR_KEY` |
-| Hearth | image, video and sound generation, and the search for [free music and sounds](../user-guide/music.md#free-music-and-sounds), whose keys are entered in OpenSoundRoom; the card lists the models Hearth offers | `CUTROOM_HEARTH_URL`, `CUTROOM_HEARTH_KEY` |
+| Hearth | image, video and sound generation, and the search for [free music and sounds](../user-guide/music.md#free-music-and-sounds), whose keys are entered in OpenSoundRoom; the card lists the models Hearth offers, each with its licence | `CUTROOM_HEARTH_URL`, `CUTROOM_HEARTH_KEY` |
 | OpenTranscribe | transcripts with word times | `CUTROOM_TRANSCRIBE_URL`, `CUTROOM_TRANSCRIBE_KEY` |
 | OpenSpeakers | voices and narration; needs no key unless something in front of it asks for one | `CUTROOM_OPENSPEAKERS_URL`, `CUTROOM_OPENSPEAKERS_KEY` |
 
@@ -48,7 +48,7 @@ Make, list and revoke the keys of the tool server. See [Open WebUI](../integrati
 
 ## About
 
-The version, the licence (GNU AGPL v3 or later), the notices and every third-party licence the build carries, each readable in the app, and a link to the source. The **About** link at the foot of the sidebar opens it. See [About and licences](../about.md).
+The version, the licence (GNU AGPL v3 or later), the notices and every third-party licence the build carries, each readable in the app, the [AI models](../about.md#ai-models) with their licences and credits, and a link to the source. The **About** link at the foot of the sidebar opens it. See [About and licences](../about.md).
 
 ## Through the API
 

@@ -29,6 +29,64 @@ The third-party files are made when the image or desktop package is built, by `s
 
 A build stops when a dependency's licence is not one that may ship in an AGPL program. The list is `[licenses] allow` in `deny.toml`; `cargo deny check` applies it to the Rust crates and the same script applies it to the npm packages.
 
+## AI models
+
+OpenCutRoom ships none of the models below. They run in the services you connect, which may offer only some of them, or others. Published weights are not always open source: check the last columns before you publish or sell a video. The licences were read on their publishers' pages on 27 December 2026; the page behind each link is what counts. **Settings > About** shows the same list.
+
+### Pictures and video (Hearth)
+
+| Model | Licence | Open source? | Limits and credit |
+| --- | --- | --- | --- |
+| LTX-2.5 (Lightricks) | [LTX-2.x Community License Agreement](https://github.com/Lightricks/LTX-2/blob/main/LICENSE-2_x) | **no** | Organisations with a yearly revenue of 10 million US dollars or more need a paid licence for commercial use. |
+| FLUX.3 Image Klein (Black Forest Labs) | [FLUX Kommunity License](https://huggingface.co/black-forest-labs/flux-3-image-klein/blob/main/LICENSE.md) | **no** | Non-commercial use; commercial use of its pictures only below a yearly revenue of 5 million US dollars. |
+| FLUX.2 dev and FLUX.2 klein 9B (Black Forest Labs) | [FLUX Non-Commercial License](https://github.com/black-forest-labs/flux2/blob/main/model_licenses/LICENSE-FLUX-NON-COMMERICAL) | **no** | The model may be run for non-commercial purposes only. |
+| FLUX.2 klein 4B (Black Forest Labs) | [Apache-2.0](https://huggingface.co/black-forest-labs/FLUX.2-klein-4B) | yes | none |
+| Qwen-Image 2512 (Qwen) | [Apache-2.0](https://huggingface.co/Qwen/Qwen-Image-2512) | yes | none |
+
+### Music and sound effects (Hearth)
+
+| Model | Licence | Open source? | Limits and credit |
+| --- | --- | --- | --- |
+| ACE-Step 1.5 XL turbo (ACE-Step) | [MIT](https://huggingface.co/ACE-Music/acestep-v15-xl-turbo) | yes | none |
+| MOSS-SoundEffect v2.0 (OpenMOSS) | [Apache-2.0](https://huggingface.co/OpenMOSS-Team/MOSS-SoundEffect-v2.0) | yes | none |
+
+### Voices (OpenSpeakers)
+
+| Model | Licence | Open source? | Limits and credit |
+| --- | --- | --- | --- |
+| Kokoro 82M (hexgrad) | [Apache-2.0](https://huggingface.co/hexgrad/Kokoro-82M) | yes | none |
+| Qwen3-TTS (Qwen) | [Apache-2.0](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice) | yes | none |
+| Orpheus 3B (Canopy Labs) | [Apache-2.0](https://huggingface.co/canopylabs/orpheus-3b-0.1-ft) | yes | none |
+| CosyVoice 2 (FunAudioLLM) | [Apache-2.0](https://huggingface.co/FunAudioLLM/CosyVoice2-0.5B) | yes | none |
+| Parler-TTS mini (Parler-TTS) | [Apache-2.0](https://huggingface.co/parler-tts/parler-tts-mini-v1) | yes | none |
+| Dia 1.6B (Nari Labs) | [Apache-2.0](https://huggingface.co/nari-labs/Dia-1.6B-0626) | yes | none |
+| VibeVoice (Microsoft) | [MIT](https://huggingface.co/microsoft/VibeVoice-Realtime-0.5B) | yes | none |
+| Chatterbox (Resemble AI) | [MIT](https://huggingface.co/ResembleAI/chatterbox) | yes | none |
+| F5-TTS (SWivid) | [CC-BY-NC-4.0](https://huggingface.co/SWivid/F5-TTS) | **no** | Non-commercial use only. Versions for other languages have licences of their own. |
+| Fish Audio S2 Pro (Fish Audio) | [Fish Audio Research License](https://huggingface.co/fishaudio/s2-pro/blob/main/LICENSE.md) | **no** | Research and non-commercial use only; commercial use needs a licence from Fish Audio. Built with Fish Audio |
+
+### Transcripts and sound tools (OpenTranscribe engine)
+
+| Model | Licence | Open source? | Limits and credit |
+| --- | --- | --- | --- |
+| Parakeet TDT 0.6B v2 and v3 (NVIDIA) | [CC-BY-4.0](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) | open licence, credit required | Speech recognition by Parakeet TDT, © NVIDIA Corporation, CC BY 4.0, converted to another file format. |
+| pyannote speaker-diarization-community-1 (pyannote.audio) | [CC-BY-4.0](https://huggingface.co/pyannote/speaker-diarization-community-1) | open licence, credit required | Speakers found with speaker-diarization-community-1 by pyannote.audio (Hervé Bredin and others), with speaker embeddings by WeSpeaker, CC BY 4.0, converted to another file format. |
+| Whisper (OpenAI) | [MIT](https://huggingface.co/openai/whisper-large-v3-turbo) | yes | none |
+| SAM Audio (Meta) | [SAM License](https://github.com/facebookresearch/sam-audio/blob/main/LICENSE) | **no** | Commercial use is not ruled out; military, nuclear and weapons uses are. |
+
+### Photo and video library (OpenProcessor)
+
+| Model | Licence | Open source? | Limits and credit |
+| --- | --- | --- | --- |
+| InsightFace face models (InsightFace) | [Non-commercial research only](https://github.com/deepinsight/insightface#license) | **no** | The project's code is MIT; the trained models are not. |
+| SAM 3 (Meta) | [SAM License](https://github.com/facebookresearch/sam3/blob/main/LICENSE) | **no** | Commercial use is not ruled out; military, nuclear and weapons uses are. |
+| Perception Encoder (PE-Core) (Meta) | [Apache-2.0](https://huggingface.co/facebook/PE-Core-L14-336) | yes | none |
+| MobileCLIP2 (Apple) | [Apple Machine Learning Research Model License](https://huggingface.co/apple/MobileCLIP2-S2) | **no** | Research use only. |
+
+Voices for other languages based on F5-TTS have licences of their own; look at each one's page. The language model behind the assistant is the one you choose, under its provider's terms ([AI providers](ai-providers/overview.md)). The Uhm filler-word model is described under [Built on](#built-on).
+
+What these models make is AI-generated. The LTX-2.x and FLUX licences ask you to say so where the law requires it.
+
 ## Built on
 
 - [Scarlet](https://github.com/Forward-Future/scarlet) (MIT): the editing engine, assistant host and tool server, and parts of the player. It is built from a pinned release tag with OpenCutRoom's fixes and editor features applied as patches (`engine/patches/`), which the MIT licence allows.

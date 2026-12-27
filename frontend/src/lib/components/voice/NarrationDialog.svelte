@@ -15,6 +15,8 @@
   } from '#lib/api/voice.js';
   import { JobFollower } from '#lib/api/jobFollower.svelte.js';
   import { byModel, clock, previewText, voiceKey, voiceLabel } from '#lib/voice/voices.js';
+  import AiMadeNote from '../gen/AiMadeNote.svelte';
+  import LicenceNote from '../gen/LicenceNote.svelte';
   import Modal from '../Modal.svelte';
   import ErrorState from '../ui/ErrorState.svelte';
   import Icon from '../ui/Icon.svelte';
@@ -124,6 +126,12 @@
           {/each}
         </select>
       </label>
+      {#if voice}
+        <div>
+          <LicenceNote licence={voice.licence} />
+          {#if voice.licence?.credit}<p class="text-meta text-fg-2">{voice.licence.credit}</p>{/if}
+        </div>
+      {/if}
       <label class="flex flex-col gap-1">
         <span class="label">Speed {speed.toFixed(2)}</span>
         <input type="range" min="0.5" max="2" step="0.05" bind:value={speed} />
@@ -133,6 +141,7 @@
         <audio controls src={preview} class="w-full"></audio>
       {/if}
       <JobProgress {run} />
+      <AiMadeNote />
       {#if added}
         <div class="flex flex-wrap items-center gap-2" role="status">
           <p class="text-body">{added}</p>

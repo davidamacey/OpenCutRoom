@@ -8,7 +8,8 @@ files are not altered.
 
 Narration and the sound tools need different services.
 
-- **Narration** uses OpenSpeakers. Give its address in
+- **Narration** uses OpenSpeakers. `./setup-opencutroom.sh --openspeakers auto` joins one that runs on this computer
+  ([suite integrations](../integrations/suite.md#openspeakers)), or give its address in
   **Settings > OpenSpeakers**. The first value can come from `CUTROOM_OPENSPEAKERS_URL`, and
   `CUTROOM_OPENSPEAKERS_KEY` if something in front of it asks for a key.
 - **Clean-up and separation** use the OpenTranscribe audio engine, the one that transcribes. Give its address and
@@ -23,6 +24,8 @@ Narration and the sound tools need different services.
 2. Press **Narration** in the timeline toolbar.
 3. Write the text and pick a voice. Voices are grouped by model; one marked **saved** is a voice you cloned in
    OpenSpeakers. Each model has its own limit on the length of the text, 4096 characters at most.
+   The licence of the voice's model is shown below it, in red when it allows no commercial use: do not use such a voice
+   in a video that is sold or earns money. Fish Audio voices also show **Built with Fish Audio**.
 4. Set the speed (0.5 to 2) if you want to.
 5. **Preview** speaks the first 200 characters so you can hear the voice.
 6. **Add at** the playhead's time makes the narration and proposes it on a **Narration** audio track. A new track is
@@ -32,6 +35,11 @@ The narration then waits in the **Review** tab. **Keep** puts it in the cut; unt
 The same holds for the two tools below.
 
 Keep each narration to a few sentences: short lines are easier to time against the picture.
+
+## AI-generated speech
+
+A narration is made by an AI model. Say so when you publish it where the law or the model's licence asks for it, and do
+not pass a cloned voice off as the person speaking. See [AI models](../about.md#ai-models) for the licences.
 
 ## Clean a clip's sound
 
@@ -58,7 +66,8 @@ A progress bar shows while the work runs, with **Cancel**. One job of each kind 
 
 ## The assistant
 
-The assistant has the same tools: `list_voices`, `narrate`, `clean_audio` and `separate_audio`. What it makes also
+The assistant has the same tools: `list_voices`, `narrate`, `clean_audio` and `separate_audio`. It sees each voice's
+licence and is told to pass on a non-commercial one and a credit line. What it makes also
 waits in **Review**, and it is told not to plan other edits around it before you keep it.
 
 ## API

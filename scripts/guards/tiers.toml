@@ -10,9 +10,9 @@ markers = []
 # keeps its tests inline in src/; the desktop-cargo-test hook runs them with --manifest-path.
 
 [tier.e2e]
-description = "Playwright against a throwaway stack: every user journey, failing on console errors and failed requests. The live-assistant and live-hearth specs run only with E2E_ASSISTANT=1 and E2E_HEARTH=1."
+description = "Playwright against a throwaway stack: every user journey, failing on console errors and failed requests. The live-* specs run only with E2E_ASSISTANT=1, E2E_HEARTH=1, E2E_LIBRARY=1 or E2E_SPEAKERS=1."
 runs = "scripts/e2e.sh"
-needs = ["Docker (the browser runs in an image scripts/e2e.sh builds)", "engine/prepare.sh run once", "frontend npm install", "a model key, Hearth and OpenProcessor for the live specs (E2E_ASSISTANT, E2E_HEARTH, E2E_LIBRARY)"]
+needs = ["Docker (the browser runs in an image scripts/e2e.sh builds)", "engine/prepare.sh run once", "frontend npm install", "a model key, Hearth, OpenProcessor and OpenSpeakers for the live specs (E2E_ASSISTANT, E2E_HEARTH, E2E_LIBRARY, E2E_SPEAKERS)"]
 paths = ["frontend/e2e/**"]
 markers = []
 

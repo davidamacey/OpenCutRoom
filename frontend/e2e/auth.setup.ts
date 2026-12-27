@@ -13,4 +13,7 @@ setup('sign in once for every test', async ({ page }) => {
   if (!stack.library) {
     console.log('not run: live-library.spec.ts needs OpenProcessor (E2E_LIBRARY=1)');
   }
+  if (!stack.speakers) {
+    console.log('not run: live-narration.spec.ts needs OpenSpeakers (E2E_SPEAKERS=1)');
+  }
 });

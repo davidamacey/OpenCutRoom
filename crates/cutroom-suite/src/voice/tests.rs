@@ -14,7 +14,7 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 use super::provider::Progress;
 use super::{
     AudioProvider, Capabilities, Capability, EngineAudio, OpenSpeakers, ProjectEngineAddress, Secret, SpeakersConfig,
-    Speech, Voice, VoiceConfig, VoiceError, VoiceJob, Words, run_with,
+    Speech, Voice, VoiceConfig, VoiceError, VoiceJob, VoiceLicence, Words, run_with,
 };
 use crate::audio::fixtures::FakeEngine;
 use crate::audio::{EngineConfig, Share};
@@ -71,6 +71,35 @@ async fn voices_are_each_usable_models_built_ins_and_the_saved_ones_that_fit() {
     let voices = speakers(&server).voices().await.unwrap();
     let listed: Vec<_> = voices.iter().map(|v| (v.model.as_str(), v.id.as_str(), v.saved, v.max_chars)).collect();
     assert_eq!(listed, [("kokoro", "af_heart", false, 4096), ("qwen3", "u1", true, 600)]);
+}
+
+#[tokio::test]
+async fn a_voice_carries_its_models_licence() {
+    let server = MockServer::start().await;
+    let model = |id: &str, license: Value| json!({ "id": id, "name": id, "enabled": true, "status": "available", "license": license });
+    let models = [
+        model("f5-tts", json!("CC-BY-NC-4.0")),
+        model("fish-speech-s2", json!("FISH_AUDIO_RESEARCH")),
+        model("kokoro", json!("Apache-2.0")),
+        model("new", json!("Own\nterms")),
+        model("old", Value::Null),
+    ];
+    get(&server, "/api/models", json!(models)).await;
+    for id in ["f5-tts", "fish-speech-s2", "kokoro", "new", "old"] {
+        get(&server, &format!("/api/voices/builtin/{id}"), json!([{ "id": "v", "name": "V" }])).await;
+    }
+    get(&server, "/api/voices", json!({ "voices": [] })).await;
+
+    let voices = serde_json::to_value(speakers(&server).voices().await.unwrap()).unwrap();
+    let licence = |at: usize| voices[at]["licence"].clone();
+    let by_nc = "https://creativecommons.org/licenses/by-nc/4.0/";
+    assert_eq!(licence(0), json!({ "id": "CC-BY-NC-4.0", "url": by_nc, "non_commercial": true, "credit": null }));
+    assert_eq!(licence(1)["id"], "Fish Audio Research License");
+    assert_eq!(licence(1)["non_commercial"], true);
+    assert_eq!(licence(1)["credit"], "Built with Fish Audio");
+    assert_eq!(licence(2)["non_commercial"], false);
+    assert_eq!(licence(3), json!({ "id": "Own terms", "url": null, "non_commercial": false, "credit": null }));
+    assert_eq!(licence(4), Value::Null);
 }
 
 #[tokio::test]
@@ -241,6 +270,10 @@ impl AudioProvider for Fake {
         ready(Ok(Vec::new()))
     }
 
+    fn licence(&self, model: &str) -> impl Future<Output = Result<Option<VoiceLicence>, VoiceError>> + Send {
+        ready(Ok(VoiceLicence::named(if model == "f5-tts" { "CC-BY-NC-4.0" } else { "MIT" })))
+    }
+
     async fn narrate(
         &self,
         speech: &Speech,
@@ -323,6 +356,27 @@ async fn cleaning_a_clip_imports_the_new_sound_and_proposes_it_for_review() {
     assert_eq!(*fake.0.lock().unwrap(), ["clean window Some(0.5)"]);
     let left = std::fs::read_dir(data.path().join("voice/work")).unwrap().count();
     assert_eq!(left, 0, "the job's files are removed");
+}
+
+#[tokio::test]
+async fn a_narration_says_its_voices_licence() {
+    let server = engine_with_clip().await;
+    let change = json!({ "change": { "id": "ch1" } });
+    Mock::given(method("POST"))
+        .and(path("/api/projects/p1/changes"))
+        .respond_with(ResponseTemplate::new(201).set_body_json(change))
+        .mount(&server)
+        .await;
+    let data = tempfile::tempdir().unwrap();
+    let words =
+        Words { model: "f5-tts".into(), voice: "v".into(), text: "Summer.".into(), language: None, speed: None };
+    let job = VoiceJob::Narrate { project_id: "p1".into(), words, at: 0.0, branch: None };
+    let result =
+        run_with(&Fake::default(), &config(data.path(), &server), &job, &CancellationToken::new(), silent()).await;
+    let result = result.unwrap();
+    assert_eq!(result["change_id"], "ch1");
+    assert_eq!(result["licence"]["id"], "CC-BY-NC-4.0");
+    assert_eq!(result["licence"]["non_commercial"], true);
 }
 
 #[tokio::test]

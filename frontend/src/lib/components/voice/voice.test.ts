@@ -84,6 +84,36 @@ describe('NarrationDialog', () => {
     expect(onclose).toHaveBeenCalled();
   });
 
+  it('shows the licence of the chosen voice, its credit line and what it does not allow', async () => {
+    const licence = {
+      id: 'Fish Audio Research License',
+      url: 'https://example.org/fish',
+      non_commercial: true,
+      credit: 'Built with Fish Audio',
+    };
+    const free = { id: 'Apache-2.0', url: null, non_commercial: false, credit: null };
+    const fish = { ...voice, model: 'fish-speech-s2', model_name: 'Fish', id: 'f', licence };
+    const items = [fish, { ...voice, licence: free }];
+    server(() => [200, { items, next_cursor: null }]);
+    const el = mountUi(NarrationDialog, {
+      onclose: () => {},
+      session: { projectId: 'p1', playhead: 0, panel: 'chat', project: onMix },
+    });
+    await settle();
+    expect(el.querySelector('a[href="https://example.org/fish"]')?.textContent).toBe(licence.id);
+    expect(el.textContent).toContain('non-commercial use only');
+    expect(el.textContent).toContain('Built with Fish Audio');
+    expect(el.textContent).toContain('AI-generated');
+
+    const select = el.querySelector('select')!;
+    select.value = 'kokoro|af_heart';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    flushSync();
+    expect(el.textContent).toContain('Apache-2.0');
+    expect(el.textContent).not.toContain('non-commercial');
+    expect(el.textContent).not.toContain('Fish Audio');
+  });
+
   it("shows the server's reason when the voices cannot be listed", async () => {
     server(() => [
       409,

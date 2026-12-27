@@ -1,5 +1,6 @@
 # Join one Docker network the suite services share, to reach them by service name. For a service on a network of its
-# own, see docker-compose.openprocessor.yml and docker-compose.engine-shared.yml.
+# own, see docker-compose.openprocessor.yml, docker-compose.openspeakers.yml and
+# docker-compose.engine-shared.yml.
 services:
   app:
     networks: [default, suite]

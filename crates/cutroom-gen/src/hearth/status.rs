@@ -4,10 +4,10 @@
 
 use serde::Deserialize;
 
-use super::{HearthConfig, http::one_line, sound::Licence};
+use super::{HearthConfig, http::one_line, sound::WireLicence};
 use crate::{
     provider::{Capability, Catalog, GenModel, ModelKind},
-    sound::{SoundLimits, SoundOption, TempoRange},
+    sound::{Licence, SoundLimits, SoundOption, TempoRange},
 };
 
 #[derive(Deserialize)]
@@ -26,9 +26,11 @@ struct Entry {
     capabilities: Option<Vec<String>>,
     summary: Option<String>,
     best_for: Option<String>,
-    // A sound model only. Read apart from the entry, so an odd one does not hide the model.
+    // Read apart from the entry, so an odd one does not hide the model. Limits come with a sound model only.
     limits: Option<serde_json::Value>,
     licence_info: Option<serde_json::Value>,
+    licence: Option<serde_json::Value>,
+    home_use_only: Option<serde_json::Value>,
 }
 
 #[derive(Deserialize)]
@@ -58,6 +60,18 @@ impl From<Limits> for SoundLimits {
 impl Entry {
     fn usable(&self) -> bool {
         self.available != Some(false) && !matches!(self.state.as_deref(), Some("unavailable" | "error"))
+    }
+
+    /// Its terms: the full ones a service gives, else Hearth's own name for them and its mark for home use.
+    fn licence(&self) -> Option<Licence> {
+        let full = |v: &serde_json::Value| WireLicence::deserialize(v).ok().map(Licence::from);
+        let home_use_only = self.home_use_only.as_ref().and_then(serde_json::Value::as_bool).unwrap_or(false);
+        if let Some(licence) = [&self.licence_info, &self.licence].into_iter().flatten().find_map(full) {
+            return Some(Licence { home_use_only: licence.home_use_only || home_use_only, ..licence });
+        }
+        let name = self.licence.as_ref().and_then(serde_json::Value::as_str).map(one_line).filter(|n| !n.is_empty());
+        let id = name.or_else(|| home_use_only.then(|| "not stated".into()))?;
+        Some(Licence { id, url: None, home_use_only })
     }
 }
 
@@ -121,7 +135,6 @@ fn sound_model(mut entry: Entry) -> GenModel {
     let words = [("music", Capability::Music), ("sound-effects", Capability::SoundEffect)];
     let capabilities = named(&entry, &words);
     let limits = entry.limits.take().and_then(|v| serde_json::from_value::<Limits>(v).ok()).map(SoundLimits::from);
-    let licence = entry.licence_info.take().and_then(|v| serde_json::from_value::<Licence>(v).ok()).map(Into::into);
     let mut model =
         GenModel { max_seconds: limits.as_ref().map(|l| l.max_seconds), ..bare(entry, ModelKind::Sound, capabilities) };
     if model.reason.is_none() && model.available && limits.is_none() {
@@ -129,13 +142,14 @@ fn sound_model(mut entry: Entry) -> GenModel {
     }
     // The gateway keeps `available` true for a model whose own service says it cannot run, and passes on only why.
     model.available &= model.reason.is_none();
-    GenModel { limits, licence, ..model }
+    GenModel { limits, ..model }
 }
 
 /// What every kind of model has.
 fn bare(entry: Entry, kind: ModelKind, capabilities: Vec<Capability>) -> GenModel {
     GenModel {
         available: entry.usable(),
+        licence: entry.licence(),
         // The name and the reason end up in cutroom's error sentences.
         name: entry.name.as_deref().map(one_line).filter(|n| !n.is_empty()).unwrap_or_else(|| entry.id.clone()),
         reason: entry.reason.as_deref().map(one_line),
@@ -150,7 +164,6 @@ fn bare(entry: Entry, kind: ModelKind, capabilities: Vec<Capability>) -> GenMode
         default_seconds: None,
         max_seconds: None,
         limits: None,
-        licence: None,
     }
 }
 
@@ -214,6 +227,30 @@ mod tests {
         assert_eq!(catalog.models[1].max_seconds, Some(10.0));
         assert_eq!(catalog.models[0].max_seconds, None);
         assert_eq!(catalog.chat_model.as_deref(), Some("muse-glimmer-gptq"));
+    }
+
+    /// Hearth's own words for a picture or video model, from its `registry.yaml`.
+    #[test]
+    fn a_picture_or_video_model_is_listed_with_its_licence() {
+        let body = r#"{"models":[
+          {"id":"flux","kind":"image","licence":"FLUX\nNon-Commercial","home_use_only":true},
+          {"id":"ltx","kind":"video","licence":"LTX-2.x Community Licence","home_use_only":false},
+          {"id":"own","kind":"video","licence":{"id":"MIT","url":"https://x.org/l"}},
+          {"id":"both","kind":"video","licence_info":{"id":"MIT"},"licence":"mit","home_use_only":true},
+          {"id":"flag","kind":"image","licence":null,"home_use_only":true},
+          {"id":"odd","kind":"image","licence":7,"home_use_only":"maybe"},
+          {"id":"none","kind":"image"}]}"#;
+        let catalog = parse(body.as_bytes(), &config()).unwrap();
+        let shown = |id: &str| {
+            let model = catalog.models.iter().find(|m| m.id == id).unwrap();
+            model.licence.as_ref().map(|l| (l.id.as_str(), l.url.as_deref(), l.home_use_only))
+        };
+        assert_eq!(shown("flux"), Some(("FLUX Non-Commercial", None, true)));
+        assert_eq!(shown("ltx"), Some(("LTX-2.x Community Licence", None, false)));
+        assert_eq!(shown("own"), Some(("MIT", Some("https://x.org/l"), false)));
+        assert_eq!(shown("both"), Some(("MIT", None, true)), "either mark for home use counts");
+        assert_eq!(shown("flag"), Some(("not stated", None, true)));
+        assert_eq!((shown("odd"), shown("none")), (None, None));
     }
 
     #[test]

@@ -39,4 +39,13 @@ describe('the generation models in Settings', () => {
     expect(text).toContain('LTX');
     expect(text).toContain('video, No GPU.');
   });
+
+  it('shows the licence of each model', async () => {
+    const licence = { id: 'LTX-2.x Community Licence', url: null, home_use_only: false };
+    const ltx = { id: 'ltx', name: 'LTX', kind: 'video', available: true, state: 'ready', licence };
+    const own = { id: 'own', name: 'Own', kind: 'image', available: true, state: 'ready' };
+    const text = await listed({ reason: null, items: [ltx, own] });
+    expect(text).toContain('LTX-2.x Community Licence');
+    expect(text).toContain('Licence: not stated');
+  });
 });

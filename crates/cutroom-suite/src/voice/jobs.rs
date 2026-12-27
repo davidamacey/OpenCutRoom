@@ -213,8 +213,8 @@ pub fn preview_path(config: &VoiceConfig, id: Uuid) -> PathBuf {
     config.data_dir.join("voice").join("previews").join(format!("{id}.wav"))
 }
 
-/// Runs a voice job with the configured services. Returns the job's result: `{media_id, change_id}`, or
-/// `{preview_id}`.
+/// Runs a voice job with the configured services. Returns the job's result: `{media_id, change_id}`, for a
+/// narration also the voice model's `licence`, or `{preview_id}`.
 ///
 /// # Errors
 /// [`VoiceError`], whose message is what the user reads.
@@ -348,6 +348,7 @@ impl<P: AudioProvider> Run<'_, P> {
         let editor = self.editor()?;
         let work = work_folder(&self.config.data_dir).await?;
         let out = work.path().join("narration.wav");
+        let licence = self.provider.licence(&words.model).await?;
         self.provider.narrate(&words.speech(), &out, self.progress, self.cancel).await?;
         self.check_cancel()?;
         (self.progress)(0.8, "Adding the narration");
@@ -363,7 +364,7 @@ impl<P: AudioProvider> Run<'_, P> {
         let ops = place_sound(&editor.timeline(project, self.mix).await?, &media_id, at, length, "Narration");
         self.check_cancel()?;
         let change = editor.propose(project, self.mix, &ops, &format!("Add narration: {excerpt}")).await?;
-        Ok(json!({ "media_id": media_id, "change_id": change }))
+        Ok(json!({ "media_id": media_id, "change_id": change, "licence": licence }))
     }
 
     async fn preview(&self, words: &Words) -> Result<Value, VoiceError> {

@@ -7,6 +7,9 @@ Lane cards are in [`07_upstream_and_ai_media_plan.md`](07_upstream_and_ai_media_
 
 ## Done
 
+- **On `main`, not yet released (would be 0.2.1):** every model's licence shown in the app and docs (owner,
+  2026-12-27: all models stay available, each licence documented), and OpenSpeakers joined by setup. Narration is on
+  in the owner's running app.
 - Waves 0 to 4 of plan 07 and every small and medium item of plan 09: music and sound effects (generate, and search
   free libraries), fit music to the cut, level meters and loudness, two-up trim view, keyframe curves, changeable
   shortcuts, FCPXML import, smooth slow motion, the Styles page, a longer limit for a long film's last join.
@@ -92,10 +95,21 @@ Each needs its own plan file in `docs/design/` before code.
 | macOS and Windows packages | built and driven by a person | `docs/release/desktop_checklist.md`, skill `tauri-desktop` |
 | Small follow-ups | `knip` for dead frontend code (needs a config to skip the generated API and routes) | `frontend/` |
 
-Waiting on the owner: the LTX-2 weights licence (D7); OpenProcessor write access for library ingest beyond a personal
+Before promoting the app publicly with LTX built in, ask <licensing@ltx.io> about item 20 of Attachment A (no product
+that competes with theirs). Waiting on the owner: OpenProcessor write access for library ingest beyond a personal
 key (D8).
 
-## 4. Elsewhere in the suite
+## 4. Next, in order
+
+| Item | What | Where |
+| --- | --- | --- |
+| Live narration check | run `frontend/e2e/live-narration.spec.ts` with `E2E_SPEAKERS=1` if not yet listed under "Tried" | `scripts/e2e.sh` does not pass the variable: use `npm run test:e2e` with `BASE_URL` and `E2E_PASSWORD` |
+| Release 0.2.1 | the steps in `06_next_steps.md`, "A release" | ready when wanted |
+| Audio engine contract 1.22 | new error reason 29 `DEVICE_MEMORY_REFUSED`, outcome `does_not_fit`, off reason `load_failed`; an unknown value must be a failure with a reason | `crates/cutroom-suite/proto` (`check.sh`); engine branch `next/audio-engine` of `transcribe-app`; its relay message 20261227-221115456-6933 |
+| OpenSpeakers sign-in | built on `lane/speech` in `open_speakers`, merges cleanly, integration tests not run. Order: (1) Hearth's `hearth_conversation.py` and `hearth_switchboard.py` must send the speech token, not Hearth's key, or its voice tools get 401; (2) merge and test the lane; (3) the owner puts one token in Hearth's `.env`, OpenCutRoom's Settings and OpenSpeakers' `.env`, in that order; (4) restart OpenSpeakers | narration works without it; until then its API is open on the home network |
+| Licence labels elsewhere | OpenSpeakers' `configs/models.yaml` labels F5 Spanish CC0 (publisher: CC BY-NC 4.0, so no warning shows), and Russian and Japanese CC BY-NC (publisher: BY-NC-SA). Hearth marks FLUX home use only, stricter than the publisher on outputs, and marks LTX not home use only | those repos |
+
+## 5. Elsewhere in the suite
 
 These live in their own repos, with their own plans (media generation and shared platform plans in `open-suite`).
 
@@ -103,7 +117,7 @@ These live in their own repos, with their own plans (media generation and shared
 | --- | --- | --- |
 | Playback of speech, music and sounds in Hearth's chat | fixed and deployed 2026-12-27; speech checked in a browser, the sound tool by unit tests only | ask for a sound in a chat and play it |
 | Cloned voices read aloud | likely broken (from the code, untried) | lane H8 |
-| OpenSpeakers sign-in (security), job links, drafts | built on `lane/speech`, not merged; on hold by the owner | when taken up, give Hearth and OpenCutRoom the token first |
+| OpenSpeakers job links and drafts | built on the same `lane/speech` as the sign-in | see section 4 |
 | Shared PostgreSQL server, backups | built in OpenSuite; no app joined | choose a backup disk, then the OpenSoundRoom pilot |
 | Music and sound settings page, create page, sharing | planned | media generation plan |
 

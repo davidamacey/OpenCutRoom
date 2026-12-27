@@ -20,8 +20,8 @@ use crate::{
     jobs::{DAY, JobControl, JobDeps, discard, ingested},
     provider::{PollPolicy, Polled, SoundProgress, wait_for_import},
     sound::{
-        FACTS_CHARS, IN_THE_BIN, Placing, SoundKind, SoundLicence, Spot, check_mix, download, end_on_server, is_time,
-        kept, place,
+        FACTS_CHARS, IN_THE_BIN, Licence, Placing, SoundKind, Spot, check_mix, download, end_on_server, is_time, kept,
+        place,
     },
     takes::TakesStore,
 };
@@ -128,7 +128,7 @@ pub struct LibrarySound {
     /// The tempo the library states; measure the beats of the file before cutting to it.
     pub bpm: Option<f64>,
     /// Its terms.
-    pub licence: SoundLicence,
+    pub licence: Licence,
     /// The line its licence asks for on the closing card.
     pub credit: Option<String>,
     /// Why it cannot be added.
@@ -221,7 +221,7 @@ pub struct AddedSound {
     /// The tempo the library states.
     pub bpm: Option<f64>,
     /// Its terms, also kept with the file.
-    pub licence: SoundLicence,
+    pub licence: Licence,
     /// The line its licence asks for on the closing card, also kept with the file.
     pub credit: Option<String>,
     /// It is the library's preview, not the original file.
@@ -239,7 +239,7 @@ pub struct AddedSound {
 pub(crate) fn credit(
     title: &str,
     creator: Option<&str>,
-    licence: &SoundLicence,
+    licence: &Licence,
     attribution: &str,
 ) -> Result<Option<String>, String> {
     if NO_CREDIT.contains(&licence.id.as_str()) {
