@@ -28,6 +28,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- The suite and generation clients use `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY`; home-network addresses always go direct.
+- Jobs: a cancelled queued job never runs, a finished job keeps its first result, a stopped pull keeps what it imported,
+  a full queue answers 429 with `Retry-After`, and leftover temporary files are swept at start.
+- Data folder and database permissions are private; OpenTranscribe setup is retried while its address is set.
+- **Desktop:** the app now uses the terminal's Claude Code sign-in. If you signed in only inside desktop 0.1.1, sign in
+  again.
 - Signing out waits for the server's answer, so the request is no longer cut off.
 - A mix opens after the edits before it are saved; muting keeps the clip's level; Insert reuses the sound track; SRT
   files without index lines import; several other timeline, player, transcript and chat fixes.
