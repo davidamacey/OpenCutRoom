@@ -3,6 +3,8 @@
 # names are the sibling apps' (openaudio.sh, openspeakers.sh) for the same actions.
 set -euo pipefail
 
+# Where the user ran this: a path they give is relative to it.
+CALLER_DIR="$PWD"
 cd "$(dirname "${BASH_SOURCE[0]}")"
 # shellcheck source=scripts/common.sh
 source scripts/common.sh
@@ -178,12 +180,29 @@ in_container() {
     docker compose run --rm --no-deps -T --entrypoint "$1" "$SERVICE" "${@:2}"
 }
 
+# check_backup_room: ask before a backup that may not fit, so the app is not stopped for one that then fails. The data
+# folder is measured uncompressed, in a container, as only user 1000 may read it all.
+check_backup_room() {
+    local size free
+    size="$(in_container du -sk --exclude=/data/tmp --exclude=/data/home/.cache '--exclude=/data/.restore-*' /data \
+        2> /dev/null | awk 'END { print $1 }')" || size=""
+    free="$(df -Pk backups | awk 'NR == 2 { print $4 }')"
+    if [[ ! "$size" =~ ^[0-9]+$ || ! "$free" =~ ^[0-9]+$ ]]; then
+        log_warn "Could not measure the data folder or the free space"
+        return 0
+    fi
+    ((free < size)) || return 0
+    confirm "Only $((free / 1024)) MB free for backups, and the data folder is $((size / 1024)) MB before compression. \
+Go on?" || die "not enough free space for the backup; nothing was changed"
+}
+
 backup() {
     require_start
     data_dir > /dev/null
     local file
     mkdir -p backups
     chmod 700 backups
+    check_backup_room
     file="backups/opencutroom_$(date +%Y%m%d_%H%M%S)"
     PARTIAL_FILE="$file.tar.gz.part"
     stop_app
@@ -193,6 +212,9 @@ backup() {
     (
         umask 077
         cp .env "$file.env"
+        # The release that made the backup, for going back to it. A comment, so the file is still an .env.
+        [[ -z "$(tail -c 1 "$file.env")" ]] || echo >> "$file.env"
+        echo "# OpenCutRoom $(cat VERSION)" >> "$file.env"
     )
     log_success "Backup written to $file.tar.gz, with .env as $file.env (it holds the password: keep both private)"
     resume_app
@@ -250,6 +272,7 @@ replace_data() {
 restore() {
     require_start
     local file="${1:-}" dir listing status=0
+    [[ -z "$file" || "$file" == /* ]] || file="$CALLER_DIR/$file"
     [[ -f "$file" ]] || die "usage: ./opencutroom.sh restore FILE (a .tar.gz made by backup)"
     # The whole archive is read before anything is touched: a cut-off file fails here, like any other wrong file.
     listing="$(tar -tzf "$file")" || die "$file is not a whole .tar.gz; nothing was changed"

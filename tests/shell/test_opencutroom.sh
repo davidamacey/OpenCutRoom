@@ -192,7 +192,8 @@ run DOCKER_PS="app running healthy" DOCKER_RUN_OUT="archive-bytes" -- backup
 check "a backup succeeds" 0 "$status"
 archive="$(ls "$project"/backups/opencutroom_*.tar.gz)"
 check "the archive holds what tar wrote" archive-bytes "$(cat "$archive")"
-check "the .env copy is beside it" "$(cat "$project/.env")" "$(cat "${archive%.tar.gz}.env")"
+check "the .env copy is beside it, with the release that made the backup" \
+    "$(cat "$project/.env")"$'\n'"# OpenCutRoom $version" "$(cat "${archive%.tar.gz}.env")"
 check "and private" 600 "$(stat -c %a "${archive%.tar.gz}.env")"
 check "the backups folder is private" 700 "$(stat -c %a "$project/backups")"
 check_contains "the app is stopped first" "compose stop app" "$calls"
@@ -207,6 +208,22 @@ run DOCKER_PS="app running healthy" DOCKER_RUN_FAIL=1 -- backup
 check "a failed backup fails" 1 "$status"
 check "and leaves no archive" "" "$(ls "$project"/backups/ 2> /dev/null || true)"
 check "and starts the app again" "compose up -d --wait --wait-timeout 300" "$(tail -n1 <<< "$calls")"
+
+# The data folder's size is measured before the app is stopped: a backup that does not fit is not started.
+mkdir -p "$tmp/full"
+printf '#!/bin/bash\nprintf "Filesystem 1024-blocks Used Available Capacity Mounted\\nfake 100 99 1 99%%%% /\\n"\n' \
+    > "$tmp/full/df"
+chmod +x "$tmp/full/df"
+rm -rf "$project/backups"
+head -c 100000 /dev/urandom > "$tmp/data/clip"
+run DOCKER_PS="app running healthy" FAKE_DATA="$tmp/data" PATH="$tmp/full:$PATH" -- backup
+check "a backup without room fails" 1 "$status"
+check_contains "and says so" "free" "$output"
+check "without stopping the app" "" "$(grep -E 'compose (stop|up)' <<< "$calls" || true)"
+check "and writes nothing" "" "$(ls "$project"/backups/ 2> /dev/null || true)"
+run ASSUME_YES=true DOCKER_PS="app running healthy" FAKE_DATA="$tmp/data" PATH="$tmp/full:$PATH" -- backup
+check "told to go on, it does" 0 "$status"
+rm -rf "$project/backups" "$tmp/data/clip"
 
 # Whatever ends a backup after the stop, the app is started again and no half archive stays.
 mkdir -p "$tmp/host-bin"
@@ -322,6 +339,14 @@ fresh_data
 run ASSUME_YES=true DOCKER_PS="app running healthy" FAKE_DATA="$data" INTERRUPT=1 -- restore "$tmp/good.tar.gz"
 check "an interrupted restore fails" 143 "$status"
 check "and starts the app again" "compose up -d --wait --wait-timeout 300" "$(tail -n1 <<< "$calls")"
+
+# A relative path is the caller's, not the project folder's.
+fresh_data
+status=0
+output="$(cd "$tmp" && env ASSUME_YES=true FAKE_DATA="$data" bash "$project/opencutroom.sh" restore good.tar.gz 2>&1 \
+    < /dev/null)" || status=$?
+check "restore takes a path relative to where it is run" 0 "$status"
+check "and restores that backup" "$restored" "$(contents "$data")"
 
 run ASSUME_YES=true -- restore "$tmp/missing.tar.gz"
 check "a missing file is refused" 1 "$status"
