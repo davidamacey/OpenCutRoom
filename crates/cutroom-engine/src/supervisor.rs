@@ -39,7 +39,7 @@ pub struct EngineLaunch {
     pub work_dir: PathBuf,
     /// `--data`.
     pub data_dir: PathBuf,
-    /// Loopback port; 0 lets the engine pick one on each start.
+    /// Loopback port; 0 means any free one, kept over restarts until a start with it fails.
     pub port: u16,
     /// Environment added to `cutroom`'s own.
     pub env: Vec<(OsString, OsString)>,
@@ -164,7 +164,8 @@ enum RunEnd {
 }
 
 async fn supervise(mut launch: EngineLaunch, status: watch::Sender<EngineStatus>, shutdown: CancellationToken) {
-    if launch.port == 0 {
+    let any_port = launch.port == 0;
+    if any_port {
         launch.port = free_loopback_port().unwrap_or(0);
     }
     let mut backoff = Backoff::new(Duration::from_secs(1), MAX_BACKOFF, HEALTHY_RUN);
@@ -180,6 +181,11 @@ async fn supervise(mut launch: EngineLaunch, status: watch::Sender<EngineStatus>
             }
             RunEnd::Failed(reason) => reason,
         };
+        // Another program may have taken the port since. After a run that got ready the port was good, and keeping it
+        // keeps the address others hold.
+        if any_port && !matches!(*status.borrow(), EngineStatus::Ready(_)) {
+            launch.port = free_loopback_port().unwrap_or(0);
+        }
         let wait = backoff.wait_after(started.elapsed());
         tracing::error!(%reason, secs = wait.as_secs(), "engine stopped; starting it again");
         status.send_replace(EngineStatus::Restarting { reason });
@@ -381,6 +387,57 @@ echo stdin > "$MARK"
         let (engine, task) = spawn(launch(dir.path(), "exit 78\n"), CancellationToken::new());
         tokio::time::timeout(Duration::from_secs(10), task).await.unwrap().unwrap();
         assert!(matches!(engine.status(), EngineStatus::Stopped { reason } if reason.contains("78")));
+    }
+
+    /// Gets ready and dies the first time. After that its first port counts as taken by another program.
+    const PORT_TAKEN_ENGINE: &str = r#"
+first=$(head -n 1 "$MARK" 2> /dev/null)
+echo "$4" >> "$MARK"
+[ "$4" != "$first" ] || exit 1
+echo "SCARLET_READY {\"port\":$4,\"editorToken\":\"t\"}"
+[ -n "$first" ] || exit 1
+cat > /dev/null
+"#;
+
+    #[tokio::test]
+    async fn an_engine_whose_port_is_taken_gets_another_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let shutdown = CancellationToken::new();
+        let any_port = EngineLaunch { port: 0, ..launch(dir.path(), PORT_TAKEN_ENGINE) };
+        let (engine, task) = spawn(any_port, shutdown.clone());
+        let tried = || -> Vec<u16> {
+            let text = std::fs::read_to_string(dir.path().join("mark")).unwrap_or_default();
+            text.lines().map(|port| port.parse().unwrap()).collect()
+        };
+        let mut rx = engine.subscribe();
+        let moved = rx.wait_for(|s| matches!(s, EngineStatus::Ready(r) if tried().first() != Some(&r.port)));
+        let ready = tokio::time::timeout(Duration::from_secs(15), moved).await.is_ok();
+        shutdown.cancel();
+        task.await.unwrap();
+        let tried = tried();
+        assert!(ready, "ports tried: {tried:?}");
+        assert_eq!(tried[0], tried[1], "a crash alone keeps the port, and with it the address others hold");
+    }
+
+    #[tokio::test]
+    async fn a_port_the_owner_set_is_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let shutdown = CancellationToken::new();
+        let script = "echo \"$4\" >> \"$MARK\"\nexit 1\n";
+        let (_engine, task) = spawn(launch(dir.path(), script), shutdown.clone());
+        let twice = async {
+            loop {
+                let text = std::fs::read_to_string(dir.path().join("mark")).unwrap_or_default();
+                if text.lines().count() >= 2 {
+                    break text;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        };
+        let tried = tokio::time::timeout(Duration::from_secs(10), twice).await.unwrap();
+        shutdown.cancel();
+        task.await.unwrap();
+        assert!(tried.lines().all(|port| port == "4567"), "{tried}");
     }
 
     /// Leaves a process of its own behind (as the engine can a render or a browser), then dies.

@@ -88,7 +88,7 @@ Off by default. These apply when `docker-compose.gate.yml` is in `COMPOSE_FILE`;
 | `CUTROOM_SUITE_NETWORK` | `open-suite` | existing Docker network `docker-compose.suite.yml` joins |
 | `CUTROOM_OPENWEBUI_NETWORK` | none, required by the file | Open WebUI's existing Docker network, which `docker-compose.openwebui.yml` joins |
 | `CUTROOM_AGENT` | `on` | `off` runs without the assistant |
-| `CUTROOM_ENGINE_PORT` | `4000` | the engine's loopback port in the container; `0` picks a free one at each start |
+| `CUTROOM_ENGINE_PORT` | `4000` | the engine's loopback port in the container; `0` picks a free one, and another when that one is taken |
 | `CUTROOM_FFMPEG` | `ffmpeg` | the program for the sound jobs, a path inside the container |
 | `CUTROOM_CLAUDE` | `claude` | the Claude Code program the assistant runs, a path inside the container |
 | `RUST_LOG` | `info` | log level |
