@@ -26,7 +26,8 @@ const RULES: [string, RegExp][] = [
   ['arbitrary text size', /\btext-\[[\d.]+(px|rem|em)\]/],
   ['Tailwind size scale', /\btext-(xs|sm|base|lg|xl|[2-9]xl)\b/],
   ['uppercase', /(?<=class="[^"]*)\buppercase\b/],
-  ['emoji or glyph icon', /[\p{Extended_Pictographic}←-⇿⌀-➿⬀-⯿‹›«»]/u],
+  // © is allowed: a licence's required credit line is quoted as written.
+  ['emoji or glyph icon', /(?!©)[\p{Extended_Pictographic}←-⇿⌀-➿⬀-⯿‹›«»]/u],
 ];
 
 describe('design rules', () => {
