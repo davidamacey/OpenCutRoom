@@ -265,3 +265,22 @@ fn a_picture_has_no_last_frame_and_its_time_is_checked() {
     assert!(job(true, GenParams { to_frame: at(-1.0), ..asking("x") }).validate().is_err());
     assert!(job(true, GenParams { to_frame: at(1.0), ..asking("x") }).validate().is_ok());
 }
+
+#[tokio::test]
+async fn without_a_last_frame_the_prompt_rewrite_sees_both_neighbouring_frames() {
+    let rig = rig().await;
+    for model in ["vid", "words-only"] {
+        let params = GenParams { enhance: true, ..filling(model) };
+        run(&job(true, params), &rig.deps, &quiet()).await.unwrap();
+    }
+    let both = vec!["The last frame of the shot before the clip:", "The first frame of the shot after it:"];
+    assert_eq!(*rig.provider.shown.lock().unwrap(), [both.clone(), both]);
+}
+
+#[tokio::test]
+async fn a_model_given_the_last_frame_needs_no_pictures_in_the_rewrite() {
+    let rig = rig().await;
+    let params = GenParams { enhance: true, ..filling("bridge") };
+    run(&job(true, params), &rig.deps, &quiet()).await.unwrap();
+    assert_eq!(*rig.provider.shown.lock().unwrap(), [Vec::<&str>::new()]);
+}

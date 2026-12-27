@@ -20,7 +20,7 @@ use crate::{
     gapfill::{ClipView, Gap, frame_at},
     prompt::rewrite_messages,
     provider::{
-        Capability, GenModel, GenerationProvider, ImageRequest, ModelKind, Picture, PollPolicy, VideoRequest,
+        Capability, GenModel, GenerationProvider, ImageRequest, ModelKind, Picture, PollPolicy, Shown, VideoRequest,
         VideoState, abortable, wait_for_video,
     },
     takes::{NewTake, ORIGINAL, TakesStore},
@@ -219,6 +219,8 @@ pub async fn run<T: TakesStore>(job: &GenJob, deps: &JobDeps<T>, control: &JobCo
     control.step(0.02, "Checking")?;
     let mut params = job.params.clone();
     let placement = place(job, deps, &mut params).await?;
+    // Kept for the rewrite: a model that starts from no picture drops `from_frame` below.
+    let around = (params.from_frame.clone(), params.to_frame.clone());
     let catalog = deps.provider.catalog().await?;
     let mut need = match (job.video, params.from_frame.is_some()) {
         (false, _) => Capability::Image,
@@ -246,7 +248,15 @@ pub async fn run<T: TakesStore>(job: &GenJob, deps: &JobDeps<T>, control: &JobCo
             _ => None,
         };
         let (system, user) = rewrite_messages(kind, &params.prompt, context);
-        abortable(&control.cancel, deps.provider.rewrite(chat, system, &user)).await?
+        let ends = params.from_frame.is_some() && ends_on_it(deps, model, &params);
+        let pictures = match &around {
+            (before, Some(after)) if job.video && !ends => {
+                let mix = params.branch.as_deref();
+                neighbouring(&deps.engine, &job.project_id, mix, before.as_ref(), after).await?
+            }
+            _ => Vec::new(),
+        };
+        abortable(&control.cancel, deps.provider.rewrite(chat, system, &user, &pictures)).await?
     } else {
         params.prompt.trim().to_string()
     };
@@ -298,6 +308,24 @@ async fn place<T: TakesStore>(job: &GenJob, deps: &JobDeps<T>, params: &mut GenP
         params.to_frame = params.to_frame.take().or_else(|| gap.end_frame_time(around).map(cut));
     }
     Ok(Placement::Gap { context: around.describe(), gap })
+}
+
+/// The frames on both sides of the clip, for a prompt writer whose video model cannot be given the second.
+async fn neighbouring(
+    engine: &HttpEngine,
+    project: &str,
+    mix: Option<&str>,
+    before: Option<&FromFrame>,
+    after: &FromFrame,
+) -> Result<Vec<Shown>, GenError> {
+    let mut shown = Vec::new();
+    if let Some(before) = before {
+        let picture = frame(engine, project, mix, before).await?;
+        shown.push(Shown { label: "The last frame of the shot before the clip:", picture });
+    }
+    let picture = frame(engine, project, mix, after).await?;
+    shown.push(Shown { label: "The first frame of the shot after it:", picture });
+    Ok(shown)
 }
 
 /// The clip length to ask for, within what the model makes.

@@ -10,11 +10,13 @@ use base64::{Engine as _, engine::general_purpose::STANDARD};
 use cutroom_core::id::safe_segment;
 use reqwest::{Client, RequestBuilder, Url, multipart};
 use serde::Deserialize;
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::{
     error::GenError,
-    provider::{BoxFuture, Capability, Catalog, GenerationProvider, ImageRequest, Picture, VideoRequest, VideoState},
+    provider::{
+        BoxFuture, Capability, Catalog, GenerationProvider, ImageRequest, Picture, Shown, VideoRequest, VideoState,
+    },
 };
 
 const CONNECT: Duration = Duration::from_secs(5);
@@ -215,6 +217,20 @@ impl HearthProvider {
         http::bounded(self.send(request).await?, MAX_PICTURE).await
     }
 
+    async fn chat(&self, chat: &str, model: &str, system: &str, content: Value) -> Result<String, GenError> {
+        // Reasoning counts against max_tokens, so the limit is well above a prompt's length.
+        let body = json!({ "model": model, "max_tokens": 4096,
+            "messages": [{ "role": "system", "content": system }, { "role": "user", "content": content }] });
+        let call = self.client.post(format!("{}/v1/chat/completions", root(chat))).json(&body);
+        let answer: Value = self.read_json(call.timeout(CHAT), MAX_STATUS).await?;
+        answer["choices"][0]["message"]["content"]
+            .as_str()
+            .map(str::trim)
+            .filter(|text| !text.is_empty())
+            .map(str::to_string)
+            .ok_or_else(|| GenError::Upstream("The chat model sent no prompt back.".into()))
+    }
+
     async fn queue_video(&self, request: &VideoRequest) -> Result<String, GenError> {
         let mut form = multipart::Form::new()
             .text("model", request.model.clone())
@@ -249,6 +265,17 @@ impl HearthProvider {
         }
         Ok(self.gateway(&format!("/v1/videos/{id}{tail}")))
     }
+}
+
+/// The request's words and each picture after its label, as `OpenAI` content parts.
+fn with_pictures(user: &str, pictures: &[Shown]) -> Value {
+    let mut parts = vec![json!({ "type": "text", "text": user })];
+    for shown in pictures {
+        let url = format!("data:{};base64,{}", shown.picture.content_type, STANDARD.encode(&shown.picture.bytes));
+        parts.push(json!({ "type": "text", "text": shown.label }));
+        parts.push(json!({ "type": "image_url", "image_url": { "url": url } }));
+    }
+    Value::Array(parts)
 }
 
 /// The picture type from its first bytes.
@@ -301,20 +328,20 @@ impl GenerationProvider for HearthProvider {
         model: &'a str,
         system: &'a str,
         user: &'a str,
+        pictures: &'a [Shown],
     ) -> BoxFuture<'a, Result<String, GenError>> {
         Box::pin(async move {
             let chat = self.config.chat_url.as_deref().ok_or(GenError::NotConfigured)?;
-            // Reasoning counts against max_tokens, so the limit is well above a prompt's length.
-            let body = json!({ "model": model, "max_tokens": 4096,
-                "messages": [{ "role": "system", "content": system }, { "role": "user", "content": user }] });
-            let call = self.client.post(format!("{}/v1/chat/completions", root(chat))).json(&body);
-            let answer: serde_json::Value = self.read_json(call.timeout(CHAT), MAX_STATUS).await?;
-            answer["choices"][0]["message"]["content"]
-                .as_str()
-                .map(str::trim)
-                .filter(|text| !text.is_empty())
-                .map(str::to_string)
-                .ok_or_else(|| GenError::Upstream("The chat model sent no prompt back.".into()))
+            if !pictures.is_empty() {
+                match self.chat(chat, model, system, with_pictures(user, pictures)).await {
+                    // A model without vision refuses the request; the words alone still make a prompt.
+                    Err(error @ GenError::Invalid(_)) => {
+                        tracing::warn!(%error, "the chat model did not take the pictures");
+                    }
+                    answered => return answered,
+                }
+            }
+            self.chat(chat, model, system, json!(user)).await
         })
     }
 }

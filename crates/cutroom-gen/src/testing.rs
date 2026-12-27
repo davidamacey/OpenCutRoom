@@ -20,8 +20,8 @@ use crate::{
     engine::{EngineConnection, HttpEngine},
     error::GenError,
     provider::{
-        BoxFuture, Capability, Catalog, GenModel, GenerationProvider, ImageRequest, ModelKind, Picture, VideoRequest,
-        VideoState,
+        BoxFuture, Capability, Catalog, GenModel, GenerationProvider, ImageRequest, ModelKind, Picture, Shown,
+        VideoRequest, VideoState,
     },
     takes::{NewTake, Take, TakePage, TakesStore},
 };
@@ -171,6 +171,8 @@ pub(crate) const PNG: &[u8] = b"\x89PNG\r\n\x1a\nrest";
 pub(crate) struct FakeProvider {
     pub videos: Mutex<Vec<VideoRequest>>,
     pub rewrites: Mutex<Vec<String>>,
+    /// The labels of the pictures each rewrite was shown.
+    pub shown: Mutex<Vec<Vec<&'static str>>>,
     /// Fired once a video has been saved, to cancel a job between the download and the import.
     pub cancel_on_save: Option<CancellationToken>,
 }
@@ -235,7 +237,14 @@ impl GenerationProvider for FakeProvider {
         })
     }
 
-    fn rewrite<'a>(&'a self, _: &'a str, _: &'a str, user: &'a str) -> BoxFuture<'a, Result<String, GenError>> {
+    fn rewrite<'a>(
+        &'a self,
+        _: &'a str,
+        _: &'a str,
+        user: &'a str,
+        pictures: &'a [Shown],
+    ) -> BoxFuture<'a, Result<String, GenError>> {
+        self.shown.lock().unwrap().push(pictures.iter().map(|p| p.label).collect());
         self.rewrites.lock().unwrap().push(user.to_string());
         Box::pin(async { Ok("rewritten".into()) })
     }

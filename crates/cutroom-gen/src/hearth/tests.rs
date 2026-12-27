@@ -125,7 +125,7 @@ async fn an_over_long_video_id_never_reaches_the_url() {
 #[tokio::test]
 async fn rewrite_sends_no_key_to_the_chat_server() {
     let (hearth, log) = provider(hearth).await;
-    assert_eq!(hearth.rewrite("glimmer", "system", "user").await.unwrap(), "a better prompt");
+    assert_eq!(hearth.rewrite("glimmer", "system", "user", &[]).await.unwrap(), "a better prompt");
     let seen = log.lock().unwrap()[0].clone();
     assert_eq!((seen.path.as_str(), seen.authorization), ("/v1/chat/completions", None));
 }
@@ -192,4 +192,36 @@ async fn the_last_frame_is_a_second_part_only_when_there_is_one() {
     let sent: Vec<bool> =
         log.lock().unwrap().iter().map(|s| s.body.contains("name=\"last_frame_reference\"")).collect();
     assert_eq!(sent, [false, true]);
+}
+
+/// A chat server for a model that takes no pictures.
+fn text_only(seen: &Seen) -> axum::response::Response {
+    if seen.body.contains("image_url") {
+        (StatusCode::BAD_REQUEST, r#"{"error":{"message":"glimmer is not a multimodal model"}}"#).into_response()
+    } else {
+        r#"{"choices":[{"message":{"content":"a better prompt"}}]}"#.into_response()
+    }
+}
+
+fn shown() -> [Shown; 1] {
+    [Shown { label: "Before:", picture: Picture { bytes: PNG.to_vec(), content_type: "image/png".into() } }]
+}
+
+#[tokio::test]
+async fn pictures_go_to_the_chat_model_beside_the_words() {
+    let (hearth, log) = provider(hearth).await;
+    hearth.rewrite("glimmer", "system", "user", &shown()).await.unwrap();
+    let body: serde_json::Value = serde_json::from_str(&log.lock().unwrap()[0].body).unwrap();
+    let content = &body["messages"][1]["content"];
+    assert_eq!((content[0]["text"].as_str(), content[1]["text"].as_str()), (Some("user"), Some("Before:")));
+    let url = content[2]["image_url"]["url"].as_str().unwrap();
+    assert!(url.starts_with("data:image/png;base64,iVBOR"), "{url}");
+}
+
+#[tokio::test]
+async fn a_chat_model_that_takes_no_pictures_is_asked_again_with_words_only() {
+    let (hearth, log) = provider(text_only).await;
+    assert_eq!(hearth.rewrite("glimmer", "system", "user", &shown()).await.unwrap(), "a better prompt");
+    let bodies: Vec<bool> = log.lock().unwrap().iter().map(|s| s.body.contains("image_url")).collect();
+    assert_eq!(bodies, [true, false]);
 }

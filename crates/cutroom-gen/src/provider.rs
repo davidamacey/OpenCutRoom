@@ -156,6 +156,15 @@ pub struct VideoRequest {
     pub last_frame: Option<Picture>,
 }
 
+/// A picture shown to the chat model beside a request, with the words that say what it is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Shown {
+    /// What the picture is.
+    pub label: &'static str,
+    /// The picture.
+    pub picture: Picture,
+}
+
 /// Where a video job stands on the server.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum VideoState {
@@ -183,9 +192,14 @@ pub trait GenerationProvider: Send + Sync {
     fn video_state<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<VideoState, GenError>>;
     /// Copy a finished video to `target` (no partial file is left there).
     fn save_video<'a>(&'a self, id: &'a str, target: &'a Path) -> BoxFuture<'a, Result<(), GenError>>;
-    /// Ask the chat model for a better prompt.
-    fn rewrite<'a>(&'a self, model: &'a str, system: &'a str, user: &'a str)
-    -> BoxFuture<'a, Result<String, GenError>>;
+    /// Ask the chat model for a better prompt. A model that takes no pictures is asked without them.
+    fn rewrite<'a>(
+        &'a self,
+        model: &'a str,
+        system: &'a str,
+        user: &'a str,
+        pictures: &'a [Shown],
+    ) -> BoxFuture<'a, Result<String, GenError>>;
 }
 
 /// How long, how often and how patiently a video is polled.
