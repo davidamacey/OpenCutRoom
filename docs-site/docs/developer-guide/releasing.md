@@ -28,7 +28,9 @@ desktop. [Testing](testing.md#release-round) says what each runs.
 A tier that runs the image (stack, e2e, fresh) is blocked, not run, unless the image was built from the commit under
 test. A red tier is not retried until it passes: fix the cause and rerun it with `--only`.
 
-The **stack** tier restarts the running instance on the new image. The **e2e** tier starts its own throwaway stack
+The round tags its image with the commit only: `:X.Y.Z` and `:latest`, which a running instance's `.env` may name, stay
+where they are. The **stack** tier starts its own instance from that image (port 5694) and stops it again, the **fresh**
+tier installs it, and the **e2e** tier starts its own throwaway stack
 from that image on port 5674; `E2E_PORT` picks another.
 
 The round needs Docker, Trivy, Node with npm, Cargo, `.venv`, `engine/prepare.sh` run once, ports 5674 and 6673 free
