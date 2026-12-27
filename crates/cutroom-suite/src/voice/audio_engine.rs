@@ -3,7 +3,7 @@
 //!
 //! Contract: the audio engine plan's `core-01` / `core-15` lanes, not yet merged (UNVERIFIED). `/healthz`, which
 //! says whether the engine offers the calls, is in the merged engine.
-//! tonic client: <https://docs.rs/tonic/0.14.9/tonic/client/struct.Grpc.html>.
+//! tonic client: <https://docs.rs/tonic/0.14.11/tonic/client/struct.Grpc.html>.
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
