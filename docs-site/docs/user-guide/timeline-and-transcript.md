@@ -219,7 +219,7 @@ The **Review** tab, beside **Clip**, lists the assistant's changes. Its tab show
 
 ## Clip inspector
 
-Select a clip and open the **Clip** tab. It covers sound (volume, level keys, fades, mute, loudness, ducking under speech), picture (position, size, opacity, speed, reverse, freeze frame, effects and looks), transitions and caption style.
+Select a clip and open the **Clip** tab. Position, crop, mask, opacity and effect settings can move over a clip: see [keyframes and curves](keyframes.md). The tab covers sound (volume, level keys, fades, mute, loudness, ducking under speech), picture (position, size, opacity, speed, reverse, freeze frame, effects and looks), transitions and caption style.
 
 Speed, reverse and freeze frame change every clip you have selected, as one undo step, as Final Cut's Retime does
 (its guide: [change clip speed](https://support.apple.com/guide/final-cut-pro/change-clip-speed-ver40b00150/mac),

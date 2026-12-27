@@ -1,13 +1,17 @@
 <!-- Where the picture sits on the canvas: place, size, angle, flips, crop and the keyframes that move it. -->
 <script lang="ts">
-  import { EASE_PRESETS, type KeyframeEase } from '@scarlet/timeline';
+  import { EASE_PRESETS } from '@scarlet/timeline';
   import type { Inspector } from '#lib/inspector/inspector.svelte.js';
   import { RANGES } from '#lib/inspector/numbers.js';
+  import { maskKeys } from '#lib/inspector/keys.js';
   import {
     clipOps,
+    cropKeyed,
     keyEaseOps,
     motionKeyOps,
+    motionKeys,
     poseAt,
+    type Pose,
     removeMotionKeyOps,
     transformOf,
     transformOps,
@@ -33,11 +37,33 @@
       still
     )
   );
+  const keys = $derived(motionKeys(clip));
+  const cropMoves = $derived(cropKeyed(clip));
   // With keyframes, a change of place lands on the playhead, so it needs the playhead on the clip.
-  const locked = $derived(!!clip.keyframes?.length && time === null);
+  const locked = $derived(!!keys.length && time === null);
+
+  /** The mask's keys share the list; a reset of the position leaves them. */
+  function reset() {
+    void inspector.apply(
+      (t) =>
+        clipOps(t, clip.id, () => {
+          const mask = maskKeys(clip).map((k) => ({ ...k, transform: {} }));
+          return {
+            transform: transformOf({ ...clip, transform: undefined }),
+            keyframes: mask.length ? mask : undefined,
+          };
+        }),
+      'Reset the position'
+    );
+  }
 
   const set = (change: Parameters<typeof transformOps>[2], description: string) =>
     void inspector.apply((t) => transformOps(t, clip.id, change, time ?? 0), description);
+
+  const keyCrop = (at: number) => {
+    const held = Object.fromEntries(crops.map((c) => [c.key, still[c.key]])) as Partial<Pose>;
+    void inspector.apply((t) => motionKeyOps(t, clip.id, at, held), 'Key the crop');
+  };
 
   const motions: { key: Motion; label: string; range: typeof RANGES.scale }[] = [
     { key: 'x', label: 'Across (canvas widths)', range: RANGES.position },
@@ -77,20 +103,7 @@
     >
       Fill the frame
     </button>
-    <button
-      type="button"
-      class="btn-sm"
-      disabled={!clip.transform && !clip.keyframes}
-      onclick={() =>
-        void inspector.apply(
-          (t) =>
-            clipOps(t, clip.id, () => ({
-              transform: transformOf({ ...clip, transform: undefined }),
-              keyframes: undefined,
-            })),
-          'Reset the position'
-        )}
-    >
+    <button type="button" class="btn-sm" disabled={!clip.transform && !keys.length} onclick={reset}>
       Reset
     </button>
   </div>
@@ -108,11 +121,22 @@
         label={crop.label}
         range={RANGES.crop}
         slider={false}
-        value={still[crop.key]}
+        value={cropMoves ? pose[crop.key] : still[crop.key]}
+        disabled={cropMoves && time === null}
         onchange={(v) => set({ [crop.key]: v }, 'Crop')}
       />
     {/each}
   </div>
+  {#if keys.length && !cropMoves}
+    <button
+      type="button"
+      class="btn-sm self-start"
+      disabled={time === null}
+      onclick={() => time !== null && keyCrop(time)}
+    >
+      Key the crop here
+    </button>
+  {/if}
   <NumberField
     label="Rounded corners"
     range={RANGES.corner}
@@ -132,7 +156,7 @@
   </button>
   <KeyList
     label="Position keys"
-    keys={(clip.keyframes ?? []).map((k) => ({
+    keys={keys.map((k) => ({
       time: k.time,
       ease: k.ease,
       text: `size ${k.transform.scale ?? still.scale}`,
@@ -141,9 +165,6 @@
     onremove={(at) =>
       void inspector.apply((t) => removeMotionKeyOps(t, clip.id, at), 'Remove a keyframe')}
     onease={(at, ease) =>
-      void inspector.apply(
-        (t) => keyEaseOps(t, clip.id, at, ease as KeyframeEase),
-        'Change a curve'
-      )}
+      void inspector.apply((t) => keyEaseOps(t, clip.id, at, ease), 'Change a curve')}
   />
 </Group>

@@ -103,7 +103,7 @@
     onremove={(at) => setKey(at, null, 'Remove an opacity key')}
     onease={(at, ease) => {
       const key = clip.opacityKeyframes?.find((k) => k.time === at);
-      if (key) setKey(at, key.opacity, 'Change a curve', ease as KeyframeEase);
+      if (key) setKey(at, key.opacity, 'Change a curve', ease);
     }}
     onmove={time === null
       ? undefined
