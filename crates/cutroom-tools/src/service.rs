@@ -1,12 +1,19 @@
 //! What each tool does: ask the engine and the server, and keep the answer short.
 
+use cutroom_core::id::safe_segment;
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use sha2::{Digest, Sha256};
+
 use crate::engine::{self, Activity, Engine, Media, ProjectView, Skill, Summary, Task};
 use crate::error::ToolError;
-use crate::host::{FILM_JOB_KIND, FilmQuality, HostJob, ModelChoice, ToolsHost};
+use crate::host::{
+    FILM_JOB_KIND, FilmQuality, HostError, HostJob, LibraryFound, LibrarySearch, ModelChoice, PULL_JOB_KIND, ToolsHost,
+};
 use crate::text::{EXCERPT, NAME, excerpt};
 use crate::wire::{
-    EditStarted, ExportList, ExportStarted, JobLine, MediaCounts, ProjectLine, ProjectLinks, ProjectList,
-    ProjectStatus, Reviews, StartEdit, TaskLine,
+    EditStarted, ExportList, ExportStarted, JobLine, MediaCounts, NewProject, ProjectLine, ProjectLinks, ProjectList,
+    ProjectMade, ProjectStatus, PullItems, PullStarted, ReelStarted, Reviews, StartEdit, StartReel, TaskLine,
 };
 
 /// Projects in a page when the caller names no limit, and the most a page holds.
@@ -219,6 +226,12 @@ pub(crate) async fn start_edit<S: ToolsHost>(
     project: &str,
     request: StartEdit,
 ) -> Result<EditStarted, ToolError> {
+    let _starting = host.tools().inner.starting.lock().await;
+    queue_edit(host, project, request).await
+}
+
+/// Puts an edit request with the engine. The caller holds the `starting` lock.
+async fn queue_edit<S: ToolsHost>(host: &S, project: &str, request: StartEdit) -> Result<EditStarted, ToolError> {
     let said = request.instruction.trim();
     if said.is_empty() || said.chars().count() > INSTRUCTION_MAX {
         return Err(ToolError::Invalid(format!("The instruction is 1 to {INSTRUCTION_MAX} characters.")));
@@ -240,7 +253,6 @@ pub(crate) async fn start_edit<S: ToolsHost>(
     };
     let body = task_body(&model, &instruction, skill.as_ref())?;
 
-    let _starting = host.tools().inner.starting.lock().await;
     let tasks = engine.tasks(project).await?;
     let waiting = open_requests(&tasks).find(|t| t.request() == instruction);
     let already_waiting = waiting.is_some();
@@ -304,4 +316,152 @@ pub(crate) async fn project_links<S: ToolsHost>(host: &S, project: &str) -> Resu
         export: link(host, &format!("/p/{project}/export")),
         note,
     })
+}
+
+/// Library items one pull or one search takes.
+const ITEMS: (u32, u32) = (20, 20);
+/// Longest search words.
+const WORDS_MAX: usize = 500;
+/// The skill a reel is made with.
+const REEL_SKILL: &str = "prompt-reel";
+
+/// Runs `start` once for one key and request id: a repeat gets the first answer, marked, and starts nothing.
+async fn once<S, A, F>(
+    host: &S,
+    key: i64,
+    request_id: &str,
+    asked: (&str, &impl Serialize),
+    repeated: impl FnOnce(&mut A),
+    start: F,
+) -> Result<A, ToolError>
+where
+    S: ToolsHost,
+    A: Serialize + DeserializeOwned,
+    F: Future<Output = Result<A, ToolError>>,
+{
+    if !(8..=64).contains(&request_id.len()) || !safe_segment(request_id) {
+        return Err(ToolError::Invalid("request_id must be 8 to 64 letters, digits or dashes.".into()));
+    }
+    let asked = serde_json::to_vec(&asked).map_err(|e| ToolError::store(&e))?;
+    let asked: [u8; 32] = Sha256::digest(asked).into();
+    let tools = host.tools();
+    // Held from the look to the note, so two calls at once cannot both start.
+    let _starting = tools.inner.starting.lock().await;
+    if let Some((before, answer)) = tools.keys().recall(key, request_id).await? {
+        if before != asked {
+            return Err(ToolError::Invalid(
+                "That request_id was used for something else. Use a new one for a new request.".into(),
+            ));
+        }
+        let mut answer: A = serde_json::from_str(&answer).map_err(|e| ToolError::store(&e))?;
+        repeated(&mut answer);
+        return Ok(answer);
+    }
+    let answer = start.await?;
+    let kept = serde_json::to_string(&answer).map_err(|e| ToolError::store(&e))?;
+    // The work has started; failing to note it must not say otherwise.
+    if let Err(error) = tools.keys().remember(key, request_id, asked, kept).await {
+        tracing::warn!(%error, "could not note a tool request");
+    }
+    Ok(answer)
+}
+
+pub(crate) async fn create_project<S: ToolsHost>(
+    host: &S,
+    key: i64,
+    request: NewProject,
+) -> Result<ProjectMade, ToolError> {
+    let name = request.name.trim();
+    if name.is_empty() || name.chars().count() > NAME || name.chars().any(char::is_control) {
+        return Err(ToolError::Invalid(format!("A project name is 1 to {NAME} characters.")));
+    }
+    let engine = engine(host)?;
+    let make = async {
+        let project_id = engine.create_project(name).await?;
+        let link = link(host, &format!("/p/{project_id}"));
+        Ok(ProjectMade { project_id, link, already_started: false })
+    };
+    once(host, key, &request.request_id, ("create", &name), |a: &mut ProjectMade| a.already_started = true, make).await
+}
+
+fn day(value: Option<String>) -> Result<Option<String>, ToolError> {
+    let Some(value) = value.map(|v| v.trim().to_owned()).filter(|v| !v.is_empty()) else { return Ok(None) };
+    let shaped = value.len() == 10
+        && value.bytes().enumerate().all(|(i, b)| if i == 4 || i == 7 { b == b'-' } else { b.is_ascii_digit() });
+    if shaped { Ok(Some(value)) } else { Err(ToolError::Invalid("Write a day as 2026-06-14.".into())) }
+}
+
+pub(crate) async fn find_library<S: ToolsHost>(
+    host: &S,
+    words: Option<String>,
+    from: Option<String>,
+    to: Option<String>,
+    library: Option<String>,
+    limit: Option<u32>,
+) -> Result<LibraryFound, ToolError> {
+    let words = words.unwrap_or_default().trim().to_owned();
+    if words.chars().count() > WORDS_MAX {
+        return Err(ToolError::Invalid("The search text is too long.".into()));
+    }
+    let (from, to) = (day(from)?, day(to)?);
+    if words.is_empty() && from.is_none() && to.is_none() {
+        return Err(ToolError::Invalid("Give words to search for, or a first or last day.".into()));
+    }
+    let library = library.filter(|l| !l.is_empty());
+    let limit = bounded(limit, ITEMS)?;
+    let mut found = host.find_library(LibrarySearch { words, from, to, library, limit }).await?;
+    found.items.truncate(limit as usize);
+    for item in &mut found.items {
+        item.name = excerpt(&item.name, NAME);
+    }
+    Ok(found)
+}
+
+pub(crate) async fn pull_items<S: ToolsHost>(
+    host: &S,
+    key: i64,
+    project: &str,
+    request: PullItems,
+) -> Result<PullStarted, ToolError> {
+    let PullItems { ids, library, request_id } = request;
+    let library = library.filter(|l| !l.is_empty());
+    if !(1..=ITEMS.1 as usize).contains(&ids.len()) || !ids.iter().chain(&library).all(|id| safe_segment(id)) {
+        return Err(ToolError::Invalid(format!("Give 1 to {} ids from cutroom_find_library.", ITEMS.1)));
+    }
+    // Ask the engine first: nothing is copied into a project that does not exist.
+    engine(host)?.project(project).await?;
+    let asked = (project.to_owned(), library.clone(), ids.clone());
+    let pull = async {
+        let job_id = host.pull_items(project, library, ids).await?;
+        let link = link(host, &format!("/p/{project}"));
+        Ok(PullStarted { job_id, project_id: project.to_owned(), link, already_started: false })
+    };
+    once(host, key, &request_id, ("pull", &asked), |a: &mut PullStarted| a.already_started = true, pull).await
+}
+
+pub(crate) async fn start_reel<S: ToolsHost>(
+    host: &S,
+    key: i64,
+    project: &str,
+    request: StartReel,
+) -> Result<ReelStarted, ToolError> {
+    engine::id(project, "project")?;
+    let asked = (project.to_owned(), request.instruction.clone());
+    let reel = async {
+        let jobs = host.active_jobs(project, JOBS).await?;
+        if jobs.iter().any(|j| j.kind == PULL_JOB_KIND) {
+            return Err(
+                HostError::Refused("The files are still being copied. Try again when they are in.".into()).into()
+            );
+        }
+        let edit = StartEdit { instruction: request.instruction, skill: Some(REEL_SKILL.into()) };
+        let started = queue_edit(host, project, edit).await?;
+        Ok(ReelStarted {
+            task_id: started.task_id,
+            assistant: started.assistant,
+            link: started.link,
+            already_started: started.already_waiting,
+        })
+    };
+    once(host, key, &request.request_id, ("reel", &asked), |a: &mut ReelStarted| a.already_started = true, reel).await
 }

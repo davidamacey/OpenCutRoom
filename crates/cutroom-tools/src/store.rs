@@ -17,8 +17,9 @@ use crate::error::ToolError;
 /// How long a request waits for a connection.
 const POOL_WAIT: Duration = Duration::from_secs(5);
 
-const MIGRATIONS: &[M<'static>] = &[M::up(
-    "CREATE TABLE tool_keys (
+const MIGRATIONS: &[M<'static>] = &[
+    M::up(
+        "CREATE TABLE tool_keys (
          id           INTEGER PRIMARY KEY,
          public_id    TEXT    NOT NULL UNIQUE,
          name         TEXT    NOT NULL,
@@ -28,7 +29,20 @@ const MIGRATIONS: &[M<'static>] = &[M::up(
          created_at   INTEGER NOT NULL,
          last_used_at INTEGER
      ) STRICT;",
-)];
+    ),
+    M::up(
+        "CREATE TABLE tool_requests (
+             id         INTEGER PRIMARY KEY,
+             key_id     INTEGER NOT NULL,
+             request_id TEXT    NOT NULL,
+             args_hash  BLOB    NOT NULL,
+             answer     TEXT    NOT NULL,
+             created_at INTEGER NOT NULL,
+             UNIQUE (key_id, request_id)
+         ) STRICT;
+         CREATE INDEX tool_requests_age ON tool_requests (created_at);",
+    ),
+];
 
 // Each query names the index its plan test checks.
 /// Unique index on `key_hash`.
@@ -45,6 +59,14 @@ const DELETE: &str = "DELETE FROM tool_keys WHERE public_id = ?1";
 /// Reads the whole table, which this statement itself keeps at or under `?7` rows.
 const INSERT: &str = "INSERT INTO tool_keys (public_id, name, scope, key_hash, hint, created_at) \
                       SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE (SELECT COUNT(*) FROM tool_keys) < ?7";
+
+/// Unique index on `(key_id, request_id)`.
+const RECALL: &str = "SELECT args_hash, answer FROM tool_requests WHERE key_id = ?1 AND request_id = ?2";
+/// Unique index on `(key_id, request_id)`.
+const REMEMBER: &str = "INSERT OR REPLACE INTO tool_requests (key_id, request_id, args_hash, answer, created_at) \
+                        VALUES (?1, ?2, ?3, ?4, ?5)";
+/// Index `tool_requests_age`.
+const FORGET: &str = "DELETE FROM tool_requests WHERE created_at < ?1";
 
 /// One stored key, without its hash.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -141,6 +163,33 @@ impl Db {
         .await
     }
 
+    /// What a key was answered for this request id: the hash of what it asked, and the answer.
+    pub(crate) async fn recall(&self, key: i64, request: String) -> Result<Option<([u8; 32], String)>, ToolError> {
+        self.run(move |c| {
+            let row = c.prepare_cached(RECALL)?.query_row(params![key, request], |r| Ok((r.get(0)?, r.get(1)?)));
+            Ok(row.optional()?)
+        })
+        .await
+    }
+
+    /// Keeps an answer, and drops those older than `forget_before`.
+    pub(crate) async fn remember(
+        &self,
+        key: i64,
+        request: String,
+        args: [u8; 32],
+        answer: String,
+        at: i64,
+        forget_before: i64,
+    ) -> Result<(), ToolError> {
+        self.run(move |c| {
+            c.execute(FORGET, [forget_before])?;
+            c.execute(REMEMBER, params![key, request, args, answer, at])?;
+            Ok(())
+        })
+        .await
+    }
+
     pub(crate) async fn delete(&self, public_id: String) -> Result<bool, ToolError> {
         self.run(move |c| Ok(c.execute(DELETE, [public_id])? == 1)).await
     }
@@ -178,6 +227,8 @@ mod tests {
             (KEY_OF, "sqlite_autoindex_tool_keys_1"),
             (PAGE, "INTEGER PRIMARY KEY"),
             (DELETE, "sqlite_autoindex_tool_keys_1"),
+            (RECALL, "sqlite_autoindex_tool_requests_1"),
+            (FORGET, "tool_requests_age"),
         ] {
             let plan = plan(sql);
             assert!(plan.contains(index), "{sql}: {plan}");

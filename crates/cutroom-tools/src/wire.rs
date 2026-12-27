@@ -179,3 +179,70 @@ pub struct ProjectLinks {
     /// Said when the links are only paths.
     pub note: Option<String>,
 }
+
+/// A project to make.
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct NewProject {
+    /// Name of the project, 1 to 80 characters.
+    pub name: String,
+    /// A new id of 8 to 64 letters, digits or dashes for each thing asked for; send it again when retrying.
+    pub request_id: String,
+}
+
+/// The new project.
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+pub struct ProjectMade {
+    /// Id for the other tools.
+    pub project_id: String,
+    /// Where to open it.
+    pub link: String,
+    /// True when this request id was answered before and nothing new was made.
+    pub already_started: bool,
+}
+
+/// Library items to copy into a project.
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct PullItems {
+    /// 1 to 20 ids from `cutroom_find_library`.
+    pub ids: Vec<String>,
+    /// The `library` that `cutroom_find_library` answered; the default library when absent.
+    #[schema(nullable = false)]
+    pub library: Option<String>,
+    /// A new id of 8 to 64 letters, digits or dashes for each thing asked for; send it again when retrying.
+    pub request_id: String,
+}
+
+/// A copy under way.
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+pub struct PullStarted {
+    /// The job; `cutroom_project_status` shows how far it is.
+    pub job_id: String,
+    /// The project it copies into.
+    pub project_id: String,
+    /// Where to open it.
+    pub link: String,
+    /// True when this request id was answered before and nothing new was started.
+    pub already_started: bool,
+}
+
+/// A reel to make.
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct StartReel {
+    /// What the reel should be, in the person's own words.
+    pub instruction: String,
+    /// A new id of 8 to 64 letters, digits or dashes for each thing asked for; send it again when retrying.
+    pub request_id: String,
+}
+
+/// The reel request.
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+pub struct ReelStarted {
+    /// Id of the request.
+    pub task_id: String,
+    /// The assistant that will do it.
+    pub assistant: String,
+    /// Where to follow and review it.
+    pub link: String,
+    /// True when this request id was answered before, or the same request was already waiting.
+    pub already_started: bool,
+}

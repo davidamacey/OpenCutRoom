@@ -21,6 +21,8 @@ pub const KEY_PREFIX: &str = "cutk_";
 pub const MAX_KEYS: i64 = 50;
 /// Longest key name.
 const NAME_MAX: usize = 80;
+/// How long a request id is remembered.
+const REMEMBERED_MS: i64 = 7 * 24 * 60 * 60 * 1000;
 /// Least time between two writes of "last used".
 const TOUCH_MS: i64 = 60_000;
 
@@ -185,6 +187,23 @@ impl KeyStore {
     /// [`ToolError::NotFound`] for an unknown id.
     pub async fn revoke(&self, id: &str) -> Result<(), ToolError> {
         if self.db.delete(id.to_owned()).await? { Ok(()) } else { Err(ToolError::NotFound("that key".into())) }
+    }
+
+    /// The answer kept for a request id, with the hash of what was asked then.
+    pub(crate) async fn recall(&self, key: i64, request: &str) -> Result<Option<([u8; 32], String)>, ToolError> {
+        self.db.recall(key, request.to_owned()).await
+    }
+
+    /// Keeps an answer for [`REMEMBERED_MS`], so the same request is not started again.
+    pub(crate) async fn remember(
+        &self,
+        key: i64,
+        request: &str,
+        args: [u8; 32],
+        answer: String,
+    ) -> Result<(), ToolError> {
+        let now = now_ms();
+        self.db.remember(key, request.to_owned(), args, answer, now, now - REMEMBERED_MS).await
     }
 
     /// Which key this is, if it is one.

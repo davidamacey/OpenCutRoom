@@ -22,7 +22,7 @@ use crate::state::AppState;
 /// Timeout of copying a file from the engine.
 const ENGINE_FILE: Duration = Duration::from_secs(30 * 60);
 /// The job kind of a pull.
-pub const PULL_KIND: &str = "op_pull";
+pub const PULL_KIND: &str = cutroom_tools::PULL_JOB_KIND;
 /// The job kind that reads what is known about a project's media.
 const FACTS_KIND: &str = "media_facts";
 /// How long after a failed reading of facts the next one may start.

@@ -1,13 +1,20 @@
-//! The Open `WebUI` tool server (`cutroom-tools`): the engine's address, the privacy-safe default model, and the jobs
-//! it reports on or starts.
+//! The Open `WebUI` tool server (`cutroom-tools`): the engine's address, the privacy-safe default model, the jobs it
+//! reports on or starts, and the photo library as names and dates.
 
 use cutroom_core::{Job, JobState as CoreState, Store};
 use cutroom_engine::exports::{ExportError, Quality};
 use cutroom_engine::providers::{DefaultReason, DefaultView};
-use cutroom_tools::{EngineEndpoint, FilmQuality, HostError, HostJob, JobState, ModelChoice, Tools, ToolsHost};
+use cutroom_suite::op::wire::Tiles;
+use cutroom_suite::op::{Filter, Page};
+use cutroom_suite::{PullJob, PullRequest, SuiteError, SuiteState};
+use cutroom_tools::{
+    EngineEndpoint, FilmQuality, HostError, HostJob, JobState, LibraryFound, LibraryItem, LibrarySearch, ModelChoice,
+    Tools, ToolsHost,
+};
 
 use crate::state::AppState;
 use crate::wire::exports::{FILM_KIND, HANDOFF_KIND, start_film};
+use crate::wire::suite::op_client;
 
 fn host_job(job: Job) -> HostJob {
     HostJob {
@@ -101,14 +108,65 @@ impl ToolsHost for AppState {
             Err(other) => Err(HostError::Refused(other.to_string())),
         }
     }
+
+    async fn find_library(&self, search: LibrarySearch) -> Result<LibraryFound, HostError> {
+        let client = op_client(&self.settings.get()).map_err(|e| suite_error(&e))?;
+        let library = match search.library {
+            Some(slug) => slug,
+            None => client.default_library().await.map_err(|e| suite_error(&e))?,
+        };
+        let filter = Filter { taken_from: search.from, taken_to: search.to, ..Filter::default() };
+        let page = Page { cursor: None, limit: search.limit };
+        let found: Tiles = client.search(&library, &search.words, &filter, &page).await.map_err(|e| suite_error(&e))?;
+        let mut items = Vec::new();
+        // A grid tile names no file, so each is asked for; a search answers at most 20. Only the name and the day of
+        // the answer are kept: nothing about where or who.
+        for tile in found.photos.into_iter().take(search.limit as usize) {
+            let detail = client.detail(&library, &tile.image_id).await.map_err(|e| suite_error(&e))?;
+            let date = detail.capture.and_then(|c| c.taken_local);
+            items.push(LibraryItem { id: tile.image_id, name: detail.file_name, date });
+        }
+        Ok(LibraryFound { library, items })
+    }
+
+    async fn pull_items(&self, project: &str, library: Option<String>, ids: Vec<String>) -> Result<String, HostError> {
+        let request = PullRequest { op_project: library, item_ids: ids, ..PullRequest::default() };
+        request.validate().map_err(|e| suite_error(&e))?;
+        // Fail now, not in the job, when the library is not set up.
+        op_client(&self.settings.get()).map_err(|e| suite_error(&e))?;
+        let job = self.submit_pull(PullJob { project_id: project.to_owned(), request }).await;
+        let job = job.map_err(|e| suite_error(&e))?;
+        let id = job["id"].as_str().map(str::to_owned);
+        id.ok_or_else(|| HostError::Failed("The copy was queued without an id.".into()))
+    }
+}
+
+/// What a chat model is told of a suite failure: never the library's own words.
+fn suite_error(error: &SuiteError) -> HostError {
+    match error {
+        SuiteError::NotConfigured => {
+            HostError::Refused("No photo library is set up in OpenCutRoom. Set it up under Settings.".into())
+        }
+        SuiteError::Busy(_) => HostError::Busy("Too many jobs are waiting; try again shortly.".into()),
+        other => {
+            tracing::warn!(error = %other, "a tool request to the photo library failed");
+            HostError::Failed("The photo library did not do it. Check it in OpenCutRoom.".into())
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    use axum::routing::get;
+    use axum::{Json, Router};
     use cutroom_core::store::jobs::JobOutcome;
     use cutroom_engine::providers::{AgentId, ModelChoice as Pick};
+    use cutroom_tools::PULL_JOB_KIND;
+    use serde_json::json;
 
     use super::*;
+    use crate::app_tests::harness;
+    use crate::state::SettingsCache;
 
     fn view(choice: Option<Pick>, reason: DefaultReason) -> DefaultView {
         DefaultView { choice, reason, owner_choice: None, local: reason == DefaultReason::Local, options: Vec::new() }
@@ -143,6 +201,62 @@ mod tests {
             let listed = recent_exports(&store, project, 5).await.unwrap();
             assert_eq!(listed.iter().map(|j| j.id.clone()).collect::<Vec<_>>(), [film.id.to_string()], "{project:?}");
         }
+    }
+
+    /// A library whose answers carry a place, a person and a transcript.
+    async fn library() -> String {
+        let tile = |id: &str| json!({"image_id": id, "media_kind": "video", "alt": "Photo in Lisbon"});
+        let found = move || async move { Json(json!({"photos": [tile("a1")], "next_cursor": null})) };
+        let detail = || async {
+            Json(json!({
+                "image_id": "a1", "media_kind": "video", "file_name": "lake.mp4",
+                "capture": {"taken_local": "2026-07-01T10:00:00", "gps": {"lat": 48.858_37, "lon": 2.294_481}},
+                "place": {"label": "Lisbon"}, "people": [{"person_id": "p", "name": "Ana"}],
+                "caption": "she said the secret words"
+            }))
+        };
+        let app = Router::new()
+            .route("/curation/projects/family/library/search", get(found))
+            .route("/curation/projects/family/library/photos/a1", get(detail));
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await });
+        url
+    }
+
+    fn search() -> LibrarySearch {
+        LibrarySearch { words: "lake".into(), library: Some("family".into()), limit: 5, ..LibrarySearch::default() }
+    }
+
+    #[tokio::test]
+    async fn the_library_tells_a_chat_names_and_dates_and_nothing_else() {
+        let mut harness = harness(false).await;
+        let openprocessor_url = Some(library().await);
+        let settings = cutroom_core::Settings { openprocessor_url, ..cutroom_core::Settings::default() };
+        harness.state.settings = SettingsCache::new(settings);
+        let found = harness.state.find_library(search()).await.unwrap();
+        assert_eq!(found.library, "family");
+        let answer = serde_json::to_value(&found).unwrap();
+        assert_eq!(answer["items"], json!([{"id": "a1", "name": "lake.mp4", "date": "2026-07-01T10:00:00"}]));
+    }
+
+    #[tokio::test]
+    async fn a_pull_from_a_chat_is_a_job_of_the_runner() {
+        let mut harness = harness(false).await;
+        let settings =
+            cutroom_core::Settings { openprocessor_url: Some(library().await), ..cutroom_core::Settings::default() };
+        harness.state.settings = SettingsCache::new(settings);
+        let id = harness.state.pull_items("p1", Some("family".into()), vec!["a1".into()]).await.unwrap();
+        let job = harness.state.jobs.get(id.parse().unwrap()).await.unwrap();
+        assert_eq!((job.kind.as_str(), job.project.as_deref()), (PULL_JOB_KIND, Some("p1")));
+    }
+
+    #[tokio::test]
+    async fn without_a_library_the_chat_is_told_so() {
+        let harness = harness(false).await;
+        let said = harness.state.find_library(search()).await.unwrap_err().to_string();
+        assert!(said.starts_with("No photo library is set up"), "{said}");
+        assert!(harness.state.pull_items("p1", None, vec!["a1".into()]).await.is_err());
     }
 
     #[test]
