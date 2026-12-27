@@ -1,8 +1,8 @@
 <!--
   The editor of one project: media on the left, the player in the middle, the assistant, the transcript, quick edits,
-  the clip inspector, the cameras and the review on the right, the mixes bar and the timeline below. On a wide screen it fills the
-  window and each panel scrolls on its own; a bar between the upper panels and the timeline resizes them. The page
-  makes a fresh one per project.
+  the clip inspector, the cameras and the review on the right, the mixes bar and the timeline below. On a wide screen
+  it fills the window and each panel scrolls on its own; a bar between the upper panels and the timeline resizes them.
+  The page makes a fresh one per project.
 -->
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
