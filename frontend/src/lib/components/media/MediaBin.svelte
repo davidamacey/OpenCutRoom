@@ -6,34 +6,54 @@
   import Icon from '#lib/components/ui/Icon.svelte';
   import { editorSession } from '#lib/editor/session.svelte.js';
   import { plural } from '#lib/format.js';
+  import { MediaFacts } from '#lib/media/facts.svelte.js';
   import { MediaLibrary } from '#lib/media/library.svelte.js';
   import { Pulls } from '#lib/media/pulls.svelte.js';
-  import { foldersOf, inFolder } from '#lib/media/view.js';
+  import { ALL_MEDIA, foldersOf, inFolder, viewMedia, type MediaView } from '#lib/media/view.js';
   import FolderBar from './FolderBar.svelte';
   import ImportDialog from './ImportDialog.svelte';
   import MediaDetailsDialog from './MediaDetailsDialog.svelte';
+  import MediaFilters from './MediaFilters.svelte';
   import MediaRow from './MediaRow.svelte';
   import RemovedMedia from './RemovedMedia.svelte';
 
   const session = editorSession();
   const library = new MediaLibrary(session.projectId);
-  const pulls = new Pulls(() => void library.refresh());
+  const facts = new MediaFacts(session.projectId);
+  const pulls = new Pulls(() => {
+    void library.refresh();
+    void facts.load();
+  });
   let adding = $state(false);
   let browsing = $state(false);
-  let folder = $state<string | null>(null);
+  let view = $state.raw<MediaView>(ALL_MEDIA);
   let detailId = $state<string | null>(null);
 
   $effect(() => untrack(() => library.start()));
-  $effect(() => () => pulls.stop());
+  $effect(() => () => {
+    pulls.stop();
+    facts.stop();
+  });
+  // A file that joins or leaves changes what there is to know.
+  $effect(() => {
+    void library.items.length;
+    untrack(() => void facts.load());
+  });
 
   const folders = $derived(foldersOf(session.project?.mediaFolders ?? [], library.items));
-  const shown = $derived(
-    folder === null ? library.items : library.items.filter((m) => inFolder(m, folder!))
+  const folder = $derived(view.folder);
+  const shown = $derived(viewMedia(library.items, facts.byId, view));
+  const keywords = $derived(
+    [...new Set([...facts.byId.values()].flatMap((f) => f.keywords))].sort()
   );
   const emptyFolder = $derived(
-    folder !== null && !shown.length && !folders.some((f) => f.startsWith(`${folder}/`))
+    folder !== null &&
+      !library.items.some((m) => inFolder(m, folder)) &&
+      !folders.some((f) => f.startsWith(`${folder}/`))
   );
   const detail = $derived(library.items.find((m) => m.id === detailId));
+
+  const change = (next: Partial<MediaView>) => (view = { ...view, ...next });
 
   function setAside() {
     if (!detail) return;
@@ -62,9 +82,13 @@
     {folders}
     value={folder}
     empty={emptyFolder}
-    onselect={(f) => (folder = f)}
+    onselect={(f) => change({ folder: f })}
     onfolder={(action, path) => library.folder(action, path)}
   />
+  <MediaFilters {view} {keywords} onchange={change} />
+  {#if facts.error}
+    <p class="text-caption text-fg-3">Ratings and facts could not be read: {facts.error}</p>
+  {/if}
   <ul class="flex flex-col gap-1">
     {#each shown as asset (asset.id)}
       <MediaRow {asset} ondetails={() => (detailId = asset.id)} />
@@ -85,7 +109,11 @@
   {#if library.loaded && !library.items.length && !library.pending.length}
     <p class="text-meta text-fg-3">No media yet. Add footage from the server or upload it.</p>
   {:else if library.items.length}
-    <p class="text-caption text-fg-3">{plural(shown.length, 'file')}</p>
+    <p class="text-caption text-fg-3" role="status">
+      {shown.length === library.items.length
+        ? plural(shown.length, 'file')
+        : `${shown.length} of ${plural(library.items.length, 'file')}`}
+    </p>
   {/if}
   <RemovedMedia files={library.removed} onrestore={(id) => void library.restore(id)} />
 </section>
@@ -103,9 +131,11 @@
 {#if detail}
   <MediaDetailsDialog
     asset={detail}
+    facts={facts.byId.get(detail.id)}
     {folders}
     onclose={() => (detailId = null)}
     onmove={(f) => void library.move(detail, f)}
     onsetaside={setAside}
+    onmark={(marks) => void facts.mark(detail.id, marks)}
   />
 {/if}

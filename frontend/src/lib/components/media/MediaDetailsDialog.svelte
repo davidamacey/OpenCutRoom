@@ -1,25 +1,39 @@
-<!-- One file: the folder it is in, and setting it aside. -->
+<!-- One file: its rating, keywords and facts, the folder it is in, and setting it aside. -->
 <script lang="ts">
   import type { MediaAsset } from '@scarlet/timeline';
+  import type { Marks, MediaFactsItem } from '#lib/api/generated/types.gen.js';
   import Modal from '#lib/components/Modal.svelte';
+  import MediaMarks from './MediaMarks.svelte';
 
   let {
     asset,
+    facts,
     folders,
     onclose,
     onmove,
     onsetaside,
+    onmark,
   }: {
     asset: MediaAsset;
+    /** Missing until the facts are read, or when they could not be. */
+    facts?: MediaFactsItem;
     folders: string[];
     onclose: () => void;
     onmove: (folder: string | null) => void;
     onsetaside: () => void;
+    onmark: (marks: Marks) => void;
   } = $props();
 </script>
 
 <Modal title={asset.name} {onclose}>
   <div class="flex flex-col gap-3">
+    {#if facts}
+      <MediaMarks {facts} {onmark} />
+    {:else}
+      <p class="text-meta text-fg-3">
+        Rating, keywords and facts are not here yet. Close this and try again shortly.
+      </p>
+    {/if}
     <label class="block">
       <span class="label">In folder</span>
       <select

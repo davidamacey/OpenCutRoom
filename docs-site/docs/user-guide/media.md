@@ -22,3 +22,14 @@ removed. Folders organise the project only; no file moves on disk.
 
 **Set aside** in a file's details takes it out of the project's list. It stays on disk. Open the line below the list
 and press **Restore** to bring it back.
+
+## Ratings and keywords
+
+A file's **Details** button sets a rating of 1 to 5 and keywords, separated by commas, then **Save**. The same
+dialog shows what is known of the file: caption, people, place, date, objects and speech. These come from the library
+or from a measurement, and are shown as they are.
+
+## Search, filter and sort
+
+The search box looks through file names, captions, people, places, objects, speech and keywords. It narrows together
+with the folder, kind, rating and keyword filters. Sort by the order added, name, date taken, length or rating.
