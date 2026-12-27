@@ -37,10 +37,18 @@
       (o) => o.clip.timelineIn <= session.playhead && session.playhead < clipEnd(o.clip)
     )
   );
+  /** Everything outside the format's frame. */
+  const cutOff = $derived.by(() => {
+    if (!zones || !size) return '';
+    const { x, y, width, height } = zones.frame;
+    return `M0 0H${size.width}V${size.height}H0Z M${x} ${y}h${width}v${height}h-${width}Z`;
+  });
+  const warning = $derived(
+    `${outside.length === 1 ? '1 caption leaves' : `${outside.length} captions leave`} the ${guide} safe area`
+  );
 </script>
 
 {#if zones && size}
-  {@const { frame, safe } = zones}
   <svg
     class="pointer-events-none absolute inset-0 size-full"
     viewBox="0 0 {size.width} {size.height}"
@@ -48,14 +56,10 @@
     aria-label="{guide} safe area"
   >
     <!-- What the format cuts off is dimmed. -->
-    <path
-      class="fill-black/60"
-      fill-rule="evenodd"
-      d="M0 0H{size.width}V{size.height}H0Z M{frame.x} {frame.y}h{frame.width}v{frame.height}h-{frame.width}Z"
-    />
+    <path class="fill-black/60" fill-rule="evenodd" d={cutOff} />
     <rect
       data-zone="safe"
-      {...safe}
+      {...zones.safe}
       class="fill-none stroke-accent"
       stroke-width="2"
       stroke-dasharray="8 6"
@@ -88,7 +92,6 @@
     role="status"
     class="pointer-events-none absolute bottom-2 left-2 rounded-control bg-black/75 px-2 py-1 text-meta text-warn-text"
   >
-    {outside.length === 1 ? '1 caption leaves' : `${outside.length} captions leave`} the {guide} safe
-    area
+    {warning}
   </p>
 {/if}
