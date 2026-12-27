@@ -93,6 +93,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- **Split at shot changes** and **No style picked** work: both asked the editing engine at a wrong address and failed.
 - OpenProcessor's own photo and video library is found. It is never in OpenProcessor's project list, so OpenCutRoom said the key saw no library.
 - The write key needs `curation.read` too; the docs listed two of the three scopes.
 - A new, empty project can generate. **Generate** stayed greyed out until a clip was on the timeline.

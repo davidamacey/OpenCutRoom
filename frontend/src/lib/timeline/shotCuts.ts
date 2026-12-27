@@ -66,7 +66,7 @@ export async function readShotCuts(
   fetcher: typeof fetch = sessionFetch
 ): Promise<number[]> {
   const url =
-    `${ENGINE_BASE}/projects/${encodeURIComponent(projectId)}/media/${encodeURIComponent(mediaId)}` +
+    `${ENGINE_BASE}/api/projects/${encodeURIComponent(projectId)}/media/${encodeURIComponent(mediaId)}` +
     `/picture-cuts?from=${range.from}&to=${range.to}&wait=${WAIT_SECONDS}`;
   for (let ask = 0; ask < MOST_ASKS; ask++) {
     const response = await fetcher(url, {

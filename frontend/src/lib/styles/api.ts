@@ -4,7 +4,7 @@ import { ENGINE_BASE } from '#lib/api/transport.js';
 
 export async function clearProjectStyle(projectId: string): Promise<void> {
   const response = await sessionFetch(
-    `${ENGINE_BASE}/projects/${encodeURIComponent(projectId)}/style-guide`,
+    `${ENGINE_BASE}/api/projects/${encodeURIComponent(projectId)}/style-guide`,
     { method: 'DELETE', signal: AbortSignal.timeout(30_000) }
   );
   if (!response.ok) {

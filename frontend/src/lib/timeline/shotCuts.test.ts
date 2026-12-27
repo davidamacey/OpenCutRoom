@@ -69,7 +69,7 @@ describe('readShotCuts', () => {
     ]);
     expect(fetcher).toHaveBeenCalledTimes(2);
     expect(fetcher.mock.calls[0][0]).toBe(
-      'http://cutroom.test/engine/projects/p%201/media/m1/picture-cuts?from=0&to=4&wait=30'
+      'http://cutroom.test/engine/api/projects/p%201/media/m1/picture-cuts?from=0&to=4&wait=30'
     );
   });
 
