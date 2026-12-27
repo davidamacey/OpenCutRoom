@@ -183,7 +183,7 @@ check "update rebuilds a checkout" \
 check "a build is tagged apart from the published image" "$version-local" "$(sort -u "$DOCKER_LOG.version")"
 run COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml -- update
 check "update pulls published images, also a tag that is already here" \
-    $'compose pull --policy always\ncompose up -d --wait --wait-timeout 300' "$calls"
+    $'compose pull --policy always app\ncompose up -d --wait --wait-timeout 300' "$calls"
 check "and they have the release's tag" "$version" "$(sort -u "$DOCKER_LOG.version")"
 check_contains "of this checkout's release" "$version" "$output"
 

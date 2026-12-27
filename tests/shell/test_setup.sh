@@ -22,10 +22,10 @@ mv "$tmp/bin/docker" "$tmp/bin/docker.shared"
 cat > "$tmp/bin/docker" << 'FAKE'
 #!/bin/bash
 case "$*" in
-    "compose config --images") echo "davidamacey/opencutroom:${VERSION:-dev}" ;;
+    "compose config --images app") echo "davidamacey/opencutroom:${VERSION:-dev}" ;;
     "image inspect "*) [[ " ${DOCKER_IMAGES:-} " == *" $3 "* ]] ;;
     "compose build") echo "$*" >> "$DOCKER_LOG" && echo "${VERSION:-}" > "$DOCKER_LOG.version" ;;
-    "compose pull") echo "$*" >> "$DOCKER_LOG" && [[ -z "${DOCKER_PULL_FAIL:-}" ]] ;;
+    "compose pull app") echo "$*" >> "$DOCKER_LOG" && [[ -z "${DOCKER_PULL_FAIL:-}" ]] ;;
     *) exec "${0%/*}/docker.shared" "$@" ;;
 esac
 FAKE
@@ -241,7 +241,12 @@ check "two modes are refused" 1 "$status"
 setup -- --bogus
 check "an unknown option is refused" 1 "$status"
 
-# With Docker: the GPU and the suite network are offered (and taken with --yes), then the image is built.
+# With Docker: the GPU is offered (and taken with --yes) and the suite network the settings name is joined, then the
+# image is built. A network that only happens to exist is not joined (tests/shell/test_suite.sh has the services).
+set_env_value COMPOSE_FILE docker-compose.yml "$env_file"
+setup DOCKER_NETWORKS=open-suite -- --build
+check "a network nothing names is not joined" docker-compose.yml:docker-compose.gpu.yml "$(files)"
+set_env_value CUTROOM_SUITE_NETWORK open-suite "$env_file"
 set_env_value COMPOSE_FILE docker-compose.yml "$env_file"
 setup DOCKER_NETWORKS=open-suite -- --build
 check "a full run succeeds" 0 "$status"

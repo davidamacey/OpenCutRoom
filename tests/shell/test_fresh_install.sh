@@ -17,7 +17,7 @@ cat > "$tmp/bin/docker" << 'FAKE'
 case "$*" in
     info) echo " Runtimes: nvidia runc" ;;
     "network inspect "*) exit 1 ;;
-    "compose config --images") echo "davidamacey/opencutroom:$VERSION" ;;
+    "compose config --images app") echo "davidamacey/opencutroom:$VERSION" ;;
     "compose up "*)
         cp .env "$UP_ENV"
         exit 1
@@ -61,7 +61,7 @@ echo "${VERSION:-unset} $*" >> "$DOCKER_LOG"
 case "$*" in
     info) echo " Runtimes: nvidia runc" ;;
     "network inspect "*) exit 1 ;;
-    "compose config --images") echo "davidamacey/opencutroom:${VERSION:-dev}" ;;
+    "compose config --images app") echo "davidamacey/opencutroom:${VERSION:-dev}" ;;
     "compose ps -q app") echo 0123456789ab ;;
     "compose ps"*) [[ "$*" != *--format* ]] || echo "app running healthy" ;;
 esac

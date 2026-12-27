@@ -139,6 +139,17 @@ set_env_value() {
     mv "$tmp" "$file"
 }
 
+# unset_env_value KEY: drop every KEY= line of .env. An empty `_FILE` line would stop the start, so a setting is
+# removed, not emptied.
+unset_env_value() {
+    local key="$1" tmp
+    [[ -f .env ]] && grep -q "^$key=" .env || return 0
+    tmp="$(mktemp .env.XXXXXX)"
+    grep -v "^$key=" .env > "$tmp" || true
+    chmod 600 "$tmp"
+    mv "$tmp" .env
+}
+
 # write_setting KEY VALUE: into .env so that Compose and get_env_value both read VALUE back. In a bare value Compose
 # would interpolate a $, drop what follows " #" or spaces at an end, and take a quote at the start as a quoted value;
 # a single-quoted value is literal, with \' for a quote
@@ -199,6 +210,58 @@ has_gpu() {
 project_name() {
     local name="${COMPOSE_PROJECT_NAME:-$(get_env_value COMPOSE_PROJECT_NAME)}"
     printf '%s\n' "${name:-opencutroom}"
+}
+
+# compose_files: COMPOSE_FILE of .env, one file a line.
+compose_files() {
+    local value
+    value="$(get_env_value COMPOSE_FILE)"
+    tr ':' '\n' <<< "${value:-docker-compose.yml}" | awk 'NF'
+}
+
+has_overlay() {
+    grep -qxF "$1" <<< "$(compose_files)"
+}
+
+# add_overlay FILE: append FILE to COMPOSE_FILE unless it is there. The gate's file stays last.
+add_overlay() {
+    has_overlay "$1" && return 0
+    local files gate=docker-compose.gate.yml
+    if has_overlay "$gate"; then
+        files="$(compose_files | grep -vxF "$gate" | paste -sd: -):$1:$gate"
+    else
+        files="$(compose_files | paste -sd: -):$1"
+    fi
+    set_env_value COMPOSE_FILE "$files"
+}
+
+# remove_overlay FILE: take FILE out of COMPOSE_FILE.
+remove_overlay() {
+    has_overlay "$1" || return 0
+    set_env_value COMPOSE_FILE "$(compose_files | grep -vxF "$1" | paste -sd: -)"
+}
+
+# The containers run as this user.
+APP_UID=1000
+
+# own_folder DIR: a private folder of the containers' user, made when it is not there; says how to fix one that is not.
+own_folder() {
+    local dir="$1"
+    if [[ ! -d "$dir" ]]; then
+        (
+            umask 077
+            mkdir -p "$dir"
+        )
+    fi
+    chmod 700 "$dir" 2> /dev/null || log_warn "Could not make $dir private (chmod 700)"
+    if [[ "$(id -u)" == 0 ]]; then
+        chown "$APP_UID:$APP_UID" "$dir"
+    fi
+    if [[ "$(stat -c %u "$dir")" != "$APP_UID" ]]; then
+        log_warn "$dir is not owned by user $APP_UID, which the app runs as. Run:"
+        log_warn "  sudo install -d -o $APP_UID -g $APP_UID -m 700 \"$dir\""
+        return 1
+    fi
 }
 
 # COMPOSE_FILE names the overlay of published images; otherwise the image is built from the checkout.
