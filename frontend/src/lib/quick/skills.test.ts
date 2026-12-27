@@ -15,7 +15,16 @@ import { skillIdsFor } from '#lib/chat/skillMenu.js';
 import { instructionFor, QUICK_ACTIONS } from './actions.js';
 
 const root = fileURLToPath(new URL('../../../../', import.meta.url));
-const OURS = ['beat-cut', 'broll-from-library', 'tighten-pauses', 'vertical-short'];
+const OURS = [
+  'auto-mix',
+  'beat-cut',
+  'broll-from-library',
+  'chapters',
+  'find-music',
+  'script-cut',
+  'tighten-pauses',
+  'vertical-short',
+];
 
 function readSkills(dir: string): Skill[] {
   return readdirSync(`${root}${dir}`, { withFileTypes: true })
@@ -66,6 +75,25 @@ describe('quick-action skills', () => {
     const called = [...skillExtends(skill), ...skillOnRequest(skill)];
     expect(called.filter((n) => !library.some((s) => s.name === n))).toEqual([]);
     expect(skillReadBefore(skill).filter((t) => !tools.has(t))).toEqual([]);
+  });
+
+  it.each([
+    ['chapters', ['transcript_get', 'timeline_propose']],
+    ['script-cut', ['transcript_get', 'transcript_search', 'timeline_propose']],
+    ['auto-mix', ['mix_loudness', 'timeline_propose']],
+    ['find-music', ['web_sound', 'web_video', 'asset_add']],
+  ] as [string, string[]][])('%s chains the tools it is meant to', (name, used) => {
+    const content = library.find((s) => s.id === `skl_${name}`)!.content;
+    for (const tool of used) expect(content).toContain(`\`${tool}\``);
+  });
+
+  it('keeps the rules the new skills must not lose', () => {
+    const text = (name: string) => library.find((s) => s.id === `skl_${name}`)!.content;
+    expect(text('auto-mix')).toContain('duckUnderSpeech');
+    expect(text('script-cut')).toMatch(/other takes/);
+    expect(text('find-music')).toMatch(/search words leave/);
+    expect(text('find-music')).toMatch(/`license`/);
+    for (const name of OURS) expect(text(name), name).not.toContain('autoApprove');
   });
 
   it("starts no dialogue pass from a skill that must leave the speaker's words alone", () => {
