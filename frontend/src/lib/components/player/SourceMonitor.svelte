@@ -65,7 +65,7 @@
   function onkeydown(e: KeyboardEvent) {
     if (!transport || !active || e.defaultPrevented || typingTarget(e.target)) return;
     const command = playerCommand(e);
-    if (!command || (command === 'toggle' && spaceIsTaken(e.target))) return;
+    if (!command || (e.key === ' ' && spaceIsTaken(e.target))) return;
     if (e.repeat && (command === 'toggle' || command === 'j' || command === 'k' || command === 'l'))
       return;
     // Also keeps the native controls of a focused element from acting on the same key.

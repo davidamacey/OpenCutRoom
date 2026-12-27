@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { formatKey } from '#lib/keys.js';
-import { SHORTCUT_GROUPS } from './shortcutGroups';
+import { shortcutGroups } from './shortcutGroups';
 
 const GUIDE = fileURLToPath(
   new URL('../../../../docs-site/docs/user-guide/timeline-and-transcript.md', import.meta.url)
@@ -28,10 +28,9 @@ function guideRows(): string[][] {
 
 describe('the user guide’s key table', () => {
   it('lists what the shortcuts sheet lists, from the same tables', () => {
-    const sheet = SHORTCUT_GROUPS.flatMap((g) => g.items).map((item) => [
-      item.keys.map(formatKey).join(', '),
-      item.label,
-    ]);
+    const sheet = shortcutGroups()
+      .flatMap((g) => g.items)
+      .map((item) => [item.keys.map(formatKey).join(', '), item.label]);
     expect(guideRows()).toEqual(sheet);
   });
 });

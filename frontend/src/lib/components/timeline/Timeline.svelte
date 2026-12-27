@@ -10,6 +10,7 @@
   import { engine } from '#lib/engine/client.js';
   import { timelineKeyTarget } from '#lib/keys.js';
   import { onPress } from '#lib/player/focus.js';
+  import { spaceIsTaken } from '#lib/player/space.js';
   import { reviewState } from '#lib/review/review.svelte.js';
   import { DRAG_SLOP_PX } from '#lib/timeline/controller.svelte.js';
   import { commandFor } from '#lib/timeline/keyboard.js';
@@ -77,7 +78,7 @@
     // Before/After covers the player: an edit now would land on a cut the editor cannot see.
     if (review?.comparison) return;
     const command = commandFor(e);
-    if (!command) return;
+    if (!command || (e.key === ' ' && spaceIsTaken(e.target))) return;
     e.preventDefault();
     void controller.run(command);
   }

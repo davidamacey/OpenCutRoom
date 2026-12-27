@@ -76,9 +76,8 @@
   function onkeydown(e: KeyboardEvent) {
     if (covered || sourceHasKeys(session) || e.defaultPrevented || typingTarget(e.target)) return;
     const command = playerCommand(e);
-    if (!command) return;
+    if (!command || (e.key === ' ' && spaceIsTaken(e.target))) return;
     if (command === 'toggle') {
-      if (spaceIsTaken(e.target)) return;
       if (!e.repeat) player.toggle();
     } else if (command === 'j' || command === 'k' || command === 'l') {
       if (!e.repeat) player.press(command);

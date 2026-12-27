@@ -1,6 +1,10 @@
-// The timeline's keys, in one table that both handles the key and lists it in the shortcuts sheet. Play, shuttle and
+// The timeline's keys, in one table that both handles the key and lists it in the shortcuts sheet; the editor can
+// change them (keymap). Play, shuttle and
 // frame steps belong to the player (player/keys.ts).
-import { formatKey } from '#lib/keys.js';
+import { formatKey, matchKeys, type KeyPress } from '#lib/keys.js';
+import { keysOf } from './keymap.svelte';
+
+export type { KeyPress };
 
 export type Command =
   | 'blade'
@@ -40,14 +44,6 @@ export type Command =
   | 'undo'
   | 'redo'
   | 'shortcuts';
-
-export type KeyPress = Pick<
-  KeyboardEvent,
-  'key' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey'
-> & {
-  /** The physical key, which decides an Alt combo: Option changes the character macOS types. */
-  code?: string;
-};
 
 export interface Shortcut {
   /**
@@ -236,50 +232,24 @@ const BINDINGS: Binding[] = [
   { keys: ['?'], command: 'shortcuts', label: 'Show the keyboard shortcuts', group: 'View' },
 ];
 
-/** The first key of a command, as the table spells it. */
+const effective = () => BINDINGS.map((b) => ({ ...b, keys: keysOf(b.command, b.keys) }));
+
+/** The first key of a command, as `formatKey` reads it. */
 export const keyFor = (command: Command): string =>
-  BINDINGS.find((b) => b.command === command)?.keys[0] ?? '';
+  effective().find((b) => b.command === command)?.keys[0] ?? '';
 
 /** The first key of a command, as a button's title spells it. */
 export const keyHint = (command: Command): string => formatKey(keyFor(command));
 
-interface Combo {
-  key: string;
-  mod: boolean;
-  shift: boolean;
-  alt: boolean;
-}
+export const commandFor = (press: KeyPress): Command | null =>
+  matchKeys(press, effective())?.command ?? null;
 
-/** A combo as the tables spell it: the key last, so `+` alone and `ctrl++` both name the plus key. */
-function parse(combo: string): Combo {
-  const parts = combo.split('+');
-  const key = parts.at(-1) || '+';
-  const held = parts.slice(0, -1);
-  return {
-    key,
-    mod: held.includes('ctrl'),
-    shift: held.includes('shift'),
-    alt: held.includes('alt'),
-  };
-}
-
-function matches(binding: Binding, combo: Combo, press: KeyPress, key: string): boolean {
-  if (combo.key !== key || combo.mod !== (press.ctrlKey || press.metaKey)) return false;
-  if (combo.alt !== press.altKey) return false;
-  if (combo.shift) return press.shiftKey;
-  return binding.shift === false ? !press.shiftKey : true;
-}
-
-export function commandFor(press: KeyPress): Command | null {
-  const physical = press.altKey ? /^Key([A-Z])$/.exec(press.code ?? '')?.[1] : undefined;
-  const key = (physical ?? press.key).toLowerCase();
-  const found = BINDINGS.find((b) => b.keys.some((c) => matches(b, parse(c), press, key)));
-  return found?.command ?? null;
-}
-
-/** What the shortcuts sheet lists for the timeline. */
-export const TIMELINE_SHORTCUTS: readonly Shortcut[] = BINDINGS.map(({ keys, label, group }) => ({
-  keys,
-  label,
-  group,
-}));
+/** The timeline's commands with their own keys, before any change. */
+export const TIMELINE_SHORTCUTS: readonly (Shortcut & { id: Command; shift?: false })[] =
+  BINDINGS.map(({ command, keys, label, group, shift }) => ({
+    id: command,
+    keys,
+    label,
+    group,
+    shift,
+  }));

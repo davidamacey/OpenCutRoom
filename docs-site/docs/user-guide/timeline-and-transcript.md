@@ -170,6 +170,8 @@ Picture and sound can be linked, so they move, split and trim together:
 
 On macOS, use Command in place of Ctrl and Option in place of Alt. Press **?** in the editor for the same list.
 
+That list is also where you change keys. Choose **Change** beside a command, then press its new key (Esc keeps the old one). A key another command already has is refused, and the message names it; Esc, Tab, Enter and the numbers 1 to 9 stay with the page, and your browser keeps a few combinations such as Ctrl+W for itself. **Reset** puts one command back and **Reset all** every one. The **Keys** menu takes the keys of Final Cut Pro or DaVinci Resolve where the editor has the same command, following [Apple's list](https://support.apple.com/guide/final-cut-pro/keyboard-shortcuts-ver90ba5929/mac) and [Blackmagic's](https://documents.blackmagicdesign.com/UserManuals/DaVinci-Resolve-15-Keyboard-Shortcuts.pdf). Changed keys are kept in this browser only.
+
 Click a file in **Media** to open it in the source monitor. While it has the keys, Space, J, K, L, Left, Right,
 Home and End play and step the source file instead of the cut. I and O mark the stretch you want at the frame showing
 (**X** marks the whole file); then Insert (**,**), Overwrite (**.**) or Append (**E**) put it on the timeline, at the
