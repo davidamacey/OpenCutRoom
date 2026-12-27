@@ -44,7 +44,7 @@ use tokio::sync::watch;
 
 pub use check::MAX_MODELS;
 pub use compose::HOST_ENV_REMOVE;
-pub use config::{AgentId, ClaudeAuth, ModelChoice, ModelInput, Seed};
+pub use config::{AgentId, ClaudeAuth, HaikuCompaction, ModelChoice, ModelInput, Seed};
 pub use detect::{CliId, SignInKind};
 pub use login::{LoginAction, LoginState, LoginView};
 pub use privacy::DefaultReason;
@@ -374,6 +374,7 @@ impl Providers {
                 uses: config.claude.uses,
                 token_set: config.claude.token.is_some(),
                 compact_tokens: config.claude.compact_tokens,
+                haiku_compaction: config.claude.haiku_compaction,
                 login: self.0.login.view(),
             },
             anthropic: KeyView {

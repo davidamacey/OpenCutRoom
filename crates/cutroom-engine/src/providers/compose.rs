@@ -15,7 +15,7 @@ use cutroom_core::Secret;
 use serde_json::{Map, Value, json};
 
 use super::ProviderError;
-use super::config::{AiConfig, ClaudeAuth};
+use super::config::{AiConfig, ClaudeAuth, HaikuCompaction, LEAST_COMPACT_TOKENS};
 use super::detect::CliEnv;
 
 /// Variables of cutroom's own environment that would route or bill the assistant's models behind the settings'
@@ -38,6 +38,10 @@ pub const HOST_ENV_REMOVE: [&str; 16] = [
     "OLLAMA_HOST",
     "LMSTUDIO_HOST",
 ];
+
+/// Haiku 5.5 as a run names it: Claude Code's alias and the model id (code.claude.com/docs/en/model-config). Its
+/// requests cost more per token past 100000 tokens of prompt.
+const HAIKU: [&str; 2] = ["haiku", "claude-haiku-5-5"];
 
 /// Where Claude Code keeps its sign-in.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -112,8 +116,17 @@ fn entry(url: Option<&str>, key: Option<&str>, disabled: bool) -> Value {
 /// knows how long its own models' context is, so Claude gets only when to compact.
 fn context(config: &AiConfig) -> Map<String, Value> {
     let mut out = Map::new();
+    let mut claude = Map::new();
     if let Some(tokens) = config.claude.compact_tokens {
-        out.insert("claude".into(), json!({ "compactTokens": tokens }));
+        claude.insert("compactTokens".into(), json!(tokens));
+    }
+    if config.claude.haiku_compaction == HaikuCompaction::PriceStep {
+        let step = json!({ "compactTokens": LEAST_COMPACT_TOKENS });
+        let haiku: Map<String, Value> = HAIKU.iter().map(|&id| (id.to_owned(), step.clone())).collect();
+        claude.insert("models".into(), Value::Object(haiku));
+    }
+    if !claude.is_empty() {
+        out.insert("claude".into(), Value::Object(claude));
     }
     let mut local = Map::new();
     if let Some(tokens) = config.local.compact_tokens {
@@ -332,6 +345,21 @@ mod tests {
         let patch = json!({"local": {"models": {"large": {"context_tokens": 0}}}});
         let file = agent_json(file, &patched(&config, patch), None).unwrap();
         assert_eq!(file["context"]["lmstudio"]["models"], json!({"glimmer": {"contextTokens": 32_768}}));
+    }
+
+    #[test]
+    fn haiku_alone_is_compacted_at_the_price_step_when_asked() {
+        let config = patched(&AiConfig::default(), json!({"claude": {"haiku_compaction": "price_step"}}));
+        let step = json!({"compactTokens": 100_000});
+        let haiku = json!({"claude-haiku-5-5": step, "haiku": step});
+        let file = agent_json(Value::Null, &config, None).unwrap();
+        assert_eq!(file["context"], json!({"claude": {"models": haiku}}));
+        // Every other Claude model keeps the size set for all of them.
+        let both = patched(&config, json!({"claude": {"compact_tokens": 300_000}}));
+        let file = agent_json(Value::Null, &both, None).unwrap();
+        assert_eq!(file["context"], json!({"claude": {"compactTokens": 300_000, "models": haiku}}));
+        let off = patched(&config, json!({"claude": {"haiku_compaction": "default"}}));
+        assert!(agent_json(Value::Null, &off, None).unwrap().get("context").is_none());
     }
 
     #[test]

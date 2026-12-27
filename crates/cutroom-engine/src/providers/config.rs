@@ -41,6 +41,17 @@ pub enum ClaudeAuth {
     ApiKey,
 }
 
+/// When Haiku 5.5 sessions are compacted.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum HaikuCompaction {
+    /// As every other Claude model.
+    #[default]
+    Default,
+    /// At 100000 tokens: a request with a longer prompt costs more per token.
+    PriceStep,
+}
+
 /// What a model takes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
@@ -109,6 +120,7 @@ pub(crate) struct ClaudeConfig {
     pub(crate) token: Option<Secret>,
     /// Compact a session once it holds this many tokens. Claude Code knows its own models' context.
     pub(crate) compact_tokens: Option<u32>,
+    pub(crate) haiku_compaction: HaikuCompaction,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -208,6 +220,9 @@ impl AiConfig {
             }
             if let Some(tokens) = claude.compact_tokens {
                 next.claude.compact_tokens = clean_tokens(tokens, LEAST_COMPACT_TOKENS)?;
+            }
+            if let Some(choice) = claude.haiku_compaction {
+                next.claude.haiku_compaction = choice;
             }
         }
         if let Some(key) = patch.anthropic.and_then(|a| a.key) {

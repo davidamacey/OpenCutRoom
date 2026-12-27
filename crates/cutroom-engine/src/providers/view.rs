@@ -11,7 +11,7 @@ use cutroom_core::Secret;
 use serde::{Deserialize, Deserializer, Serialize};
 use utoipa::ToSchema;
 
-use super::config::{AgentId, ClaudeAuth, ModelChoice, ModelInput};
+use super::config::{AgentId, ClaudeAuth, HaikuCompaction, ModelChoice, ModelInput};
 use super::detect::{CliId, SignInKind};
 use super::login::LoginView;
 use super::privacy::DefaultReason;
@@ -59,6 +59,8 @@ pub struct ClaudeView {
     pub token_set: bool,
     /// Sessions are compacted once they hold this many tokens; `None` leaves it to Claude Code.
     pub compact_tokens: Option<u32>,
+    /// When Haiku 5.5 sessions are compacted.
+    pub haiku_compaction: HaikuCompaction,
     /// The sign-in under way or last finished, if any.
     pub login: Option<LoginView>,
 }
@@ -214,6 +216,8 @@ pub struct ClaudePatch {
     pub token: Option<String>,
     /// Compact a session once it holds this many tokens, at least 100000; 0 leaves it to Claude Code.
     pub compact_tokens: Option<u32>,
+    /// When to compact Haiku 5.5 sessions; other models keep `compact_tokens`.
+    pub haiku_compaction: Option<HaikuCompaction>,
 }
 
 /// A change to a key.
