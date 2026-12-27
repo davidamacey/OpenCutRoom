@@ -7,7 +7,7 @@ use serde::Deserialize;
 
 use crate::error::{ApiResult, ErrorBody};
 use crate::state::AppState;
-use crate::suite_check::{self, ServiceCheck};
+use crate::suite_check::{self, ServiceStatus};
 
 /// `POST /api/settings/check`: a suite service and the values typed on its card. A value left out is the saved one;
 /// `""` means none.
@@ -46,17 +46,21 @@ pub(crate) async fn patch(
     Ok(Json(settings.view(&state.config)))
 }
 
-/// Tests a suite connection with the typed values, or what is saved. Nothing is saved.
+/// Tests a suite connection with the typed values, or what is saved, as `/api/status` checks it. Nothing is saved.
 #[utoipa::path(
     post, path = "/api/settings/check", tag = "settings", request_body = SuiteCheckRequest,
-    responses((status = 200, body = ServiceCheck), (status = 400, body = ErrorBody))
+    responses((status = 200, body = ServiceStatus), (status = 400, body = ErrorBody))
 )]
 pub(crate) async fn check(
     State(state): State<AppState>,
     Json(request): Json<SuiteCheckRequest>,
-) -> ApiResult<Json<ServiceCheck>> {
+) -> ApiResult<Json<ServiceStatus>> {
     let settings = Settings::load(&state.store, &state.config).await?;
+    // A test of what is saved is also the newest answer for the status.
+    if request.url.is_none() && request.key.is_none() {
+        return Ok(Json(state.suite_checks.refresh(&state.http, &settings, request.service).await));
+    }
     let key = request.key.as_ref().map(Secret::expose);
     let connection = settings.connection(request.service, request.url.as_deref(), key)?;
-    Ok(Json(suite_check::check(&state.http, request.service, connection).await))
+    Ok(Json(suite_check::check(&state.http, &settings, request.service, connection).await))
 }

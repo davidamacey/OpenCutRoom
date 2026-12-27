@@ -38,11 +38,11 @@ base64 = { workspace = true }
 subtle = { workspace = true }
 getrandom = { workspace = true }
 jiff = { workspace = true }
+tempfile = { workspace = true }
 
 [dev-dependencies]
 cutroom-core = { workspace = true, features = ["test-support"] }
 cutroom-suite = { workspace = true, features = ["test-support"] }
-tempfile = { workspace = true }
 # A paused clock, for the waits of the background tasks.
 tokio = { workspace = true, features = ["test-util"] }
 tonic = { workspace = true }
