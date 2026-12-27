@@ -15,6 +15,7 @@ import {
   type Marker,
   type Timeline,
   type TimelineOp,
+  type Track,
 } from '@scarlet/timeline';
 import { lockedMessage } from '#lib/engine/errors.js';
 import type { TimelineController } from '#lib/timeline/controller.svelte.js';
@@ -97,8 +98,39 @@ function markerOps(markers: readonly Marker[], lo: number, mid: number, hi: numb
   });
 }
 
+/**
+ * The clips that play on through a move instead of being cut by it: on an audio track, tied to no picture and saying
+ * none of the cut’s words, and either on a track named for music or playing under both stretches.
+ */
+function beds(
+  timeline: Timeline,
+  words: readonly HeardWord[],
+  lo: number,
+  hi: number
+): Set<string> {
+  const speaking = new Set(words.flatMap((w) => w.placements.map((p) => p.clipId)));
+  const under = (clip: Clip) => clip.timelineIn <= lo + SLIVER && clipEnd(clip) >= hi - SLIVER;
+  const music = (track: Track) => /^music\b/i.test(track.name.trim());
+  return new Set(
+    timeline.tracks
+      .filter((track) => track.kind === 'audio')
+      .flatMap((track) =>
+        track.clips.filter(
+          (clip) => !clip.link && !speaking.has(clip.id) && (music(track) || under(clip))
+        )
+      )
+      .map((clip) => clip.id)
+  );
+}
+
 /** The steps that make the stretches `lo` to `mid` and `mid` to `hi` change places, on every track. */
-function swapOps(timeline: Timeline, lo: number, mid: number, hi: number): TimelineOp[] {
+function swapOps(
+  timeline: Timeline,
+  lo: number,
+  mid: number,
+  hi: number,
+  still: ReadonlySet<string>
+): TimelineOp[] {
   const ops: TimelineOp[] = [];
   let now = timeline;
   const add = (more: TimelineOp[]) => {
@@ -107,7 +139,7 @@ function swapOps(timeline: Timeline, lo: number, mid: number, hi: number): Timel
     now = replayOnCopy(now, more);
   };
   const inside = (clip: Clip) => clip.timelineIn < hi - SLIVER && clipEnd(clip) > lo + SLIVER;
-  const clips = () => now.tracks.flatMap((t) => t.clips);
+  const clips = () => now.tracks.flatMap((t) => t.clips).filter((c) => !still.has(c.id));
 
   // The engine moves a linked clip's partner with it, and would pair the pieces wrongly while they pass each other.
   const links = new Map<string, string>();
@@ -116,7 +148,11 @@ function swapOps(timeline: Timeline, lo: number, mid: number, hi: number): Timel
 
   const straight = structuredClone(now.tracks);
   for (const track of straight) for (const at of [lo, mid, hi]) straightenCrossfades(track, at, at);
-  add(now.tracks.flatMap((t, i) => t.clips.flatMap((c, j) => updateOps(c, straight[i].clips[j]))));
+  add(
+    now.tracks.flatMap((t, i) =>
+      t.clips.flatMap((c, j) => (still.has(c.id) ? [] : updateOps(c, straight[i].clips[j])))
+    )
+  );
 
   for (const at of [lo, mid, hi]) {
     for (const clip of clips().filter((c) => crosses(c, at))) {
@@ -176,11 +212,16 @@ export function moveSteps(
 
   const [lo, mid, hi] = before > to ? [start, end, side.at] : [side.at, start, end];
   if (mid - lo < SLIVER || hi - mid < SLIVER) return { ops: [], description };
+  const still = beds(timeline, words, lo, hi);
   const locked = timeline.tracks.find(
-    (t) => t.locked && t.clips.some((c) => c.timelineIn < hi - SLIVER && clipEnd(c) > lo + SLIVER)
+    (t) =>
+      t.locked &&
+      t.clips.some(
+        (c) => !still.has(c.id) && c.timelineIn < hi - SLIVER && clipEnd(c) > lo + SLIVER
+      )
   );
   if (locked) return { problem: lockedMessage(locked.name) };
-  return { ops: swapOps(timeline, lo, mid, hi), description };
+  return { ops: swapOps(timeline, lo, mid, hi, still), description };
 }
 
 /** The paragraphs `span` touches, and the place one paragraph further up (-1) or down (1); null at the end of the text. */

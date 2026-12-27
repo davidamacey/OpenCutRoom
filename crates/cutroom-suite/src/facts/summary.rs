@@ -24,7 +24,7 @@ fn listed(names: impl Iterator<Item = String>) -> Option<String> {
 }
 
 /// The line, cut to what the engine takes.
-fn fitted(line: String) -> String {
+pub(crate) fn fitted(line: String) -> String {
     if line.encode_utf16().count() <= MOST {
         return line;
     }

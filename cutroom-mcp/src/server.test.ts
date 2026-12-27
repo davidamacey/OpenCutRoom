@@ -43,7 +43,7 @@ describe("createCutroomServer", () => {
     engine(task());
     const names = await toolNames(await createCutroomServer(options, {}));
     expect(names).toEqual(
-      expect.arrayContaining(["timeline_get", "generate_video", "find_moments", "pull_moments", "clean_audio"]),
+      expect.arrayContaining(["timeline_get", "generate_video", "find_moments", "pull_moments", "clean_audio", "add_music"]),
     );
   });
 
@@ -52,6 +52,7 @@ describe("createCutroomServer", () => {
     const names = await toolNames(await createCutroomServer(options, {}));
     expect(names).not.toContain("generate_video");
     expect(names).not.toContain("pull_moments");
+    expect(names).not.toContain("add_music");
   });
 
   it("refuses a task attempt that has been replaced", async () => {

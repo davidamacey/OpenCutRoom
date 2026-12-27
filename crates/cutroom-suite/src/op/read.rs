@@ -30,6 +30,8 @@ pub struct Page {
 const MAX_TRACK_PAGE: u32 = 200;
 /// Most pages read of a list that is needed whole.
 const MAX_PAGES: usize = 10;
+/// Largest music file read (`OpenProcessor` takes none above 64 MiB).
+const MAX_MUSIC_BYTES: usize = 64 * 1024 * 1024;
 /// Largest caption file read (`OpenProcessor` keeps none above 2 MiB).
 const MAX_CAPTION_BYTES: usize = 4 * 1024 * 1024;
 
@@ -331,6 +333,33 @@ impl OpClient {
             return Err(SuiteError::BadRequest("This memory's timeline has a version cutroom does not read.".into()));
         }
         Ok(answer.timeline)
+    }
+
+    /// The library's music.
+    ///
+    /// # Errors
+    /// Transport, status and shape errors.
+    pub async fn music(&self, project: &str) -> Result<wire::MusicTracks, SuiteError> {
+        self.get_json(&format!("{}/music", library(project)?), &[]).await
+    }
+
+    /// The track the library suggests for a memory; `None` while it has none ready.
+    ///
+    /// # Errors
+    /// Transport, status and shape errors.
+    pub async fn suggested_music(&self, project: &str, memory: &str) -> Result<Option<wire::MusicTrack>, SuiteError> {
+        let path = format!("{}/memories/{}/music/suggested", library(project)?, segment(memory)?);
+        let answer: wire::MusicSuggested = self.get_json(&path, &[]).await?;
+        Ok(answer.track)
+    }
+
+    /// A track's sound: the type it is served as and its bytes.
+    ///
+    /// # Errors
+    /// Transport and status errors, [`SuiteError::TooLarge`] past 64 MiB.
+    pub async fn music_audio(&self, project: &str, track: &str) -> Result<(String, Vec<u8>), SuiteError> {
+        let path = format!("{}/music/{}/audio", library(project)?, segment(track)?);
+        self.get_sound(&path, MAX_MUSIC_BYTES).await
     }
 
     /// One photo or video.

@@ -21,15 +21,16 @@ Press **Esc** during a drag to give it up.
 
 ## What moves
 
-Everything that plays under the words moves with them, on every track: picture, sound, captions and markers. Picture and
-sound stay in step and linked clips stay linked. The video keeps its length. A move is one edit, so one **Undo** takes it
+Everything that plays under the words moves with them, on every track: picture, sound, captions and markers. A music bed
+is the exception, below. Picture and sound stay in step and linked clips stay linked. The video keeps its length. A move is one edit, so one **Undo** takes it
 back.
 
 - The video is cut in the middle of the pause beside the words, or at the clip's edge when there is one.
 - Footage between two clips that nobody speaks over stays between them.
 - A crossfade at a place that is cut becomes a straight cut.
-- **Music is cut too.** A song playing under both places changes order with the picture, and you will hear the jump. Put
-  the words in order first and add the music after.
+- **A music bed stays where it is.** Sound on an audio track that is linked to no picture and holds none of the
+  transcript's words is not cut or moved when its track is named Music (as an imported memory's song is) or when it
+  plays under both the old place and the new one. A shorter sound on a track with another name moves with the words.
 
 ## When words can't be moved
 

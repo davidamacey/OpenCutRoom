@@ -46,6 +46,7 @@ struct ApiDoc;
 fn api_routes() -> OpenApiRouter<AppState> {
     api::router()
         .merge(cutroom_suite::router())
+        .merge(crate::wire::music::router())
         .merge(cutroom_suite::cues::router())
         .merge(cutroom_suite::voice::router())
         .merge(cutroom_gen::routes::router())

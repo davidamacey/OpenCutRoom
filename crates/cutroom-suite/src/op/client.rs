@@ -102,6 +102,18 @@ impl OpClient {
         Ok((kind, read_bounded(response, limit).await?))
     }
 
+    /// A sound file: the type it is served as and its bytes, at most `limit` long. It has no limit on the whole
+    /// call; only a stalled transfer is cut off, as for [`OpClient::download`].
+    ///
+    /// # Errors
+    /// Transport and status errors, [`SuiteError::TooLarge`] past `limit`.
+    pub async fn get_sound(&self, path: &str, limit: usize) -> Result<(String, Vec<u8>), SuiteError> {
+        let response = self.send(self.request(Method::GET, path, &[])).await?;
+        let kind = response.headers().get(CONTENT_TYPE).and_then(|value| value.to_str().ok()).unwrap_or_default();
+        let kind = kind.split(';').next().unwrap_or_default().trim().to_ascii_lowercase();
+        Ok((kind, read_bounded(response, limit).await?))
+    }
+
     /// Stream a file to `dest`. The bytes go to `dest.part` first, so a file under its final name is complete.
     /// `keep_going` is asked before each chunk and once before the download.
     ///

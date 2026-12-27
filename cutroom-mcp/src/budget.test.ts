@@ -63,6 +63,7 @@ describe.each([
     ["media_facts", { limit: 200 }],
     ["shot_candidates", { limit: 200 }],
     ["list_voices", { limit: 200 }],
+    ["list_music", { limit: 200 }],
     ["list_creative_models", {}],
   ])("%s fits, parses and keeps a cursor that matches what it shows", async (name, args) => {
     const { call } = await connect(agent);

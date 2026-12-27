@@ -44,6 +44,7 @@ const silent = (id: string, timelineIn: number, sourceIn: number, sourceOut: num
 
 interface TrackIn {
   kind?: string;
+  name?: string;
   locked?: boolean;
   clips: unknown[];
 }
@@ -223,6 +224,39 @@ describe('moveSteps', () => {
       ]);
     expect(move(music(2), 1, 2, 5).problem).toBe('T1 is locked: unlock it to edit its clips.');
     expect(said(move(music(7), 1, 2, 5).after)).toBe('0 3 4 1 2 5 6 7');
+  });
+
+  it('leaves a music bed where it is: not cut, not moved, and its lock is no bar', () => {
+    const tl = timeline([
+      { clips: [clip('a', 0, 0, 8)] },
+      { kind: 'audio', name: 'Music', locked: true, clips: [clip('m', 0, 0, 8, { mediaId: 's' })] },
+      // A second song that comes in partway.
+      { kind: 'audio', name: 'music 2', clips: [clip('n', 2, 0, 3, { mediaId: 't' })] },
+    ]);
+    const { after, problem } = move(tl, 1, 2, 5);
+    expect(problem).toBeUndefined();
+    expect(said(after)).toBe('0 3 4 1 2 5 6 7');
+    expect(after.tracks[1].clips).toEqual(tl.tracks[1].clips);
+    expect(after.tracks[2].clips).toEqual(tl.tracks[2].clips);
+  });
+
+  it('leaves in place wordless sound that plays under both places, whatever its track is called', () => {
+    const tl = timeline([
+      { clips: [clip('a', 0, 0, 8)] },
+      { kind: 'audio', clips: [clip('m', 0, 0, 16, { mediaId: 's' })] },
+    ]);
+    const { after } = move(tl, 1, 2, 5);
+    expect(after.tracks[1].clips).toEqual(tl.tracks[1].clips);
+  });
+
+  it('still moves a short sound, a linked one and a music track whose words were chosen', () => {
+    const tl = timeline([
+      { clips: [clip('a', 0, 0, 8)] },
+      { kind: 'audio', clips: [clip('whoosh', 1, 0, 1, { mediaId: 's' })] },
+    ]);
+    expect(move(tl, 1, 2, 5).after.tracks[1].clips[0].timelineIn).toBeCloseTo(3, 1);
+    const sung = timeline([{ kind: 'audio', name: 'Music', clips: [clip('a', 0, 0, 8)] }]);
+    expect(said(move(sung, 1, 2, 5).after)).toBe('0 3 4 1 2 5 6 7');
   });
 
   it('refuses words two overlapping clips share, and a place among them', () => {

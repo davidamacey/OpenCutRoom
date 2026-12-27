@@ -4,6 +4,7 @@ import { agentCapabilities, ScarletClient, taskCapabilities } from "@scarlet/sha
 import { createApi } from "./api.js";
 import { registerCueTools } from "./cueTools.js";
 import { loadConfig } from "./config.js";
+import { registerMusicTools } from "./musicTools.js";
 import { registerCutroomTools } from "./tools.js";
 import { registerVoiceTools } from "./voiceTools.js";
 
@@ -34,6 +35,7 @@ export async function createCutroomServer(opts: CliOptions, env: NodeJS.ProcessE
     registerCutroomTools(server, { api, projectId, resultChars });
     registerVoiceTools(server, { api, projectId, resultChars });
     registerCueTools(server, { api, projectId, resultChars });
+    registerMusicTools(server, { api, projectId, resultChars });
     return server;
   }
 
@@ -65,6 +67,7 @@ export async function createCutroomServer(opts: CliOptions, env: NodeJS.ProcessE
   if (!task.context.evidenceOnly) {
     registerCutroomTools(server, { api, projectId: opts.project, resultChars });
     registerVoiceTools(server, { api, projectId: opts.project, branch: task.context.branch, resultChars });
+    registerMusicTools(server, { api, projectId: opts.project, resultChars });
   }
   // Cues only read: a check that may only read evidence gets them too.
   registerCueTools(server, { api, projectId: opts.project, resultChars });

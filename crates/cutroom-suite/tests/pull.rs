@@ -18,6 +18,8 @@ use wiremock::{MockServer, ResponseTemplate};
 struct FakeEngine {
     imported: Arc<Mutex<Vec<(String, String)>>>,
     proposals: Arc<Mutex<Vec<Value>>>,
+    /// (media id, the line kept with it)
+    described: Arc<Mutex<Vec<(String, String)>>>,
     /// What the project's timeline is; an empty video track when unset.
     timeline: Option<Value>,
 }
@@ -39,6 +41,11 @@ impl PullEngine for FakeEngine {
 
     fn imported(&self, _: &str, _: &PullResult) -> impl Future<Output = ()> + Send {
         ready(())
+    }
+
+    fn describe_media(&self, _: &str, media: &str, facts: &str) -> impl Future<Output = Result<(), SuiteError>> + Send {
+        self.described.lock().unwrap().push((media.to_owned(), facts.to_owned()));
+        ready(Ok(()))
     }
 
     fn timeline(&self, _: &str) -> impl Future<Output = Result<Value, SuiteError>> + Send {
@@ -230,4 +237,58 @@ async fn without_a_named_library_the_default_one_is_used() {
     let result = pull(&server, &FakeEngine::default(), &scratch("default"), request, NEVER).await.unwrap();
     assert_eq!(result.op_project, "family");
     assert_eq!(result.items.len(), 1);
+}
+
+/// A memory of one photo with a song, in a library that lists `tracks`.
+#[cfg(test)]
+async fn memory_with_song(server: &MockServer, tracks: Value) {
+    item(server, "a", photo("a", "2026-06-10T14:32:00", 3), b"aaa").await;
+    let timeline = json!({"timeline": {"version": 1, "items": [
+        {"image_id": "a", "start_s": 0.0, "duration_s": 3.0, "transition": "cut", "transition_s": 0}],
+        "music": {"track_id": "t", "start_s": 0.0, "gain_db": 0.0, "fade_in_s": 0.0, "fade_out_s": 1.0}}});
+    get(server, &format!("{LIBRARY}/memories/m1/timeline"), ok(timeline)).await;
+    get(server, &format!("{LIBRARY}/music"), ok(json!({ "tracks": tracks }))).await;
+    let sound = ResponseTemplate::new(200).set_body_raw(b"ID3sound".to_vec(), "audio/mpeg");
+    get(server, &format!("{LIBRARY}/music/t/audio"), sound).await;
+}
+
+#[cfg(test)]
+fn memory() -> PullRequest {
+    PullRequest { op_project: Some("family".into()), memory_id: Some("m1".into()), ..PullRequest::default() }
+}
+
+#[tokio::test]
+async fn a_memory_keeps_its_song() {
+    let server = MockServer::start().await;
+    let track = json!([{"track_id": "t", "title": "Dawn", "artist": "A", "licence": "cc0", "duration_s": 90.0}]);
+    memory_with_song(&server, track).await;
+    let engine = FakeEngine::default();
+
+    let result = pull(&server, &engine, &scratch("song"), memory(), NEVER).await.unwrap();
+
+    assert!(result.warnings.is_empty(), "{:?}", result.warnings);
+    assert_eq!(engine.imported.lock().unwrap().len(), 2);
+    assert_eq!(engine.described.lock().unwrap()[0].0, "media-2");
+    let ops = engine.proposals.lock().unwrap()[0]["ops"].clone();
+    let song = ops.as_array().unwrap().iter().find(|op| op["clip"]["mediaId"] == "media-2").expect("no song");
+    assert_eq!(song["clip"]["sourceOut"], 3.0);
+}
+
+#[tokio::test]
+async fn a_song_that_cannot_come_along_is_a_warning_not_a_failure() {
+    let gone = json!([]);
+    let uncredited = json!([{"track_id": "t", "title": "Dawn", "artist": "", "licence": "cc_by"}]);
+    for (tracks, why) in [(gone, "no such track"), (uncredited, "artist")] {
+        let server = MockServer::start().await;
+        memory_with_song(&server, tracks).await;
+        let engine = FakeEngine::default();
+
+        let result = pull(&server, &engine, &scratch("no-song"), memory(), NEVER).await.unwrap();
+
+        assert_eq!((result.items.len(), result.timeline_clips), (1, 1), "the film is still proposed");
+        assert_eq!(engine.imported.lock().unwrap().len(), 1);
+        assert!(result.warnings.iter().any(|w| w.contains(why)), "{why}: {:?}", result.warnings);
+        let requests = server.received_requests().await.unwrap();
+        assert!(requests.iter().all(|r| !r.url.path().ends_with("/audio")), "{why}");
+    }
 }
