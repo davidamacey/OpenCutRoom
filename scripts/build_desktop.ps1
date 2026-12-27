@@ -86,6 +86,15 @@ function Copy-Folder([string]$From, [string]$To) {
     Copy-Item -LiteralPath $From -Destination $To -Recurse
 }
 
+# `npm ci` unless node_modules was made from this package-lock.json; the lock's hash is kept inside node_modules.
+function Update-NodeModules([string]$Folder) {
+    $hash = (Get-FileHash -LiteralPath "$Folder\package-lock.json" -Algorithm SHA256).Hash
+    $stamp = "$Folder\node_modules\.lock-sha256"
+    if ((Test-Path -LiteralPath $stamp) -and ([IO.File]::ReadAllText($stamp).Trim() -eq $hash)) { return }
+    Invoke-In $Folder 'npm.cmd' @('ci')
+    [IO.File]::WriteAllText($stamp, "$hash`n")
+}
+
 # The pinned Scarlet source with our patches, as engine/prepare.sh --fetch makes it.
 function Get-Scarlet {
     $pin = @{}
@@ -188,8 +197,8 @@ Invoke-In $scarlet 'node.exe' @('apps/server/scripts/build-sea.mjs', '--out', 'b
 Assert-Filled "$scarlet\build\scarlet-engine.exe"
 
 Write-Step 'frontend and cutroom-mcp'
-if (-not (Test-Path -LiteralPath "$repo\frontend\node_modules")) { Invoke-In "$repo\frontend" 'npm.cmd' @('ci') }
-if (-not (Test-Path -LiteralPath "$repo\cutroom-mcp\node_modules")) { Invoke-In "$repo\cutroom-mcp" 'npm.cmd' @('ci') }
+Update-NodeModules "$repo\frontend"
+Update-NodeModules "$repo\cutroom-mcp"
 Invoke-In "$repo\frontend" 'npm.cmd' @('run', 'build')
 
 Write-Step 'stage resources'

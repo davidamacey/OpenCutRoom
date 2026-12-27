@@ -44,6 +44,36 @@ check "a password is 48 hex characters" yes "$([[ "$one" =~ ^[0-9a-f]{48}$ ]] &&
 check "and new each time" yes "$([[ "$one" != "$two" ]] && echo yes)"
 
 check "the default instance name" opencutroom "$(cd "$tmp" && COMPOSE_PROJECT_NAME="" project_name)"
+# The desktop build installs again only when the lock file differs from the one node_modules was made from.
+mkdir -p "$tmp/pkg" "$tmp/npm"
+printf '#!/bin/bash\n[[ -z "${NPM_FAIL:-}" ]] || exit 1\necho "$PWD $*" >> "$NPM_LOG"\nmkdir -p node_modules\n' \
+    > "$tmp/npm/npm"
+chmod +x "$tmp/npm/npm"
+echo one > "$tmp/pkg/package-lock.json"
+export NPM_LOG="$tmp/npm.log"
+: > "$NPM_LOG"
+installs() {
+    PATH="$tmp/npm:$PATH" npm_ci_if_changed "$tmp/pkg"
+    wc -l < "$NPM_LOG"
+}
+check "without node_modules it installs" 1 "$(installs)"
+check "an unchanged lock file does not" 1 "$(installs)"
+echo two > "$tmp/pkg/package-lock.json"
+check "a changed one does" 2 "$(installs)"
+mkdir -p "$tmp/old/node_modules"
+echo one > "$tmp/old/package-lock.json"
+PATH="$tmp/npm:$PATH" npm_ci_if_changed "$tmp/old"
+check "so does a node_modules of unknown origin" 3 "$(wc -l < "$NPM_LOG")"
+echo three > "$tmp/pkg/package-lock.json"
+status=0
+(NPM_FAIL=1 PATH="$tmp/npm:$PATH" npm_ci_if_changed "$tmp/pkg") || status=$?
+check "a failed install fails" 1 "$status"
+check "and is tried again" 4 "$(installs)"
+for script in build_desktop.sh build_desktop.ps1; do
+    check "$script installs no other way" "" \
+        "$(grep -E "Test-Path.*node_modules|-d [^ ]*node_modules" "$ROOT/scripts/$script" || true)"
+done
+
 # docker() and nvidia-smi as programs: require_docker asks `command -v`.
 fake_docker "$tmp/bin"
 

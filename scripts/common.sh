@@ -206,6 +206,20 @@ uses_published_images() {
     [[ "${COMPOSE_FILE:-$(get_env_value COMPOSE_FILE)}" == *docker-compose.prod.yml* ]]
 }
 
+# npm_ci_if_changed DIR: `npm ci` in DIR unless its node_modules was made from this package-lock.json. The lock's
+# hash is kept inside node_modules, so it goes when they do. macOS has shasum, not sha256sum.
+npm_ci_if_changed() {
+    local dir="$1" hash stamp="$1/node_modules/.lock-sha256"
+    if command -v sha256sum > /dev/null 2>&1; then
+        hash="$(sha256sum < "$dir/package-lock.json")"
+    else
+        hash="$(shasum -a 256 < "$dir/package-lock.json")"
+    fi
+    [[ ! -f "$stamp" || "$(< "$stamp")" != "$hash" ]] || return 0
+    (cd "$dir" && npm ci) || die "npm ci failed in $dir"
+    echo "$hash" > "$stamp"
+}
+
 # export_image_tag: VERSION, the image's tag in docker-compose.yml. A build from the checkout gets "-local", so it
 # never stands in for the published image of the same release.
 export_image_tag() {
