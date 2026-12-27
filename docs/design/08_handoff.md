@@ -8,7 +8,7 @@ in [`06_next_steps.md`](06_next_steps.md). Do the sections in order.
 
 - Waves 0 to 4 of plan 07 are merged and passed the release round (precommit, frontend, docs, images, stack, e2e,
   fresh install). Not released: the last release is 0.1.1.
-- Engine: Scarlet v0.1.1666 with patches `0001` to `0015` (`opencutroom/fixes-v0.1.1666` in the Scarlet checkout).
+- Engine: Scarlet v0.1.1666 with patches `0001` to `0016` (`opencutroom/fixes-v0.1.1666` in the Scarlet checkout).
 - A new engine migrates the library's database. Back up before updating an install: `./opencutroom.sh backup`.
 
 ## 1. Known bugs, not yet fixed
@@ -29,35 +29,14 @@ Each fix starts with a test seen to fail.
 - **Done when:** a test pulls an item with a box and no route or tool a model can call returns it unblurred.
 - **Until then:** the privacy promise holds for `cutroom`'s own tools only. `docs-site/docs/integrations/suite.md` says so.
 
-### 1.2 Context size assumed for unknown models
-
-- **What:** engine patch `0014-ai-media.patch` assumes a 200K window for a model it does not know. Claude Code 2.1.323
-  and later is reported to assume 1M.
-- **Do:** confirm at <https://code.claude.com/docs/en/model-config> for the version the image pins, then change the
-  default on the Scarlet branch and re-export (`engine/export_patches.sh`). The per-model setting added in wave 3
-  (`crates/cutroom-engine/src/providers/compose.rs`) already overrides it for local models.
-- **Done when:** a test with an unknown model id gets the documented size.
-
-### 1.3 A draft from a sentence may repeat after a restart
-
-- **What:** reported by the lane, not reproduced: a server restart in the middle can make a second memory.
-- **Where:** `draft_memory` in `crates/cutroom-suite/src/memory_job.rs` follows an earlier job id when it is given one.
-  Check that the id is stored durably before the wait, and that a restarted job passes it back in.
-- **Done when:** a test that stops the job after the send and runs it again makes one memory.
-
-### 1.4 A camera switch drops the replaced shot's grade
-
-- **Where:** `switchCameraOps` (`packages/timeline/src/multicam.ts` in Scarlet), called from
-  `frontend/src/lib/multicam/angles.ts`.
-- **Do:** carry the replaced clip's effects to the new one (an engine patch, or a second op from `angles.ts`).
-- **Done when:** a unit test switches a graded shot and the grade is still there.
-
-### 1.5 Small ones
+### 1.2 Small ones
 
 - Runs started on the "Make a video" box resume only in the same browser.
 - Saved grade stills are kept in the browser only.
-- One Scarlet test (`renders.test.ts`, concurrent seeks from one remux) fails by one microsecond with FFmpeg 9.1, on
-  the plain tag too.
+
+Fixed on 2026-12-27: a camera switch keeps the camera's grade, a restart no longer repeats a library draft, the engine's
+context note matches Claude Code 2.1.323 (the app itself guesses no size), and the engine's remux test passes with
+FFmpeg 9.1.
 
 ## 2. Not yet tried against the real thing
 

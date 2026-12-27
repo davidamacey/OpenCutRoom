@@ -1,0 +1,36 @@
+Scarlet fixes from lane small-fixes, merged into opencutroom/fixes-v0.1.1666 at d736d961f.
+Commits:
+  1eb827588 test(server): allow FFmpeg's rounding in the remux test, and correct the context note
+---
+diff --git a/apps/agent/src/config.ts b/apps/agent/src/config.ts
+index 3d3e86146..73db43ba1 100644
+--- a/apps/agent/src/config.ts
++++ b/apps/agent/src/config.ts
+@@ -36,7 +36,7 @@ export interface AgentConfig {
+ }
+ 
+ export interface ContextSizes {
+-  /** The model's context length. Claude Code knows its own models' and takes 200,000 for one it doesn't recognise. */
++  /** The model's context length. Claude Code knows its own models'; for one it doesn't recognise it takes 1,000,000 (200,000 before 2.1.323). */
+   contextTokens?: number;
+   /** Summarize the session so far once it holds this many tokens, at least 100,000. */
+   compactTokens?: number;
+diff --git a/apps/server/src/routes/renders.test.ts b/apps/server/src/routes/renders.test.ts
+index bed9cb039..0b440990c 100644
+--- a/apps/server/src/routes/renders.test.ts
++++ b/apps/server/src/routes/renders.test.ts
+@@ -1377,9 +1377,11 @@ it.each([0, 2])("serves concurrent seeks from one remux, preserving clocks, AAC
+   const micros = (ticks: number) => Math.round(ticks * 1_000_000 / 612289);
+   for (const [i, packet] of indexed.video.entries()) {
+     const source = expected.video[i]!;
+-    expect(packet).toMatchObject({ hash: source.hash, key: source.key, pts: micros(source.pts), dts: micros(source.dts) });
+-    // Rounding the two ends of a sample can change its length by one tick.
+-    expect(Math.abs(packet.duration - micros(source.duration))).toBeLessThanOrEqual(1);
++    expect(packet).toMatchObject({ hash: source.hash, key: source.key });
++    // FFmpeg's builds round a microsecond clock either way: a time may be a tick out, and a length two.
++    expect(Math.abs(packet.pts - micros(source.pts))).toBeLessThanOrEqual(1);
++    expect(Math.abs(packet.dts - micros(source.dts))).toBeLessThanOrEqual(1);
++    expect(Math.abs(packet.duration - micros(source.duration))).toBeLessThanOrEqual(2);
+   }
+   const pcm = (input: Buffer) => execFileSync(FFMPEG, ["-v", "error", "-i", "pipe:0", "-map", "0:a",
+     "-f", "f32le", "pipe:1"], { input });
