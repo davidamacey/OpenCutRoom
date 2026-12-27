@@ -953,3 +953,10 @@ Not verified:
 - The size of the engine's models and the memory it needs were not measured; `suite-setup` reads them from the engine.
 - Lanes in waves 5 to 8 name files as they are today. Check each card's file list against the tree when its wave starts.
 - Sizes are judgement, not measurement.
+
+## Added 2026-12-26: local sound generation (wave after wave 3)
+
+The owner asked for local music and sound effects in Hearth, as a new app in the Open series (working name
+OpenSoundRoom). The plan is `docs/plans/sound_generation_plan.md` in the `open-suite` repo; its §10 holds OpenCutRoom's
+four lanes (generation kind, page, assistant tools, library search with Openverse and Freesound). They form their own
+wave after wave 3, and `gen-frames` moves behind `gen-sound`. Epidemic Sound waits for a written answer from them.
