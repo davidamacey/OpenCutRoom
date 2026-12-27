@@ -179,7 +179,7 @@ mod tests {
         assert!(claude_ready(&config, true, true));
         assert!(!claude_ready(&config, false, true));
         let key_mode = with(AssistantPatch {
-            claude: Some(crate::providers::view::ClaudePatch { uses: Some(ClaudeAuth::ApiKey), token: None }),
+            claude: Some(crate::providers::view::ClaudePatch { uses: Some(ClaudeAuth::ApiKey), ..Default::default() }),
             ..AssistantPatch::default()
         });
         assert!(!claude_ready(&key_mode, true, true));

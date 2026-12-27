@@ -324,7 +324,7 @@ mod tests {
         let base = serve(fake_anthropic()).await;
         let endpoints = Endpoints { anthropic: base, openrouter: String::new() };
         let saved = config(AssistantPatch {
-            claude: Some(ClaudePatch { uses: Some(ClaudeAuth::ApiKey), token: None }),
+            claude: Some(ClaudePatch { uses: Some(ClaudeAuth::ApiKey), ..ClaudePatch::default() }),
             ..AssistantPatch::default()
         });
         let seed = Seed { anthropic_key: Some(Secret::new("good")), ..Seed::default() };

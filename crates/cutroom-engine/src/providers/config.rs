@@ -22,6 +22,10 @@ const MAX_KEY: usize = 4096;
 const MAX_URL: usize = 2048;
 /// Longest model id accepted.
 const MAX_MODEL: usize = 200;
+/// The least compaction size Claude Code takes (`CLAUDE_CODE_AUTO_COMPACT_WINDOW`; Scarlet `contextEnv`).
+const LEAST_COMPACT_TOKENS: u32 = 100_000;
+/// More than any model holds.
+const MOST_TOKENS: u32 = 10_000_000;
 /// Ollama's own port (Scarlet `DEFAULT_PORT`).
 pub(crate) const OLLAMA_PORT: u16 = 11434;
 
@@ -100,6 +104,8 @@ pub struct ModelChoice {
 pub(crate) struct ClaudeConfig {
     pub(crate) uses: ClaudeAuth,
     pub(crate) token: Option<Secret>,
+    /// Compact a session once it holds this many tokens. Claude Code knows its own models' context.
+    pub(crate) compact_tokens: Option<u32>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -116,11 +122,47 @@ pub(crate) struct LocalConfig {
     pub(crate) model: Option<String>,
     pub(crate) inputs: Vec<ModelInput>,
     pub(crate) enabled: bool,
+    /// The context the server gives the model, which Claude Code can't know.
+    pub(crate) context_tokens: Option<u32>,
+    /// Compact a session sooner than the context makes it.
+    pub(crate) compact_tokens: Option<u32>,
 }
 
 impl Default for LocalConfig {
     fn default() -> Self {
-        Self { url: None, model: None, inputs: vec![ModelInput::Text], enabled: false }
+        let inputs = vec![ModelInput::Text];
+        Self { url: None, model: None, inputs, enabled: false, context_tokens: None, compact_tokens: None }
+    }
+}
+
+impl LocalConfig {
+    /// The local model after `patch`, or why the patch can't be taken.
+    fn patched(&self, patch: LocalPatch) -> Result<Self, ProviderError> {
+        let mut next = self.clone();
+        if let Some(url) = patch.url {
+            next.url = clean_url(&url, None)?;
+            next.enabled = next.url.is_some();
+        }
+        if let Some(model) = patch.model {
+            next.model = clean_model(&model)?;
+        }
+        if let Some(list) = patch.inputs {
+            next.inputs = inputs(list.into_iter().find(|i| *i == ModelInput::Image));
+        }
+        if let Some(enabled) = patch.enabled {
+            next.enabled = enabled;
+        }
+        // Another server or model holds another amount.
+        if (&next.url, &next.model) != (&self.url, &self.model) {
+            next.context_tokens = None;
+        }
+        if let Some(tokens) = patch.context_tokens {
+            next.context_tokens = clean_tokens(tokens, 1)?;
+        }
+        if let Some(tokens) = patch.compact_tokens {
+            next.compact_tokens = clean_tokens(tokens, LEAST_COMPACT_TOKENS)?;
+        }
+        Ok(next)
     }
 }
 
@@ -211,6 +253,9 @@ impl AiConfig {
             if let Some(token) = claude.token {
                 next.claude.token = clean_key(&token)?;
             }
+            if let Some(tokens) = claude.compact_tokens {
+                next.claude.compact_tokens = clean_tokens(tokens, LEAST_COMPACT_TOKENS)?;
+            }
         }
         if let Some(key) = patch.anthropic.and_then(|a| a.key) {
             next.saved_anthropic_key = clean_key(&key)?;
@@ -225,19 +270,7 @@ impl AiConfig {
             }
         }
         if let Some(local) = patch.local {
-            if let Some(url) = local.url {
-                next.local.url = clean_url(&url, None)?;
-                next.local.enabled = next.local.url.is_some();
-            }
-            if let Some(model) = local.model {
-                next.local.model = clean_model(&model)?;
-            }
-            if let Some(list) = local.inputs {
-                next.local.inputs = inputs(list.into_iter().find(|i| *i == ModelInput::Image));
-            }
-            if let Some(enabled) = local.enabled {
-                next.local.enabled = enabled;
-            }
+            next.local = self.local.patched(local)?;
         }
         if let Some(ollama) = patch.ollama {
             if let Some(url) = ollama.url {
@@ -339,6 +372,17 @@ fn inputs(extra: Option<ModelInput>) -> Vec<ModelInput> {
     let mut list = vec![ModelInput::Text];
     list.extend(extra);
     list
+}
+
+/// A number of tokens as typed: `None` for 0 (remove it), else at least `least`.
+fn clean_tokens(tokens: u32, least: u32) -> Result<Option<u32>, ProviderError> {
+    if tokens == 0 {
+        return Ok(None);
+    }
+    if !(least..=MOST_TOKENS).contains(&tokens) {
+        return Err(ProviderError::Invalid(format!("Give {least} to {MOST_TOKENS} tokens, or 0 for none.")));
+    }
+    Ok(Some(tokens))
 }
 
 /// A key as typed: `None` for empty (remove it), else one line of visible ASCII.

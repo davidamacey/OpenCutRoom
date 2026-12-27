@@ -1,4 +1,4 @@
-//! What the assistant host is given: its environment and the `providers` and `models` parts of `agent.json`.
+//! What the assistant host is given: its environment and the `providers`, `models` and `context` parts of `agent.json`.
 //!
 //! Scarlet's host reads `agent.json` once at start (`apps/agent/src/config.ts`: `providers = {ollama{url,disabled},
 //! lmstudio{url,disabled}, openrouter{apiKey,disabled}, custom{url,apiKey,disabled}}`, `models` per agent), and the
@@ -108,8 +108,31 @@ fn entry(url: Option<&str>, key: Option<&str>, disabled: bool) -> Value {
     Value::Object(out)
 }
 
-/// `agent.json` with our `providers` and `models` in it; the host's own fields (`server`, `token`, `hostId`, `name`,
-/// limits) and other agents' models are kept. `local_address` is where the host reaches the local model (the
+/// `agent.json`'s `context`: each agent's sizes, and under it a model's own (Scarlet's `contextEnv`). Claude Code
+/// knows how long its own models' context is, so Claude gets only when to compact.
+fn context(config: &AiConfig) -> Map<String, Value> {
+    let mut out = Map::new();
+    if let Some(tokens) = config.claude.compact_tokens {
+        out.insert("claude".into(), json!({ "compactTokens": tokens }));
+    }
+    let mut local = Map::new();
+    if let Some(tokens) = config.local.compact_tokens {
+        local.insert("compactTokens".into(), json!(tokens));
+    }
+    if let Some(tokens) = config.local.context_tokens {
+        match &config.local.model {
+            Some(model) => local.insert("models".into(), json!({ model: { "contextTokens": tokens } })),
+            None => local.insert("contextTokens".into(), json!(tokens)),
+        };
+    }
+    if !local.is_empty() {
+        out.insert("lmstudio".into(), Value::Object(local));
+    }
+    out
+}
+
+/// `agent.json` with our `providers`, `models` and `context` in it; the host's own fields (`server`, `token`, `hostId`,
+/// `name`, limits) and other agents' models are kept. `local_address` is where the host reaches the local model (the
 /// modalities proxy, else the model itself).
 pub(crate) fn agent_json(
     existing: Value,
@@ -152,6 +175,12 @@ pub(crate) fn agent_json(
         models.insert(choice.agent.as_str().into(), json!(model));
     }
     file.insert("models".into(), Value::Object(models));
+    let context = context(config);
+    if context.is_empty() {
+        file.remove("context");
+    } else {
+        file.insert("context".into(), Value::Object(context));
+    }
     Ok(Value::Object(file))
 }
 
@@ -166,7 +195,7 @@ mod tests {
     fn every_secret() -> AiConfig {
         AiConfig::default()
             .patched(AssistantPatch {
-                claude: Some(ClaudePatch { uses: None, token: Some("sk-ant-oat-token".into()) }),
+                claude: Some(ClaudePatch { token: Some("sk-ant-oat-token".into()), ..ClaudePatch::default() }),
                 anthropic: Some(KeyPatch { key: Some("sk-ant-api-key".into()) }),
                 openrouter: Some(KeyedPatch { key: Some("sk-or-key".into()), enabled: None }),
                 custom: Some(CustomPatch {
@@ -203,7 +232,7 @@ mod tests {
     fn the_api_key_choice_gets_the_key_and_never_the_token() {
         let config = every_secret()
             .patched(AssistantPatch {
-                claude: Some(ClaudePatch { uses: Some(ClaudeAuth::ApiKey), token: None }),
+                claude: Some(ClaudePatch { uses: Some(ClaudeAuth::ApiKey), ..ClaudePatch::default() }),
                 ..AssistantPatch::default()
             })
             .unwrap();
@@ -258,6 +287,54 @@ mod tests {
             assert_eq!(file["providers"][id]["disabled"], true, "{id}");
         }
         assert!(file["providers"]["openrouter"].get("apiKey").is_none());
+    }
+
+    fn patched(config: &AiConfig, patch: Value) -> AiConfig {
+        config.patched(serde_json::from_value(patch).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn each_provider_gets_its_context_sizes_and_claude_only_when_to_compact() {
+        let sizes = json!({"claude": {"compact_tokens": 100_000},
+            "local": {"url": "http://gpu:8000", "model": "glimmer", "context_tokens": 32_768}});
+        let config = patched(&AiConfig::default(), sizes);
+        let stale = json!({"context": {"custom": {"contextTokens": 5}}});
+        let file = agent_json(stale, &config, None).unwrap();
+        let claude = json!({"compactTokens": 100_000});
+        assert_eq!(
+            file["context"],
+            json!({"claude": claude, "lmstudio": {"models": {"glimmer": {"contextTokens": 32_768}}}})
+        );
+        // With no model named, the size is the server's, whichever model a chat picks.
+        let patch = json!({"local": {"model": "", "context_tokens": 200_000, "compact_tokens": 150_000}});
+        let file = agent_json(Value::Null, &patched(&config, patch), None).unwrap();
+        let local = json!({"contextTokens": 200_000, "compactTokens": 150_000});
+        assert_eq!(file["context"], json!({"claude": claude, "lmstudio": local}));
+        // A size that is taken away leaves the file.
+        let patch = json!({"claude": {"compact_tokens": 0}, "local": {"context_tokens": 0, "compact_tokens": 0}});
+        let file = agent_json(file, &patched(&config, patch), None).unwrap();
+        assert!(file.get("context").is_none(), "{file}");
+    }
+
+    #[test]
+    fn a_context_size_stays_with_its_model_and_compaction_has_a_least() {
+        let local = json!({"local": {"url": "http://gpu:8000", "model": "glimmer", "context_tokens": 32_768}});
+        let config = patched(&AiConfig::default(), local);
+        assert_eq!(patched(&config, json!({"local": {"enabled": true}})).local.context_tokens, Some(32_768));
+        for moved in [json!({"local": {"model": "other"}}), json!({"local": {"url": "http://other:8000"}})] {
+            assert_eq!(patched(&config, moved.clone()).local.context_tokens, None, "{moved}");
+        }
+        for refused in [
+            json!({"claude": {"compact_tokens": 99_999}}),
+            json!({"local": {"compact_tokens": 50_000}}),
+            json!({"local": {"context_tokens": 100_000_000}}),
+        ] {
+            let patch = serde_json::from_value(refused.clone()).unwrap();
+            assert!(config.patched(patch).is_err(), "{refused}");
+        }
+        // Claude Code knows how long its own models' context is.
+        let claude = json!({"claude": {"context_tokens": 200_000}});
+        assert!(serde_json::from_value::<AssistantPatch>(claude).is_err());
     }
 
     #[test]
