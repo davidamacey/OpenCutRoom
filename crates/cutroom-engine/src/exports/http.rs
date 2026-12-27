@@ -1,5 +1,12 @@
 //! `POST /api/projects/{pid}/exports/film` and `.../handoff`: validate, queue, answer
-//! `202 {"job": ...}`. The server implements [`ExportsState`] and merges [`router`].
+//! `202 {"jobs": [...], "not_queued": [...]}` (a film per mix) or `202 {"job": ...}`. The server implements
+//! [`ExportsState`] and merges [`router`].
+//!
+//! Each mix is a job of its own, queued here, rather than one call to the engine's `headless-export` route: that one
+//! holds a single request open for all of them, where a job gives progress and its own cancel, and it is only there
+//! on a headless engine.
+
+use std::collections::HashSet;
 
 use axum::Json;
 use axum::extract::rejection::JsonRejection;
@@ -23,6 +30,8 @@ pub enum ExportRequest {
         project_id: String,
         /// The timeline version.
         version: String,
+        /// The mix the version is of; without one the engine draws with the open mix's settings.
+        mix: Option<String>,
         /// The MP4 level.
         quality: Quality,
         /// Send it to `OpenProcessor`.
@@ -61,13 +70,28 @@ pub fn router<S: ExportsState>() -> OpenApiRouter<S> {
         .route("/api/projects/{pid}/exports/handoff", post(handoff::<S>))
 }
 
+/// Most films one request queues.
+const MAX_FILMS: usize = 20;
+
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 struct FilmBody {
-    version: String,
     quality: Quality,
     #[serde(default)]
     ingest: bool,
+    /// The mixes to make a film of, each once.
+    #[schema(min_items = 1, max_items = 20)]
+    mixes: Vec<FilmMix>,
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+struct FilmMix {
+    /// The mix's name, `main` for the project's first.
+    #[schema(min_length = 1, max_length = 80)]
+    mix: String,
+    /// Its timeline version to export.
+    version: String,
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -85,6 +109,13 @@ struct HandoffBody {
 #[derive(Serialize)]
 struct Accepted<J> {
     job: J,
+}
+
+#[derive(Serialize)]
+struct AcceptedFilms<J> {
+    jobs: Vec<J>,
+    /// The mixes no job was queued for, because the queue filled up.
+    not_queued: Vec<String>,
 }
 
 type Answer<J> = Result<(StatusCode, Json<Accepted<J>>), ApiError>;
@@ -146,6 +177,35 @@ async fn start<S: ExportsState>(state: &S, request: ExportRequest) -> Answer<S::
     Ok((StatusCode::ACCEPTED, Json(Accepted { job })))
 }
 
+/// Every film of the request, or why the request is wrong: nothing is queued for a request with one bad mix.
+fn films(project_id: String, request: FilmBody) -> Result<Vec<(String, ExportRequest)>, ApiError> {
+    let invalid = |why: String| ApiError(ExportError::Invalid(why));
+    if !(1..=MAX_FILMS).contains(&request.mixes.len()) {
+        return Err(invalid(format!("name 1 to {MAX_FILMS} mixes")));
+    }
+    let project_id = id(project_id, "the project")?;
+    let mut named = HashSet::new();
+    request
+        .mixes
+        .into_iter()
+        .map(|film| {
+            let name = mix(Some(film.mix))?.unwrap_or_default();
+            // The engine holds mix names unique whatever their case.
+            if !named.insert(name.to_lowercase()) {
+                return Err(invalid(format!("{name} is named twice")));
+            }
+            let export = ExportRequest::Film {
+                project_id: project_id.clone(),
+                version: id(film.version, "the version")?,
+                mix: Some(name.clone()),
+                quality: request.quality,
+                ingest: request.ingest,
+            };
+            Ok((name, export))
+        })
+        .collect()
+}
+
 #[utoipa::path(
     post,
     path = "/api/projects/{pid}/exports/film",
@@ -154,7 +214,7 @@ async fn start<S: ExportsState>(state: &S, request: ExportRequest) -> Answer<S::
     params(("pid" = String, Path, description = "Engine project id")),
     request_body = FilmBody,
     responses(
-        (status = 202, description = "Queued: {\"job\": Job}", body = Object),
+        (status = 202, description = "One job a mix: {\"jobs\": [Job], \"not_queued\": [mix]}", body = Object),
         (status = 400, description = "The request is wrong"),
         (status = 409, description = "A setting the export needs is missing"),
         (status = 503, description = "The job queue is full; see Retry-After"),
@@ -164,15 +224,24 @@ async fn film<S: ExportsState>(
     State(state): State<S>,
     Path(project_id): Path<String>,
     request: Result<Json<FilmBody>, JsonRejection>,
-) -> Answer<S::Job> {
-    let request = body(request)?;
-    let request = ExportRequest::Film {
-        project_id: id(project_id, "the project")?,
-        version: id(request.version, "the version")?,
-        quality: request.quality,
-        ingest: request.ingest,
-    };
-    start(&state, request).await
+) -> Result<(StatusCode, Json<AcceptedFilms<S::Job>>), ApiError> {
+    let mut wanted = films(project_id, body(request)?)?.into_iter();
+    let mut jobs = Vec::new();
+    let mut not_queued = Vec::new();
+    for (name, export) in wanted.by_ref() {
+        match state.start_export(export).await {
+            Ok(job) => jobs.push(job),
+            // With jobs already queued, the answer names them: an error would hide them from the editor.
+            Err(error) if jobs.is_empty() => return Err(ApiError(error)),
+            Err(error) => {
+                tracing::warn!(%error, "could not queue every film of a request");
+                not_queued.push(name);
+                break;
+            }
+        }
+    }
+    not_queued.extend(wanted.map(|(name, _)| name));
+    Ok((StatusCode::ACCEPTED, Json(AcceptedFilms { jobs, not_queued })))
 }
 
 #[utoipa::path(
@@ -230,15 +299,90 @@ mod tests {
         (status, serde_json::from_slice(&bytes).expect("json"))
     }
 
+    fn expected(mix: &str, version: &str, ingest: bool) -> String {
+        let film = ExportRequest::Film {
+            project_id: "p1".into(),
+            version: version.into(),
+            mix: Some(mix.into()),
+            quality: Quality::High,
+            ingest,
+        };
+        format!("{film:?}")
+    }
+
+    fn body_of(mixes: &[(&str, &str)]) -> serde_json::Value {
+        let mixes: Vec<_> =
+            mixes.iter().map(|(mix, version)| serde_json::json!({"mix": mix, "version": version})).collect();
+        serde_json::json!({"quality": "high", "ingest": true, "mixes": mixes})
+    }
+
+    async fn post<S: ExportsState<Job = String>>(state: S, body: &serde_json::Value) -> Response {
+        match film(State(state), Path("p1".into()), Ok(json(&body.to_string()))).await {
+            Ok(answer) => answer.into_response(),
+            Err(error) => error.into_response(),
+        }
+    }
+
     #[tokio::test]
-    async fn queues_a_film_and_answers_202() {
-        let request = json(r#"{"version":"v7","quality":"high","ingest":true}"#);
-        let (status, Json(answer)) =
-            film(State(Echo), Path("p1".into()), Ok(request)).await.map_err(|error| error.0).expect("queued");
+    async fn three_mixes_are_three_jobs() {
+        let body = body_of(&[("main", "a1"), ("9:16", "b2"), ("Teaser", "c3")]);
+        let (status, answer) = error_of(post(Echo, &body).await).await;
         assert_eq!(status, StatusCode::ACCEPTED);
-        let expected =
-            ExportRequest::Film { project_id: "p1".into(), version: "v7".into(), quality: Quality::High, ingest: true };
-        assert_eq!(answer.job, format!("{expected:?}"));
+        let jobs = [expected("main", "a1", true), expected("9:16", "b2", true), expected("Teaser", "c3", true)];
+        assert_eq!(answer, serde_json::json!({"jobs": jobs, "not_queued": []}));
+    }
+
+    /// A queue with room for `room` jobs.
+    #[derive(Clone)]
+    struct Full(std::sync::Arc<std::sync::atomic::AtomicUsize>);
+
+    fn room(room: usize) -> Full {
+        Full(std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(room)))
+    }
+
+    #[expect(clippy::unused_async_trait_impl, reason = "a test double keeps the trait's async form")]
+    impl ExportsState for Full {
+        type Job = String;
+
+        async fn start_export(&self, request: ExportRequest) -> Result<String, ExportError> {
+            use std::sync::atomic::Ordering::SeqCst;
+            match self.0.try_update(SeqCst, SeqCst, |left| left.checked_sub(1)) {
+                Ok(_) => Ok(format!("{request:?}")),
+                Err(_) => Err(ExportError::Busy),
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn the_mixes_a_full_queue_could_not_take_are_named() {
+        let body = body_of(&[("main", "a1"), ("9:16", "b2"), ("Teaser", "c3")]);
+        let (status, answer) = error_of(post(room(1), &body).await).await;
+        assert_eq!(status, StatusCode::ACCEPTED);
+        assert_eq!(answer["jobs"], serde_json::json!([expected("main", "a1", true)]));
+        assert_eq!(answer["not_queued"], serde_json::json!(["9:16", "Teaser"]));
+
+        let (status, answer) = error_of(post(room(0), &body).await).await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(answer["error"]["code"], "busy");
+    }
+
+    #[tokio::test]
+    async fn a_film_takes_1_to_20_mixes_each_once() {
+        let names: Vec<String> = (1..=21).map(|n| format!("Clip {n}")).collect();
+        let mixes: Vec<(&str, &str)> = names.iter().map(|name| (name.as_str(), "a1")).collect();
+        let (status, answer) = error_of(post(Echo, &body_of(&mixes[..20])).await).await;
+        assert_eq!(status, StatusCode::ACCEPTED, "{answer}");
+        for bad in [
+            body_of(&[]),
+            body_of(&mixes),
+            body_of(&[("Teaser", "a1"), ("teaser", "b2")]),
+            body_of(&[("", "a1")]),
+            body_of(&[("main", "../x")]),
+        ] {
+            let (status, answer) = error_of(post(Echo, &bad).await).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{bad}");
+            assert_eq!(answer["error"]["code"], "invalid_export");
+        }
     }
 
     #[tokio::test]

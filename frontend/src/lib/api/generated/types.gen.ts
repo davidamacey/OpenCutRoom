@@ -559,7 +559,21 @@ export type FileList = {
 
 export type FilmBody = {
   ingest?: boolean;
+  /**
+   * The mixes to make a film of, each once.
+   */
+  mixes: Array<FilmMix>;
   quality: Quality;
+};
+
+export type FilmMix = {
+  /**
+   * The mix's name, `main` for the project's first.
+   */
+  mix: string;
+  /**
+   * Its timeline version to export.
+   */
   version: string;
 };
 
@@ -3615,7 +3629,7 @@ export type ExportFilmErrors = {
 
 export type ExportFilmResponses = {
   /**
-   * Queued: {"job": Job}
+   * One job a mix: {"jobs": [Job], "not_queued": [mix]}
    */
   202: {
     [key: string]: unknown;

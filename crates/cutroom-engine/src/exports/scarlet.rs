@@ -1,6 +1,6 @@
 //! [`ExportEngine`] over the server's [`EngineClient`]: the Scarlet v0.1.1666 routes the export jobs call
 //! (`packages/shared/src/client.ts`: `project`, `requestRender`, `waitForRender`, `releaseRender`, `renderFileUrl`,
-//! `handoff`, and `DELETE /devices/handoffs/:id`).
+//! `handoff`, `branches`, `exportReports`, and `DELETE /devices/handoffs/:id`).
 
 use std::path::Path;
 use std::time::Duration;
@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use tokio::io::AsyncWriteExt;
 
 use super::ExportError;
-use super::engine::{CutInfo, ExportEngine, HandoffBundle, Render, RenderSpec};
+use super::engine::{CutInfo, ExportEngine, HandoffBundle, Render, RenderSpec, Shape};
 use crate::client::{ClientError, EngineClient};
 
 /// Timeout of a short call.
@@ -47,9 +47,37 @@ impl ExportEngine for EngineClient {
         CutInfo::from_engine(&project, &timeline)
     }
 
+    async fn mix_shape(&self, project_id: &str, mix: &str) -> Result<Shape, ExportError> {
+        let path = format!("/projects/{}", segment(project_id));
+        let project: Value = self.call(Method::GET, &path, None, CALL).await.map_err(engine)?;
+        let path = format!("/projects/{}/branches", segment(project_id));
+        let branches: Value = self.call(Method::GET, &path, None, CALL).await.map_err(engine)?;
+        Shape::of_mix(&project, &branches, mix)
+    }
+
+    async fn export_report(&self, project_id: &str, render_id: &str, wait: Duration) -> Result<Value, ExportError> {
+        let path = format!(
+            "/projects/{}/export-reports?renderId={}&wait={}",
+            segment(project_id),
+            segment(render_id),
+            wait.as_secs()
+        );
+        let mut answer: Value =
+            self.call(Method::GET, &path, None, wait.saturating_add(WAIT_MARGIN)).await.map_err(engine)?;
+        match answer["exports"].get_mut(0) {
+            Some(report) => Ok(report.take()),
+            None => Err(ExportError::Engine("it sent no report".into())),
+        }
+    }
+
     async fn request_render(&self, project_id: &str, spec: &RenderSpec) -> Result<Render, ExportError> {
         let body = serde_json::to_value(spec).map_err(|e| ExportError::Invalid(e.to_string()))?;
-        let path = format!("/projects/{}/renders", segment(project_id));
+        // The engine draws a mix with its own settings only when asked for it by name; [`run_film`](super::run_film)
+        // checks what it was drawn with.
+        let mut path = format!("/projects/{}/renders", segment(project_id));
+        if let Some(mix) = &spec.mix {
+            path = format!("{path}?branch={}", segment(mix));
+        }
         let answer: RenderAnswer = self.call(Method::POST, &path, Some(&body), CALL).await.map_err(engine)?;
         Ok(answer.render)
     }
@@ -117,7 +145,7 @@ mod tests {
     use axum::routing::{delete, get, post};
     use cutroom_core::Secret;
     use tokio::sync::watch;
-    use wiremock::matchers::{method, path};
+    use wiremock::matchers::{method, path, query_param};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
     use super::*;
@@ -180,6 +208,81 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_render_of_a_mix_names_it_in_the_query() {
+        let engine = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/api/projects/p1/renders"))
+            .respond_with(ResponseTemplate::new(201).set_body_json(json!({"render": {"id": "r1", "version": "v7",
+                "state": "queued", "projectSettings": {"width": 1080, "height": 1920, "fps": 30, "aspect": "9:16"}}})))
+            .mount(&engine)
+            .await;
+        let client = client_on(engine.address().port());
+        let mut spec = RenderSpec {
+            version: "v7".into(),
+            kind: "full",
+            quality: "delivery",
+            export_options: None,
+            owner: "o".into(),
+            mix: Some("9:16".into()),
+        };
+        let render = client.request_render("p1", &spec).await.expect("render");
+        assert_eq!(render.settings, Some(Shape { width: 1080, height: 1920, fps: 30.0 }));
+        spec.mix = None;
+        client.request_render("p1", &spec).await.expect("render");
+
+        let sent = engine.received_requests().await.expect("recorded");
+        let queries: Vec<_> = sent.iter().map(|request| request.url.query()).collect();
+        assert_eq!(queries, [Some("branch=9%3A16"), None]);
+        assert!(!String::from_utf8_lossy(&sent[0].body).contains("mix"));
+    }
+
+    #[tokio::test]
+    async fn a_mixs_shape_is_the_open_projects_or_the_listed_mixs() {
+        let engine = MockServer::start().await;
+        let settings = |w, h| json!({"width": w, "height": h, "fps": 30, "aspect": "x"});
+        Mock::given(method("GET"))
+            .and(path("/api/projects/p1"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(
+                json!({"project": {"name": "Lake", "branch": "Teaser", "settings": settings(640, 360), "media": []}}),
+            ))
+            .mount(&engine)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/api/projects/p1/branches"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"branches": [
+                {"name": "main", "head": "a", "settings": settings(1920, 1080)},
+                {"name": "Teaser", "head": "b", "settings": settings(1, 2)},
+            ]})))
+            .mount(&engine)
+            .await;
+        let client = client_on(engine.address().port());
+
+        let open = client.mix_shape("p1", "Teaser").await.expect("open");
+        assert_eq!((open.width, open.height), (640, 360), "the open mix is drawn with the project's settings");
+        let main = client.mix_shape("p1", "main").await.expect("main");
+        assert_eq!((main.width, main.height), (1920, 1080));
+        let gone = client.mix_shape("p1", "gone").await.expect_err("no such mix");
+        assert_eq!(gone.to_string(), "there is no mix named gone");
+    }
+
+    #[tokio::test]
+    async fn the_report_of_one_render_is_read() {
+        let engine = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/api/projects/p1/export-reports"))
+            .and(query_param("renderId", "r 1"))
+            .and(query_param("wait", "30"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"exports": [{"state": "ready"}]})))
+            .mount(&engine)
+            .await;
+        let client = client_on(engine.address().port());
+
+        let report = client.export_report("p1", "r 1", Duration::from_secs(30)).await.expect("report");
+
+        assert_eq!(report, json!({"state": "ready"}));
+    }
+
+    #[tokio::test]
     async fn a_render_is_asked_for_by_its_hex_version_with_an_owner() {
         let seen = Seen::default();
         let client = fake_engine(Arc::clone(&seen)).await;
@@ -191,6 +294,7 @@ mod tests {
             quality: "delivery",
             export_options: None,
             owner: owner.into(),
+            mix: None,
         };
         let render = client.request_render("p1", &spec).await.expect("render");
         assert_eq!(render.version, version);

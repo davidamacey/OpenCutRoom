@@ -1385,7 +1385,7 @@
         },
         "responses": {
           "202": {
-            "description": "Queued: {\"job\": Job}",
+            "description": "One job a mix: {\"jobs\": [Job], \"not_queued\": [mix]}",
             "content": {
               "application/json": {
                 "schema": {
@@ -3748,18 +3748,44 @@
       "FilmBody": {
         "type": "object",
         "required": [
-          "version",
-          "quality"
+          "quality",
+          "mixes"
         ],
         "properties": {
           "ingest": {
             "type": "boolean"
           },
+          "mixes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FilmMix"
+            },
+            "description": "The mixes to make a film of, each once.",
+            "maxItems": 20,
+            "minItems": 1
+          },
           "quality": {
             "$ref": "#/components/schemas/Quality"
+          }
+        },
+        "additionalProperties": false
+      },
+      "FilmMix": {
+        "type": "object",
+        "required": [
+          "mix",
+          "version"
+        ],
+        "properties": {
+          "mix": {
+            "type": "string",
+            "description": "The mix's name, `main` for the project's first.",
+            "maxLength": 80,
+            "minLength": 1
           },
           "version": {
-            "type": "string"
+            "type": "string",
+            "description": "Its timeline version to export."
           }
         },
         "additionalProperties": false

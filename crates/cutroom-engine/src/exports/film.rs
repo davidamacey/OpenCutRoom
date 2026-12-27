@@ -7,10 +7,11 @@ use std::time::Duration;
 use cutroom_core::FailedPolls;
 use cutroom_core::id::safe_segment;
 use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 use tokio::fs;
 use tokio::time::Instant;
 
-use super::engine::{CutInfo, ExportEngine, ExportOptions, Render, RenderSpec, RenderState};
+use super::engine::{CutInfo, ExportEngine, ExportOptions, MAIN_MIX, Render, RenderSpec, RenderState, Shape};
 use super::names::{dated_stem, reserve_film, today};
 use super::{ExportError, JobControl, Keep, cancellable, check_output_dir};
 
@@ -22,6 +23,8 @@ pub(super) const RENDER_STALL: Duration = Duration::from_secs(30 * 60);
 pub const RENDER_CEILING: Duration = Duration::from_secs(48 * 60 * 60);
 /// A part untouched this long belongs to no running export: a download writes all the time.
 const STALE_PART: Duration = Duration::from_secs(60 * 60);
+/// Longest the job waits for the engine to measure a finished film; the film is kept either way.
+pub const REPORT_LIMIT: Duration = Duration::from_secs(30 * 60);
 /// How long one wait call holds on.
 const RENDER_WAIT: Duration = Duration::from_secs(20);
 /// Least time between two wait calls, for an engine that answers at once.
@@ -30,6 +33,10 @@ const RENDER_POLL: Duration = Duration::from_millis(500);
 const RENDER_RETRY: Duration = Duration::from_secs(5);
 /// The share of the progress bar the render takes.
 const RENDER_SHARE: f64 = 0.9;
+/// The share reached once the film is written; the rest is its report.
+const FILM_SHARE: f64 = 0.95;
+/// How long one report call holds on.
+const REPORT_WAIT: Duration = Duration::from_secs(30);
 
 /// The export page's MP4 levels.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, utoipa::ToSchema)]
@@ -45,7 +52,7 @@ pub enum Quality {
 
 impl Quality {
     /// The render Scarlet's own export page asks for at this level.
-    fn spec(self, version: &str, owner: &str) -> RenderSpec {
+    fn spec(self, version: &str, owner: &str, mix: Option<&str>) -> RenderSpec {
         let (kind, quality) = match self {
             Self::Compressed => ("export", "preview"),
             Self::High => ("full", "delivery"),
@@ -57,6 +64,7 @@ impl Quality {
             quality,
             export_options: (self == Self::Original).then_some(ExportOptions { best_quality: true }),
             owner: owner.to_owned(),
+            mix: mix.map(str::to_owned),
         }
     }
 }
@@ -70,6 +78,8 @@ pub struct FilmInputs {
     pub version: String,
     /// The MP4 level.
     pub quality: Quality,
+    /// The mix the version is of; its name goes in the file's and its settings shape the film.
+    pub mix: Option<String>,
     /// Send the film to `OpenProcessor` when it is written.
     pub ingest: bool,
     /// A UUID unique to this job (the job's public id).
@@ -121,6 +131,12 @@ pub struct FilmResult {
     pub film: String,
     /// Its size.
     pub bytes: u64,
+    /// The mix it is of.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mix: Option<String>,
+    /// The engine's measurements of the finished file (its `ExportReport`), as it sends them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub report: Option<Value>,
     /// The library step.
     pub ingest: IngestState,
 }
@@ -135,6 +151,8 @@ struct Sidecar<'a> {
     bytes: u64,
     project: SidecarProject<'a>,
     timeline_version: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    mix: Option<&'a str>,
     render: SidecarRender<'a>,
     sources: &'a [super::CutSource],
 }
@@ -254,27 +272,93 @@ async fn wait_for<E: ExportEngine>(
     }
 }
 
-/// Renders and downloads into `part`, releasing the render whatever happens.
-async fn fetch<E: ExportEngine>(
+/// Refuses a render drawn with other settings than the mix's own, which is what the engine does with a mix that is
+/// not open when it does not read the name (it draws with the open mix's).
+fn check_shape(inputs: &FilmInputs, expected: Option<Shape>, render: &Render) -> Result<(), ExportError> {
+    match (&inputs.mix, expected) {
+        (Some(mix), Some(expected)) if render.settings != Some(expected) => Err(ExportError::Invalid(format!(
+            "the engine draws with the settings of the mix open in the editor, and {mix} is set differently. \
+             Open {mix} in the editor and export it from there"
+        ))),
+        _ => Ok(()),
+    }
+}
+
+/// The engine's measurements of the finished render, waiting while it reads the file. A report that cannot be had
+/// never costs the film: it says why instead. `None` once the job is cancelled.
+async fn measure<E: ExportEngine>(
     engine: &E,
     inputs: &FilmInputs,
+    render_id: &str,
+    control: &dyn JobControl,
+) -> Option<Value> {
+    let started = Instant::now();
+    let mut polls = FailedPolls::default();
+    loop {
+        let asked = Instant::now();
+        let call = engine.export_report(&inputs.project_id, render_id, REPORT_WAIT);
+        let pause = match cancellable(control, call).await {
+            Err(ExportError::Cancelled) => return None,
+            answer => match polls.take(answer) {
+                Ok(Some(report)) if report["state"] != "measuring" || started.elapsed() >= REPORT_LIMIT => {
+                    return Some(report);
+                }
+                Ok(Some(_)) => RENDER_POLL.saturating_sub(asked.elapsed()),
+                Ok(None) => RENDER_RETRY,
+                Err(error) => return Some(json!({ "state": "unavailable", "problem": error.to_string() })),
+            },
+        };
+        let paused = cancellable(control, async {
+            tokio::time::sleep(pause).await;
+            Ok(())
+        });
+        paused.await.ok()?;
+    }
+}
+
+/// Renders, writes the film and measures it, releasing the render whatever happens: the engine reads the report from
+/// its own copy of the file.
+async fn make<E: ExportEngine>(
+    engine: &E,
+    inputs: &FilmInputs,
+    cut: &CutInfo,
     part: &Path,
     control: &dyn JobControl,
-) -> Result<Render, ExportError> {
-    let spec = inputs.quality.spec(&inputs.version, &inputs.job_id);
+) -> Result<(PathBuf, FilmResult), ExportError> {
+    let expected = match &inputs.mix {
+        Some(mix) => Some(engine.mix_shape(&inputs.project_id, mix).await?),
+        None => None,
+    };
+    let spec = inputs.quality.spec(&inputs.version, &inputs.job_id, inputs.mix.as_deref());
     let requested = engine.request_render(&inputs.project_id, &spec).await?;
     let render_id = requested.id.clone();
-    let fetched = async {
+    let made = async {
+        check_shape(inputs, expected, &requested)?;
         let render = wait_for(engine, requested, control).await?;
         control.progress(RENDER_SHARE);
         cancellable(control, engine.download_render(&render.id, part)).await?;
-        Ok(render)
+        let (film, bytes) = publish(inputs, cut, &render, part).await?;
+        control.progress(FILM_SHARE);
+        let mut result = FilmResult {
+            film: film.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+            bytes,
+            mix: inputs.mix.clone(),
+            report: None,
+            ingest: IngestState::NotRequested,
+        };
+        // The film is there from now on, whatever becomes of the job.
+        control.published(&result);
+        result.report = measure(engine, inputs, &render.id, control).await;
+        if control.cancelled() {
+            return Err(ExportError::Cancelled);
+        }
+        Ok((film, result))
     }
     .await;
     if let Err(error) = engine.release_render(&render_id, &inputs.job_id).await {
         tracing::warn!(%error, "could not release an export render");
     }
-    fetched
+    made
 }
 
 /// Gives the downloaded `part` its final name and writes the sidecar beside it.
@@ -288,7 +372,11 @@ async fn publish(
     if bytes == 0 {
         return Err(ExportError::Render("the engine sent an empty file".into()));
     }
-    let stem = dated_stem(&cut.project_name, &today());
+    let name = match inputs.mix.as_deref() {
+        Some(mix) if mix != MAIN_MIX => format!("{} - {mix}", cut.project_name),
+        _ => cut.project_name.clone(),
+    };
+    let stem = dated_stem(&name, &today());
     let (film, sidecar) = reserve_film(&inputs.films_dir, &stem).await?;
     let name = film.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let record = Sidecar {
@@ -299,6 +387,7 @@ async fn publish(
         bytes,
         project: SidecarProject { id: &inputs.project_id, name: &cut.project_name },
         timeline_version: &render.version,
+        mix: inputs.mix.as_deref(),
         render: SidecarRender { id: &render.id, quality: inputs.quality },
         sources: &cut.sources,
     };
@@ -371,19 +460,14 @@ pub async fn run_film<E: ExportEngine, L: FilmLibrary>(
     sweep_parts(&inputs.films_dir).await;
     // Not an .mp4 name, so a library scan never takes a half-written film.
     let part = inputs.films_dir.join(format!(".film-{}.part", inputs.job_id));
-    let published = async {
-        let render = fetch(engine, inputs, &part, control).await?;
-        publish(inputs, &cut, &render, &part).await
-    }
-    .await;
-    let (film, bytes) = match published {
+    let (film, mut result) = match make(engine, inputs, &cut, &part, control).await {
         Ok(done) => done,
         Err(error) => {
             discard(&part).await;
             return Err(error);
         }
     };
-    let ingest = if inputs.ingest {
+    result.ingest = if inputs.ingest {
         let key = format!("cutroom-film-{}", inputs.job_id);
         match library.ingest_film(&film, &key).await {
             Ok(Some(run_id)) => IngestState::Started { run_id },
@@ -394,24 +478,21 @@ pub async fn run_film<E: ExportEngine, L: FilmLibrary>(
         IngestState::NotRequested
     };
     control.progress(1.0);
-    Ok(FilmResult {
-        film: film.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
-        bytes,
-        ingest,
-    })
+    Ok(result)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::exports::HandoffBundle;
-    use crate::exports::fake::{Control, FakeEngine, FakeLibrary, Pace, Scratch};
+    use crate::exports::fake::{Control, FakeEngine, FakeLibrary, Pace, Scratch, TALL, WIDE};
+    use crate::exports::{HandoffBundle, Shape};
 
     fn inputs(dir: &Path, ingest: bool) -> FilmInputs {
         FilmInputs {
             project_id: "p1".into(),
             version: "v7".into(),
             quality: Quality::Original,
+            mix: None,
             ingest,
             job_id: "0f6c9a52-7d0e-4f0a-9a57-1f2f6e4b8c11".into(),
             films_dir: dir.join("films"),
@@ -431,12 +512,12 @@ mod tests {
 
     #[test]
     fn each_level_asks_for_scarlets_own_render() {
-        let compressed = Quality::Compressed.spec("v1", "o");
+        let compressed = Quality::Compressed.spec("v1", "o", None);
         assert_eq!((compressed.kind, compressed.quality), ("export", "preview"));
-        let high = Quality::High.spec("v1", "o");
+        let high = Quality::High.spec("v1", "o", None);
         assert_eq!((high.kind, high.quality, high.export_options), ("full", "delivery", None));
         assert_eq!(
-            serde_json::to_value(Quality::Original.spec("v1", "o")).expect("json"),
+            serde_json::to_value(Quality::Original.spec("v1", "o", None)).expect("json"),
             serde_json::json!({"version": "v1", "kind": "export", "quality": "delivery",
                 "exportOptions": {"bestQuality": true}, "owner": "o"})
         );
@@ -585,6 +666,14 @@ mod tests {
             self.engine.cut(project, version).await
         }
 
+        async fn mix_shape(&self, project: &str, mix: &str) -> Result<Shape, ExportError> {
+            self.engine.mix_shape(project, mix).await
+        }
+
+        async fn export_report(&self, project: &str, id: &str, wait: Duration) -> Result<Value, ExportError> {
+            self.engine.export_report(project, id, wait).await
+        }
+
         async fn request_render(&self, project: &str, spec: &RenderSpec) -> Result<Render, ExportError> {
             self.engine.request_render(project, spec).await
         }
@@ -712,8 +801,14 @@ mod tests {
     async fn a_render_that_advances_for_ever_is_stopped_at_the_ceiling() {
         // Looked at directly: two days of wait calls would be most of a million timer ticks.
         let mut watchdog = Watchdog::new();
-        let mut render =
-            Render { id: "r1".into(), version: "v7".into(), state: RenderState::Running, progress: 0.0, error: None };
+        let mut render = Render {
+            id: "r1".into(),
+            version: "v7".into(),
+            state: RenderState::Running,
+            progress: 0.0,
+            error: None,
+            settings: None,
+        };
         let started = Instant::now();
         let mut stopped = None;
         while stopped.is_none() && started.elapsed() < 100 * HOUR {
@@ -750,6 +845,132 @@ mod tests {
 
         assert_eq!(outcome.expect_err("stopped").to_string(), STALLED);
         assert!(took < 2 * HOUR, "{took:?}");
+    }
+
+    fn of_mix(dir: &Path, mix: &str) -> FilmInputs {
+        FilmInputs { mix: Some(mix.into()), ..inputs(dir, false) }
+    }
+
+    #[tokio::test]
+    async fn a_finished_film_carries_the_engines_report_read_before_the_render_is_released() {
+        let dir = Scratch::new("film-report");
+        let engine = FakeEngine::new();
+        let report = json!({"state": "ready", "renderId": "r1", "matches": {"integratedLufs": false}});
+        *engine.reports.lock().expect("lock") = vec![json!({"state": "measuring", "renderId": "r1"}), report.clone()];
+
+        let done = run_film(&engine, &FakeLibrary::new(Ok(None)), &inputs(dir.path(), false), &Control::default())
+            .await
+            .expect("exported");
+
+        assert_eq!(done.report, Some(report));
+        assert_eq!(engine.log(), ["report", "report", "release"]);
+    }
+
+    #[tokio::test]
+    async fn a_report_the_engine_cannot_make_keeps_the_film_and_says_why() {
+        let dir = Scratch::new("film-no-report");
+        let engine = FakeEngine::new();
+        engine.reports.lock().expect("lock").clear();
+
+        let done = run_film(&engine, &FakeLibrary::new(Ok(None)), &inputs(dir.path(), false), &Control::default())
+            .await
+            .expect("exported");
+
+        assert!(dir.path().join("films").join(&done.film).exists());
+        let report = done.report.expect("a report");
+        assert_eq!(report["state"], "unavailable");
+        assert_eq!(report["problem"], "the engine did not do it: no report");
+        assert_eq!(engine.released(), ["r1"]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_report_that_never_finishes_is_given_up_on() {
+        let dir = Scratch::new("film-slow-report");
+        let engine = FakeEngine::new();
+        *engine.reports.lock().expect("lock") = vec![json!({"state": "measuring"})];
+        let started = Instant::now();
+
+        let done = run_film(&engine, &FakeLibrary::new(Ok(None)), &inputs(dir.path(), false), &Control::default())
+            .await
+            .expect("exported");
+
+        assert_eq!(done.report.expect("a report")["state"], "measuring");
+        assert!((REPORT_LIMIT..REPORT_LIMIT + MINUTE).contains(&started.elapsed()), "{:?}", started.elapsed());
+    }
+
+    #[tokio::test]
+    async fn a_mix_names_its_film_and_is_asked_of_the_engine() {
+        let dir = Scratch::new("film-mix");
+        let engine = FakeEngine::shaped(TALL, TALL);
+
+        let done = run_film(&engine, &FakeLibrary::new(Ok(None)), &of_mix(dir.path(), "9:16"), &Control::default())
+            .await
+            .expect("exported");
+
+        assert_eq!(done.film, format!("Lake trip - 9 16 {}.mp4", today()));
+        assert_eq!(done.mix.as_deref(), Some("9:16"));
+        assert_eq!(engine.render_mix().as_deref(), Some("9:16"));
+    }
+
+    #[tokio::test]
+    async fn the_main_mix_keeps_the_plain_name() {
+        let dir = Scratch::new("film-main");
+
+        let done =
+            run_film(&FakeEngine::new(), &FakeLibrary::new(Ok(None)), &of_mix(dir.path(), "main"), &Control::default())
+                .await
+                .expect("exported");
+
+        assert_eq!(done.film, format!("Lake trip {}.mp4", today()));
+    }
+
+    #[tokio::test]
+    async fn a_mix_drawn_in_another_shape_than_its_own_is_refused_and_leaves_nothing() {
+        let dir = Scratch::new("film-wrong-shape");
+        // The engine drew with the open mix's settings.
+        let engine = FakeEngine::shaped(WIDE, TALL);
+
+        let error = run_film(&engine, &FakeLibrary::new(Ok(None)), &of_mix(dir.path(), "9:16"), &Control::default())
+            .await
+            .expect_err("refused");
+
+        assert!(error.to_string().contains("Open 9:16 in the editor"), "{error}");
+        assert_eq!(engine.released(), ["r1"]);
+        assert_eq!(names(&dir.path().join("films")), [] as [String; 0]);
+    }
+
+    /// Cancels the job when the film is reported written, and keeps what was reported.
+    #[derive(Default)]
+    struct CancelOncePublished(Control, std::sync::Mutex<Vec<String>>);
+
+    impl JobControl for CancelOncePublished {
+        fn progress(&self, _: f64) {}
+
+        fn cancelled(&self) -> bool {
+            self.0.cancelled()
+        }
+
+        fn published(&self, result: &FilmResult) {
+            self.1.lock().expect("lock").push(result.film.clone());
+            self.0.cancel();
+        }
+    }
+
+    #[tokio::test]
+    async fn a_cancel_while_the_report_is_read_keeps_the_film_and_names_it() {
+        let dir = Scratch::new("film-cancel-report");
+        let engine = FakeEngine::new();
+        let control = CancelOncePublished::default();
+
+        let error = run_film(&engine, &FakeLibrary::new(Ok(None)), &inputs(dir.path(), true), &control)
+            .await
+            .expect_err("cancelled");
+
+        assert!(matches!(error, ExportError::Cancelled));
+        let named = control.1.lock().expect("lock").clone();
+        assert_eq!(named, [format!("Lake trip {}.mp4", today())]);
+        assert!(dir.path().join("films").join(&named[0]).exists());
+        assert_eq!(engine.released(), ["r1"]);
     }
 
     #[cfg(unix)]
