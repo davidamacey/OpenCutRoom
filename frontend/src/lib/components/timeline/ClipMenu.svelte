@@ -11,6 +11,7 @@
   import type { TimelineController } from '#lib/timeline/controller.svelte.js';
   import { keyFor } from '#lib/timeline/keyboard.js';
   import { detachSoundOps } from '#lib/timeline/linked.js';
+  import { splitAtShotChanges } from '#lib/timeline/shotCuts.js';
 
   let { controller }: { controller: TimelineController } = $props();
 
@@ -55,6 +56,7 @@
           ]
         : []),
       ...beatItem(clipId),
+      ...shotItem(clipId),
       {
         id: 'split',
         label: 'Split at the playhead',
@@ -89,6 +91,20 @@
         label: shown ? 'Hide beats' : 'Show beats',
         disabled: controller.beatsLoading,
         run: () => void toggleBeats(controller, engine, mediaId, { from, to }),
+      },
+    ];
+  }
+
+  /** Shot changes are found in a video's picture. */
+  function shotItem(clipId: string): Item[] {
+    const at = base && findClipLocation(base, clipId);
+    if (at?.track.kind !== 'video' || at.clip.kind !== 'media' || at.clip.freezeFrame) return [];
+    if (controller.media.get(at.clip.mediaId)?.kind !== 'video') return [];
+    return [
+      {
+        id: 'shots',
+        label: 'Split at shot changes',
+        run: () => void splitAtShotChanges(controller, clipId),
       },
     ];
   }

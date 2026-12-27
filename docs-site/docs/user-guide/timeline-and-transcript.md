@@ -36,6 +36,12 @@ ends. **X** marks the range of the clip under the playhead (the selected one, el
 clears the marks. **F** (or **Shift+F**, Final Cut's Reveal in Browser) is match frame: it opens that clip's file in
 the source monitor at the frame under the playhead.
 
+## Split at shot changes
+
+Right-click a video clip and choose **Split at shot changes**. The engine reads the picture in the stretch the clip
+plays and the clip is split, with its linked sound, at every place the picture changes, on the first frame of the new
+shot. It is one edit, so one undo joins the pieces again. A long recording takes a while to read the first time.
+
 ## Cutting to music
 
 Right-click a music clip on a sound track and choose **Show beats**. The engine measures the file, and its beats show
