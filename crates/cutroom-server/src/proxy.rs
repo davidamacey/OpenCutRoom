@@ -3,7 +3,8 @@
 //!
 //! - HTTP: streamed both ways (uploads of media and long render waits), `Authorization: Bearer <editorToken>` set,
 //!   the browser's `Cookie`, `Origin` and `Authorization` dropped. A write's body passes `import_guard` first, which
-//!   holds JSON to 2 MiB, or to 32 MiB on the two routes that carry a whole timeline.
+//!   holds JSON to 2 MiB, or to 32 MiB on the two routes that carry a whole timeline. The routes for linked computers
+//!   (`/api/devices`) are refused.
 //! - WebSocket (`/engine/ws`, `/engine/ws/...`): the upgrade is accepted only after the engine accepted ours; the token
 //!   goes as `?token=` (the engine's `/ws` reads it there first, `apps/server/src/ws.ts:51`); frames are pumped both
 //!   ways until either side closes. At most [`WS_MAX`] at once.
@@ -41,14 +42,25 @@ fn engine_target(ready: &EngineReady, uri: &Uri) -> String {
     format!("{}{rest}", ready.base_url())
 }
 
-/// Whether `url`, parsed as it will be sent, is the engine's settings route in any spelling its router takes for that:
-/// it decodes percent-escapes first (Hono `getPath`). Taking more spellings for the route than it does only refuses more.
-fn is_settings(url: &reqwest::Url) -> bool {
+/// The parts of the path of `url`, parsed as it will be sent, in any spelling the engine's router takes for them: it
+/// decodes percent-escapes first (Hono `getPath`). Taking more spellings for a route than it does only refuses more.
+fn route(url: &reqwest::Url) -> Vec<String> {
     // The query-pair reader is the `url` crate's percent decoder within reach of this crate.
     let mut probe = url.clone();
     probe.set_query(Some(url.path()));
     let path = probe.query_pairs().next().map(|(path, _)| path.to_ascii_lowercase()).unwrap_or_default();
-    path.split('/').filter(|segment| !segment.is_empty()).eq(["api", "settings"])
+    path.split('/').filter(|segment| !segment.is_empty()).map(str::to_owned).collect()
+}
+
+/// Whether this is the engine's settings route.
+fn is_settings(route: &[String]) -> bool {
+    route == ["api", "settings"]
+}
+
+/// Whether this is one of the engine's routes for linked computers, which send files to and install programs on other
+/// machines (Scarlet `apps/server/src/routes/devices.ts`). The page has no use for them.
+fn is_devices(route: &[String]) -> bool {
+    route.starts_with(&["api".to_owned(), "devices".to_owned()])
 }
 
 /// The largest JSON body the engine takes for this request: more for the two that carry a whole timeline (Scarlet
@@ -150,10 +162,15 @@ async fn proxy_to(ready: &EngineReady, client: &reqwest::Client, roots: &[PathBu
     let Ok(url) = reqwest::Url::parse(&engine_target(ready, req.uri())) else {
         return ApiError::invalid("That is not an engine address.").into_response();
     };
+    let route = route(&url);
+    if is_devices(&route) {
+        tracing::warn!("refused an engine request for linked computers");
+        return ApiError::forbidden("Linked computers cannot be used from the page.").into_response();
+    }
     let (parts, body) = req.into_parts();
     let body = if matches!(parts.method, Method::POST | Method::PUT | Method::PATCH | Method::DELETE) {
         let max = body_limit(&parts.method, &url);
-        match checked_body(roots, is_settings(&url), max, body).await {
+        match checked_body(roots, is_settings(&route), max, body).await {
             Ok(body) => body,
             Err(refused) => return refused,
         }
@@ -390,6 +407,20 @@ mod tests {
         for body in [r#""transcription""#, "[1]", "--x--", r#"{"defaultAgent":"\ud800"}"#] {
             assert_eq!(patch(SETTINGS, body).await, StatusCode::BAD_REQUEST, "{body}");
         }
+    }
+
+    #[tokio::test]
+    async fn the_routes_for_linked_computers_are_not_for_the_page() {
+        for (method, path) in [
+            (Method::GET, "/engine/api/devices"),
+            (Method::POST, "/engine/api/devices/sends"),
+            (Method::PUT, "/engine/api/%64evices/tailnet-peers"),
+            (Method::DELETE, "/engine/api/x/../devices/handoffs/1"),
+        ] {
+            let status = through_the_proxy(method.clone(), path, Body::empty()).await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{method} {path}");
+        }
+        assert_eq!(patch("/engine/api/projects/devices", "{}").await, StatusCode::OK);
     }
 
     const OTIO: &str = "/engine/api/projects/p/import/otio";
