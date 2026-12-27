@@ -1,0 +1,9 @@
+# Join the Docker network OpenProcessor's API is on, to reach it by container name. Each OpenProcessor version and
+# project names that network differently, so ./setup-opencutroom.sh reads it from the running container.
+services:
+  app:
+    networks: [default, openprocessor]
+networks:
+  openprocessor:
+    external: true
+    name: ${CUTROOM_OPENPROCESSOR_NETWORK:?set it in .env}
