@@ -132,7 +132,7 @@
         {action}
         options={action.options(context)}
         values={values[action.id] ?? {}}
-        blocked={blockedReason(action, context)}
+        blocked={blockedReason(action, context, values[action.id])}
         state={sending === action.id ? 'sending' : atWork.has(action.id) ? 'running' : 'idle'}
         disabled={!model || busy}
         onchange={(key, value) => (values[action.id] = { ...values[action.id], [key]: value })}

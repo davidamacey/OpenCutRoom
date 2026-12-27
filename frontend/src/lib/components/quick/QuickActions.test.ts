@@ -31,7 +31,7 @@ const mocks = vi.hoisted(() => {
         ],
       })),
       skills: vi.fn(async () => ({
-        skills: ['dialogue-pass', 'tighten-pauses', 'beat-cut'].map(skill),
+        skills: ['dialogue-pass', 'tighten-pauses', 'beat-cut', 'script-cut'].map(skill),
       })),
       createTask: vi.fn(async (_project: string, body: Record<string, unknown>) => ({
         task: {
@@ -170,6 +170,20 @@ describe('QuickActions', () => {
     const target = await open();
     expect(run(target, 'Cut to the beat').disabled).toBe(true);
     expect(target.textContent).toContain('Add a music file to the project first.');
+  });
+
+  it('takes a pasted script, and sends it for review with nothing approved on its own', async () => {
+    const target = await open();
+    expect(run(target, 'Rough cut from a script').disabled).toBe(true);
+    const box = target.querySelector<HTMLTextAreaElement>('textarea[aria-label="Script"]')!;
+    box.value = 'Line one.\nLine two.';
+    box.dispatchEvent(new Event('input', { bubbles: true }));
+    flushSync();
+    run(target, 'Rough cut from a script').click();
+    await vi.waitFor(() => expect(mocks.engine.createTask).toHaveBeenCalled());
+    const body = mocks.engine.createTask.mock.calls[0][1];
+    expect(body.instruction).toContain('Line one.\nLine two.');
+    expect(JSON.stringify(body)).not.toContain('autoApprove');
   });
 
   it("shows a finished run's change and seeks to it", async () => {
