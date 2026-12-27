@@ -5,6 +5,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-27
+
 ### Added
 
 - The licence of every picture, video, sound and voice model is shown where you choose it, with warnings for
@@ -233,7 +235,8 @@ All notable changes to this project are documented here. The format follows
 - The runtime image carries only production dependencies; base images are pinned by digest; `npm ci` and
   `cargo build --locked`.
 
-[Unreleased]: https://github.com/davidamacey/OpenCutRoom/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/davidamacey/OpenCutRoom/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/davidamacey/OpenCutRoom/releases/tag/v0.2.1
 [0.2.0]: https://github.com/davidamacey/OpenCutRoom/releases/tag/v0.2.0
 [0.1.1]: https://github.com/davidamacey/OpenCutRoom/releases/tag/v0.1.1
 [0.1.0]: https://github.com/davidamacey/OpenCutRoom/releases/tag/v0.1.0
