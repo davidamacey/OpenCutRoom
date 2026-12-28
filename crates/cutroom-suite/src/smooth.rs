@@ -8,13 +8,12 @@ use std::ffi::OsString;
 use std::path::Path;
 use std::process::Stdio;
 
-use cutroom_core::clip::SpeedKey;
-use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 use tokio::process::Command;
 use tokio_util::sync::CancellationToken;
 
+use crate::played::PlayedClip;
 use crate::voice::VoiceError;
 use crate::voice::extract::{CLOCK, Heard, map};
 use crate::voice::project::MediaInfo;
@@ -35,24 +34,6 @@ fn bad(message: impl Into<String>) -> VoiceError {
     VoiceError::BadRequest(message.into())
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Raw {
-    kind: String,
-    media_id: Option<String>,
-    #[serde(default)]
-    source_in: f64,
-    #[serde(default)]
-    source_out: f64,
-    speed: Option<f64>,
-    #[serde(default)]
-    speed_keyframes: Vec<SpeedKey>,
-    #[serde(default)]
-    reverse: bool,
-    #[serde(default)]
-    freeze_frame: bool,
-}
-
 /// A slowed picture clip.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SlowClip {
@@ -66,11 +47,8 @@ pub struct SlowClip {
     /// Seconds of the file before and after the clip that transitions show.
     before: f64,
     after: f64,
-}
-
-/// Seconds a clip's transition from the clip before it lasts.
-fn transition(clip: Option<&Value>) -> f64 {
-    clip.and_then(|c| c["transitionIn"]["duration"].as_f64()).filter(|d| *d > 0.0).unwrap_or(0.0)
+    /// The moving mask of the clip's file, which has to go along to another file.
+    mask: Option<Value>,
 }
 
 impl SlowClip {
@@ -79,36 +57,15 @@ impl SlowClip {
     /// # Errors
     /// [`VoiceError`] when it is not a clip whose slow motion can be made smooth.
     pub fn find(timeline: &Value, clip_id: &str) -> Result<Self, VoiceError> {
-        let lists = |value: &'_ Value, key: &str| value[key].as_array().cloned().unwrap_or_default();
-        let tracks = lists(timeline, "tracks");
-        let found = tracks.iter().find_map(|track| {
-            let mut clips = lists(track, "clips");
-            clips.sort_by(|a, b| {
-                a["timelineIn"].as_f64().unwrap_or(0.0).total_cmp(&b["timelineIn"].as_f64().unwrap_or(0.0))
-            });
-            let at = clips.iter().position(|c| c["id"] == clip_id)?;
-            Some((track, clips, at))
-        });
-        let (track, clips, at) =
-            found.ok_or_else(|| VoiceError::NotFound("That clip is not on the timeline.".into()))?;
-        let raw = Raw::deserialize(&clips[at]).map_err(|_| bad("Pick a video clip."))?;
-        let (true, "media", Some(media_id)) = (track["kind"] == "video", raw.kind.as_str(), raw.media_id) else {
-            return Err(bad("Pick a video clip."));
-        };
-        if raw.freeze_frame {
+        let clip = PlayedClip::find(timeline, clip_id)?;
+        if clip.freeze_frame {
             return Err(bad("A held frame has no motion."));
         }
-        let flat = raw.speed.filter(|s| *s > 0.0).unwrap_or(1.0);
-        let speeds = raw.speed_keyframes.iter().map(|k| k.speed);
-        let (slowest, fastest) = if raw.speed_keyframes.is_empty() {
-            (flat, flat)
-        } else {
-            (speeds.clone().fold(f64::INFINITY, f64::min), speeds.fold(0.0, f64::max))
-        };
+        let (slowest, _) = clip.speeds();
         if slowest.is_nan() || slowest <= 0.0 || slowest >= 1.0 - MEET {
             return Err(bad("Slow the clip down first."));
         }
-        let window = raw.source_out - raw.source_in;
+        let window = clip.source_out - clip.source_in;
         if !window.is_finite() || window <= MEET {
             return Err(bad("The clip is too short."));
         }
@@ -117,18 +74,16 @@ impl SlowClip {
                 "The clip is too long: at most {MAX_SECONDS} seconds as it plays. Split it first."
             )));
         }
-        let (mut before, mut after) = (transition(clips.get(at)) * fastest, transition(clips.get(at + 1)) * fastest);
-        if raw.reverse {
-            std::mem::swap(&mut before, &mut after);
-        }
+        let (before, after) = clip.handles();
         Ok(Self {
             id: clip_id.to_owned(),
-            media_id,
-            source_in: raw.source_in,
-            source_out: raw.source_out,
+            media_id: clip.media_id,
+            source_in: clip.source_in,
+            source_out: clip.source_out,
             slowest,
             before,
             after,
+            mask: clip.subject_mask,
         })
     }
 
@@ -167,13 +122,19 @@ impl SlowClip {
     /// The op that has the clip play `media_id`, made as `copy` says.
     #[must_use]
     pub fn swap(&self, copy: &Copy, media_id: &str) -> Value {
-        json!({ "op": "updateClip", "clipId": self.id, "patch": {
+        let mut patch = json!({
             "mediaId": media_id,
             "sourceIn": self.source_in - copy.start,
             "sourceOut": self.source_out - copy.start,
             // The copy has one audio stream.
             "audioTrack": 0,
-        }})
+        });
+        // The engine takes a mask off a clip that gets another file, so it is sent again, on the copy's clock.
+        if let Some(mut mask) = self.mask.clone().filter(Value::is_object) {
+            mask["sourceStart"] = (mask["sourceStart"].as_f64().unwrap_or(0.0) - copy.start).into();
+            patch["subjectMask"] = mask;
+        }
+        json!({ "op": "updateClip", "clipId": self.id, "patch": patch })
     }
 }
 

@@ -41,6 +41,21 @@ fn a_quarter_speed_clip_gets_four_times_the_pictures_and_keeps_its_place() {
 }
 
 #[test]
+fn a_followed_mask_goes_along_to_the_copy_on_the_copys_clock() {
+    let mask = json!({ "mediaId": "mask-1", "sourceStart": 2.5, "use": "effects", "invert": true, "feather": 0.01,
+        "grow": -0.02 });
+    let clip = find(&json!({ "subjectMask": mask })).unwrap();
+    let copy = clip.copy(&media(&json!({})), 30.0).unwrap();
+    // The copy starts at second 2 of the file, so the mask's first frame sits half a second into it.
+    let mut moved = mask.clone();
+    moved["sourceStart"] = json!(0.5);
+    assert_eq!(clip.swap(&copy, "new")["patch"]["subjectMask"], moved);
+    // A mask that starts before the part that is copied sits below 0 on the copy's clock.
+    let early = find(&json!({ "subjectMask": { "mediaId": "mask-1", "sourceStart": 0.5 } })).unwrap();
+    assert_eq!(early.swap(&copy, "new")["patch"]["subjectMask"]["sourceStart"], json!(-1.5));
+}
+
+#[test]
 fn a_transition_keeps_the_footage_it_shows() {
     let fades_in = json!({ "transitionIn": { "type": "dissolve", "duration": 1.0 }, "reverse": true });
     let clip = find(&fades_in).unwrap();
