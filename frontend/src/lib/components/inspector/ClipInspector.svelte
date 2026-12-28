@@ -14,6 +14,7 @@
   import { engine } from '#lib/engine/client.js';
   import { formatTimestamp } from '#lib/format.js';
   import { Inspector } from '#lib/inspector/inspector.svelte.js';
+  import type { LookClip } from '#lib/inspector/targets.js';
   import CaptionSection from './CaptionSection.svelte';
   import PictureSection from './PictureSection.svelte';
   import SoundSection from './SoundSection.svelte';
@@ -30,7 +31,13 @@
   ] as const;
   let tab = $state<(typeof TABS)[number]['id']>('picture');
 
-  const placed = $derived(tab === 'captions' ? null : inspector.target(tab));
+  const picture = $derived(tab === 'picture' ? inspector.target(tab) : null);
+  const media = $derived(tab === 'sound' || tab === 'transition' ? inspector.target(tab) : null);
+  const placed = $derived(picture ?? media);
+  const nameOf = (clip: LookClip) =>
+    clip.kind === 'media'
+      ? (inspector.timeline.media.get(clip.mediaId)?.name ?? clip.id)
+      : (clip.label ?? 'Adjustment');
 
   onMount(() => void inspector.loadLibrary());
 </script>
@@ -65,8 +72,7 @@
         >
           {#each inspector.selected as item (item.clip.id)}
             <option value={item.clip.id}>
-              {item.track.name}: {inspector.timeline.media.get(item.clip.mediaId)?.name ??
-                item.clip.id}, {formatTimestamp(item.clip.timelineIn)}
+              {item.track.name}: {nameOf(item.clip)}, {formatTimestamp(item.clip.timelineIn)}
             </option>
           {/each}
         </select>
@@ -74,17 +80,17 @@
     {/if}
     {#key placed?.clip.id}
       {#if tab === 'sound'}
-        <SoundSection {inspector} {placed} />
+        <SoundSection {inspector} placed={media} />
         <CleanAudioAction />
         <FitMusicAction />
       {:else if tab === 'picture'}
-        <PictureSection {inspector} {placed} />
-        {#if placed}
-          <EditTitle clipId={placed.clip.id} />
-          <TakeSwitcher clipId={placed.clip.id} />
+        <PictureSection {inspector} placed={picture} />
+        {#if picture?.clip.kind === 'media'}
+          <EditTitle clipId={picture.clip.id} />
+          <TakeSwitcher clipId={picture.clip.id} />
         {/if}
       {:else if tab === 'transition'}
-        <TransitionSection {inspector} {placed} />
+        <TransitionSection {inspector} placed={media} />
       {:else}
         <CaptionSection {inspector} />
       {/if}

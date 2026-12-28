@@ -68,6 +68,38 @@ Right-click a video clip and choose **Split at shot changes**. The engine reads 
 plays and the clip is split, with its linked sound, at every place the picture changes, on the first frame of the new
 shot. It is one edit, so one undo joins the pieces again. A long recording takes a while to read the first time.
 
+## Adjustment clips
+
+An adjustment clip has colour and effects but no picture. Its look is drawn over everything under it for as long as it
+lasts, so one clip can grade a whole scene, B-roll included, instead of every shot having its own copy of the grade. It
+works like an adjustment layer in Premiere or an adjustment clip in Resolve.
+
+1. Mark a range with **I** and **O**, or select the clips to cover. With neither, the new clip covers five seconds from
+   the playhead.
+2. Choose **Adjustment** in the toolbar. The clip goes on a video track above every picture playing then (a new one
+   when none is free) and ends no later than the last picture.
+3. It is selected, so the **Clip** tab shows its **Picture** settings: **Strength**, colour and picture effects, a LUT
+   and a grade. Nothing changes in the video until you set one.
+
+Then treat it like any other clip: move it, trim it, split it, copy its grade, switch it off or delete it, and undo each
+step.
+
+- **What it covers:** the video tracks below its own. Captions and the tracks above it are left as they are, so a title
+  above it is not graded. The clip names its effects on the timeline.
+- **Strength** is how much of the look shows, and can move over the clip with keys, for example to fade a look in. The
+  [settings that can change over a clip](#effect-settings-over-time) can be keyed here too.
+- **Cutting under it:** when you delete a stretch and close it up, the clip gets shorter with the video and stays over
+  the same pictures. A split, a trim to the playhead or **X** acts on the picture under the playhead, not on an
+  adjustment clip above it, unless you select it first.
+- **What it can't do:** key out a colour, steady the picture, move, crop, mask or blend, or change sound. Those need the
+  recording itself. A window in its grade stays still.
+- **In the player:** the preview shows it, drawn by the engine like the rest of the cut. Blur looks as it will in the
+  export; sharpen, grain and noise reduction are drawn on the small preview picture and look stronger there, so check
+  them on an exported still or film.
+- **In other editors:** the Final Cut, Premiere, OTIO and EDL files leave it out: see [exports](exports.md#other-editors).
+
+The assistant can add and change adjustment clips too: ask it for one look over a scene.
+
 ## Cutting to music
 
 Right-click a music clip on a sound track and choose **Show beats**. The engine measures the file, and its beats show

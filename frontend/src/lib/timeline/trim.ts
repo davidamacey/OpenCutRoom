@@ -324,7 +324,10 @@ export function slideOps(
   }));
 }
 
-/** Clips the playhead is inside: the selected ones, else every one there, on tracks that are not locked. */
+/**
+ * Clips the playhead is inside, on tracks that are not locked: the selected ones, else every one there but an
+ * adjustment clip, which lies over the footage a trim is meant for.
+ */
 function underPlayhead(ctx: EditContext, selected: readonly string[], time: number): Placed[] {
   const margin = 0.5 / ctx.fps;
   const under = ctx.timeline.tracks
@@ -335,7 +338,7 @@ function underPlayhead(ctx: EditContext, selected: readonly string[], time: numb
         .map((clip) => ({ clip, track }))
     );
   const picked = under.filter((p) => selected.includes(p.clip.id));
-  return picked.length ? picked : under;
+  return picked.length ? picked : under.filter((p) => p.clip.kind !== 'adjustment');
 }
 
 /**

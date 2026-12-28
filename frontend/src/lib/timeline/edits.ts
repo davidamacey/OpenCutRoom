@@ -34,7 +34,10 @@ export function leaders<T extends { clip: Clip }>(timeline: Timeline, group: rea
   });
 }
 
-/** Cut at `time`: the selected clips playing there or, when none is, every clip playing there on an unlocked track. */
+/**
+ * Cut at `time`: the selected clips playing there or, when none is, every clip playing there on an unlocked track. An
+ * adjustment clip is cut only when it is selected: a cut under it is no change of its look.
+ */
 export function splitOps(
   timeline: Timeline,
   selected: readonly string[],
@@ -43,7 +46,9 @@ export function splitOps(
 ): TimelineOp[] {
   const margin = 0.5 / fps;
   const open = timeline.tracks.filter((t) => !t.locked).flatMap((t) => t.clips);
-  const under = open.filter((c) => c.timelineIn + margin < time && clipEnd(c) - margin > time);
+  const under = open.filter(
+    (c) => c.kind !== 'adjustment' && c.timelineIn + margin < time && clipEnd(c) - margin > time
+  );
   const picked = allClips(timeline).filter(
     (c) => selected.includes(c.id) && c.timelineIn + margin < time && clipEnd(c) - margin > time
   );
@@ -182,6 +187,24 @@ export function captionImportOps(
     });
   }
   return ops;
+}
+
+/**
+ * A video track over every picture playing in `range`: one that is free there, else a new one, made by `ops`. Later
+ * video tracks are drawn over earlier ones, and the first is the footage's own.
+ */
+export function trackAbove(
+  timeline: Timeline,
+  range: TimeRange
+): { track: Track; ops: TimelineOp[] } {
+  const video = timeline.tracks.filter((t) => t.kind === 'video');
+  const busy = video.findLastIndex((t) =>
+    t.clips.some((c) => c.timelineIn < range.end - EPSILON && clipEnd(c) > range.start + EPSILON)
+  );
+  const free = video.slice(Math.max(1, busy + 1)).find((t) => !t.locked);
+  if (free) return { track: free, ops: [] };
+  const track = newTrack('video', `V${video.length + 1}`);
+  return { track, ops: [{ op: 'addTrack', track }] };
 }
 
 export function newTrack(kind: Track['kind'], name: string): Track {

@@ -9,6 +9,7 @@ import {
   opacityAt,
   Transform,
   volumeDbAt,
+  type AdjustmentClip,
   type Effect,
   type EffectKeyframe,
   type MediaClip,
@@ -23,7 +24,7 @@ import {
 import { updateOps } from '#lib/timeline/patch.js';
 import { findEffect, paramValue, withEffect, type EffectParam } from './effects';
 import { clamp, gainFromDb, RANGES } from './numbers';
-import { mediaClip } from './targets';
+import { lookClip, mediaClip, type LookClip } from './targets';
 
 /** Change one media clip: `change` gives the fields that differ, `undefined` taking a field off. */
 export function clipOps(
@@ -32,6 +33,20 @@ export function clipOps(
   change: (clip: MediaClip) => Partial<MediaClip>
 ): TimelineOp[] {
   const found = mediaClip(timeline, clipId);
+  if (!found) return [];
+  return updateOps(found.clip, { ...found.clip, ...change(found.clip) });
+}
+
+/** What footage and an adjustment clip both carry. */
+type Look = Partial<Pick<AdjustmentClip, 'enabled' | 'opacity' | 'opacityKeyframes' | 'effects'>>;
+
+/** Change the look of one footage or adjustment clip. */
+export function lookOps(
+  timeline: Timeline,
+  clipId: string,
+  change: (clip: LookClip) => Look
+): TimelineOp[] {
+  const found = lookClip(timeline, clipId);
   if (!found) return [];
   return updateOps(found.clip, { ...found.clip, ...change(found.clip) });
 }
@@ -67,7 +82,7 @@ export const effectOps = (
   type: string,
   change: Record<string, unknown> | null
 ): TimelineOp[] =>
-  clipOps(timeline, clipId, (clip) => ({ effects: withEffect(clip.effects, type, change) }));
+  lookOps(timeline, clipId, (clip) => ({ effects: withEffect(clip.effects, type, change) }));
 
 /** The whole mix's loudness target in LUFS, with what else `loudnorm` takes; null leaves the mix as it is. */
 export function mixLoudnessOps(
@@ -114,7 +129,7 @@ export const clearLevelKeyOps = (timeline: Timeline, clipId: string): TimelineOp
   clipOps(timeline, clipId, () => ({ volumeKeyframes: [] }));
 
 /** A key's own value at `time`: the share of the clip's opacity, so 1 on a clip without keys. */
-export const opacityKeyAt = (clip: MediaClip, time: number): number =>
+export const opacityKeyAt = (clip: LookClip, time: number): number =>
   opacityAt({ opacity: 1, opacityKeyframes: clip.opacityKeyframes }, time);
 
 /** A clip with no opacity keys carries no list at all: the engine takes the field off. */
@@ -130,7 +145,7 @@ export function opacityKeyOps(
   opacity: number | null,
   ease?: OpacityKeyframe['ease']
 ): TimelineOp[] {
-  return clipOps(timeline, clipId, (clip) => {
+  return lookOps(timeline, clipId, (clip) => {
     const existing = clip.opacityKeyframes?.find((k) => Math.abs(k.time - time) <= SAME_KEY);
     const key =
       opacity === null
@@ -151,7 +166,7 @@ export function moveOpacityKeyOps(
   from: number,
   to: number
 ): TimelineOp[] {
-  return clipOps(timeline, clipId, (clip) => {
+  return lookOps(timeline, clipId, (clip) => {
     const keys = clip.opacityKeyframes ?? [];
     const key = keys.find((k) => Math.abs(k.time - from) <= SAME_KEY);
     if (!key) return {};
@@ -160,7 +175,7 @@ export function moveOpacityKeyOps(
 }
 
 export const clearOpacityKeyOps = (timeline: Timeline, clipId: string): TimelineOp[] =>
-  clipOps(timeline, clipId, () => opacityKeys([]));
+  lookOps(timeline, clipId, () => opacityKeys([]));
 
 /** The key at `time`, if one is there. */
 export const keyAt = <K extends { time: number }>(
@@ -184,7 +199,7 @@ function effectKeysOps(
   param: string,
   change: (keys: EffectKeyframe[]) => EffectKeyframe[] | undefined
 ): TimelineOp[] {
-  return clipOps(timeline, clipId, (clip) => {
+  return lookOps(timeline, clipId, (clip) => {
     const effect = findEffect(clip.effects, type);
     const next = effect && change(effect.keyframes?.[param] ?? []);
     if (!effect || !next) return {};

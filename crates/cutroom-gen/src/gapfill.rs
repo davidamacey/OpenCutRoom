@@ -33,11 +33,11 @@ pub struct TrackView {
 pub struct ClipView {
     /// Clip id.
     pub id: String,
-    /// `media`, `caption` or `color`.
+    /// `media`, `caption`, `color` or `adjustment`.
     pub kind: String,
     /// Start on the timeline, seconds.
     pub timeline_in: f64,
-    /// End on the timeline; caption and colour clips only.
+    /// End on the timeline; clips without a source only.
     pub timeline_out: Option<f64>,
     /// Source start; media clips only.
     pub source_in: Option<f64>,

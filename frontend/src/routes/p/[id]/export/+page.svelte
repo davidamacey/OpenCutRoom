@@ -86,7 +86,7 @@
             at={times.at}
           />
           <HandoffExport {projectId} version={timeline.version} {mix} />
-          <Interchange {projectId} version={timeline.version} {mix} />
+          <Interchange {projectId} version={timeline.version} {mix} {timeline} />
           <CaptionLinks
             {projectId}
             version={timeline.version}

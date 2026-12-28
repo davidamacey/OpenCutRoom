@@ -12,6 +12,7 @@ import {
   type Timeline,
   type Track,
 } from '@scarlet/timeline';
+import { withAdjustments } from './adjustments.js';
 import type { Placed } from './walk.js';
 
 const NEAR = 1e-3;
@@ -263,6 +264,7 @@ export function mergeInto(
     const empty = base.tracks.filter((t) => t.kind === kind && !t.clips.length);
     return [...made, ...empty];
   });
+  const graded = withAdjustments(base, tracks, fps);
   const old = [...base.markers];
   const kept = markers.map((marker): Marker => {
     const same = old.findIndex((m) => m.text === marker.text);
@@ -272,5 +274,5 @@ export function mergeInto(
     return { ...was!, ...marker, id: was!.id, kind };
   });
   kept.sort((a, b) => a.time - b.time);
-  return { ...base, version: 'draft', parent: base.version, tracks, markers: kept };
+  return { ...base, version: 'draft', parent: base.version, tracks: graded, markers: kept };
 }

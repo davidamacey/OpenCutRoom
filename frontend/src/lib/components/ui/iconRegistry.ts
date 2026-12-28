@@ -28,6 +28,7 @@ import Info from '@lucide/svelte/icons/info';
 import Keyboard from '@lucide/svelte/icons/keyboard';
 import Spline from '@lucide/svelte/icons/spline';
 import Languages from '@lucide/svelte/icons/languages';
+import Layers from '@lucide/svelte/icons/layers';
 import Library from '@lucide/svelte/icons/library';
 import Link2 from '@lucide/svelte/icons/link-2';
 import ListChecks from '@lucide/svelte/icons/list-checks';
@@ -95,6 +96,7 @@ export const ICONS = {
   keyboard: Keyboard,
   spline: Spline,
   languages: Languages,
+  layers: Layers,
   library: Library,
   'link-2': Link2,
   'list-checks': ListChecks,

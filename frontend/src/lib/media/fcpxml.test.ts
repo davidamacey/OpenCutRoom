@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import {
   clipDuration,
+  clipEnd,
   createProject,
   emptyTimeline,
   makeMediaClip,
@@ -17,6 +18,7 @@ import {
   type Track,
 } from '@scarlet/timeline';
 import { describe, expect, it } from 'vitest';
+import { adjustment } from '#lib/timeline/testFixtures.js';
 import { FcpxmlError, readFcpxmlCut } from './fcpxml.js';
 
 const FPS = 25;
@@ -312,6 +314,47 @@ describe('our own export, read back', () => {
       xml.replace('start="2s" duration="4s"', 'start="3s" duration="2s"')
     );
     expect(placement(timeline)).toEqual([['video', ['beach', 0, 2, 3]]]);
+  });
+});
+
+describe('an adjustment clip, which the file cannot say', () => {
+  const look = (timelineIn: number, timelineOut: number) =>
+    adjustment('look', timelineIn, timelineOut, { opacity: 0.8 });
+  const a = makeMediaClip('beach', 0, 4, 0, { id: 'a' });
+  const b = makeMediaClip('dog', 10, 13, 4, { id: 'b' });
+  const c = makeMediaClip('beach', 20, 25, 7, { id: 'c' });
+  const over = track('video', 'v3', [makeMediaClip('photo', 0, 2, 1, { id: 'over' })]);
+  const graded = cut([
+    track('video', 'v1', [a, b, c]),
+    track('video', 'v2', [look(2, 12)]),
+    over,
+    track('audio', 'a1', [makeMediaClip('song', 0, 12, 0, { id: 'music' })]),
+  ]);
+  const places = (tl: Timeline) =>
+    tl.tracks.map((t) => [t.id, t.clips.map((x) => [x.id, x.timelineIn, clipEnd(x)])]);
+
+  it('is over the same pictures, between the same tracks, when nothing was changed there', () => {
+    const { timeline } = roundTrip(graded);
+    expect(places(timeline)).toEqual(places(graded));
+    expect(byId(timeline, 'look')).toEqual(look(2, 12));
+  });
+
+  it('follows the pictures left when some were taken out there', () => {
+    const without = cut([
+      track('video', 'v1', [a, { ...c, timelineIn: 4 }]),
+      track('audio', 'a1', [makeMediaClip('song', 0, 9, 0, { id: 'music' })]),
+    ]);
+    const { timeline } = roundTrip(without, undefined, graded);
+    expect(places(timeline).slice(0, 2)).toEqual([
+      ['v1', [['a', 0, 4], ['c', 4, 9]]],
+      ['v2', [['look', 2, 9]]],
+    ]); // prettier-ignore
+    const gone = roundTrip(
+      cut([track('video', 'v1', [{ ...a, sourceOut: 2 }])]),
+      undefined,
+      graded
+    );
+    expect(places(gone.timeline)).toEqual([['v1', [['a', 0, 2]]]]);
   });
 });
 

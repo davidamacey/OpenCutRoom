@@ -1,5 +1,6 @@
 // Builders for timeline tests. Each value goes through Scarlet's own schema, so a fixture cannot drift from it.
 import {
+  AdjustmentClip,
   Clip,
   MediaAsset,
   Timeline,
@@ -30,6 +31,23 @@ export function media(
 
 export function caption(id: string, timelineIn: number, timelineOut: number, text = id): Clip {
   return Clip.parse({ kind: 'caption', id, timelineIn, timelineOut, text });
+}
+
+export function adjustment(
+  id: string,
+  timelineIn: number,
+  timelineOut: number,
+  extra: Partial<AdjustmentClip> = {}
+): AdjustmentClip {
+  const effects = [{ type: 'color', params: { saturation: 0 }, enabled: true }];
+  return AdjustmentClip.parse({
+    kind: 'adjustment',
+    id,
+    timelineIn,
+    timelineOut,
+    effects,
+    ...extra,
+  });
 }
 
 export function track(id: string, kind: TrackKind, clips: Clip[] = []): Track {

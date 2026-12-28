@@ -4,9 +4,19 @@
   import OtioImport from '#lib/components/media/OtioImport.svelte';
   import Icon from '#lib/components/ui/Icon.svelte';
   import { engine } from '#lib/engine/client.js';
+  import { plural } from '#lib/format.js';
+  import { shownAdjustments } from '#lib/timeline/adjust.js';
+  import type { Timeline } from '@scarlet/timeline';
   import { edlUrl } from './api.js';
 
-  let { projectId, version, mix }: { projectId: string; version: string; mix: string } = $props();
+  let {
+    projectId,
+    version,
+    mix,
+    timeline,
+  }: { projectId: string; version: string; mix: string; timeline: Timeline } = $props();
+
+  const looks = $derived(shownAdjustments(timeline).length);
 </script>
 
 <section class="surface flex flex-col gap-3 p-4" aria-labelledby="interchange-title">
@@ -21,6 +31,12 @@
       <Icon name="download" /> OTIO
     </a>
   </div>
+  {#if looks}
+    <p class="text-meta text-warn-text">
+      Left out of both, and of the Final Cut folder: {plural(looks, 'adjustment clip')}. What is
+      under {looks === 1 ? 'it' : 'them'} plays there without the look.
+    </p>
+  {/if}
   <div class="flex flex-wrap items-start gap-2">
     <OtioImport {projectId} />
     <FcpxmlImport {projectId} />

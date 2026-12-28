@@ -3,10 +3,11 @@
   assistant made, are listed so they can be taken off.
 -->
 <script lang="ts">
-  import { SOUND_EFFECTS, type Effect, type MediaClip } from '@scarlet/timeline';
+  import { SOUND_EFFECTS, type Effect } from '@scarlet/timeline';
   import { defaults, findEffect, paramValue, type EffectDef } from '#lib/inspector/effects.js';
   import type { Inspector } from '#lib/inspector/inspector.svelte.js';
   import { keyable } from '#lib/inspector/ops.js';
+  import type { LookClip } from '#lib/inspector/targets.js';
   import ColorField from './ColorField.svelte';
   import EqBands from './EqBands.svelte';
   import KeyedParam from './KeyedParam.svelte';
@@ -28,7 +29,7 @@
     setElsewhere: readonly string[];
     onset: (type: string, change: Record<string, unknown> | null) => void;
     /** Given for a clip's own effects, whose settings the engine can move over the clip. */
-    keying?: { inspector: Inspector; clip: MediaClip };
+    keying?: { inspector: Inspector; clip: LookClip };
   } = $props();
 
   const offered = $derived(

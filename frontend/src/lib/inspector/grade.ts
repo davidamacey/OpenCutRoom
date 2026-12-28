@@ -357,3 +357,10 @@ export function stopTracking(grade: Grade, time: number): Grade {
   const box = gradeMaskBox(grade.mask, time).map(round);
   return { ...grade, mask: put({ ...grade.mask, box }, 'keyframes', undefined) };
 }
+
+/** Grades with each tracked window left where it begins, for a clip that plays no recording to follow. */
+export const untracked = (grades: readonly Effect[]): Effect[] =>
+  gradeLayers(grades).map(({ effect, grade }) => {
+    const first = grade.mask?.keyframes?.[0];
+    return first ? { ...effect, params: { ...stopTracking(grade, first.time) } } : effect;
+  });
