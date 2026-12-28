@@ -41,3 +41,5 @@ crates/cutroom-tools/src/keys.rs::the_key_database_is_the_owners_alone	crates/cu
 crates/cutroom-tools/src/keys.rs::only_the_right_key_gets_in_and_revoking_ends_it	crates/cutroom-tools/src/keys/contract.rs::only_the_right_key_gets_in_and_revoking_ends_it
 crates/cutroom-tools/src/keys.rs::a_key_still_works_when_its_use_cannot_be_noted	crates/cutroom-tools/src/keys/contract.rs::a_key_still_works_when_its_use_cannot_be_noted
 crates/cutroom-tools/src/keys.rs::keys_page_by_cursor_and_are_bounded	crates/cutroom-tools/src/keys/contract.rs::keys_page_by_cursor_and_are_bounded
+crates/cutroom-tools/src/keys.rs::a_new_key_never_gets_a_revoked_keys_answers	crates/cutroom-tools/src/keys/contract.rs::a_new_key_never_gets_a_revoked_keys_answers
+crates/cutroom-tools/src/store.rs::the_upgrade_keeps_keys_and_counts_on_from_the_highest_id	crates/cutroom-tools/src/store/sqlite.rs::the_upgrade_keeps_keys_and_counts_on_from_the_highest_id
