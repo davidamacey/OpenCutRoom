@@ -104,7 +104,7 @@
   onDestroy(() => leaving.abort());
 
   async function measure() {
-    const version = session.timeline?.version;
+    const version = session.shown?.version;
     if (!version) return;
     measuring = true;
     problem = null;
@@ -161,7 +161,7 @@
   <button
     type="button"
     class="btn-sm btn-ghost ml-auto"
-    disabled={measuring || !session.timeline}
+    disabled={measuring || !session.shown}
     onclick={measure}
   >
     {measuring ? 'Measuring' : 'Measure loudness'}
@@ -173,7 +173,7 @@
       <span class="font-mono tabular-nums">
         {measured.lufs === null ? 'No loudness to read' : `${measured.lufs.toFixed(1)} LUFS`}
       </span>
-      {#if measured.version !== session.timeline?.version}(before the last edit){/if}
+      {#if measured.version !== session.shown?.version}(before the last edit){/if}
     {/if}
   </span>
 </div>

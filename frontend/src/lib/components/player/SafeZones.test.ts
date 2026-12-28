@@ -2,12 +2,13 @@
 // The phone-format guides over the programme, and the word when a caption leaves them.
 import { flushSync } from 'svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { withPlace } from '#lib/test/editorPlace.js';
 import { mountUi } from '#lib/test/mountUi.js';
 import { caption, timeline, track } from '#lib/timeline/testFixtures.js';
 import SafeZones from './SafeZones.svelte';
 
 const fake = vi.hoisted(() => ({ session: null as unknown as Record<string, unknown> }));
-vi.mock('#lib/editor/session.svelte.js', () => ({ editorSession: () => fake.session }));
+vi.mock('#lib/editor/session.svelte.js', () => ({ editorSession: () => withPlace(fake.session) }));
 
 const tl = timeline([
   track('c1', 'caption', [caption('a', 0, 2, 'low'), caption('b', 2, 4, 'low too')]),

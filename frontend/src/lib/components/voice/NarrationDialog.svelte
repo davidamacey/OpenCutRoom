@@ -27,7 +27,7 @@
     session = editorSession(),
   }: {
     onclose: () => void;
-    session?: Pick<EditorSession, 'projectId' | 'project' | 'playhead' | 'panel'>;
+    session?: Pick<EditorSession, 'projectId' | 'project' | 'place' | 'panel'>;
   } = $props();
 
   let voices = $state<Voice[] | null>(null);
@@ -75,7 +75,7 @@
 
   async function add() {
     added = null;
-    const at = session.playhead;
+    const at = session.place.playhead;
     const mix = session.project?.branch;
     const result = await run.run(() =>
       startNarration(session.projectId, words(text.trim()), at, mix)
@@ -154,7 +154,7 @@
           <Icon name="play" /> Preview
         </button>
         <button type="submit" class="btn btn-primary" disabled={!ready}>
-          <Icon name="mic" /> Add at {clock(session.playhead)}
+          <Icon name="mic" /> Add at {clock(session.place.playhead)}
         </button>
       </div>
     </form>

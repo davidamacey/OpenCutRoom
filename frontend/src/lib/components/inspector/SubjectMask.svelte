@@ -21,6 +21,7 @@
   const clip = $derived(placed.clip);
   const clipId = $derived(clip.id);
   const video = $derived(inspector.timeline.media.get(clip.mediaId)?.kind === 'video');
+  const blocked = $derived(inspector.noTools(clip) !== null);
   const worn = $derived(clip.subjectMask);
   const masking = $derived(work.of(clip));
   const run = $derived(masking.run);
@@ -28,7 +29,7 @@
 
   $effect(() => work.show(clipId));
   $effect(() => {
-    if (video && untrack(() => !work.status)) void work.check();
+    if (video && !blocked && untrack(() => !work.status)) void work.check();
   });
 
   function pick() {
@@ -38,7 +39,7 @@
   }
 </script>
 
-{#if video}
+{#if video && (worn || !blocked)}
   <Group title="Subject mask">
     {#if worn}
       <WornMask {inspector} {clip} mask={worn} />
@@ -56,7 +57,9 @@
         onchange={(value) => (work.view = value as MaskView)}
       />
     {/if}
-    {#if abilities}
+    {#if blocked}
+      <!-- The inspector says why at the top. -->
+    {:else if abilities}
       <button type="button" class="btn-sm self-start" aria-pressed={work.picking} onclick={pick}>
         {worn ? 'Fix from here' : 'Pick on the picture'}
       </button>

@@ -12,6 +12,8 @@ export const lockedMessage = (trackName?: string): string =>
   `${trackName ?? 'That track'} is locked: unlock it to edit its clips.`;
 
 const UNREADABLE = 'That edit can’t be made on this timeline. Nothing was changed.';
+/** Their refusals are written for the editor, as sentences; one that names an id is not. */
+const COMPOUND_OPS = new Set(['makeCompound', 'breakCompound', 'editCompound']);
 const NOT_PUT_BACK =
   'This edit can’t be put back on its own. Use Undo, or ask the assistant to undo it.';
 
@@ -57,7 +59,8 @@ export function engineError(error: unknown, trackName: TrackNames = () => undefi
     const found = pattern.exec(text);
     if (found) return say(found[1] ?? '', trackName);
   }
-  if (error instanceof OpError) return UNREADABLE;
+  if (error instanceof OpError)
+    return COMPOUND_OPS.has(error.op?.op ?? '') && text.endsWith('.') ? text : UNREADABLE;
   if (error instanceof ScarletApiError && BY_CODE[error.code]) return BY_CODE[error.code]!;
   return text || 'The engine did not answer.';
 }

@@ -1,6 +1,7 @@
 // Edits made faster than the engine saves them: each lands, in order, as its own undo step, or the user is told.
 import { applyOps, type Project, type Timeline, type TimelineOp } from '@scarlet/timeline';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { withPlace } from '#lib/test/editorPlace.js';
 import type { EditorSession } from '#lib/editor/session.svelte.js';
 import { SourceMonitorState } from '#lib/editor/source.svelte.js';
 import { toast } from '#lib/stores/toast.svelte.js';
@@ -100,7 +101,7 @@ function setup() {
     source: new SourceMonitorState(),
   };
   const controller = new TimelineController(
-    session as unknown as EditorSession,
+    withPlace(session) as unknown as EditorSession,
     fake.engine as unknown as ControllerEngine
   );
   controller.pps = 100;

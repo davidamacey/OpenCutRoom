@@ -599,7 +599,7 @@ Seam commit for this wave, beyond §5: the empty module `suite/audio/` with the 
 
 | Lane | Size, model | Files | Changes | Red first | Docs | Std |
 | --- | --- | --- | --- | --- | --- | --- |
-| `compound-clips` | L, Opus, high; engine lane `ocr/compound-clips` | Scarlet schema, ops, `graph.ts`, interchange; here `web/timeline/compound.ts`, `web/components/timeline/CompoundClip.svelte` | A clip that holds a small timeline: make, open, take apart. One level deep in the first version. A short design note is approved before code | take apart gives back the original; sound and picture stay in sync; exports flatten it | `user-guide/timeline-and-transcript.md` | E S |
+| `compound-clips` | L, Opus, high; engine lane `ocr/compound-clips` | Scarlet schema, ops, `graph.ts`, interchange; here `web/timeline/compound.ts`, `web/components/timeline/CompoundClip.svelte` | A clip that holds a small timeline: make, open, take apart. **Built 2026-12-28** (engine patch 0021, `16_compound_clips_plan.md`), three levels deep | take apart gives back the original; sound and picture stay in sync; exports flatten it | `user-guide/timeline-and-transcript.md` | E S |
 | `smooth-motion` (contract owner) | M, Sonnet | `suite/smooth.rs`, `server/wire/smooth.rs`, `web/components/inspector/SpeedGroup.svelte`, `openapi.json` | Smooth slow motion as a job: FFmpeg `minterpolate` makes an in-between copy of the used part only, then proposes the swap. Needs no Scarlet patch. RIFE is left out: its last push was January 2024 | 30 fps at quarter speed gives true in-between frames; 60 s at most per job; cancel cleans up | a paragraph reported to `compound-clips` | R A S V |
 
 ### Wave 8: AI masks

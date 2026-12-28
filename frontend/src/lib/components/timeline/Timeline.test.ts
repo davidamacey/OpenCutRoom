@@ -2,6 +2,7 @@
 import { Timeline as TimelineSchema } from '@scarlet/timeline';
 import { flushSync } from 'svelte';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { withPlace } from '#lib/test/editorPlace.js';
 import { mountUi } from '#lib/test/mountUi.js';
 import { TimelineController } from '#lib/timeline/controller.svelte.js';
 import { rebind, resetAll } from '#lib/timeline/shortcutGroups.js';
@@ -20,7 +21,7 @@ const fake = vi.hoisted(() => ({
     srtUrl: () => '/captions.srt',
   },
 }));
-vi.mock('#lib/editor/session.svelte.js', () => ({ editorSession: () => fake.session }));
+vi.mock('#lib/editor/session.svelte.js', () => ({ editorSession: () => withPlace(fake.session) }));
 vi.mock('#lib/engine/client.js', () => ({ engine: fake.engine, engineError: String }));
 vi.mock('#lib/review/review.svelte.js', () => ({ reviewState: () => fake.review }));
 vi.mock('#lib/editor/shared.js', () => ({ timelineController: () => fake.controller }));

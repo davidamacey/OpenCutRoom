@@ -14,16 +14,22 @@
     pps: number;
     from: number;
     to: number;
-    frameUrl: (mediaId: string, time: number, width: number) => string;
+    /** Null where there is no picture. */
+    frameUrl: (mediaId: string, time: number, width: number) => string | null;
   } = $props();
 
   const WIDTH = 96;
-  const slots = $derived(thumbnailSlots(clip, pps, from, to, WIDTH));
+  const slots = $derived(
+    thumbnailSlots(clip, pps, from, to, WIDTH).flatMap(({ x, time }) => {
+      const src = frameUrl(clip.mediaId, time, WIDTH * 2);
+      return src ? [{ x, src }] : [];
+    })
+  );
 </script>
 
 {#each slots as slot (slot.x)}
   <img
-    src={frameUrl(clip.mediaId, slot.time, WIDTH * 2)}
+    src={slot.src}
     alt=""
     loading="lazy"
     decoding="async"

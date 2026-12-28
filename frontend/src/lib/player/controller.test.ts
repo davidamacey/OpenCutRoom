@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  applyOps,
   emptyTimeline,
   makeMediaClip,
   planPlaybackSegments,
@@ -10,6 +11,8 @@ import {
   type Timeline,
 } from '@scarlet/timeline';
 import { EditorSession } from '#lib/editor/session.svelte.js';
+import { makeOps } from '#lib/timeline/compound.js';
+import { media, timeline, track } from '#lib/timeline/testFixtures.js';
 import { PlayerController } from './controller.svelte.js';
 import { openVersionStream } from './stream.js';
 
@@ -53,6 +56,25 @@ beforeEach(() => {
 });
 
 describe('PlayerController', () => {
+  it('plays the inside of a compound clip opened, and the video again where it was left', () => {
+    const { session, player } = setup(0);
+    const cut = timeline([track('v1', 'video', [media('a', 30, 0, 4), media('b', 40, 0, 4)])]);
+    const { ops, clipId } = makeOps(cut, ['a']);
+    session.timeline = applyOps(cut, ops);
+    session.playhead = 31;
+    player.load();
+    session.openCompound(clipId);
+    const played = () => open.mock.lastCall![1];
+    expect(played().timeline.version).toMatch(/~compound_/);
+    expect(played().start).toBeCloseTo(1);
+    // Past the end of what is inside, on the video's own clock.
+    session.seekVideo(41);
+    expect(played().timeline).toBe(session.timeline);
+    expect(played().start).toBeCloseTo(41);
+    expect(stream.seek).not.toHaveBeenCalled();
+    expect(stream.update).not.toHaveBeenCalled();
+  });
+
   it('opens no stream on an empty cut', () => {
     const { player } = setup(0);
     player.load();

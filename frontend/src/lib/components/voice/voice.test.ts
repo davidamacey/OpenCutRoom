@@ -2,6 +2,7 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Project } from '@scarlet/timeline';
 import { flushSync } from 'svelte';
+import { withPlace } from '#lib/test/editorPlace.js';
 import { mountUi } from '#lib/test/mountUi.js';
 import CleanAudioAction from './CleanAudioAction.svelte';
 import FitMusicAction from './FitMusicAction.svelte';
@@ -54,7 +55,7 @@ describe('NarrationDialog', () => {
         ? [200, { items: [voice], next_cursor: null }]
         : [202, { job: succeeded }]
     );
-    const session = { projectId: 'p1', playhead: 75, panel: 'chat', project: onMix };
+    const session = withPlace({ projectId: 'p1', playhead: 75, panel: 'chat', project: onMix });
     const onclose = vi.fn();
     const el = mountUi(NarrationDialog, { onclose, session });
     await settle();
@@ -97,7 +98,7 @@ describe('NarrationDialog', () => {
     server(() => [200, { items, next_cursor: null }]);
     const el = mountUi(NarrationDialog, {
       onclose: () => {},
-      session: { projectId: 'p1', playhead: 0, panel: 'chat', project: onMix },
+      session: withPlace({ projectId: 'p1', playhead: 0, panel: 'chat', project: onMix }),
     });
     await settle();
     expect(el.querySelector('a[href="https://example.org/fish"]')?.textContent).toBe(licence.id);
@@ -121,7 +122,7 @@ describe('NarrationDialog', () => {
     ]);
     const el = mountUi(NarrationDialog, {
       onclose: () => {},
-      session: { projectId: 'p1', playhead: 0, panel: 'chat', project: onMix },
+      session: withPlace({ projectId: 'p1', playhead: 0, panel: 'chat', project: onMix }),
     });
     await settle();
     expect(el.querySelector('[role="alert"]')?.textContent).toContain(

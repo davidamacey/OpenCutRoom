@@ -74,7 +74,7 @@
   }
 
   async function loadPlaced(id: string) {
-    const clip = session.timeline && findClipLocation(session.timeline, id)?.clip;
+    const clip = session.shown && findClipLocation(session.shown, id)?.clip;
     if (clip?.kind !== 'media') {
       note = 'That clip is no longer on the timeline.';
       return;
@@ -98,8 +98,7 @@
 
   /** Where the title is, or would go: its clip's start, else the playhead. */
   function start(): number {
-    const clip =
-      editing && session.timeline ? findClipLocation(session.timeline, editing)?.clip : null;
+    const clip = editing && session.shown ? findClipLocation(session.shown, editing)?.clip : null;
     return clip ? clip.timelineIn : session.playhead;
   }
 

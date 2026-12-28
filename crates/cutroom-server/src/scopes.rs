@@ -10,7 +10,7 @@ use std::time::Duration;
 use axum::extract::{Path as Segments, Query, State};
 use axum::http::{StatusCode, header};
 use axum::response::IntoResponse;
-use cutroom_core::id::safe_segment;
+use cutroom_core::id::{safe_segment, timeline_version};
 use cutroom_engine::ClientError;
 use reqwest::Method;
 use serde::Deserialize;
@@ -185,7 +185,7 @@ async fn scopes(
         let message = "A scope is waveform, parade, vectorscope or histogram.";
         ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, "unknown_kind", message)
     })?;
-    let version = query.version.filter(|v| safe_segment(v));
+    let version = query.version.filter(|v| timeline_version(v));
     let at = query.t.and_then(|t| t.parse::<f64>().ok()).filter(|t| t.is_finite() && *t >= 0.0);
     let (true, Some(version), Some(at)) = (safe_segment(&project), version, at) else {
         return Err(ApiError::invalid("Give a timeline version and a time in seconds."));

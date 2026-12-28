@@ -77,6 +77,12 @@ pictures under it play without its look. The page says how many are left out, th
 Cut handoff lists each one with its effects in the folder's read-me. When you import an OTIO file or a Final Cut XML, the
 adjustment clips of the open mix are laid over the same pictures again.
 
+No file for another editor holds a [compound clip](timeline-and-transcript.md#compound-clips) as one. EDL, OTIO and the
+Final Cut handoff hold the clips inside it, where they play, without what you set on the compound clip itself. One that
+plays backwards, holds a frame or has a speed ramp is left out whole. This page lists each with what it loses, and so do
+the EDL's notes and the handoff's read-me. Video, audio and stills show it as you see it. In an HDR export, a compound
+clip whose picture you changed is drawn in standard range.
+
 ### Import Final Cut XML
 
 **Import Final Cut XML** (in the same two places) reads a cut back from Final Cut Pro, or from another app that writes FCPXML. In Final Cut, select the project and choose **File**, **Export XML**. Newer versions save a package ending in `.fcpxmld`: on the Mac, right-click it, choose **Show Package Contents** and pick `Info.fcpxml` inside.

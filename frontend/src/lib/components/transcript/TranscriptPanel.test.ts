@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
-import { Timeline } from '@scarlet/timeline';
+import { applyOps, Timeline } from '@scarlet/timeline';
 import { flushSync } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { withPlace } from '#lib/test/editorPlace.js';
 import { mountUi } from '#lib/test/mountUi.js';
 import { toast } from '#lib/stores/toast.svelte.js';
+import { makeOps } from '#lib/timeline/compound.js';
 import { TimelineController } from '#lib/timeline/controller.svelte.js';
 import { HAND_EDIT } from '#lib/timeline/handEdit.js';
 import TranscriptPanel from './TranscriptPanel.svelte';
@@ -96,7 +98,10 @@ const said = (target: HTMLElement) => spans(target).map((s) => s.textContent);
 const timelineNow = () => shared.timeline as TimelineController;
 
 async function open(expected: number) {
-  shared.timeline = new TimelineController(mocks.session as never, mocks.engine as never);
+  shared.timeline = new TimelineController(
+    withPlace(mocks.session) as never,
+    mocks.engine as never
+  );
   const target = mountUi(TranscriptPanel as never);
   await vi.waitFor(() => expect(spans(target)).toHaveLength(expected));
   return target;
@@ -431,6 +436,26 @@ describe('TranscriptPanel', () => {
       autoApprove: true,
       reason: HAND_EDIT,
     });
+  });
+
+  it('shows what is said inside a compound clip, and cuts it where it is heard', async () => {
+    const whole = mocks.session.timeline;
+    const { ops } = makeOps(whole as never, ['clp_1']);
+    mocks.session.timeline = applyOps(whole as never, ops) as never;
+    try {
+      const target = await open(3);
+      expect(said(target)).toEqual(['hello', 'um', 'world']);
+      press(spans(target)[1]);
+      [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Cut')!.click();
+      await vi.waitFor(() => expect(mocks.engine.proposeChangeSummary).toHaveBeenCalled());
+      const [, body] = mocks.engine.proposeChangeSummary.mock.lastCall as unknown as [
+        string,
+        { ops: unknown[] },
+      ];
+      expect(body.ops).toEqual([{ op: 'rippleDelete', start: 2, end: 2.5 }]);
+    } finally {
+      mocks.session.timeline = whole;
+    }
   });
 
   it("strikes a recording's words the video leaves out, and offers to transcribe", async () => {

@@ -1,5 +1,6 @@
 import { applyOps, type Project, type Timeline } from '@scarlet/timeline';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { withPlace } from '#lib/test/editorPlace.js';
 import type { EditorSession } from '#lib/editor/session.svelte.js';
 import { SourceMonitorState } from '#lib/editor/source.svelte.js';
 import { toast } from '#lib/stores/toast.svelte.js';
@@ -41,7 +42,7 @@ function setup() {
     historyEdit: vi.fn(),
   };
   const controller = new TimelineController(
-    session as unknown as EditorSession,
+    withPlace(session) as unknown as EditorSession,
     engine as unknown as ControllerEngine
   );
   controller.pps = 100;

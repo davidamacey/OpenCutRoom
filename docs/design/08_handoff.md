@@ -13,7 +13,7 @@ Lane cards are in [`07_upstream_and_ai_media_plan.md`](07_upstream_and_ai_media_
 - Waves 0 to 4 of plan 07 and every small and medium item of plan 09: music and sound effects (generate, and search
   free libraries), fit music to the cut, level meters and loudness, two-up trim view, keyframe curves, changeable
   shortcuts, FCPXML import, smooth slow motion, the Styles page, a longer limit for a long film's last join.
-- Engine: Scarlet v0.1.1666 with patches `0001` to `0020` (`opencutroom/fixes-v0.1.1666` in the Scarlet checkout).
+- Engine: Scarlet v0.1.1666 with patches `0001` to `0021` (`opencutroom/fixes-v0.1.1666` in the Scarlet checkout).
 - A new engine migrates the library's database. Back up before updating an install: `./opencutroom.sh backup`.
 
 **Audio engine:** the work is on `main`, not yet in a release. Its plan, `docs/design/10_audio_engine_plan.md`,
@@ -55,6 +55,7 @@ Nothing below blocks normal use. Anything taken up starts with a test seen to fa
 | Meters | off at first on touch screens; the desktop app routes sound through Web Audio (try Safari) |
 | Trim view | only while dragging with Ripple, Roll, Slip or Slide |
 | Adjustment clips | engine patch 0020. No chroma key, steadying, moving window, transform or blend; a track's own effects do not reach it. The GPU preview helper refuses a stretch with one, so FFmpeg draws it. Sharpen, grain and noise reduction look stronger in the small preview |
+| Compound clips | engine patch 0021. Not driven in a browser yet. Three deep; no captions inside. Changed as a whole (graded, masked, retimed, faded), its part is drawn again for every section that shows it, so long ones preview slower; in HDR it is drawn in standard range. AI masks, takes, smooth slow motion, sound clean-up and replace are not offered on one, nor on clips inside while it is open. Other editors get the clips inside |
 | Keyframe curves | no curve choice for speed or sound keys; the Resolve preset keeps Q, W and Y |
 | FCPXML import | never read a file written by Final Cut itself; titles, effects and colour are listed as left out |
 | Fit music | one join per song; refused when the bars are unclear or the song is retimed |
@@ -99,7 +100,7 @@ Each needs its own plan file in `docs/design/` before code.
 | Item | What | Where and how |
 | --- | --- | --- |
 | Direct play | **closed 2026-12-28, not built** | why, and the preview copies built instead (engine patch 0018): `14_direct_play_plan.md` §1 |
-| Compound clips | a nested timeline used as one clip | plan 07 wave 7; engine model first, the largest engine change |
+| Compound clips | **built 2026-12-28** (engine patch 0021) | model, limits and what is left out: `16_compound_clips_plan.md` |
 | Smaller desktop package | the Linux package ships tools it could fetch or share | plan 07 card `desktop-slim`; `scripts/build_desktop.sh`, `apps/desktop/` |
 | PostgreSQL server build | the server build on PostgreSQL, desktop keeps SQLite | suite shared platform plan §7.1: plan and docs first, then one contract test suite run on both stores (`crates/cutroom-core/src/store/`, `crates/cutroom-tools/src/store.rs`), compose overlay, setup, data move, backup |
 | AI masks | masks of people and objects through OpenProcessor segmentation | plan 07 wave 8 (decision D6); blocked until the owner accepts the mask model's licence and OpenProcessor offers video masks |

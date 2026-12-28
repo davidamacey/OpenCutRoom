@@ -43,9 +43,10 @@
     picked.choice && runChoiceOf(picked.choice, session.project?.chatModel?.effort)
   );
   const problem = $derived(modelProblem(picked, session.project?.chatModel));
+  const place = $derived(session.place);
   const context = $derived<QuickContext>({
-    range: session.range,
-    clipIds: session.selectedClipIds,
+    range: place.range,
+    clipIds: place.clipIds,
     media: session.project?.media ?? [],
   });
   const runs = $derived(quickRuns(chatThreads(store.data, session.project?.branch), RUNS_SHOWN));
@@ -68,43 +69,40 @@
   async function run(action: QuickAction) {
     if (!model) return;
     sending = action.id;
-    const place = {
-      version: session.timeline?.version,
-      playhead: session.playhead,
-      range: session.range,
-      clipIds: session.selectedClipIds,
-    };
     const text = instructionFor(action, values[action.id] ?? {}, context);
-    await act(() => store.send(text, model, place));
+    await act(() => store.send(text, model, session.place));
     sending = null;
   }
 
   function show(change: Change) {
-    session.seek(change.ranges[0].start);
+    session.seekVideo(change.ranges[0].start);
   }
 </script>
 
 <section aria-label="Quick edits" class="flex h-full min-h-0 flex-col gap-2 overflow-y-auto p-2">
   <header class="flex flex-wrap items-center gap-2">
     <h2 class="min-w-0 flex-1 text-control font-semibold">Quick edits</h2>
-    {#if session.range}
+    {#if place.range}
       <button
         type="button"
         class="chip chip-accent"
         aria-label="Remove the marked range"
         onclick={() => (session.range = null)}
       >
-        Range {formatTime(session.range.start)} to {formatTime(session.range.end)}
+        Range {formatTime(place.range.start)} to {formatTime(place.range.end)}
         <Icon name="x" size={12} />
       </button>
-    {:else if session.selectedClipIds.length}
+    {:else if place.clipIds.length}
       <button
         type="button"
         class="chip chip-accent"
         aria-label="Clear the clip selection"
-        onclick={() => (session.selectedClipIds = [])}
+        onclick={() => {
+          session.closeCompound(0);
+          session.selectedClipIds = [];
+        }}
       >
-        {session.selectedClipIds.length} selected
+        {place.clipIds.length} selected
         <Icon name="x" size={12} />
       </button>
     {:else}

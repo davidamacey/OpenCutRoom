@@ -37,14 +37,14 @@
 
   /** Changes when the picture does: a new version, mix or format. The controller decides how to follow it. */
   const streamKey = $derived.by(() => {
-    const { project, timeline, playbackWindows } = session;
+    const { project, shown: timeline, playbackWindows } = session;
     if (!project || !timeline) return '';
     const { fps, width, height, sampleRate } = project.settings;
     return `${project.id}/${project.branch}/${timeline.version}/${fps}/${width}x${height}/${sampleRate}/${playbackWindows}`;
   });
   /** The engine's still of the frame under the playhead, while the stream has none decoded there. */
   const still = $derived.by(() => {
-    const { project, timeline } = session;
+    const { project, shown: timeline } = session;
     if (player.picture || player.error || !project || !timeline || !player.duration) return null;
     // The length comes from the same version as the id: `player.duration` follows the stream, a step behind an edit.
     return cutStillUrl((path) => engine.fileUrl(path), project, timeline, session.playhead);
@@ -141,7 +141,7 @@
       <div class="absolute inset-0 flex items-center justify-center bg-black/75 p-4">
         <ErrorState message={player.error} onretry={() => player.load()} />
       </div>
-    {:else if session.timeline && !player.duration}
+    {:else if session.shown && !player.duration}
       <p
         class="absolute inset-0 flex items-center justify-center p-4 text-center text-body text-fg-2"
       >

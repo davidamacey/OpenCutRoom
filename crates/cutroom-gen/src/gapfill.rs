@@ -1,6 +1,9 @@
 //! Filling a gap on a track: which clips sit beside it, which frame to start from, and how to lay the result in.
 
-use cutroom_core::clip::{SpeedKey, media_seconds};
+use cutroom_core::{
+    clip::{SpeedKey, media_seconds},
+    id::is_compound,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::{engine::safe_id, error::GenError, jobs::DAY};
@@ -62,6 +65,12 @@ impl ClipView {
     #[must_use]
     pub fn source_span(&self) -> f64 {
         (self.source_out.unwrap_or_default() - self.source_in.unwrap_or_default()).max(0.0)
+    }
+
+    /// The media file it plays, which a take can stand in for: none for a compound clip, whose footage is inside it.
+    #[must_use]
+    pub fn recording(&self) -> Option<&str> {
+        self.media_id.as_deref().filter(|id| !is_compound(id))
     }
 
     /// Where the clip ends on the timeline, its speed ramp read as the engine reads it.
@@ -213,6 +222,16 @@ mod tests {
 
     fn gap(start: f64, end: f64) -> Gap {
         Gap { track_id: "v1".into(), start, end }
+    }
+
+    #[test]
+    fn a_compound_clip_has_no_recording_to_make_a_take_of() {
+        let clip = |media: serde_json::Value| -> ClipView {
+            serde_json::from_value(serde_json::json!({ "id": "a", "kind": "media", "timelineIn": 0, "mediaId": media }))
+                .unwrap()
+        };
+        assert_eq!(clip("m1".into()).recording(), Some("m1"));
+        assert_eq!(clip("compound_a".into()).recording(), None);
     }
 
     #[test]

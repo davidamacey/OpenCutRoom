@@ -2,7 +2,8 @@
 import { flushSync } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mountUi } from '#lib/test/mountUi.js';
-import { Timeline } from '@scarlet/timeline';
+import { applyOps, Timeline } from '@scarlet/timeline';
+import { makeOps } from '#lib/timeline/compound.js';
 import { adjustment, caption, media, timeline, track } from '#lib/timeline/testFixtures.js';
 import { startHandoff, type Job } from './api.js';
 import CaptionLinks from './CaptionLinks.svelte';
@@ -410,6 +411,25 @@ describe('Interchange', () => {
     );
     expect(said(adjustment('x', 0, 4, { effects: [] }))).not.toContain('Left out');
     expect(said()).not.toContain('Left out');
+  });
+
+  it('says compound clips go out as the clips inside, and what is left out', () => {
+    const cut = timeline([
+      track('v1', 'video', [media('a', 0, 0, 4), media('b', 4, 0, 4)]),
+      track('v2', 'video', [adjustment('look', 0, 4)]),
+    ]);
+    const { ops, clipId } = makeOps(cut, ['a', 'look']);
+    const said = (patch: Record<string, unknown>) => {
+      const whole = applyOps(cut, [...ops, { op: 'updateClip', clipId, patch }]);
+      const props = { projectId: 'p1', version: 'v7', mix: 'main', timeline: whole };
+      return mountUi(Interchange, props).textContent!.replace(/\s+/g, ' ');
+    };
+    expect(said({})).toMatch(
+      /0:00\S* Compound clip “Compound clip”: written as the clips inside it(?!,)/
+    );
+    expect(said({})).toContain('1 adjustment clip.');
+    expect(said({ opacity: 0.5 })).toContain('the clips inside it, without its opacity');
+    expect(said({ reverse: true })).toContain('it plays backwards, so it is left out');
   });
 
   it('links the edit decision list and the OTIO file of the shown version', () => {

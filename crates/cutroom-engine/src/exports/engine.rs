@@ -98,6 +98,29 @@ struct EngineMedia {
 #[derive(Deserialize)]
 struct EngineTimeline {
     tracks: Vec<EngineTrack>,
+    /// What its compound clips play, by the media id they name.
+    #[serde(default)]
+    compounds: Vec<EngineCompound>,
+}
+
+#[derive(Deserialize)]
+struct EngineCompound {
+    id: String,
+    tracks: Vec<EngineTrack>,
+}
+
+impl EngineTimeline {
+    /// The media ids `tracks` play, in the order they appear, a compound clip's where it does. Each compound clip is
+    /// read once, so one that held itself would end too.
+    fn played<'a>(&'a self, tracks: &'a [EngineTrack], read: &mut HashSet<&'a str>, found: &mut Vec<&'a str>) {
+        for clip in tracks.iter().flat_map(|track| &track.clips).filter(|clip| clip.kind == "media") {
+            let Some(id) = clip.media_id.as_deref().filter(|id| read.insert(*id)) else { continue };
+            match self.compounds.iter().find(|compound| compound.id == id) {
+                Some(compound) => self.played(&compound.tracks, read, found),
+                None => found.push(id),
+            }
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -116,7 +139,7 @@ struct EngineClip {
 impl CutInfo {
     /// Reads the engine's answers, as sent: `project` from `GET /projects/:id` and `timeline` from
     /// `GET /projects/:id/timeline?version=`. The sources are the media the timeline's clips use,
-    /// each once, in the order they appear.
+    /// those inside its compound clips too, each once, in the order they appear.
     ///
     /// # Errors
     ///
@@ -125,14 +148,10 @@ impl CutInfo {
         // `{project, ...}` and `{timeline}` wrap the two.
         let project: EngineProject = read(&project["project"], "project")?;
         let timeline: EngineTimeline = read(&timeline["timeline"], "timeline")?;
-        let mut seen = HashSet::new();
-        let sources = timeline
-            .tracks
-            .iter()
-            .flat_map(|track| &track.clips)
-            .filter(|clip| clip.kind == "media")
-            .filter_map(|clip| clip.media_id.as_deref())
-            .filter(|id| seen.insert(*id))
+        let mut used = Vec::new();
+        timeline.played(&timeline.tracks, &mut HashSet::new(), &mut used);
+        let sources = used
+            .into_iter()
             .filter_map(|id| project.media.iter().find(|media| media.id == id))
             .map(|media| CutSource { media_id: media.id.clone(), name: media.name.clone() })
             .collect();
@@ -312,6 +331,23 @@ mod tests {
         assert_eq!(cut.project_name, "Lake");
         let used: Vec<_> = cut.sources.iter().map(|s| (s.media_id.as_str(), s.name.as_str())).collect();
         assert_eq!(used, [("b", "B.mov"), ("a", "A.mov")]);
+    }
+
+    #[test]
+    fn a_cut_lists_the_media_inside_its_compound_clips_and_not_in_unused_ones() {
+        let media = |id: &str| json!({"id": id, "name": id});
+        let project = json!({"project": {"name": "Lake", "media": [media("a"), media("b"), media("c"), media("d")]}});
+        let play = |id: &str| json!({"clips": [{"kind": "media", "mediaId": id}]});
+        let timeline = json!({"timeline": {
+            "tracks": [play("compound_1"), play("d")],
+            "compounds": [
+                {"id": "compound_1", "tracks": [play("a"), play("compound_2")]},
+                {"id": "compound_2", "tracks": [play("b"), play("a")]},
+                {"id": "compound_3", "tracks": [play("c")]},
+            ],
+        }});
+        let cut = CutInfo::from_engine(&project, &timeline).expect("read");
+        assert_eq!(cut.sources.iter().map(|s| s.media_id.as_str()).collect::<Vec<_>>(), ["a", "b", "d"]);
     }
 
     #[test]

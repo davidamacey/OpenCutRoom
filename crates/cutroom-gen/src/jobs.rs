@@ -391,7 +391,7 @@ async fn place<T: TakesStore>(
     if let Some(clip_id) = &params.clip_id {
         let head = deps.engine.header(project, mix).await?.head;
         let timeline = deps.engine.timeline(project, &head).await?;
-        let clip = timeline.clip(clip_id).filter(|c| c.media_id.is_some());
+        let clip = timeline.clip(clip_id).filter(|c| c.recording().is_some());
         let clip = clip.ok_or_else(|| GenError::NotFound("That clip is not on the timeline.".into()))?;
         return Ok(Placement::Take { clip: clip.clone() });
     }

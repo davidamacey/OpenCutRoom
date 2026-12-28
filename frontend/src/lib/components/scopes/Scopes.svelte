@@ -23,7 +23,7 @@
   let failed = $state<string | null>(null);
 
   const wanted = $derived.by(() => {
-    const { project, timeline } = session;
+    const { project, shown: timeline } = session;
     if (!open || !project || !timeline) return null;
     const { fps } = project.settings;
     return scopesAddress(session.projectId, timeline, fps, session.playhead, kind, attempt);
@@ -86,7 +86,7 @@
       />
     {:else}
       <p class="py-2 text-meta text-fg-3" role="status">
-        {session.timeline && wanted ? 'Drawing the scope' : 'Nothing in the cut yet.'}
+        {session.shown && wanted ? 'Drawing the scope' : 'Nothing in the cut yet.'}
       </p>
     {/if}
   {/if}

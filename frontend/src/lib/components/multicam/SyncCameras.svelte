@@ -27,7 +27,7 @@
       const run = requestRun(store.hosts, session.project?.chatModel);
       await store.send(syncRequest(chosen), run, {
         version: session.timeline?.version,
-        playhead: session.playhead,
+        playhead: session.place.playhead,
         // The sync rebuilds the whole cut, which the engine refuses for a request about a marked part.
         range: null,
         clipIds: [],

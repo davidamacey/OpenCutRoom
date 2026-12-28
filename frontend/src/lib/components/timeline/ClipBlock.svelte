@@ -1,9 +1,16 @@
 <!-- One clip: its picture or sound, its name, its link and lock, and the two trim handles. -->
 <script lang="ts">
-  import { clipDuration, EFFECT_NAMES, type Clip, type TrackKind } from '@scarlet/timeline';
+  import {
+    clipDuration,
+    EFFECT_NAMES,
+    isCompoundClip,
+    type Clip,
+    type TrackKind,
+  } from '@scarlet/timeline';
   import Icon from '#lib/components/ui/Icon.svelte';
   import { plural } from '#lib/format.js';
   import { DRAG_SLOP_PX, type TimelineController } from '#lib/timeline/controller.svelte.js';
+  import { pictureInside } from '#lib/timeline/compound.js';
   import type { Zone } from '#lib/timeline/drag.js';
   import type { WaveformLoader } from '#lib/timeline/waveforms.js';
   import Filmstrip from './Filmstrip.svelte';
@@ -36,6 +43,13 @@
       ? clip.text
       : (clip.label ?? asset?.name ?? (clip.kind === 'adjustment' ? 'Adjustment' : 'Colour'))
   );
+  const compound = $derived(isCompoundClip(clip));
+  /** A compound clip has no file: its small pictures are those of the main picture inside. */
+  const pictureUrl = (mediaId: string, time: number, width: number) => {
+    if (!compound) return frameUrl(mediaId, time, width);
+    const inside = controller.base && pictureInside(controller.base, mediaId, time);
+    return inside ? frameUrl(inside.mediaId, inside.time, width) : null;
+  };
   /** What an adjustment clip does to the pictures under it, since it has none of its own to show. */
   const look = $derived(
     clip.kind === 'adjustment'
@@ -122,9 +136,9 @@
   type="button"
   data-clip={clip.id}
   aria-pressed={selected}
-  aria-label="{name}{look ? `: ${look}` : ''}, {clipDuration(clip).toFixed(2)} seconds{clip.link
-    ? ', linked'
-    : ''}{locked ? ', locked' : ''}{opacityKeys.length
+  aria-label="{name}{look ? `: ${look}` : ''}{compound ? ', compound clip' : ''}, {clipDuration(
+    clip
+  ).toFixed(2)} seconds{clip.link ? ', linked' : ''}{locked ? ', locked' : ''}{opacityKeys.length
     ? `, ${plural(opacityKeys.length, 'opacity key')}`
     : ''}{effectKeyTimes.length ? `, ${plural(effectKeyTimes.length, 'effect key')}` : ''}"
   title={look ? `${name}: ${look}` : name}
@@ -142,6 +156,7 @@
   {onpointerdown}
   {onpointerup}
   {oncontextmenu}
+  ondblclick={() => compound && void controller.openCompound([clip.id])}
   onclick={(e) => {
     // A pointer press selected already; this is the keyboard.
     if (e.detail === 0) controller.select(clip.id, { additive: e.shiftKey, alone: e.altKey });
@@ -159,10 +174,10 @@
           pps={controller.picturePps}
           from={controller.visible.start}
           to={controller.visible.end}
-          {frameUrl}
+          frameUrl={pictureUrl}
         />
       {/if}
-      {#if asset?.hasAudio && clip.volume > 0}
+      {#if asset?.hasAudio && clip.volume > 0 && !compound}
         <Waveform
           {clip}
           duration={asset.duration}
@@ -177,6 +192,9 @@
   <span class="relative mx-2 flex items-center gap-1 truncate text-caption text-fg-1">
     {#if clip.link}<span title="Linked: edits take the other side along">
         <Icon name="link-2" size={12} />
+      </span>{/if}
+    {#if compound}<span title="Compound clip: double-click to open it">
+        <Icon name="combine" size={12} />
       </span>{/if}
     {#if locked}<Lock size={12} class="shrink-0" />{/if}
     <span class="truncate">{name}</span>
