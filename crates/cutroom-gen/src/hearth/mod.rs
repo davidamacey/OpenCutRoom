@@ -28,9 +28,9 @@ const CONNECT: Duration = Duration::from_secs(5);
 const SHORT: Duration = Duration::from_secs(15);
 const UPLOAD: Duration = Duration::from_secs(60);
 /// A cold model load plus one picture was measured at 500 s; llama-swap also queues behind a running video.
-const PICTURE: Duration = Duration::from_secs(25 * 60);
-const DOWNLOAD: Duration = Duration::from_secs(5 * 60);
-const CHAT: Duration = Duration::from_secs(3 * 60);
+const PICTURE: Duration = Duration::from_mins(25);
+const DOWNLOAD: Duration = Duration::from_mins(5);
+const CHAT: Duration = Duration::from_mins(3);
 const MAX_STATUS: usize = 1024 * 1024;
 const MAX_PICTURE: usize = 64 * 1024 * 1024;
 const MAX_VIDEO: u64 = 2 * 1024 * 1024 * 1024;

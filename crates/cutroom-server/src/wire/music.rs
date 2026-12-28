@@ -25,7 +25,7 @@ const MUSIC_KIND: &str = "op_music";
 
 /// One track at a time, at most ten minutes for its 64 MiB.
 pub fn register(jobs: &Jobs) {
-    jobs.register(JobKind { name: MUSIC_KIND, concurrency: 1, timeout: Duration::from_secs(10 * 60) });
+    jobs.register(JobKind { name: MUSIC_KIND, concurrency: 1, timeout: Duration::from_mins(10) });
 }
 
 #[derive(OpenApi)]

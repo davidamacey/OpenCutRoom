@@ -23,7 +23,7 @@ use super::detect::{CliEnv, SignInKind, capture, claude_status};
 use crate::process::each_line;
 
 /// How long a sign-in may wait for the browser round trip (the desktop app's 10 minutes).
-pub(crate) const LOGIN_TIMEOUT: Duration = Duration::from_secs(10 * 60);
+pub(crate) const LOGIN_TIMEOUT: Duration = Duration::from_mins(10);
 /// `claude auth logout` deadline.
 const LOGOUT_TIMEOUT: Duration = Duration::from_secs(20);
 /// Longest line kept from Claude Code's output.

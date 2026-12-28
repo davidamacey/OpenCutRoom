@@ -19,7 +19,7 @@ pub const FILM_KIND: &str = cutroom_tools::FILM_JOB_KIND;
 pub const HANDOFF_KIND: &str = "fcp_handoff";
 
 /// The film lane's time after the render's ceiling, to fetch the file.
-const FILM_FETCH: Duration = Duration::from_secs(30 * 60);
+const FILM_FETCH: Duration = Duration::from_mins(30);
 /// The film lane's whole time: the render, the file and its report.
 const FILM_TIMEOUT: Duration = RENDER_CEILING.saturating_add(FILM_FETCH).saturating_add(REPORT_LIMIT);
 
@@ -27,7 +27,7 @@ const FILM_TIMEOUT: Duration = RENDER_CEILING.saturating_add(FILM_FETCH).saturat
 /// ceiling; a handoff may take two hours.
 pub fn register(jobs: &cutroom_core::Jobs) {
     jobs.register(JobKind { name: FILM_KIND, concurrency: 1, timeout: FILM_TIMEOUT });
-    jobs.register(JobKind { name: HANDOFF_KIND, concurrency: 1, timeout: Duration::from_secs(2 * 60 * 60) });
+    jobs.register(JobKind { name: HANDOFF_KIND, concurrency: 1, timeout: Duration::from_hours(2) });
 }
 
 /// A job's progress and cancel, as the export jobs ask for them.

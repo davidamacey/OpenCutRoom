@@ -41,8 +41,8 @@ static SUBMIT: Mutex<()> = Mutex::const_new(());
 
 /// One of each at a time: a library takes one ingest run, and a memory is quick to make.
 pub fn register(jobs: &Jobs) {
-    jobs.register(JobKind { name: MEMORY_KIND, concurrency: 1, timeout: Duration::from_secs(15 * 60) });
-    jobs.register(JobKind { name: SEND_KIND, concurrency: 1, timeout: Duration::from_secs(4 * 60 * 60) });
+    jobs.register(JobKind { name: MEMORY_KIND, concurrency: 1, timeout: Duration::from_mins(15) });
+    jobs.register(JobKind { name: SEND_KIND, concurrency: 1, timeout: Duration::from_hours(4) });
 }
 
 #[derive(OpenApi)]

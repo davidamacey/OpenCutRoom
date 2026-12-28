@@ -247,7 +247,7 @@ async fn parts_left_by_a_killed_export_are_swept() {
     let dir = Scratch::new("film-sweep");
     let films = dir.path().join("films");
     std::fs::create_dir_all(&films).expect("films");
-    let old = std::time::SystemTime::now() - Duration::from_secs(2 * 60 * 60);
+    let old = std::time::SystemTime::now() - Duration::from_hours(2);
     let age = |name: &str| {
         let file = std::fs::File::create(films.join(name)).expect("create");
         file.set_modified(old).expect("age");
@@ -280,7 +280,7 @@ async fn paced(name: &str, pace: Pace) -> (Result<FilmResult, ExportError>, Dura
 }
 
 const MINUTE: Duration = Duration::from_secs(60);
-const HOUR: Duration = Duration::from_secs(60 * 60);
+const HOUR: Duration = Duration::from_hours(1);
 const STALLED: &str = "the render made no progress for 30 minutes";
 
 #[tokio::test(start_paused = true)]

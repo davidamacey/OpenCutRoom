@@ -38,7 +38,7 @@ pub(super) const REQUEST: Duration = Duration::from_secs(30);
 /// minute.
 const IDLE: Duration = Duration::from_secs(600);
 /// Longest wait in all for a busy engine to take a call.
-pub(super) const PATIENCE: Duration = Duration::from_secs(1800);
+pub(super) const PATIENCE: Duration = Duration::from_mins(30);
 /// The same for one that is away: starting, stopping or gone.
 const AWAY: Duration = Duration::from_secs(120);
 /// How often work is begun that the engine may fail again: each failure it does not say passes is counted.

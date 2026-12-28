@@ -20,7 +20,7 @@ use crate::state::AppState;
 /// One generation at a time per kind (the GPU behind Hearth is shared), each up to two hours.
 pub fn register(jobs: &cutroom_core::Jobs) {
     for name in GenJob::KINDS {
-        jobs.register(JobKind { name, concurrency: 1, timeout: Duration::from_secs(2 * 60 * 60) });
+        jobs.register(JobKind { name, concurrency: 1, timeout: Duration::from_hours(2) });
     }
 }
 

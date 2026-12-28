@@ -20,9 +20,9 @@ use crate::net::{has_room, remote_text};
 use crate::privacy::Span;
 
 /// How long reading a video's sharpness may take.
-const FFMPEG_TIMEOUT: Duration = Duration::from_secs(15 * 60);
+const FFMPEG_TIMEOUT: Duration = Duration::from_mins(15);
 /// How long the engine may take over one of its readings. It carries on after that, and a later run finds it done.
-const READING_TIMEOUT: Duration = Duration::from_secs(10 * 60);
+const READING_TIMEOUT: Duration = Duration::from_mins(10);
 /// Seconds one request for a reading waits (the engine's own bound is 60).
 const READING_WAIT_S: u32 = 50;
 /// Between two requests, should the engine answer at once that it is not done.

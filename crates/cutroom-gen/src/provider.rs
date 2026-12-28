@@ -282,7 +282,7 @@ pub struct PollPolicy {
 impl Default for PollPolicy {
     /// Every 5 s for up to an hour: a Hearth video may wait behind four others.
     fn default() -> Self {
-        Self { interval: Duration::from_secs(5), deadline: Duration::from_secs(60 * 60), max_failures: 6 }
+        Self { interval: Duration::from_secs(5), deadline: Duration::from_hours(1), max_failures: 6 }
     }
 }
 
