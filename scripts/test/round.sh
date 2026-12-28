@@ -17,7 +17,8 @@
 # docs, images, stack and desktop are build and run steps with no test files of their own.
 #
 # The stack tier starts its own throwaway instance (port ROUND_STACK_PORT, default 5694) from the image the images tier
-# built. e2e starts another from that image (port E2E_PORT, default 5674); fresh installs beside both. ROUND_DESKTOP=1 adds the desktop tier (on Linux: the deb and the AppImage).
+# built, on SQLite, so that an install updated from an older release stays proven; e2e and fresh run on PostgreSQL, as
+# new installs do. e2e starts another from that image (port E2E_PORT, default 5674); fresh installs beside both. ROUND_DESKTOP=1 adds the desktop tier (on Linux: the deb and the AppImage).
 # The images tier tags the image with the commit and with nothing else: :VERSION and :latest, which a live instance's
 # .env runs, stay where they are (scripts/build-push.sh or the release's last build moves them). A tier that runs the image (stack, e2e, fresh) is `blocked`, not run,
 # unless the image was built from this commit; a red image check alone does not block it. A red tier is never retried
@@ -121,6 +122,8 @@ build_images() {
         fi
     fi
     scripts/release/trivy_gate.sh config . || rc=1
+    # The database image new installs pull beside ours.
+    scripts/release/trivy_gate.sh image "$(sed -n 's/^ *image: \(postgres:.*\)$/\1/p' docker-compose.postgres.yml)" || rc=1
     return "$rc"
 }
 export -f build_images stack_tier

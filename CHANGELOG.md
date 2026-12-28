@@ -14,6 +14,12 @@ All notable changes to this project are documented here. The format follows
   clip's picture effects to it. The mask comes as a change to review, with its video in a **Masks** folder of the media
   bin. Finding and following need a separate mask service, set by its address (Settings, or `CUTROOM_MASKS_URL`); none
   ships yet, so without one the feature is off and says so.
+- PostgreSQL for a new Docker install: the app's own data (settings, keys, sessions, jobs, takes) is in a `postgres`
+  container on an internal network, with a password that setup makes. `./setup-opencutroom.sh --database sqlite` keeps
+  SQLite, and an install that updates stays on SQLite. `docker-compose.suite-db.yml` uses the suite's shared server
+  instead.
+- `./opencutroom.sh database move` moves an install from SQLite to PostgreSQL, and `database undo-move` goes back.
+  `backup` and `restore` take the database with the data folder.
 
 ### Fixed
 

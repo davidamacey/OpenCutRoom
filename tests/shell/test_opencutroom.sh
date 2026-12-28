@@ -14,20 +14,43 @@ PATH="$(tr ':' '\n' <<< "$PATH" | while read -r dir; do [[ -x "$dir/claude" ]] |
 PATH="${PATH%:}"
 fake_docker "$tmp/bin"
 # With FAKE_DATA set, `compose run` runs the container's command here, with that folder wherever it says /data, so a
-# restore is checked by what is in the folder afterwards. INTERRUPT then signals the script that called docker.
+# restore is checked by what is in the folder afterwards. INTERRUPT (1, or the program's name) then signals the script
+# that called docker. With FAKE_DB set, `compose exec -T postgres` runs its command here too, with fake PostgreSQL
+# programs for which that file is the database. `cutroom database move` renames the store files, as the real one does.
 mv "$tmp/bin/docker" "$tmp/bin/docker.shared"
 cat > "$tmp/bin/docker" << 'FAKE'
 #!/bin/bash
+if [[ "$*" == "compose run --rm --no-deps -T app cutroom database move" ]]; then
+    echo "$*" >> "$DOCKER_LOG"
+    # The settings the one-off container gets.
+    grep '^COMPOSE_FILE=' .env > "$DOCKER_LOG.move"
+    # An exit status, or `signal`: the script is told to stop while the copy runs.
+    if [[ "${MOVE_FAIL:-}" == signal ]]; then
+        kill -TERM "$PPID"
+        exit 143
+    fi
+    [[ -z "${MOVE_FAIL:-}" ]] || exit "$MOVE_FAIL"
+    for name in cutroom.sqlite tool_keys.sqlite; do
+        [[ ! -s "$FAKE_DATA/$name" ]] || mv "$FAKE_DATA/$name" "$FAKE_DATA/$name.moved"
+    done
+    exit 0
+fi
+if [[ "$1 $2 $3 $4" == "compose exec -T postgres" && -n "${FAKE_DB:-}" ]]; then
+    echo "$*" >> "$DOCKER_LOG"
+    shift 4
+    PATH="$FAKE_PG_BIN:$PATH" exec "$@"
+fi
 if [[ "$1 $2" == "compose run" && -n "${FAKE_DATA:-}" ]]; then
     while [[ "$1" != --entrypoint ]]; do shift; done
     program="$2"
     shift 3
     echo "compose run $program" >> "$DOCKER_LOG"
     args=()
-    for arg in "$@"; do args+=("${arg//\/data/$FAKE_DATA}"); done
+    # The folder /data, not the /data in /database.dump.
+    for arg in "$@"; do args+=("$(sed -E "s#/data(/|;| |\$)#$FAKE_DATA\1#g" <<< "$arg")"); done
     status=0
     PATH="$FAKE_CONTAINER_BIN:$PATH" "$program" "${args[@]}" || status=$?
-    [[ -z "${INTERRUPT:-}" ]] || kill -TERM "$PPID"
+    [[ "${INTERRUPT:-}" != 1 && "${INTERRUPT:-}" != "$program" ]] || kill -TERM "$PPID"
     exit "$status"
 fi
 case "$*" in
@@ -354,8 +377,351 @@ check "a missing file is refused" 1 "$status"
 run ASSUME_YES=true -- purge
 check "purge removes the containers only" "compose down --remove-orphans" "$calls"
 check "and keeps the data folder" yes "$([[ -d "$tmp/data" ]] && echo yes)"
+check "on SQLite it names no database volume" "" "$(grep pgdata <<< "$output" || true)"
 run -- clean
 check_contains "clean is limited to this instance" "label=com.docker.compose.project=opencutroom" "$calls"
+
+# An install that keeps its own data in PostgreSQL (docs/design/15_postgresql_plan.md §6 and §7).
+export FAKE_PG_BIN="$tmp/pg-bin"
+mkdir -p "$FAKE_PG_BIN"
+printf '#!/bin/bash\n[[ -z "${DUMP_FAIL:-}" ]] || { echo partial; exit 1; }\ncat "$FAKE_DB"\n' > "$FAKE_PG_BIN/pg_dump"
+cat > "$FAKE_PG_BIN/pg_restore" << 'FAKE'
+#!/bin/bash
+out=""
+while (($#)); do
+    [[ $1 != -f ]] || out="$2"
+    shift
+done
+dump="$(cat)"
+[[ "$dump" == PGDMP* ]] || { echo "pg_restore: error: not a valid archive" >&2; exit 1; }
+[[ "$out" == /dev/null ]] || printf '%s\n' "$dump" > "$out"
+FAKE
+# psql applies the file it is given to the database; PSQL_FAIL names text whose load fails, changing nothing.
+cat > "$FAKE_PG_BIN/psql" << 'FAKE'
+#!/bin/bash
+echo "psql $*" >> "$DOCKER_LOG"
+file=""
+while (($#)); do
+    [[ $1 != -f ]] || file="$2"
+    shift
+done
+[[ -n "$file" ]] || exit 0
+[[ -z "${PSQL_FAIL:-}" ]] || ! grep -q "$PSQL_FAIL" "$file" || exit 3
+cp "$file" "$FAKE_DB"
+FAKE
+chmod +x "$FAKE_PG_BIN"/*
+db_file="$tmp/db"
+running=$'app running healthy\npostgres running healthy'
+start_app="compose up -d --wait --wait-timeout 300 --remove-orphans"
+start_database="compose up -d --wait --wait-timeout 300 postgres"
+database() { printf 'PGDMP %s\n' "$1" > "$db_file"; }
+# line_of TEXT: the number of the first docker call that holds it.
+line_of() { grep -n -m1 -e "$1" <<< "$calls" | cut -d: -f1; }
+# in_order TEXT...: yes when every one is called, in that order.
+in_order() {
+    local text line last=0
+    for text in "$@"; do
+        line="$(line_of "$text")"
+        if ((${line:-0} <= last)); then
+            echo "no: $text"
+            return
+        fi
+        last="$line"
+    done
+    echo yes
+}
+# run_pg VAR=VALUE... -- ARGS...: a run with the fake container folder and database.
+run_pg() { run FAKE_DATA="$data" FAKE_DB="$db_file" "$@"; }
+pg_install() {
+    set_env_value COMPOSE_FILE docker-compose.yml:docker-compose.postgres.yml "$project/.env"
+    mkdir -p "$project/secrets"
+    echo not-to-be-printed > "$project/secrets/db_password"
+    rm -rf "$project/backups"
+    database old
+}
+pg_data() {
+    rm -rf "$data"
+    mkdir -p "$data/projects/a"
+    echo old > "$data/projects/a/timeline"
+    echo old > "$data/.hidden"
+}
+pg_install
+pg_data
+
+run_pg DOCKER_PS="$running" -- backup
+check "a backup on PostgreSQL succeeds" 0 "$status"
+archive="$(ls "$project"/backups/opencutroom_*.tar.gz)"
+check "the archive holds the database" "PGDMP old" "$(tar -xzOf "$archive" ./database.dump 2> /dev/null || true)"
+check "and the data folder" old "$(tar -xzOf "$archive" ./projects/a/timeline)"
+check "only the app's schema is dumped" yes "$([[ "$calls" == *"exec -T postgres pg_dump -Fc --schema=cutroom"* ]] && echo yes)"
+check "with the app stopped, so both have one age" yes \
+    "$(in_order "compose stop app" "pg_dump" "compose run tar" "$start_app")"
+check "no dump stays in the data folder" no "$([[ -e "$data/database.dump" ]] && echo yes || echo no)"
+check "a running database is left running" "" "$(grep 'compose stop postgres' <<< "$calls" || true)"
+check "the password is not printed" "" "$(grep not-to-be-printed <<< "$output$calls" || true)"
+
+rm -rf "$project/backups"
+run_pg DOCKER_PS="app exited" -- backup
+check "a backup of a stopped install succeeds" 0 "$status"
+check "the database is started for it and stopped again" yes \
+    "$(in_order "$start_database" "pg_dump" "compose stop postgres")"
+check "the app stays stopped" "" "$(grep -x "$start_app" <<< "$calls" || true)"
+
+rm -rf "$project/backups"
+run_pg DOCKER_PS="$running" DUMP_FAIL=1 -- backup
+check "a database that cannot be dumped fails the backup" 1 "$status"
+check "no archive" "" "$(ls "$project"/backups/ 2> /dev/null || true)"
+check "no half dump" no "$([[ -e "$data/database.dump" ]] && echo yes || echo no)"
+check "and the app is started again" "$start_app" "$(tail -n1 <<< "$calls")"
+
+# restore on PostgreSQL: the whole archive and its dump are read first, then database and data change together.
+mkdir -p "$tmp/pg-source/projects/b"
+echo new > "$tmp/pg-source/projects/b/timeline"
+echo new > "$tmp/pg-source/.other"
+pg_restored="$(contents "$tmp/pg-source")"
+echo "PGDMP new" > "$tmp/pg-source/database.dump"
+tar -C "$tmp/pg-source" -czf "$tmp/pg.tar.gz" .
+echo garbage > "$tmp/pg-source/database.dump"
+tar -C "$tmp/pg-source" -czf "$tmp/bad-dump.tar.gz" .
+pg_install
+pg_data
+pg_before="$(contents "$data")"
+# unchanged NAME: the database and the data folder are as they were, and no way-back dump is left.
+unchanged() {
+    check "$1: the data is as it was" "$pg_before" "$(contents "$data")"
+    check "$1: the database is as it was" "PGDMP old" "$(cat "$db_file")"
+    check "$1: no dump is left behind" "" "$(ls "$project"/backups/ 2> /dev/null || true)"
+}
+
+run_pg ASSUME_YES=true DOCKER_PS="$running" -- restore "$tmp/good.tar.gz"
+check "a SQLite backup is refused on PostgreSQL" 1 "$status"
+check_contains "naming the setting that fits it" "docker-compose.postgres.yml" "$output"
+check "the app is not stopped" "" "$(grep -E 'compose (stop|run)' <<< "$calls" || true)"
+unchanged "a SQLite backup"
+run_pg ASSUME_YES=true DOCKER_PS="$running" -- restore "$tmp/bad-dump.tar.gz"
+check "a backup with a broken dump is refused" 1 "$status"
+check_contains "nothing changed" "nothing was changed" "$output"
+check "before the app is stopped" "" "$(grep -E 'compose (stop|run)' <<< "$calls" || true)"
+unchanged "a broken dump"
+set_env_value COMPOSE_FILE docker-compose.yml "$project/.env"
+run_pg ASSUME_YES=true DOCKER_PS="$running" -- restore "$tmp/pg.tar.gz"
+check "a PostgreSQL backup is refused on SQLite" 1 "$status"
+check_contains "naming the setting that fits it" "docker-compose.postgres.yml" "$output"
+unchanged "a PostgreSQL backup on SQLite"
+pg_install
+
+run_pg DOCKER_PS="$running" -- restore "$tmp/pg.tar.gz"
+check "a restore without an answer is cancelled" 1 "$status"
+unchanged "cancelled"
+
+run_pg ASSUME_YES=true DOCKER_PS="$running" -- restore "$tmp/pg.tar.gz"
+check "restore on PostgreSQL succeeds" 0 "$status"
+check "the database is the backup's" "PGDMP new" "$(cat "$db_file")"
+check "the data folder is the backup's, without the dump" "$pg_restored" "$(contents "$data")"
+check "the way-back dump is removed" "" "$(ls "$project"/backups/ 2> /dev/null || true)"
+check "the dump is read before the app stops, and the database replaced before the data" yes \
+    "$(in_order "pg_restore -f /dev/null" "compose stop app" "pg_dump" "single-transaction" "compose run bash" "$start_app")"
+load="$(grep -m1 '^psql .*single-transaction' <<< "$calls")"
+check_contains "the schema is replaced in one transaction" "--single-transaction" "$load"
+check_contains "which a failing statement rolls back" "ON_ERROR_STOP=1" "$load"
+check_contains "dropping the old schema inside it" "-c DROP SCHEMA IF EXISTS cutroom CASCADE -f " "$load"
+check "the password is not printed" "" "$(grep not-to-be-printed <<< "$output$calls" || true)"
+
+# pg_failed NAME VAR=VALUE...: a restore that is made to fail leaves the install as it was.
+pg_failed() {
+    local name="$1"
+    shift
+    pg_install
+    pg_data
+    run_pg ASSUME_YES=true DOCKER_PS="$running" "$@" -- restore "$tmp/pg.tar.gz"
+    check "$name: restore fails" yes "$( ((status != 0)) && echo yes)"
+    unchanged "$name"
+    check "$name: the app is started again" "$start_app" "$(tail -n1 <<< "$calls")"
+}
+pg_failed "no way back can be made" DUMP_FAIL=1
+pg_failed "the dump does not load" PSQL_FAIL=new
+pg_failed "the disk fills while unpacking" TAR_FAIL=1
+pg_failed "a new entry cannot be moved in" MV_FAIL="$data/.restore-new.*/projects"
+pg_failed "interrupted while moving the old aside" MV_SIGNAL="$data/projects"
+
+# Interrupted once the data folder has changed: the database that goes with it stays.
+pg_install
+pg_data
+run_pg ASSUME_YES=true DOCKER_PS="$running" INTERRUPT=bash -- restore "$tmp/pg.tar.gz"
+check "an interrupted restore fails" 143 "$status"
+check "after the swap: the database is the backup's" "PGDMP new" "$(cat "$db_file")"
+check "after the swap: so is the data folder, without the dump" "$pg_restored" "$(contents "$data")"
+check "after the swap: the app is started" "$start_app" "$(tail -n1 <<< "$calls")"
+
+# Half a data folder: the database of the previous data goes back, and the app stays stopped.
+pg_install
+pg_data
+run_pg ASSUME_YES=true DOCKER_PS="$running" MV_FAIL="$data/.restore-new.*/projects" \
+    MV_FAIL2="$data/.restore-old.*/.hidden" -- restore "$tmp/pg.tar.gz"
+check "a half replaced folder fails" 1 "$status"
+check "the previous database is back" "PGDMP old" "$(cat "$db_file")"
+check "and the app stays stopped" "" "$(grep -x "$start_app" <<< "$calls" || true)"
+# The database cannot be put back: its dump is kept and named, and the app does not start on a mixed install.
+pg_install
+pg_data
+run_pg ASSUME_YES=true DOCKER_PS="$running" MV_FAIL="$data/.restore-new.*/projects" PSQL_FAIL=old \
+    -- restore "$tmp/pg.tar.gz"
+check "a database that cannot be put back fails" 1 "$status"
+kept="$(ls "$project"/backups/ 2> /dev/null || true)"
+check "its dump is kept" "PGDMP old" "$(cat "$project/backups/$kept" 2> /dev/null || true)"
+check_contains "and named" "backups/$kept" "$output"
+check "private" 600 "$(stat -c %a "$project/backups/$kept" 2> /dev/null)"
+check "the app stays stopped" "" "$(grep -x "$start_app" <<< "$calls" || true)"
+
+pg_install
+run ASSUME_YES=true -- purge
+check "purge removes the containers and no volume" "compose down --remove-orphans" "$calls"
+check_contains "and names the volume it keeps" "opencutroom_pgdata" "$output"
+rm "$project/secrets/db_password"
+run -- start
+check "a PostgreSQL install without its password file does not start" "1 " "$status $calls"
+check_contains "and says what makes it" "./setup-opencutroom.sh" "$output"
+
+# database move and undo-move.
+sqlite_install() {
+    set_env_value COMPOSE_FILE docker-compose.yml "$project/.env"
+    rm -rf "$project/secrets" "$project/backups" "$data"
+    mkdir -p "$data/projects"
+    echo old > "$data/cutroom.sqlite"
+    echo old > "$data/tool_keys.sqlite"
+}
+files() { get_env_value COMPOSE_FILE "$project/.env"; }
+present() { (cd "$data" && ls | LC_ALL=C sort | paste -sd ' ' -); }
+moved="cutroom.sqlite.moved projects tool_keys.sqlite.moved"
+unmoved="cutroom.sqlite projects tool_keys.sqlite"
+
+sqlite_install
+run_pg DOCKER_PS="app running healthy" -- database move
+check "a move succeeds" 0 "$status"
+check "the store files are renamed" "$moved" "$(present)"
+check "PostgreSQL is in COMPOSE_FILE" docker-compose.yml:docker-compose.postgres.yml "$(files)"
+made="$(cat "$project/secrets/db_password" 2> /dev/null || true)"
+check "with a database password" yes "$([[ "$made" =~ ^[0-9a-f]{48}$ ]] && echo yes)"
+check "which is not printed or passed to docker" "" "$([[ -z "$made" ]] || grep -F "$made" <<< "$output$calls" || true)"
+check "the database is up, the app stopped and backed up before the copy, and started after it" yes \
+    "$(in_order "$start_database" "compose stop app" "compose run tar" "app cutroom database move" "$start_app")"
+check "the copy runs with the database settings" \
+    "COMPOSE_FILE=docker-compose.yml:docker-compose.postgres.yml" "$(cat "$DOCKER_LOG.move")"
+archive="$(ls "$project"/backups/opencutroom_*.tar.gz 2> /dev/null || true)"
+check "the backup holds the SQLite store" old "$(tar -xzOf "$archive" ./cutroom.sqlite 2> /dev/null || true)"
+
+run_pg DOCKER_PS="$running" -- database move
+check "moving a moved install again does nothing" 0 "$status"
+check_contains "and says so" "already" "$output"
+check "without stopping the app" "" "$(grep 'compose stop' <<< "$calls" || true)"
+
+sqlite_install
+run_pg DOCKER_PS="app running healthy" MOVE_FAIL=1 -- database move
+check "a refused copy fails the move" 1 "$status"
+check "COMPOSE_FILE is as it was" docker-compose.yml "$(files)"
+check "the store is as it was" "$unmoved" "$(present)"
+check "and the app is started on it again" "$start_app" "$(tail -n1 <<< "$calls")"
+
+# The command exits 1 when nothing was moved. Any other end may have reached the database (an unconfirmed commit, a
+# file that could not be renamed, a kill): SQLite must not take new rows then, so the app stays stopped.
+for ending in 3 137 signal; do
+    sqlite_install
+    run_pg DOCKER_PS="app running healthy" MOVE_FAIL="$ending" -- database move
+    check "a move ending in $ending fails" yes "$([[ "$status" != 0 ]] && echo yes)"
+    check "  PostgreSQL stays in COMPOSE_FILE" docker-compose.yml:docker-compose.postgres.yml "$(files)"
+    check "  the app is not started" "" "$(grep -xF "$start_app" <<< "$calls" || true)"
+    check_contains "  and it says to run it again" "database move again" "$output"
+done
+
+# What a move and a backup leave in the data folder holds the keys, like the stores themselves.
+for name in cutroom.sqlite.moved tool_keys.sqlite.moved database.dump; do
+    check "the assistant may not read /data/$name" "1 1" \
+        "$(grep -cF "\"Read(//data/$name)\"" "$ROOT/docker/claude-managed-settings.json") \
+$(grep -cF "{ \"path\": \"/data/$name\", \"mode\": \"deny\" }" "$ROOT/docker/claude-managed-settings.json")"
+done
+
+# COMPOSE_FILE already names PostgreSQL but the store was not moved (the app refuses to start on that): move it.
+sqlite_install
+pg_install
+echo old > "$data/cutroom.sqlite"
+run_pg DOCKER_PS="app exited" -- database move
+check "an install the app refuses to start is moved" "0 cutroom.sqlite.moved tool_keys.sqlite.moved" \
+    "$status $(cd "$data" && echo *.moved)"
+check "and started" "$start_app" "$(tail -n1 <<< "$calls")"
+
+sqlite_install
+run_pg DOCKER_PS="app running healthy" COMPOSE_FILE=docker-compose.yml -- database move
+check "a COMPOSE_FILE from the shell is refused" "1 $unmoved" "$status $(present)"
+check_contains "and named" "unset COMPOSE_FILE" "$output"
+sqlite_install
+run_pg DOCKER_PS="app running healthy" -- database sideways
+check "an unknown database command is refused" 1 "$status"
+check_contains "with the two there are" "database move" "$output"
+# The rename happened but .env was changed back by hand: starting would show an empty store.
+sqlite_install
+mv "$data/cutroom.sqlite" "$data/cutroom.sqlite.moved"
+rm "$data/tool_keys.sqlite"
+run_pg DOCKER_PS="app running healthy" -- database move
+check "a moved store with no PostgreSQL in COMPOSE_FILE is refused" 1 "$status"
+check_contains "and says how to use it" "docker-compose.postgres.yml" "$output"
+check_contains "or to go back" "database undo-move" "$output"
+
+sqlite_install
+run_pg DOCKER_PS="app running healthy" -- database undo-move
+check "there is nothing to undo on an install that never moved" 1 "$status"
+check "and nothing is stopped" "" "$(grep 'compose stop' <<< "$calls" || true)"
+# as_moved: an install after a move, with the empty file an earlier start can leave.
+as_moved() {
+    sqlite_install
+    pg_install
+    set_env_value COMPOSE_FILE docker-compose.yml:docker-compose.postgres.yml:docker-compose.suite-db.yml \
+        "$project/.env"
+    mv "$data/cutroom.sqlite" "$data/cutroom.sqlite.moved"
+    mv "$data/tool_keys.sqlite" "$data/tool_keys.sqlite.moved"
+    : > "$data/cutroom.sqlite"
+}
+as_moved
+run_pg DOCKER_PS="$running" -- database undo-move
+check "undo-move without an answer is cancelled" 1 "$status"
+check_contains "after saying what is lost" "lost" "$output"
+check "nothing is renamed" "cutroom.sqlite cutroom.sqlite.moved projects tool_keys.sqlite.moved" "$(present)"
+run_pg ASSUME_YES=true DOCKER_PS="$running" -- database undo-move
+check "undo-move succeeds" 0 "$status"
+check "the store files have their names again" "$unmoved" "$(present)"
+check "with their rows" old "$(cat "$data/cutroom.sqlite")"
+check "the database files leave COMPOSE_FILE" docker-compose.yml "$(files)"
+check "the app stops before the rename and starts after" yes \
+    "$(in_order "compose stop app" "compose run bash" "$start_app")"
+check_contains "the volume that is kept is named" "opencutroom_pgdata" "$output"
+as_moved
+echo newer > "$data/cutroom.sqlite"
+run_pg ASSUME_YES=true DOCKER_PS="$running" -- database undo-move
+check "a store written since the move is not overwritten" "1 newer" "$status $(cat "$data/cutroom.sqlite")"
+rm -rf "$project/secrets" "$project/backups" "$data"
+mkdir -p "$data"
+set_env_value COMPOSE_FILE docker-compose.yml "$project/.env"
+
+# What the database files give Docker. scripts/compose_config.sh renders every combination with the real Compose.
+pg="$(cat "$ROOT/docker-compose.postgres.yml" 2> /dev/null || true)"
+suite_db="$(cat "$ROOT/docker-compose.suite-db.yml" 2> /dev/null || true)"
+check "the database image is pinned by digest" \
+    "    image: postgres:18.7-trixie@sha256:6ffe8a1f493d046f17c6ba72238347d9b9c63bf90d1dd385ecee394942eaf8bc" \
+    "$(grep 'image: postgres' <<< "$pg" || true)"
+for line in "    read_only: true" "    cap_drop: [ALL]" "    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]" \
+    '    security_opt: ["no-new-privileges:true"]' "      - pgdata:/var/lib/postgresql" "    internal: true" \
+    "    file: ./secrets/db_password" "      CUTROOM_DB_HOST: postgres" \
+    "      CUTROOM_DB_PASSWORD_FILE: /run/secrets/db_password" \
+    "      POSTGRES_PASSWORD_FILE: /run/secrets/db_password" "        condition: service_healthy"; do
+    check "the overlay has [$line]" "$line" "$(grep -m1 -xF -- "$line" <<< "$pg" || true)"
+done
+check_contains "with a memory limit" "mem_limit:" "$pg"
+check_contains "and a health check over TCP" '"pg_isready", "-h", "127.0.0.1"' "$pg"
+check "and no host port" "" "$(grep -E '^ *ports:' <<< "$pg$suite_db" || true)"
+check "no database password in any compose file" "" \
+    "$(grep -hE '(CUTROOM_DB|POSTGRES)_PASSWORD:|PGPASSWORD:' "$ROOT"/docker-compose*.yml || true)"
+check_contains "the suite's server replaces ours" "CUTROOM_DB_HOST: suite-postgres" "$suite_db"
+check_contains "and no data volume stays" "volumes: !reset []" "$suite_db"
+check_contains "and its idle client stops at once, not after the server's grace" "init: true" "$suite_db"
 
 # push hands over to scripts/build-push.sh with its options; its release checks are stubbed here (test_build_push.sh).
 mkdir -p "$project/scripts/release"
@@ -372,6 +738,8 @@ run -- help
 check_contains "help lists the commands" "restore FILE" "$output"
 check_contains "and push" "push [options]" "$output"
 check_contains "and page" "page  " "$output"
+check_contains "and the database move" "database move" "$output"
+check_contains "and the way back" "database undo-move" "$output"
 # page is for a clone: without frontend/ it says so and stops.
 run -- page
 check "page without frontend/ fails" 1 "$status"

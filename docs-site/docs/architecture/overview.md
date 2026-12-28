@@ -17,6 +17,6 @@ flowchart LR
 
 - **Scarlet's engine** holds projects, versions, change review, rendering and export. OpenCutRoom builds it from a pinned release and never keeps a second copy of its data.
 - **`cutroom-mcp`** is Scarlet's tool server with a few more tools, so the assistant can generate and search the library.
-- **SQLite** holds only what is `cutroom`'s own: settings, sessions, jobs and takes.
+- **The database** holds only what is `cutroom`'s own: settings, keys, sessions, jobs and takes. It is PostgreSQL in a new Docker install, and SQLite in the desktop app and in older installs ([the database](../operations/database.md)).
 
 The design and its reasons are in [`docs/design/00_plan.md`](https://github.com/davidamacey/OpenCutRoom/blob/main/docs/design/00_plan.md).

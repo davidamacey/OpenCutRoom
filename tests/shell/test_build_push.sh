@@ -289,12 +289,12 @@ stale "a pin moved since"
 # were, and its stack and fresh install run the image tagged with the commit. The fake docker keeps the tags as files.
 mkdir -p "$round"/{scripts/release,.claude} "$tmp/tags" "$tmp/live"
 cp "$ROOT/scripts/build-push.sh" "$ROOT/scripts/common.sh" "$round/scripts/"
-cp "$ROOT/opencutroom.sh" "$ROOT/docker-compose.yml" "$round/"
-cp "$ROOT/scripts/engine-models.sh" "$round/scripts/"
+cp "$ROOT/opencutroom.sh" "$ROOT/docker-compose.yml" "$ROOT/docker-compose.postgres.yml" "$round/"
+cp "$ROOT/scripts/engine-models.sh" "$ROOT/scripts/database.sh" "$round/scripts/"
 # opencutroom.sh wants a .env; the round sets every setting the stack needs itself.
 : > "$round/.env"
 printf '#!/bin/bash\n' > "$round/scripts/release/check_image_contents.sh"
-printf '#!/bin/bash\n' > "$round/scripts/release/trivy_gate.sh"
+printf '#!/bin/bash\necho "$*" >> "%s"\n' "$tmp/trivy.calls" > "$round/scripts/release/trivy_gate.sh"
 printf '#!/bin/bash\necho "${FRESH_IMAGE_TAG:-unset}" > "%s"\n' "$tmp/fresh.tag" > "$round/scripts/test/fresh_install.sh"
 printf '#!/bin/bash\n' > "$tmp/tools/trivy"
 cat > "$tmp/tools/docker" << 'FAKE'
@@ -329,6 +329,8 @@ output="$(env -u COMPOSE_FILE -u COMPOSE_PROJECT_NAME PATH="$tmp/tools:$PATH" TA
     bash "$round/scripts/test/round.sh" --only images,stack,fresh --out "$tmp/live" 2>&1 < /dev/null)" || status=$?
 round_tag="$(< "$round/VERSION")-g$(git -C "$round" rev-parse HEAD | cut -c1-12)"
 check "the round passes" 0 "$status"
+check_contains "the database image is scanned, by the digest it is pinned to" "image postgres:18.7-trixie@sha256:" \
+    "$(cat "$tmp/trivy.calls" 2> /dev/null)"
 check "and leaves :VERSION as it was" live "$(< "$tmp/tags/$live")"
 check "and :latest" live "$(< "$tmp/tags/opencutroom:latest")"
 check_contains "the stack runs the round's image" "image: davidamacey/opencutroom:$round_tag" \

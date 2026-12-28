@@ -140,14 +140,14 @@ changed_others() {
 fresh
 setup NO_GPU=1 --
 check "with nothing running setup succeeds" 0 "$status"
-check "and joins nothing" docker-compose.yml:docker-compose.prod.yml "$(files)"
+check "and joins nothing" docker-compose.yml:docker-compose.prod.yml:docker-compose.postgres.yml "$(files)"
 check_contains "it says how to add the library later" "Settings" "$output"
 
 fresh
 setup NO_GPU=1 DOCKER_CONTAINERS="$op"$'\n'"$test_stack"$'\n'"$ours" --
 check_contains "a running library is shown" "op-one-api-1" "$output"
 check_contains "with the option that joins it" "--openprocessor op-one-api-1" "$output"
-check "not interactive, it is not joined" docker-compose.yml:docker-compose.prod.yml "$(files)"
+check "not interactive, it is not joined" docker-compose.yml:docker-compose.prod.yml:docker-compose.postgres.yml "$(files)"
 check "nor its address written" "" "$(value CUTROOM_OPENPROCESSOR_URL)"
 check "a test stack is not offered" "" "$(grep otfresh <<< "$output" || true)"
 check "nor our own engine" "" "$(grep opencutroom-ot-engine <<< "$output" || true)"
@@ -159,7 +159,7 @@ fresh
 setup NO_GPU=1 DOCKER_CONTAINERS="$op"$'\n'"$test_stack" SETUP_OPENPROCESSOR_KEY="$secret_read" \
     SETUP_OPENPROCESSOR_WRITE_KEY="$secret_write" -- --openprocessor auto
 check "--openprocessor auto joins the one library" 0 "$status"
-check "its overlay is added" docker-compose.yml:docker-compose.prod.yml:docker-compose.openprocessor.yml "$(files)"
+check "its overlay is added" docker-compose.yml:docker-compose.prod.yml:docker-compose.postgres.yml:docker-compose.openprocessor.yml "$(files)"
 check "with the network of its own project" op-one_op_net "$(value CUTROOM_OPENPROCESSOR_NETWORK)"
 check "and its container as the address" http://op-one-api-1:8000 "$(value CUTROOM_OPENPROCESSOR_URL)"
 check "the key is named as a file" /data/secrets/openprocessor_key "$(value CUTROOM_OPENPROCESSOR_KEY_FILE)"
@@ -180,7 +180,7 @@ setup NO_GPU=1 DOCKER_CONTAINERS="$op"$'\n'"$op_two" -- --openprocessor op-two-a
 check "one named of two is joined" http://op-two-api-1:8000 "$(value CUTROOM_OPENPROCESSOR_URL)"
 check "a key does not follow to another library" "" "$(value CUTROOM_OPENPROCESSOR_KEY_FILE)"
 setup NO_GPU=1 -- --openprocessor http://library.example:8000
-check "an address needs no network" docker-compose.yml:docker-compose.prod.yml "$(files)"
+check "an address needs no network" docker-compose.yml:docker-compose.prod.yml:docker-compose.postgres.yml "$(files)"
 check "and is written" http://library.example:8000 "$(value CUTROOM_OPENPROCESSOR_URL)"
 setup NO_GPU=1 -- --openprocessor none
 check "none takes the address out" "" "$(value CUTROOM_OPENPROCESSOR_URL)"
@@ -196,7 +196,7 @@ check "and not its workers" "" "$(grep open_speakers-worker <<< "$output" || tru
 check "nor joined unasked" "" "$(value CUTROOM_OPENSPEAKERS_URL)"
 setup NO_GPU=1 DOCKER_CONTAINERS="$voices"$'\n'"$voices_worker" -- --openspeakers auto
 check "--openspeakers auto joins the one that is running" 0 "$status"
-check "its overlay is added" docker-compose.yml:docker-compose.prod.yml:docker-compose.openspeakers.yml "$(files)"
+check "its overlay is added" docker-compose.yml:docker-compose.prod.yml:docker-compose.postgres.yml:docker-compose.openspeakers.yml "$(files)"
 check "with the network of its own project" open_speakers_default "$(value CUTROOM_OPENSPEAKERS_NETWORK)"
 check "and its container as the address" http://open_speakers-backend:8080 "$(value CUTROOM_OPENSPEAKERS_URL)"
 check "it has no key of its own, so none is written" "" "$(value CUTROOM_OPENSPEAKERS_KEY_FILE)"
@@ -211,7 +211,7 @@ check "two are not picked between" 1 "$status"
 setup NO_GPU=1 DOCKER_CONTAINERS="$voices" -- --openspeakers gone
 check_contains "a name that is not running says which service" "no running OpenSpeakers matches gone" "$output"
 setup NO_GPU=1 -- --openspeakers http://voices.example:8080
-check "an address of OpenSpeakers needs no network" docker-compose.yml:docker-compose.prod.yml "$(files)"
+check "an address of OpenSpeakers needs no network" docker-compose.yml:docker-compose.prod.yml:docker-compose.postgres.yml "$(files)"
 check "and it is written" http://voices.example:8080 "$(value CUTROOM_OPENSPEAKERS_URL)"
 check "the key does not follow to it" "" "$(value CUTROOM_OPENSPEAKERS_KEY_FILE)"
 setup NO_GPU=1 -- --openspeakers none
@@ -222,14 +222,14 @@ check "--openspeakers needs Docker too" 1 "$status"
 fresh
 setup NO_GPU=1 DOCKER_CONTAINERS="$shared" DOCKER_NETWORKS=ot-engine-shared --
 check_contains "a running engine is shown" "ot-shared-ot-engine-1" "$output"
-check "and not joined unasked" docker-compose.yml:docker-compose.prod.yml "$(files)"
+check "and not joined unasked" docker-compose.yml:docker-compose.prod.yml:docker-compose.postgres.yml "$(files)"
 setup NO_GPU=1 DOCKER_CONTAINERS="$shared" -- --audio-engine shared
 check "a shared engine without its network is refused" 1 "$status"
 check_contains "and names the network" ot-engine-shared "$output"
 setup NO_GPU=1 DOCKER_CONTAINERS="$shared" DOCKER_NETWORKS=ot-engine-shared -- --audio-engine shared
 check "a shared engine is joined" 0 "$status"
 check "with the sound and network overlays" \
-    docker-compose.yml:docker-compose.prod.yml:docker-compose.audio.yml:docker-compose.engine-shared.yml "$(files)"
+    docker-compose.yml:docker-compose.prod.yml:docker-compose.postgres.yml:docker-compose.audio.yml:docker-compose.engine-shared.yml "$(files)"
 check "as a client of its own" opencutroom "$(value CUTROOM_TRANSCRIBE_CLIENT)"
 check "with that client's secret file" /data/secrets/engine_client "$(value CUTROOM_TRANSCRIBE_CLIENT_SECRET_FILE)"
 check "at the engine's shared address" http://ot-engine:8710 "$(value CUTROOM_TRANSCRIBE_URL)"
@@ -257,7 +257,7 @@ check_contains "and says which setting names it" ENGINE_IMAGE "$output"
 setup NO_GPU=1 ENGINE_IMAGE=engine:local DOCKER_IMAGES=engine:local -- --audio-engine own
 check "with the image it is set up" 0 "$status"
 check "with the sound and engine overlays" \
-    docker-compose.yml:docker-compose.prod.yml:docker-compose.audio.yml:docker-compose.engine.yml "$(files)"
+    docker-compose.yml:docker-compose.prod.yml:docker-compose.postgres.yml:docker-compose.audio.yml:docker-compose.engine.yml "$(files)"
 check_contains "the disk it needs is said first" "10 GB" "$output"
 check_contains "and the card memory" "8 GB" "$output"
 check "its secret is named as a file" /data/secrets/engine_secret "$(value CUTROOM_TRANSCRIBE_KEY_FILE)"
@@ -268,7 +268,7 @@ check "nothing is downloaded by setup" "" "$(grep -E 'engine-models|compose pull
 own_secret="$(cat "$project/data/secrets/engine_secret")"
 setup ENGINE_IMAGE=engine:local DOCKER_IMAGES=engine:local SETUP_ENGINE_GPU=1 -- --audio-engine own
 check "a chosen card adds the GPU overlay after the engine's" \
-    docker-compose.yml:docker-compose.prod.yml:docker-compose.gpu.yml:docker-compose.audio.yml:docker-compose.engine.yml:docker-compose.engine-gpu.yml \
+    docker-compose.yml:docker-compose.prod.yml:docker-compose.postgres.yml:docker-compose.gpu.yml:docker-compose.audio.yml:docker-compose.engine.yml:docker-compose.engine-gpu.yml \
     "$(files)"
 check "and names that card" 1 "$(value CUTROOM_ENGINE_GPU)"
 check "a second run keeps the secret" "$own_secret" "$(cat "$project/data/secrets/engine_secret")"
@@ -276,7 +276,7 @@ set_env_value CUTROOM_ENGINE_MODELS_DIR "$project/data/models" "$env_file"
 setup NO_GPU=1 DOCKER_IMAGES=engine:local -- --audio-engine own
 check "models inside the data folder are refused: a restore replaces it" 1 "$status"
 setup NO_GPU=1 -- --audio-engine none
-check "none takes the engine out" docker-compose.yml:docker-compose.prod.yml "$(files)"
+check "none takes the engine out" docker-compose.yml:docker-compose.prod.yml:docker-compose.postgres.yml "$(files)"
 check "and its address" "" "$(value CUTROOM_TRANSCRIBE_URL)"
 check "and no empty secret-file setting is left, which would stop the start" "" \
     "$(grep -E '^CUTROOM_[A-Z_]*_FILE=$' "$env_file" || true)"
