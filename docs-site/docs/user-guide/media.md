@@ -22,7 +22,8 @@ removed. Folders organise the project only; no file moves on disk.
 ## Set aside and restore
 
 **Set aside** in a file's details takes it out of the project's list. It stays on disk. Open the line below the list
-and press **Restore** to bring it back.
+and press **Restore** to bring it back. While the app is still reading or transcribing a file, it cannot be set
+aside: try again when that finishes.
 
 ## Ratings and keywords
 

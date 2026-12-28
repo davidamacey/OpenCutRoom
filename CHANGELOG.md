@@ -10,8 +10,9 @@ All notable changes to this project are documented here. The format follows
 ### Added
 
 - The web app transcribes by itself: whisper.cpp is built into the image, so transcripts, cutting by text and captions
-  work with no other app. It downloads its model the first time. An OpenTranscribe engine, when set up, is still used
-  instead.
+  work with no other app. Each file is transcribed as you add it, as in the desktop app, and the first one downloads the
+  models (about 1 GB). An OpenTranscribe
+  engine, when set up, is still used instead.
 - Separating a sound: choose the quality (fast, balanced or best) and try another take. A run can be repeated exactly
   through the API, with the seed its job reports.
 - Setup can take the audio engine's models from a folder already on your computer instead of downloading them again

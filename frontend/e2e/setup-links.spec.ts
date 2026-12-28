@@ -13,6 +13,10 @@ test('the transcript panel sends you to Settings while there is no transcriber',
   await expect(page).toHaveURL(cut.path);
   await page.getByRole('tab', { name: 'Transcript', exact: true }).click();
   const transcript = page.getByRole('region', { name: 'Transcript' });
+  if (stack.transcript) {
+    await expect(transcript.getByText('No transcriber is set up.')).toHaveCount(0);
+    return;
+  }
   await expect(transcript.getByText('No transcriber is set up.')).toBeVisible();
   await expect(transcript.getByRole('button', { name: 'Transcribe', exact: true })).toBeDisabled();
   await transcript.getByRole('link', { name: 'Add OpenTranscribe in Settings' }).click();

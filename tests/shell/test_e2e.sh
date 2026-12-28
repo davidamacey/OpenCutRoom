@@ -51,6 +51,8 @@ check "a passing run" "0" "$status"
 [[ "$status" == 0 ]] || echo "$output"
 check_contains "the engine prepares nothing nobody asked for" 'SCARLET_BACKGROUND_PREP: "0"' \
     "$(cat "$SEEN/override.yml" 2> /dev/null || true)"
+check_contains "and no run downloads a transcriber's models unasked" "SCARLET_BIN_DIR: /nonexistent" \
+    "$(cat "$SEEN/override.yml" 2> /dev/null || true)"
 check_contains "the browser image is the installed Playwright's" "PLAYWRIGHT_VERSION=9.8.7" \
     "$(grep '^build ' "$DOCKER_LOG" || true)"
 check_contains "the browser shares the app's network" "--network container:opencutroom-e2e-app" "$browser"
@@ -66,6 +68,10 @@ password="$(cat "$SEEN/password" 2> /dev/null || true)"
 check "the browser gets the stack's password" "CUTROOM_PASSWORD=$password" \
     "$(grep '^CUTROOM_PASSWORD=' "$SEEN/stack.env" 2> /dev/null || true)"
 check "and it is on no command line" "no" "$([[ -n "$password" && "$calls" != *"$password"* ]] && echo no || echo yes)"
+
+E2E_TRANSCRIPT=1 e2e live-transcript
+check "the transcript run keeps the built-in transcriber" "" \
+    "$(grep SCARLET_BIN_DIR "$SEEN/override.yml" 2> /dev/null || true)"
 
 BROWSER_STATUS=3 e2e
 check "a failing run fails the script" "3" "$status"
