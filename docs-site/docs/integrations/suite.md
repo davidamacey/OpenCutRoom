@@ -163,6 +163,10 @@ A models folder that another engine of the same version has filled can be used a
 The assistant gets these as text: laughter, loud moments, long pauses, raised or faster voices, and a sound you describe
 in files it names. Scores are hints, and no model is given the sound.
 
+What an engine can name depends on its version. The engine this was tried with (December 2026) names laughter and no
+other sound by name, and does not yet search for a sound you describe, even with that model installed: the answer then
+says the sounds were not looked for.
+
 Which of these work depends on the engine's version and the models installed. One that does not work says why: its model is not installed, its licence is not accepted yet, it could not be loaded, it does not fit on the card, or it is installed but the engine does not use it yet. When the engine is busy, the app waits for up to 30 minutes. When the card runs out of memory or fails during the work, the work is tried five times at most and then fails with that reason. A file the engine cannot use, such as a protected one, fails at once. Voice and music separation needs a model with a licence of its own (SAM Audio), so it is off until you accept it. An engine can also be given by address in Settings, with its internal secret. Until the engine first answers, the editing engine keeps its own transcription, and the app asks again by itself, at least every five minutes. Once it is in use, a transcription started while it does not answer fails and says so: whisper.cpp does not take over, so that a file's words are not silently of lower quality. Clearing the address stops sound being sent there and goes back to whisper.cpp.
 
 ## Hearth

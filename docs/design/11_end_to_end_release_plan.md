@@ -56,9 +56,11 @@ Found by reading the code on 2026-12-28; none holds back 0.3.0.
 
 | Item | Now | To do |
 | --- | --- | --- |
-| Transcripts made before the engine was turned on | they stay: the Transcript panel offers **Transcribe** only for files with none, though the editing engine takes a second request | a **Transcribe again** action, so footage already in a project gets the engine's words and speakers |
-| Sound events (laughter, applause) | ran against a clip with none, so detection is unproven end to end | a freely licensed test clip with laughter and applause; assert that `sound_facts` names them; say in setup which models this needs |
+| Transcripts made before the engine was turned on | done: **Transcribe again**; checked on a clean install (built-in transcript, then the engine's) | none |
+| Sound events | done: laughter is heard in its place (`live-engine.spec.ts`, `fixtures/crowd.m4a`). Applause is scored but never named: the engine names only sounds whose threshold it has measured (OpenTranscribe, 2026-12-28) | theirs: why the applause was no loud sound |
+| Finding a described sound | not available in a job in this engine, whatever is installed; being added on their side | when their release candidate has it: install `pe-a-frame-small` by default or on request, and test `sounds=applause` |
 | The engine stops after it was in use | the editing engine stays pointed at it, so a new transcription fails; whisper.cpp does not take over | kept (no silent drop in quality); the task already says the engine did not answer, and the user page says so (2026-12-28) |
+| Switching the engine off | done: `start` and `stop` remove its container | none |
 
 The engine reaches users as a published container image, not as code: this repository copies only its contract
 (`crates/cutroom-suite/proto`). Its detail goes to the assistant (`sound_facts`, `cues_get`); no page shows it.
@@ -68,8 +70,8 @@ The engine reaches users as a published container image, not as code: this repos
 | Item | Waits on | Then |
 | --- | --- | --- |
 | Release-candidate engine image (contract 1.23, SAM Audio checksums) | OpenTranscribe's test and speed runs, 2026-12-28 | plan 10 §3.2 and §3.3: live specs, separation with no hand step |
-| Published engine image and its source | OpenTranscribe merging the engine into a release | plan 10 §3.6: default `ENGINE_IMAGE`, setup pulls it after asking; a later release of ours |
-| Shared engine | OpenTranscribe's client list and the owner's restart | plan 10 §3.4 |
+| Published engine image and its source | OpenTranscribe v0.7.0, which its owner publishes: `davidamacey/opentranscribe-engine` (RTX 30 and 40), with `-rtx40`, `-rtx50`, `-sm90`, `-sm75` and `-lite` for other hardware | plan 10 §3.6: default `ENGINE_IMAGE` once it is public, setup pulls it after asking; a later release of ours |
+| Shared engine | their `--with-engine-share opencutroom` (from a checkout): secret in `<checkout>/secrets/ot_engine_client_opencutroom`, recordings read from `ENGINE_SHARE_OPENCUTROOM_DIR` (default `../OpenCutRoom/audio-share`), network `ot-engine-shared`. Matches `setup --audio-engine shared` as written; not tried | plan 10 §3.4 |
 
 ## 5. Owner
 
