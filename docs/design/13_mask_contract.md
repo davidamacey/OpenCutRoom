@@ -101,7 +101,7 @@ answers `ready: false` and the others 409 with the same sentence.
 
 ## 4. On the clip
 
-`subjectMask` on a video clip (Scarlet patch 0017). The engine only keeps it so far; drawing it is `matte-engine`'s.
+`subjectMask` on a video clip (Scarlet patch 0017), drawn by patch 0019.
 
 | Field | What |
 | --- | --- |
@@ -120,3 +120,16 @@ answers `ready: false` and the others 409 with the same sentence.
   file's clock.
 - Two edits made at the same time, one swapping the file and one setting the mask, are a conflict, not a merge.
 - Fractions, not pixels, so a preview copy and the film look alike.
+
+How it is drawn:
+
+- Each picture that is read gets the mask picture of its own second, before anything moves it in time.
+- `cutout` comes after the clip's colours and effects and before its crop, size and place. What was see-through stays so.
+- `effects` limits the clip's own picture effects. Its track's effects, a flip and `stabilize` still reach the whole
+  picture. On a clip without picture effects it draws nothing different.
+- `stabilize` on a cut-out is left out with a warning: the mask cannot follow what it moves.
+- Outside the mask's length its first or last picture is held, with a warning when the clip plays more than about a frame
+  past it. A mask that is not in the project any more is left out, also with a warning.
+- `feather` is the width from clear to solid, centred on the edge.
+- A mask video is read from the key picture before the moment that is needed: short distances between key pictures keep
+  scrubbing quick. It needs no preview copy. Video range and full range both work.
