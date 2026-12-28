@@ -7,6 +7,7 @@ use std::fmt::Write as _;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use cutroom_core::Config;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use utoipa::ToSchema;
@@ -125,6 +126,14 @@ impl std::fmt::Debug for KeyStore {
 }
 
 impl KeyStore {
+    /// Opens the key database `config` names: a file in the data folder, or the app's `PostgreSQL` database.
+    ///
+    /// # Errors
+    /// [`ToolError::Store`] when it cannot be opened or brought up to date, [`ToolError::Busy`] when it cannot be reached.
+    pub async fn connect(config: &Config) -> Result<Self, ToolError> {
+        Ok(Self { db: Db::connect(config).await? })
+    }
+
     /// Opens (or creates) the key database at `path`.
     ///
     /// # Errors

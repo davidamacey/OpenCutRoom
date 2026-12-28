@@ -37,7 +37,7 @@ pub(crate) fn private_files(config: &Config) -> Vec<PathBuf> {
         data.join("ai/claude/.credentials.json"),
         data.join("ai/claude/.claude.json"),
     ];
-    for database in [config.database_path(), data.join("tool_keys.sqlite")] {
+    for database in [config.database_path(), config.tool_keys_path()] {
         let name = database.into_os_string();
         files.extend(["", "-wal", "-shm"].map(|suffix| {
             let mut file = name.clone();
@@ -45,6 +45,7 @@ pub(crate) fn private_files(config: &Config) -> Vec<PathBuf> {
             PathBuf::from(file)
         }));
     }
+    files.extend(config.database.iter().map(|database| database.password_file.clone()));
     files
 }
 
@@ -141,5 +142,20 @@ mod tests {
         assert!(!paths.iter().any(|path| Path::new(&tasks).starts_with(path)), "{paths:?}");
 
         assert_eq!(closed(&agent_env(&harness(false).await.state)), None);
+    }
+
+    #[test]
+    fn the_database_password_is_a_private_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let password = dir.path().join("db");
+        std::fs::write(&password, "a password").unwrap();
+        let config = Config::from_lookup(|key| match key {
+            "CUTROOM_ACCESS_TOKEN" => Some("t".into()),
+            "CUTROOM_DB_HOST" => Some("postgres".into()),
+            "CUTROOM_DB_PASSWORD_FILE" => Some(password.display().to_string()),
+            _ => None,
+        })
+        .unwrap();
+        assert!(private_files(&config).contains(&password));
     }
 }

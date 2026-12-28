@@ -24,6 +24,16 @@ macro_rules! cases {
                 }
             )+
         }
+
+        #[cfg(feature = "postgres-tests")]
+        mod postgres {
+            $(
+                #[tokio::test]
+                async fn $case() {
+                    super::$module::$case(crate::store::test_support::postgres_store().await).await;
+                }
+            )+
+        }
     };
 }
 

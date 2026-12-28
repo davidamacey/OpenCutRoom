@@ -194,22 +194,24 @@ repos:
         language: system
         pass_filenames: false
         files: \.rs$
+      # With PostgreSQL, as the image is built, and its tests, which scripts/test/postgres.sh runs. The desktop hooks
+      # below build the crates without it.
       - id: cargo-clippy
         name: cargo clippy -D warnings
-        entry: cargo clippy --workspace --all-targets --locked -- -D warnings
+        entry: cargo clippy --workspace --all-targets --features cutroom-server/postgres,cutroom-tools/postgres-tests --locked -- -D warnings
         language: system
         pass_filenames: false
         files: \.rs$|(^|/)Cargo\.(toml|lock)$|^(clippy|rustfmt)\.toml$
       - id: cargo-doc
         name: cargo doc, broken links denied
-        entry: env RUSTDOCFLAGS=-Dwarnings cargo doc --workspace --no-deps --locked
+        entry: env RUSTDOCFLAGS=-Dwarnings cargo doc --workspace --no-deps --features cutroom-server/postgres --locked
         language: system
         pass_filenames: false
         files: \.rs$|(^|/)Cargo\.(toml|lock)$
         stages: [pre-push]
       - id: cargo-test
         name: cargo test (no network)
-        entry: cargo test --workspace --locked
+        entry: cargo test --workspace --features cutroom-server/postgres --locked
         language: system
         pass_filenames: false
         files: \.rs$|(^|/)Cargo\.(toml|lock)$|^(clippy|rustfmt)\.toml$
@@ -217,7 +219,7 @@ repos:
       # Licences, advisories, banned and duplicate crates, and sources (deny.toml). Needs cargo-deny on PATH.
       - id: cargo-deny
         name: cargo deny check
-        entry: cargo deny --locked check
+        entry: cargo deny --locked --all-features check
         language: system
         pass_filenames: false
         files: (^|/)Cargo\.(toml|lock)$|^deny\.toml$

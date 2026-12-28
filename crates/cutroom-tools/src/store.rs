@@ -1,11 +1,17 @@
-//! Where the tool keys are kept: a database of their own. Every SQL statement of this crate is in the module of its
-//! database, now only `sqlite` (`docs/design/15_postgresql_plan.md`). Only the SHA-256 of a key is stored.
+//! Where the tool keys are kept: an `SQLite` file of their own, or two tables in the app's `PostgreSQL` database. Every
+//! SQL statement of this crate is in the module of its database: `sqlite`, and `postgres` behind the feature of that name
+//! (`docs/design/15_postgresql_plan.md`). Only the SHA-256 of a key is stored.
 //!
 //! An integer id is never given to a second key: the answers kept for a key are found by it.
 
+#[cfg(feature = "postgres")]
+mod postgres;
 mod sqlite;
 
 use std::path::Path;
+
+use cutroom_core::Config;
+use cutroom_core::store::postgres_database;
 
 use crate::error::ToolError;
 
@@ -35,6 +41,8 @@ pub(crate) struct Match {
 #[derive(Clone)]
 enum Backend {
     Sqlite(sqlite::Db),
+    #[cfg(feature = "postgres")]
+    Postgres(postgres::Db),
 }
 
 /// Awaits one call on the database the keys are in.
@@ -42,6 +50,8 @@ macro_rules! on_backend {
     ($store:expr, $db:ident => $call:expr) => {
         match &$store.backend {
             Backend::Sqlite($db) => $call.await,
+            #[cfg(feature = "postgres")]
+            Backend::Postgres($db) => $call.await,
         }
     };
 }
@@ -52,6 +62,17 @@ pub(crate) struct Db {
 }
 
 impl Db {
+    /// Opens the database `config` names.
+    pub(crate) async fn connect(config: &Config) -> Result<Self, ToolError> {
+        match postgres_database(config).await? {
+            None => Self::open(&config.tool_keys_path()).await,
+            #[cfg(feature = "postgres")]
+            Some(database) => Ok(Self { backend: Backend::Postgres(postgres::Db::open(database).await?) }),
+            #[cfg(not(feature = "postgres"))]
+            Some(_) => Err(cutroom_core::store::not_in_this_build().into()),
+        }
+    }
+
     /// Opens (or creates) the `SQLite` file at `path`.
     pub(crate) async fn open(path: &Path) -> Result<Self, ToolError> {
         Ok(Self { backend: Backend::Sqlite(sqlite::Db::open(path).await?) })

@@ -23,10 +23,17 @@ utoipa = { workspace = true }
 uuid = { workspace = true }
 sha2 = { workspace = true }
 getrandom = { workspace = true }
+refinery = { workspace = true, optional = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }
 tower = { workspace = true }
+
+[features]
+# The keys in PostgreSQL, beside the ones in SQLite.
+postgres = ["cutroom-core/postgres", "dep:refinery"]
+# Tests that need a PostgreSQL server; scripts/test/postgres.sh starts one and runs them.
+postgres-tests = ["postgres", "cutroom-core/postgres-tests"]
 
 [lints]
 workspace = true

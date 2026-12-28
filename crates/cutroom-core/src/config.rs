@@ -48,6 +48,54 @@ pub enum EngineProgram {
     Binary(PathBuf),
 }
 
+/// The `PostgreSQL` database an install keeps its own data in, in place of the `SQLite` files.
+#[derive(Clone, Debug)]
+pub struct DatabaseConfig {
+    /// `CUTROOM_DB_HOST`: a name, an address, or the folder of a Unix socket.
+    pub host: String,
+    /// `CUTROOM_DB_PORT` (default 5432).
+    pub port: u16,
+    /// `CUTROOM_DB_NAME` (default `opencutroom`).
+    pub name: String,
+    /// `CUTROOM_DB_USER` (default `opencutroom`).
+    pub user: String,
+    /// `CUTROOM_DB_PASSWORD_FILE`: where the password was read from. The assistant must not read it.
+    pub password_file: PathBuf,
+    /// What that file holds.
+    pub password: Secret,
+}
+
+impl DatabaseConfig {
+    /// `None` without a host. The password comes from a file only, so it is in no environment.
+    fn from_lookup(get: impl Fn(&str) -> Option<String>) -> Result<Option<Self>> {
+        let Some(host) = get("CUTROOM_DB_HOST") else { return Ok(None) };
+        let port = match get("CUTROOM_DB_PORT") {
+            Some(p) => p.parse().map_err(|_| Error::Config(format!("CUTROOM_DB_PORT is not a port: {p}")))?,
+            None => 5432,
+        };
+        let password_file = get("CUTROOM_DB_PASSWORD_FILE").map(PathBuf::from).ok_or_else(|| {
+            Error::Config(
+                "CUTROOM_DB_HOST needs CUTROOM_DB_PASSWORD_FILE, the file with the database password; \
+                 ./setup-opencutroom.sh --database postgres makes both"
+                    .into(),
+            )
+        })?;
+        let password = read_secret_file(&password_file)
+            .map_err(|e| Error::Config(format!("CUTROOM_DB_PASSWORD_FILE could not be read: {e}")))?;
+        if password.is_empty() {
+            return Err(Error::Config("the file CUTROOM_DB_PASSWORD_FILE names is empty".into()));
+        }
+        Ok(Some(Self {
+            host,
+            port,
+            name: get("CUTROOM_DB_NAME").unwrap_or_else(|| "opencutroom".to_owned()),
+            user: get("CUTROOM_DB_USER").unwrap_or_else(|| "opencutroom".to_owned()),
+            password_file,
+            password: Secret::new(password),
+        }))
+    }
+}
+
 /// What `cutroom` reads from its environment.
 #[derive(Clone, Debug)]
 pub struct Config {
@@ -55,6 +103,8 @@ pub struct Config {
     pub bind: String,
     /// Writable data folder (`CUTROOM_DATA`, default `/data`): our database, the engine's library, the agent home.
     pub data_dir: PathBuf,
+    /// Where our own data is kept; `None` for `SQLite` files in the data folder.
+    pub database: Option<DatabaseConfig>,
     /// The built Svelte page (`CUTROOM_STATIC`).
     pub static_dir: PathBuf,
     /// The engine program.
@@ -193,7 +243,8 @@ impl Config {
         })
     }
 
-    /// Reads configuration through `lookup`, so tests need not touch the process environment.
+    /// Reads configuration through `lookup`, so tests need not touch the process environment. With a database host it
+    /// also reads the password file.
     ///
     /// # Errors
     /// As [`Config::from_env`].
@@ -214,6 +265,7 @@ impl Config {
         let password = get("CUTROOM_PASSWORD").map(Secret::new);
         let access_token = get("CUTROOM_ACCESS_TOKEN").map(Secret::new);
         let config = Self {
+            database: DatabaseConfig::from_lookup(get)?,
             bind: get("CUTROOM_BIND").unwrap_or_else(|| "0.0.0.0:5673".to_owned()),
             static_dir: path_or("CUTROOM_STATIC", PathBuf::from("/app/static")),
             engine,
@@ -281,10 +333,16 @@ impl Config {
         self.static_dir.parent().unwrap_or(Path::new("/")).join("licenses")
     }
 
-    /// `cutroom`'s own database file.
+    /// `cutroom`'s own database file, when it keeps its data in `SQLite`.
     #[must_use]
     pub fn database_path(&self) -> PathBuf {
         self.data_dir.join("cutroom.sqlite")
+    }
+
+    /// The tool server's key file, when it keeps its keys in `SQLite`.
+    #[must_use]
+    pub fn tool_keys_path(&self) -> PathBuf {
+        self.data_dir.join("tool_keys.sqlite")
     }
 
     /// The engine's data folder (`--data`): projects, media, renders, and its `access-token`.
@@ -366,6 +424,39 @@ mod tests {
         assert!(read_secret_file(dir.path()).is_err());
         std::fs::write(&file, vec![b'x'; 70 * 1024]).unwrap();
         assert!(read_secret_file(&file).is_err());
+    }
+
+    #[test]
+    fn a_database_host_needs_its_password_in_a_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("db_password");
+        std::fs::write(&file, "hidden from the log\n").unwrap();
+        let file = file.to_str().unwrap();
+        let with = |more: &[(&str, &str)]| config(&[&[("CUTROOM_ACCESS_TOKEN", "t")], more].concat());
+
+        assert!(with(&[("CUTROOM_DB_PASSWORD_FILE", file)]).unwrap().database.is_none(), "no host is SQLite");
+        let read = with(&[("CUTROOM_DB_HOST", "postgres"), ("CUTROOM_DB_PASSWORD_FILE", file)]).unwrap();
+        assert!(!format!("{read:?}").contains("hidden from the log"));
+        let database = read.database.unwrap();
+        let DatabaseConfig { host, port, name, user, password, .. } = &database;
+        assert_eq!(
+            (host.as_str(), *port, name.as_str(), user.as_str()),
+            ("postgres", 5432, "opencutroom", "opencutroom")
+        );
+        assert_eq!(password.expose(), "hidden from the log");
+
+        // The plain form is not read, so the password is never in the environment by mistake.
+        let plain = with(&[("CUTROOM_DB_HOST", "postgres"), ("CUTROOM_DB_PASSWORD", "in the open")]);
+        assert!(plain.unwrap_err().to_string().contains("./setup-opencutroom.sh --database postgres"));
+        std::fs::write(file, "\n").unwrap();
+        let host = ("CUTROOM_DB_HOST", "postgres");
+        for wrong in [
+            [host, ("CUTROOM_DB_PASSWORD_FILE", file)],
+            [host, ("CUTROOM_DB_PASSWORD_FILE", "/nowhere/db_password")],
+            [host, ("CUTROOM_DB_PORT", "x")],
+        ] {
+            assert!(matches!(with(&wrong), Err(Error::Config(_))), "{wrong:?}");
+        }
     }
 
     #[test]

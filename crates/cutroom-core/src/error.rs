@@ -17,6 +17,14 @@ pub enum Error {
     /// The schema could not be brought up to date.
     #[error("database migration: {0}")]
     Migration(#[from] rusqlite_migration::Error),
+    /// A `PostgreSQL` statement failed. A database that cannot be reached is [`Error::Busy`] instead.
+    #[cfg(feature = "postgres")]
+    #[error("database: {}", crate::postgres::describe(.0))]
+    Postgres(tokio_postgres::Error),
+    /// The `PostgreSQL` schema could not be brought up to date.
+    #[cfg(feature = "postgres")]
+    #[error("database migration: {}", crate::postgres::describe(.0))]
+    PostgresMigration(refinery::Error),
     /// The connection pool could not be built or a connection was lost.
     #[error("database pool: {0}")]
     Pool(String),

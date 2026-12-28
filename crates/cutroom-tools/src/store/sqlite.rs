@@ -223,6 +223,18 @@ fn key_row(r: &Row<'_>) -> rusqlite::Result<KeyRow> {
     })
 }
 
+/// Every column but the keys', with whether it may be empty, to compare with the other database.
+#[cfg(all(test, feature = "postgres-tests"))]
+pub(super) fn columns() -> Result<Vec<(String, bool)>, ToolError> {
+    let mut conn = Connection::open_in_memory()?;
+    Migrations::from_slice(MIGRATIONS).to_latest(&mut conn).map_err(|e| ToolError::store(&e))?;
+    let columns = "SELECT m.name || '.' || c.name, NOT c.\"notnull\" FROM sqlite_master m, pragma_table_info(m.name) c \
+                   WHERE m.type = 'table' AND m.name NOT LIKE 'sqlite_%' AND c.name <> 'id' ORDER BY 1";
+    let mut statement = conn.prepare(columns)?;
+    let found = statement.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<_, _>>()?;
+    Ok(found)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

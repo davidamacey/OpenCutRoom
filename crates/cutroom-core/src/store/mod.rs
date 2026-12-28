@@ -1,9 +1,9 @@
-//! `OpenCutRoom`'s own store. Every SQL statement of it lives in this module tree, except `cutroom-tools`' own
-//! (its separate key database; plan §5).
+//! `OpenCutRoom`'s own store. Every SQL statement of it lives in this module tree, except `cutroom-tools`' own (its tool
+//! keys; plan §5).
 //!
 //! - [`Store`] is the one public type. The modules here hold what every database shares: the types, their JSON, the
-//!   clock, paging and what text may hold. The SQL of a database is in a module of its own, now only `sqlite`;
-//!   `PostgreSQL` gets the second one (`docs/design/15_postgresql_plan.md`).
+//!   clock, paging and what text may hold. The SQL of a database is in a module of its own: `sqlite`, and `postgres`
+//!   behind the feature of that name (`docs/design/15_postgresql_plan.md`).
 //! - Integer keys inside; public UUIDs outside; keyset paging; one index per query, each with a query-plan test.
 //!   Engine data (projects, timelines, media) is never copied here: rows refer to the engine's own ids.
 //! - What a method answers is tested once for every database, in `contract`.
@@ -13,6 +13,8 @@ macro_rules! on_backend {
     ($store:expr, $db:ident => $call:expr) => {
         match &$store.backend {
             $crate::store::Backend::Sqlite($db) => $call.await,
+            #[cfg(feature = "postgres")]
+            $crate::store::Backend::Postgres($db) => $call.await,
         }
     };
 }
@@ -21,6 +23,8 @@ macro_rules! on_backend {
 mod contract;
 pub mod jobs;
 pub mod media_facts;
+#[cfg(feature = "postgres")]
+mod postgres;
 pub mod sessions;
 pub mod settings;
 pub mod sound_facts;
@@ -32,12 +36,56 @@ pub mod transcribe_links;
 
 use std::path::Path;
 
-use crate::Result;
+use crate::{Config, DatabaseConfig, Error, Result};
 
 /// The database a store is in.
 #[derive(Clone, Debug)]
 enum Backend {
     Sqlite(sqlite::Db),
+    #[cfg(feature = "postgres")]
+    Postgres(postgres::Db),
+}
+
+/// The `PostgreSQL` database this install keeps its data in, or `None` for the `SQLite` files of its data folder.
+///
+/// # Errors
+/// [`Error::Config`] when a host is set but this build has no `PostgreSQL` store, or the data folder still holds data
+/// that was not moved. Each names what to do.
+pub async fn postgres_database(config: &Config) -> Result<Option<&DatabaseConfig>> {
+    chosen_database(config, cfg!(feature = "postgres")).await
+}
+
+async fn chosen_database(config: &Config, in_this_build: bool) -> Result<Option<&DatabaseConfig>> {
+    let Some(database) = &config.database else { return Ok(None) };
+    if !in_this_build {
+        return Err(not_in_this_build());
+    }
+    for file in [config.database_path(), config.tool_keys_path()] {
+        match tokio::fs::metadata(&file).await {
+            // The container's entrypoint makes an empty one; it holds nothing.
+            Ok(found) if found.len() == 0 => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(Error::io(file, error)),
+            Ok(_) => {
+                return Err(Error::Config(format!(
+                    "CUTROOM_DB_HOST is set, but {} holds data that is not in that database; move it with \
+                     ./opencutroom.sh database move, or unset CUTROOM_DB_HOST",
+                    file.display()
+                )));
+            }
+        }
+    }
+    Ok(Some(database))
+}
+
+/// The refusal of a build without the feature `postgres`.
+#[must_use]
+pub fn not_in_this_build() -> Error {
+    Error::Config(
+        "CUTROOM_DB_HOST is set, but this build keeps its data in SQLite only; unset it, or build with \
+         cargo build -p cutroom-server --features postgres"
+            .into(),
+    )
 }
 
 /// Handle to the database. Cheap to clone.
@@ -47,11 +95,25 @@ pub struct Store {
 }
 
 impl Store {
+    /// Opens the database `config` names and brings its schema up to date.
+    ///
+    /// # Errors
+    /// What [`postgres_database`] refuses; [`Error::Busy`] when the database cannot be reached; as [`Store::open`].
+    pub async fn connect(config: &Config) -> Result<Self> {
+        match postgres_database(config).await? {
+            None => Self::open(&config.database_path()).await,
+            #[cfg(feature = "postgres")]
+            Some(database) => Ok(Self { backend: Backend::Postgres(postgres::Db::open(database).await?) }),
+            #[cfg(not(feature = "postgres"))]
+            Some(_) => Err(not_in_this_build()),
+        }
+    }
+
     /// Opens (or creates) the `SQLite` database at `path` and brings its schema up to date.
     ///
     /// # Errors
-    /// [`crate::Error::Io`] when the folder or file cannot be made, [`crate::Error::Pool`] or
-    /// [`crate::Error::Migration`] when the file cannot be opened or migrated.
+    /// [`Error::Io`] when the folder or file cannot be made, [`Error::Pool`] or [`Error::Migration`] when the file cannot
+    /// be opened or migrated.
     pub async fn open(path: &Path) -> Result<Self> {
         Ok(Self { backend: Backend::Sqlite(sqlite::Db::open(path).await?) })
     }
@@ -68,12 +130,20 @@ pub(crate) mod test_support {
         (store, dir)
     }
 
+    /// A store in a `PostgreSQL` database of its own.
+    #[cfg(feature = "postgres-tests")]
+    pub async fn postgres_store() -> Store {
+        Store::connect(&crate::postgres::testing::config().await.unwrap()).await.unwrap()
+    }
+
     impl Store {
         /// Runs statements as they are, for a state no method can make.
         pub(crate) async fn execute(&self, sql: &str) -> Result<()> {
             let sql = sql.to_owned();
             match &self.backend {
                 Backend::Sqlite(db) => db.run(move |c| Ok(c.execute_batch(&sql)?)).await,
+                #[cfg(feature = "postgres")]
+                Backend::Postgres(db) => Ok(db.client().await?.batch_execute(&sql).await?),
             }
         }
 
@@ -84,8 +154,64 @@ pub(crate) mod test_support {
                     "CREATE TRIGGER refuse BEFORE INSERT ON suite_links WHEN NEW.remote_id = '{remote_id}' \
                      BEGIN SELECT RAISE(ABORT, 'refused'); END"
                 ),
+                #[cfg(feature = "postgres")]
+                Backend::Postgres(_) => format!(
+                    "CREATE FUNCTION refuse() RETURNS trigger LANGUAGE plpgsql \
+                         AS $$ BEGIN RAISE EXCEPTION 'refused'; END $$; \
+                     CREATE TRIGGER refuse BEFORE INSERT ON suite_links FOR EACH ROW \
+                         WHEN (NEW.remote_id = '{remote_id}') EXECUTE FUNCTION refuse()"
+                ),
             };
             self.execute(&trigger).await.unwrap();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A configuration with a database host, on a data folder with an empty `cutroom.sqlite` as the entrypoint makes it.
+    fn with_host(dir: &Path) -> Config {
+        let password = dir.join("db_password");
+        std::fs::write(&password, "a password").unwrap();
+        std::fs::write(dir.join("cutroom.sqlite"), "").unwrap();
+        Config::from_lookup(|key| match key {
+            "CUTROOM_ACCESS_TOKEN" => Some("t".into()),
+            "CUTROOM_DATA" => Some(dir.display().to_string()),
+            "CUTROOM_DB_HOST" => Some("postgres".into()),
+            "CUTROOM_DB_PASSWORD_FILE" => Some(password.display().to_string()),
+            _ => None,
+        })
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_build_without_postgres_refuses_a_host_and_says_what_to_do() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = with_host(dir.path());
+        let refused = chosen_database(&config, false).await.unwrap_err().to_string();
+        assert!(refused.contains("--features postgres"), "{refused}");
+        assert!(chosen_database(&config, true).await.unwrap().is_some());
+        assert!(chosen_database(&Config { database: None, ..config }, false).await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn data_that_was_not_moved_refuses_the_start_and_names_the_command() {
+        for file in ["cutroom.sqlite", "tool_keys.sqlite"] {
+            let dir = tempfile::tempdir().unwrap();
+            let config = with_host(dir.path());
+            std::fs::write(dir.path().join(file), "rows").unwrap();
+            let refused = chosen_database(&config, true).await.unwrap_err().to_string();
+            assert!(refused.contains(file) && refused.contains("./opencutroom.sh database move"), "{refused}");
+        }
+    }
+
+    #[tokio::test]
+    async fn without_a_host_the_store_is_the_file_in_the_data_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = Config { database: None, ..with_host(dir.path()) };
+        Store::connect(&config).await.unwrap();
+        assert!(std::fs::metadata(config.database_path()).unwrap().len() > 0);
     }
 }

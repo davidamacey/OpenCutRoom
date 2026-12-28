@@ -13,7 +13,11 @@ use crate::supervisor::EngineLaunch;
 /// password and the suite keys.
 #[must_use]
 pub fn cutroom_env_names() -> Vec<OsString> {
-    std::env::vars_os().map(|(k, _)| k).filter(|k| k.to_string_lossy().starts_with("CUTROOM_")).collect()
+    cutroom_names(std::env::vars_os().map(|(k, _)| k))
+}
+
+fn cutroom_names(names: impl Iterator<Item = OsString>) -> Vec<OsString> {
+    names.filter(|k| k.to_string_lossy().starts_with("CUTROOM_")).collect()
 }
 
 /// `cutroom-mcp`'s tools that only read, which the engine also gives a request's helpers.
@@ -104,6 +108,13 @@ pub fn skills_seed_dir(config: &Config) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn no_child_inherits_what_is_ours() {
+        let ours = ["CUTROOM_PASSWORD", "CUTROOM_DB_HOST", "CUTROOM_DB_PASSWORD_FILE"].map(OsString::from);
+        let all = ours.iter().cloned().chain(["PATH".into(), "HOME".into()]);
+        assert_eq!(cutroom_names(all), ours);
+    }
 
     #[test]
     fn source_engine_runs_the_cli_with_the_seed_and_no_telemetry() {

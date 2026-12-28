@@ -1,6 +1,6 @@
 [package]
 name = "cutroom-core"
-description = "Configuration, typed errors, the SQLite store (integer keys inside, UUIDs outside, keyset paging) and durable jobs with bounded lanes."
+description = "Configuration, typed errors, the store in SQLite or PostgreSQL (integer keys inside, UUIDs outside, keyset paging) and durable jobs with bounded lanes."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -20,13 +20,21 @@ rusqlite = { workspace = true }
 rusqlite_migration = { workspace = true }
 uuid = { workspace = true }
 utoipa = { workspace = true }
+tokio-postgres = { workspace = true, optional = true }
+deadpool-postgres = { workspace = true, optional = true }
+refinery = { workspace = true, optional = true }
 
 [dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
 tempfile = { workspace = true }
 
 [features]
 # Helpers for other crates' tests; never on in a build.
 test-support = []
+# The store in PostgreSQL, beside the one in SQLite. The server image has it; the desktop app never does.
+postgres = ["dep:tokio-postgres", "dep:deadpool-postgres", "dep:refinery"]
+# Tests that need a PostgreSQL server; scripts/test/postgres.sh starts one and runs them.
+postgres-tests = ["postgres"]
 
 [lints]
 workspace = true

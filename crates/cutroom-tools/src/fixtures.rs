@@ -235,7 +235,14 @@ pub(crate) async fn setup_with(public_url: Option<&str>, change: impl FnOnce(&mu
     tokio::spawn(async move { axum::serve(listener, engine).await.unwrap() });
 
     let dir = tempfile::tempdir().unwrap();
-    let tools = Tools::open(dir.path(), public_url.map(str::to_owned)).await.unwrap();
+    let data = dir.path().display().to_string();
+    let config = cutroom_core::Config::from_lookup(|key| match key {
+        "CUTROOM_ACCESS_TOKEN" => Some("t".into()),
+        "CUTROOM_DATA" => Some(data.clone()),
+        _ => None,
+    })
+    .unwrap();
+    let tools = Tools::open(&config, public_url.map(str::to_owned)).await.unwrap();
     let read = tools.keys().create("look", Scope::Read).await.unwrap().key;
     let run = tools.keys().create("work", Scope::ReadRun).await.unwrap().key;
     let mut host = FakeHost {

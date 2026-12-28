@@ -16,6 +16,17 @@ macro_rules! cases {
                 }
             )+
         }
+
+        #[cfg(feature = "postgres-tests")]
+        mod postgres {
+            $(
+                #[tokio::test]
+                async fn $case() {
+                    let config = cutroom_core::postgres::testing::config().await.unwrap();
+                    super::$case(super::KeyStore::connect(&config).await.unwrap()).await;
+                }
+            )+
+        }
     };
 }
 
