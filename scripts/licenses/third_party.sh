@@ -4,7 +4,9 @@
 # list, the one list cargo-deny, cargo-about and the npm check all read.
 #
 #   third_party.sh allowed                                 print the allowed licences, one per line
-#   third_party.sh rust <Cargo.toml> <out> [<target>...]   the crates compiled into a program (cargo-about)
+#   third_party.sh rust <Cargo.toml> <out> [--features <list>] [<target>...]
+#                                                          the crates compiled into a program (cargo-about), built with
+#                                                          those cargo features: a crate only a feature adds needs them
 #   third_party.sh npm <project dir> <out> [<list>]        a package's production npm tree (license-checker-rseidelsohn),
 #                                                          or only the name@version lines of <list> (the page's bundle)
 #   third_party.sh node <node program> <out>               Node.js's own LICENSE for that program's version
@@ -41,6 +43,12 @@ allowed() {
 rust() {
     local manifest="$1" out="$2"
     shift 2
+    local -a features=()
+    if [[ "${1:-}" == --features ]]; then
+        [[ -n "${2:-}" ]] || die "--features needs a list"
+        features=(--features "$2")
+        shift 2
+    fi
     command -v cargo-about > /dev/null 2>&1 || die "cargo-about is not installed"
     [[ "$(cargo-about --version)" == "cargo-about $about_version" ]] || die "need cargo-about $about_version"
     local config status=0
@@ -60,7 +68,9 @@ rust() {
     } > "$config"
     mkdir -p "$(dirname "$out")"
     # --fail: a crate whose licence cannot be read or is not accepted stops the build.
-    cargo-about generate --locked --fail --manifest-path "$manifest" -c "$config" -o "$out" "$here/about.hbs" || status=$?
+    # The expansion that is also safe for an empty array in the bash 3.2 of macOS (the desktop build).
+    cargo-about generate --locked --fail --manifest-path "$manifest" ${features[@]+"${features[@]}"} -c "$config" \
+        -o "$out" "$here/about.hbs" || status=$?
     rm -f "$config"
     return "$status"
 }
@@ -177,7 +187,7 @@ command="${1:-}"
 shift || true
 case "$command" in
     allowed) allowed ;;
-    rust) (($# >= 2)) || die "usage: rust <Cargo.toml> <out> [<target>...]" && rust "$@" ;;
+    rust) (($# >= 2)) || die "usage: rust <Cargo.toml> <out> [--features <list>] [<target>...]" && rust "$@" ;;
     npm) (($# == 2 || $# == 3)) || die "usage: npm <project dir> <out> [<list>]" && npm_tree "$@" ;;
     node) (($# == 2)) || die "usage: node <node program> <out>" && node_licence "$@" ;;
     index) (($# == 1)) || die "usage: index <licences dir>" && index "$@" ;;

@@ -105,13 +105,16 @@ WORKDIR /src
 COPY Cargo.toml Cargo.lock clippy.toml rustfmt.toml deny.toml ./
 COPY crates crates
 COPY scripts/licenses scripts/licenses
-# cargo-about lists the crates compiled in, with their licence texts, and refuses one deny.toml does not allow.
+# The feature `postgres` lets the app keep its own data in PostgreSQL (docker-compose.postgres.yml).
+# cargo-about lists the crates compiled in, with their licence texts, and refuses one deny.toml does not allow. It is
+# given the same features, or the crates a feature adds are missing from the list.
 RUN --mount=type=cache,id=ocr-cargo-reg,target=/usr/local/cargo/registry \
     --mount=type=cache,id=ocr-cargo-target,target=/src/target \
-    cargo build --release --locked -p cutroom-server && cp target/release/cutroom /cutroom
+    cargo build --release --locked -p cutroom-server --features cutroom-server/postgres && cp target/release/cutroom /cutroom
 COPY --from=cargo-about /opt/cargo-about/bin/cargo-about /usr/local/bin/cargo-about
 RUN --mount=type=cache,id=ocr-cargo-reg,target=/usr/local/cargo/registry \
-    scripts/licenses/third_party.sh rust Cargo.toml /licenses/rust-crates.txt x86_64-unknown-linux-gnu
+    scripts/licenses/third_party.sh rust Cargo.toml /licenses/rust-crates.txt --features cutroom-server/postgres \
+      x86_64-unknown-linux-gnu
 
 # /app/licenses: the licence, NOTICE and every third-party licence of what the image ships, served at /licenses.
 FROM engine-builder AS licenses
