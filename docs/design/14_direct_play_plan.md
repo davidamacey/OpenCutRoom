@@ -107,7 +107,7 @@ clip on any track that is visible or heard: no second picture above or below, no
 | Clip | `kind`, `enabled` | `media`, true |
 | Clip | `speed`, `speedKeyframes`, `reverse`, `freezeFrame` | 1; absent or empty; not true; not true |
 | Clip | `transform` | absent, or every field at its default |
-| Clip | `mask`, `keyframes`, `opacityKeyframes`, `volumeKeyframes` | absent or empty |
+| Clip | `mask`, `subjectMask`, `keyframes`, `opacityKeyframes`, `volumeKeyframes` | absent or empty |
 | Clip | `opacity`, `volume`, `blendMode` | 1, 1, absent or `normal` |
 | Clip | `audioFadeIn`, `audioFadeOut`, `videoFadeIn`, `videoFadeOut` | 0 |
 | Clip | `effects` | none enabled |

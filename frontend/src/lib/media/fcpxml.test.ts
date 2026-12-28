@@ -256,11 +256,20 @@ describe('our own export, read back', () => {
   });
 
   it('keeps what the file cannot say: effects, a muted track, a held frame and an eased ramp', () => {
+    const subjectMask = {
+      mediaId: 'beach-mask',
+      sourceStart: 0,
+      use: 'effects' as const,
+      invert: true,
+      feather: 0.01,
+      grow: 0,
+    };
     const base = cut([
       track('video', 'v1', [
         makeMediaClip('beach', 0, 4, 0, {
           id: 'a',
           effects: [{ type: 'blur', params: { sigma: 4 }, enabled: true }],
+          subjectMask,
         }),
         makeMediaClip('beach', 30, 32, 4, { id: 'hold', freezeFrame: true }),
         makeMediaClip('beach', 40, 46, 6, {
@@ -277,6 +286,7 @@ describe('our own export, read back', () => {
     const { timeline } = roundTrip(base);
 
     expect(byId(timeline, 'a').effects).toEqual(byId(base, 'a').effects);
+    expect(byId(timeline, 'a').subjectMask).toEqual(subjectMask);
     expect(byId(timeline, 'hold')).toMatchObject({
       freezeFrame: true,
       sourceIn: 30,
