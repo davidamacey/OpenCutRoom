@@ -1,6 +1,6 @@
 # CI runs the same hooks as a developer's machine, on all files, both stages: that is the whole gate (lint, types,
 # guards, cargo test, vitest, the shell tests, cargo deny, and `npm run gen:api` followed by `git diff --exit-code` on
-# the generated API types). Nothing here runs a check a hook does not, so nothing runs twice.
+# the generated API types), and scripts/test/postgres.sh, which needs Docker and so is no hook. Nothing runs twice.
 # The image build and its Trivy gate are image.yml; the docs site is docs.yml.
 # Actions are pinned by full commit SHA with the tag in a comment (resolved with `gh api` on 2026-12-23).
 name: ci
@@ -124,6 +124,9 @@ jobs:
         run: .venv/bin/pre-commit run --all-files --show-diff-on-failure
       - name: Push-stage hooks on all files
         run: .venv/bin/pre-commit run --all-files --hook-stage pre-push --show-diff-on-failure
+      # Not a hook, as it needs Docker. It reuses what the hooks built.
+      - name: The store on PostgreSQL (scripts/test/postgres.sh)
+        run: scripts/test/postgres.sh
       - name: sccache stats
         if: always()
         run: sccache --show-stats

@@ -4,7 +4,8 @@ Every test file belongs to a tier in `scripts/guards/tiers.toml`; a hook fails w
 
 | Tier | Runs | Needs |
 | --- | --- | --- |
-| unit | `cargo test --workspace --locked`, `npx vitest run` in `frontend/` and `cutroom-mcp/`, `engine/prepare_test.sh`, `docker/entrypoint_test.sh`, `tests/shell/test_*.sh` | nothing running, no network |
+| unit | `cargo test --workspace --features cutroom-server/postgres --locked`, `npx vitest run` in `frontend/` and `cutroom-mcp/`, `engine/prepare_test.sh`, `docker/entrypoint_test.sh`, `tests/shell/test_*.sh` | nothing running, no network |
+| postgres | `scripts/test/postgres.sh`: the store and the tool keys on a real PostgreSQL server ([below](#postgresql-tests)) | Docker |
 | e2e | Playwright in `frontend/e2e/`, run by `scripts/e2e.sh` on its own stack ([how](development.md#end-to-end-tests)) | Docker, `engine/prepare.sh` run once, `npm install` in `frontend/` |
 | perf | the editor's perf run in `frontend/e2e/perf/`, by hand ([below](#perf-run)) | a running stack, a production build, Playwright's Chromium, ffmpeg |
 | release | `scripts/test/round.sh --expect-head <sha>`: [the release round](#release-round) | Docker, Trivy, `engine/prepare.sh` run once, `.venv`, ports 5694, 5674 and 6673 |
@@ -12,11 +13,12 @@ Every test file belongs to a tier in `scripts/guards/tiers.toml`; a hook fails w
 ## Release round
 
 `scripts/test/round.sh` runs these steps in order on one pinned commit ([releasing](releasing.md)). Together they are the
-`release` tier; of the other tiers, `unit` runs inside `precommit` and `frontend`, and `e2e` in the step of that name.
+`release` tier; of the other tiers, `unit` runs inside `precommit` and `frontend`, and `postgres` and `e2e` in the steps of those names.
 
 | Tier | Runs |
 | --- | --- |
 | precommit | both hook stages on every file: format, lint, the guards, type checks, the unit tier, `cargo deny`, docs-vs-code |
+| postgres | `scripts/test/postgres.sh` |
 | frontend | `npm ci`, check, tests and build in `frontend/`; the same in `cutroom-mcp/` |
 | docs | `npm ci`, typecheck and build in `docs-site/` |
 | images | `scripts/build-push.sh --no-push --no-latest`: only the commit tag (build, contents check, Trivy gate), then a Trivy configuration scan of the tree and a Grype report that never fails the tier |
@@ -32,6 +34,14 @@ Every test file belongs to a tier in `scripts/guards/tiers.toml`; a hook fails w
 ```bash
 for t in tests/shell/test_*.sh; do "$t"; done
 ```
+
+## PostgreSQL tests
+
+```bash
+scripts/test/postgres.sh
+```
+
+It starts a throwaway PostgreSQL on a free loopback port with its data in memory, runs the tests that need one and removes it. They are the same behaviour tests that `cargo test` runs on SQLite, the plan of each query on filled tables, the migrations and the lock that keeps a second server off a database. Each test has a database of its own. They are behind the Cargo feature `postgres-tests`, so a plain `cargo test` neither runs nor skips them; without a server they fail.
 
 ## Browser tests
 
@@ -73,6 +83,6 @@ The first run makes 40 short synthetic clips with ffmpeg (into `PERF_MEDIA_DIR`)
 .venv/bin/pre-commit run --all-files --hook-stage pre-push
 ```
 
-The commit stage runs format, lint, the guards, the shell tests and `docker compose config` on every overlay and the sets that go together (`scripts/compose_config.sh`); the push stage adds the type checks, the unit suites, `cargo deny` and the docs-vs-code check. CI runs both on every pull request.
+The commit stage runs format, lint, the guards, the shell tests and `docker compose config` on every overlay and the sets that go together (`scripts/compose_config.sh`); the push stage adds the type checks, the unit suites, `cargo deny` and the docs-vs-code check. CI runs both on every pull request, then `scripts/test/postgres.sh`.
 
 A new test is seen to fail before the fix. A failing test is fixed at its cause, never skipped or loosened: the skip guard only lets the number of skipped tests fall.
