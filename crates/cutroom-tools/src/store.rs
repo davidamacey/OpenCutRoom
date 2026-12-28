@@ -42,6 +42,25 @@ const MIGRATIONS: &[M<'static>] = &[
          ) STRICT;
          CREATE INDEX tool_requests_age ON tool_requests (created_at);",
     ),
+    // Without AUTOINCREMENT, SQLite gives the id of the newest key, once it is deleted, to the next one
+    // (<https://www.sqlite.org/autoinc.html>). The copy keeps every id and counts on from the highest.
+    M::up(
+        "DELETE FROM tool_requests WHERE key_id NOT IN (SELECT id FROM tool_keys);
+         CREATE TABLE tool_keys_new (
+             id           INTEGER PRIMARY KEY AUTOINCREMENT,
+             public_id    TEXT    NOT NULL UNIQUE,
+             name         TEXT    NOT NULL,
+             scope        TEXT    NOT NULL CHECK (scope IN ('read', 'read+run')),
+             key_hash     BLOB    NOT NULL UNIQUE,
+             hint         TEXT    NOT NULL,
+             created_at   INTEGER NOT NULL,
+             last_used_at INTEGER
+         ) STRICT;
+         INSERT INTO tool_keys_new (id, public_id, name, scope, key_hash, hint, created_at, last_used_at)
+             SELECT id, public_id, name, scope, key_hash, hint, created_at, last_used_at FROM tool_keys;
+         DROP TABLE tool_keys;
+         ALTER TABLE tool_keys_new RENAME TO tool_keys;",
+    ),
 ];
 
 // Each query names the index its plan test checks.
@@ -55,16 +74,18 @@ const KEY_OF: &str = "SELECT id FROM tool_keys WHERE public_id = ?1";
 const PAGE: &str = "SELECT public_id, name, scope, hint, created_at, last_used_at FROM tool_keys \
                     WHERE id < ?1 ORDER BY id DESC LIMIT ?2";
 /// Unique index on `public_id`.
-const DELETE: &str = "DELETE FROM tool_keys WHERE public_id = ?1";
+const DELETE: &str = "DELETE FROM tool_keys WHERE public_id = ?1 RETURNING id";
+/// Unique index on `(key_id, request_id)`, by its first column.
+const DELETE_ANSWERS: &str = "DELETE FROM tool_requests WHERE key_id = ?1";
 /// Reads the whole table, which this statement itself keeps at or under `?7` rows.
 const INSERT: &str = "INSERT INTO tool_keys (public_id, name, scope, key_hash, hint, created_at) \
                       SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE (SELECT COUNT(*) FROM tool_keys) < ?7";
 
 /// Unique index on `(key_id, request_id)`.
 const RECALL: &str = "SELECT args_hash, answer FROM tool_requests WHERE key_id = ?1 AND request_id = ?2";
-/// Unique index on `(key_id, request_id)`.
+/// Unique index on `(key_id, request_id)`, and the key's integer primary key.
 const REMEMBER: &str = "INSERT OR REPLACE INTO tool_requests (key_id, request_id, args_hash, answer, created_at) \
-                        VALUES (?1, ?2, ?3, ?4, ?5)";
+                        SELECT id, ?2, ?3, ?4, ?5 FROM tool_keys WHERE id = ?1";
 /// Index `tool_requests_age`.
 const FORGET: &str = "DELETE FROM tool_requests WHERE created_at < ?1";
 
@@ -172,7 +193,7 @@ impl Db {
         .await
     }
 
-    /// Keeps an answer, and drops those older than `forget_before`.
+    /// Keeps an answer, unless the key is gone, and drops those older than `forget_before`.
     pub(crate) async fn remember(
         &self,
         key: i64,
@@ -190,8 +211,18 @@ impl Db {
         .await
     }
 
+    /// Removes a key and the answers kept for it; `false` when no key has that id.
     pub(crate) async fn delete(&self, public_id: String) -> Result<bool, ToolError> {
-        self.run(move |c| Ok(c.execute(DELETE, [public_id])? == 1)).await
+        self.run(move |c| {
+            let tx = c.transaction()?;
+            let id: Option<i64> = tx.query_row(DELETE, [public_id], |r| r.get(0)).optional()?;
+            if let Some(id) = id {
+                tx.execute(DELETE_ANSWERS, [id])?;
+            }
+            tx.commit()?;
+            Ok(id.is_some())
+        })
+        .await
     }
 }
 
@@ -227,6 +258,8 @@ mod tests {
             (KEY_OF, "sqlite_autoindex_tool_keys_1"),
             (PAGE, "INTEGER PRIMARY KEY"),
             (DELETE, "sqlite_autoindex_tool_keys_1"),
+            (DELETE_ANSWERS, "sqlite_autoindex_tool_requests_1"),
+            (REMEMBER, "INTEGER PRIMARY KEY"),
             (RECALL, "sqlite_autoindex_tool_requests_1"),
             (FORGET, "tool_requests_age"),
         ] {
@@ -237,5 +270,29 @@ mod tests {
         // The insert counts the keys it bounds: from an index, never the rows themselves.
         let plan = plan(INSERT);
         assert!(plan.contains("SCAN tool_keys USING COVERING INDEX"), "{plan}");
+    }
+
+    /// Keys made before ids stopped being reused keep working, and answers of keys long deleted go.
+    #[test]
+    fn the_upgrade_keeps_keys_and_counts_on_from_the_highest_id() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        let migrations = Migrations::from_slice(MIGRATIONS);
+        migrations.to_version(&mut conn, 2).unwrap();
+        conn.execute_batch(
+            "INSERT INTO tool_keys (id, public_id, name, scope, key_hash, hint, created_at, last_used_at)
+                 VALUES (3, 'a', 'one', 'read', x'01', 'h', 5, 6), (7, 'b', 'two', 'read+run', x'02', 'i', 8, NULL);
+             INSERT INTO tool_requests (key_id, request_id, args_hash, answer, created_at)
+                 VALUES (7, 'r', x'03', 'kept', 1), (8, 'r', x'03', 'of a deleted key', 1);",
+        )
+        .unwrap();
+        migrations.to_latest(&mut conn).unwrap();
+        let text = |sql: &str| conn.query_row(sql, [], |r| r.get::<_, String>(0)).unwrap();
+        let keys = "SELECT group_concat(concat_ws(' ', id, public_id, name, scope, hex(key_hash), hint, created_at, \
+                    last_used_at), '; ' ORDER BY id) FROM tool_keys";
+        assert_eq!(text(keys), "3 a one read 01 h 5 6; 7 b two read+run 02 i 8");
+        assert_eq!(text("SELECT group_concat(answer) FROM tool_requests"), "kept");
+        conn.execute("DELETE FROM tool_keys WHERE id = 7", []).unwrap();
+        conn.execute(INSERT, params!["c", "three", "read", [4_u8; 32], "j", 9, 50]).unwrap();
+        assert_eq!(text("SELECT CAST(max(id) AS TEXT) FROM tool_keys"), "8");
     }
 }

@@ -276,6 +276,23 @@ mod tests {
         assert!(matches!(keys.revoke(&made.item.id).await, Err(ToolError::NotFound(_))));
     }
 
+    /// The answers are kept by the key's integer id, which must never pass to another key.
+    #[tokio::test]
+    async fn a_new_key_never_gets_a_revoked_keys_answers() {
+        let (keys, _dir) = store().await;
+        let old = keys.create("old", Scope::ReadRun).await.unwrap();
+        let old_caller = keys.verify(&old.key).await.unwrap().unwrap();
+        keys.remember(old_caller.id, "r1", [1; 32], "the old key's answer".into()).await.unwrap();
+        keys.revoke(&old.item.id).await.unwrap();
+        let new = keys.create("new", Scope::ReadRun).await.unwrap();
+        let new_caller = keys.verify(&new.key).await.unwrap().unwrap();
+        // Work the old key had started can end after another key was made.
+        keys.remember(old_caller.id, "r2", [2; 32], "a late answer".into()).await.unwrap();
+        for request in ["r1", "r2"] {
+            assert_eq!(keys.recall(new_caller.id, request).await.unwrap(), None, "{request}");
+        }
+    }
+
     /// A full or read-only disk: reading works, writing does not.
     #[tokio::test]
     async fn a_key_still_works_when_its_use_cannot_be_noted() {

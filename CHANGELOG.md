@@ -5,6 +5,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Tool keys: after the newest key was revoked, the next key made could be given an answer kept for the old one, if it
+  repeated a request id. Revoking a key now removes its answers, and no key takes the place of an older one.
+
 ## [0.3.0] - 2026-12-28
 
 ### Added
