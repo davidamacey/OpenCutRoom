@@ -57,7 +57,10 @@ Theirs decides the shape; our adapter follows it.
 3. **The mask:** run-length encoded bits at the frame's size (the COCO form that CVAT and OpenShot use). An outline or
    the 160×160 grid is not enough: they lose holes, parts and hair. A soft edge, if an edge model is added later, is
    an 8-bit grey picture.
-4. **Frame times** are the media's own, so a variable frame rate stays in step.
+4. **Every frame** of the range (no sampling), with the media's own frame times, so a variable frame rate stays in
+   step. A result cut short says so. Coordinates and sizes are of the picture as displayed, after rotation.
+   The mask states its order (rows or columns), its first value, its height and width, and whether the run lengths
+   are plain numbers or COCO's packed text.
 5. Busy answers with when to try again; cancel stops the work; long ranges are bounded (we will ask for at most 60 s
    a call); memory per followed object does not grow with the length of the clip.
 6. The abilities list says which of these it has and which prompts its model takes.
@@ -98,12 +101,52 @@ Licences are checked before any code is copied; Kdenlive is GPL, which fits our 
 
 Changes to plan 07's wave 8 cards:
 
-- `mask-service` keeps only its **stand-in** (`mask-fixture`). The real half (SAM 3 through `sam3rs`) is dropped: the
-  engine gets segmentation itself, so a second implementation would be thrown away.
+- `mask-service` is dropped whole. The engine gets segmentation itself, so a real prototype (SAM 3 through `sam3rs`)
+  would be thrown away. The stand-in is a small server in the browser tests' own runner, as
+  `frontend/e2e/support/hearth.ts` already is for Hearth: no new workspace, image or compose file.
 - The result is a run-length mask per frame; OpenCutRoom makes the grey matte video with FFmpeg. A service may send
   the video instead.
 - `ai-masks` gains direction, fast or better, and the followed range shown on the clip.
 - `matte-engine` no longer waits for adjustment and compound clips, which are not scheduled.
+
+### Phase A, found by reading today's code (independent review, 2026-12-28)
+
+**The engine lane touches more than wave 8 lists.** Each of these ignores a matte unless changed, and the result is a
+wrong picture, not an error:
+
+- `packages/render/src/nativePlan.ts`: the graphics card helper needs a fallback for a matte, or draws the clip whole.
+- `graphOptimize.ts` and `opaque` in `graph.ts` test only `clip.mask`: a cut-out would still count as covering the
+  canvas, so the hole could show nothing below it.
+- `apps/server/src/render/scarletRender.ts` and `services/renderKeys.ts` collect only `mediaId`: the matte file would
+  be neither checked nor part of the cache key.
+- `playedLayers.ts`, `betweenVisuals.ts`, `stagedCutMapping.ts` (review and staging), `ops.ts` (null removes it),
+  `handoff.ts` (left-out list), `packages/mcp/src/timeline-validation.ts`.
+
+**A matte belongs to one file.** `updateClip` with a new `mediaId` and no matte drops it; smooth motion
+(`suite/src/smooth.rs`), which swaps the file and shifts source times, moves it explicitly.
+
+**Names that moved since wave 8:** `inspector/MaskGroup.svelte` is now the shape mask, so ours is
+`SubjectMask.svelte`; the contract is `13_mask_contract.md`; there is no media role that hides a file, so mattes go
+in a **Masks** bin folder; `Grade.matte` already exists as a view switch, so the new field needs another name.
+
+**Provider shape:** `find(frame, prompts)` and `follow(file, range, prompts)` answering a stream of frames, not a job
+with its own id: our job queue does progress and cancel, and a correction sends all prompts again. The range includes
+transition handles. The matte keeps the source's frame times (try FFmpeg's concat demuxer with a time per picture; a
+raw pipe loses them). Run lengths: a short loop for plain counts; `vernier-mask` if the packed form is used. Feather,
+grow, shrink and invert are FFmpeg's `gblur`, `dilation`, `erosion` and `negate`.
+
+**Seam first** (one agent, before the lanes): the Scarlet schema and op with tests (patch 0017, then `prepare.sh`),
+`13_mask_contract.md` with JSON examples, the provider types, the address setting, route stubs, both `openapi.json`
+files and the two empty components.
+
+| Lane | Owns | Red first |
+| --- | --- | --- |
+| `matte-engine` | the Scarlet files above, new `matte.ts` | a moving white square over a lower track shows that track through the hole, on both render paths |
+| `mask-server` | `suite/src/masks/`, `server/src/wire/masks.rs`, `suite/src/smooth.rs` | an uneven-rate example gives a matte with the same frame times; a cut-short stream is refused |
+| `ai-masks` | `frontend/src/lib/masks/`, `components/masks/`, `SubjectMask.svelte`, `docs-site/.../masks.md` | a click maps to the right source point through crop, rotation and a 9:16 canvas |
+| `mask-fixture` | `frontend/e2e/support/masks.ts`, `e2e/masks.spec.ts` | seen failing in the wave, since lanes run no browser tests |
+
+Not in phase A: the assistant's `mask_subject` tool (a made-up shape cannot answer a word) and keep in frame.
 
 **Export:** no editor exchange format carries an editable mask (Final Cut leaves Magnetic Masks out of its XML;
 OpenTimelineIO has no mask type). The film has it baked in; the XML exports list it as left out.
