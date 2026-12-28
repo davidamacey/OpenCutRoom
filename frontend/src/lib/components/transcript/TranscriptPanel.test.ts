@@ -538,6 +538,40 @@ describe('TranscriptPanel: a transcription under way', () => {
     mocks.engine.tasks.mockResolvedValue({ tasks: [] });
   });
 
+  it('is offered again for a file that has a transcript, and shown until the new one is done', async () => {
+    mocks.session.sourceMediaId = 'med_1';
+    const target = await open(4);
+    await vi.waitFor(() => expect(mocks.engine.tasks).toHaveBeenCalled());
+    button(target, 'Transcribe again')!.click();
+    flushSync();
+    expect(mocks.engine.transcribe).toHaveBeenCalledWith('med_1');
+    expect(target.textContent).toContain('Transcribing');
+    expect(button(target, 'Transcribe again')).toBeUndefined();
+    // The words already there stay readable meanwhile.
+    expect(spans(target)).toHaveLength(4);
+    tell({ type: 'task.updated', task: { ...job('done'), context: { mediaId: 'med_1' } } });
+    expect(button(target, 'Transcribe again')).toBeDefined();
+  });
+
+  it('says why transcribing again failed', async () => {
+    mocks.session.sourceMediaId = 'med_1';
+    mocks.engine.transcribe.mockRejectedValueOnce(new Error('the engine stopped'));
+    const target = await open(4);
+    button(target, 'Transcribe again')!.click();
+    await vi.waitFor(() =>
+      expect(target.querySelector('[role="alert"]')?.textContent).toContain('the engine stopped')
+    );
+    expect(button(target, 'Transcribe again')).toBeDefined();
+  });
+
+  it('cannot be asked for again with no transcriber set up', async () => {
+    mocks.session.sourceMediaId = 'med_1';
+    mocks.engine.settings.mockResolvedValueOnce({ transcriptionAvailable: false });
+    const target = await open(4);
+    await vi.waitFor(() => expect(button(target, 'Transcribe again')!.disabled).toBe(true));
+    expect(target.querySelector('a[href="/settings"]')).not.toBeNull();
+  });
+
   it('is still shown after a reload, from the engine', async () => {
     mocks.engine.tasks.mockResolvedValue({ tasks: [job('running')] });
     const target = await open(0);
