@@ -50,6 +50,15 @@ Select one video or sound clip, open the **Sound** tab of the inspector and pres
 In the same place, describe the sound in English (for example `wind` or `a dog barking`), then press **Remove it** or
 **Keep only it**. When the audio engine does not offer separation, the reason stands there instead.
 
+**Quality** is **Fast**, **Balanced** (the usual choice) or **Best**, which puts the most work in.
+
+A separation differs from run to run, because the engine starts each one from a random number, its seed. When the result
+is weak, press **Try another take**: the same sound of the same clip is separated again, at the quality chosen now. Each
+take waits in **Review** as its own change.
+
+To repeat a run exactly, send its seed: the job's result has `seed`, and `POST /api/projects/{pid}/audio/separate`
+takes `seed` and `preset`. The page does not offer this.
+
 ## What changes
 
 - Only the part of the file that the clip plays is processed. The result is a new file in the media bin.

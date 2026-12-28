@@ -164,6 +164,42 @@ describe('CleanAudioAction', () => {
     expect(session.panel).toBe('review');
   });
 
+  it('separates with the chosen quality, and tries another take of the same request', async () => {
+    const requests = server((path) =>
+      path === '/voice/capabilities'
+        ? [200, { clean: yes, separate: yes, narrate: yes }]
+        : [202, { job: succeeded }]
+    );
+    const el = mountUi(CleanAudioAction, { session: { ...session } });
+    await settle();
+    const quality = el.querySelector('select')!;
+    expect(quality.selectedOptions[0]?.textContent).toBe('Balanced');
+    expect(el.textContent).not.toContain('Try another take');
+    const type = (value: string) => {
+      const input = el.querySelector('input')!;
+      input.value = value;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      flushSync();
+    };
+    type('wind');
+    quality.value = 'best';
+    quality.dispatchEvent(new Event('change', { bubbles: true }));
+    flushSync();
+    button(el, 'Remove it').click();
+    await settle();
+    const asked = [
+      '/projects/p1/audio/separate',
+      { clip_id: 'c1', prompt: 'wind', keep: 'rest', preset: 'best', branch: '9:16' },
+    ];
+    expect(requests.at(-1)).toEqual(asked);
+    // The take repeats what was asked, not what the box says by now; no seed, so the engine draws one.
+    type('a dog');
+    const before = requests.length;
+    button(el, 'Try another take').click();
+    await settle();
+    expect(requests[before]).toEqual(asked);
+  });
+
   it('says why it cannot clean, and shows a failed job', async () => {
     const off = { ready: false, reason: 'This audio engine does not offer noise removal yet.' };
     server(() => [200, { clean: off, separate: off, narrate: off }]);

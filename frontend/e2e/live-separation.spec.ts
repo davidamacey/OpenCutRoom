@@ -24,6 +24,10 @@ test('the voices are taken out of a clip, or kept alone', async ({ page, project
   const inspector = page.getByRole('region', { name: 'Inspector' });
   await inspector.getByRole('tab', { name: 'Sound', exact: true }).click();
   await inspector.getByLabel('One sound, in English').fill('people talking');
+  // The engine draws a seed for each run unless one is sent, and the page sends none.
+  await page.route('**/audio/separate', (route) =>
+    route.continue({ postData: { ...route.request().postDataJSON(), seed: '7' } })
+  );
 
   const made = async (button: string, suffix: string) => {
     const before = (await project.media()).length;

@@ -10,6 +10,8 @@ All notable changes to this project are documented here. The format follows
 - The web app transcribes by itself: whisper.cpp is built into the image, so transcripts, cutting by text and captions
   work with no other app. It downloads its model the first time. An OpenTranscribe engine, when set up, is still used
   instead.
+- Separating a sound: choose the quality (fast, balanced or best) and try another take. A run can be repeated exactly
+  through the API, with the seed its job reports.
 - Setup can take the audio engine's models from a folder already on your computer instead of downloading them again
   (`CUTROOM_ENGINE_DOWNLOADED_DIR`).
 - **Transcribe again** in the Transcript panel redoes the words of a file that already has a transcript, for example

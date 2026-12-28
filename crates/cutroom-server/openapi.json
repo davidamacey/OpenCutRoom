@@ -7370,12 +7370,39 @@
             "$ref": "#/components/schemas/Keep",
             "description": "Which part replaces the clip's sound."
           },
+          "preset": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SeparatePreset",
+                "description": "How much work to put in; the engine's default when absent."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "prompt": {
             "type": "string",
             "description": "The sound, in English."
+          },
+          "seed": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The `seed` of an earlier separation's result, to repeat that run; a new one is drawn when absent. Text, as a\n64-bit number."
           }
         },
         "additionalProperties": false
+      },
+      "SeparatePreset": {
+        "type": "string",
+        "description": "How much work the engine puts into a separation.",
+        "enum": [
+          "fast",
+          "balanced",
+          "best"
+        ]
       },
       "ServiceStatus": {
         "type": "object",

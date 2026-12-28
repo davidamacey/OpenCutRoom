@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 
 use super::{EngineAudio, OpenSpeakers, VoiceConfig, VoiceError, VoiceLicence};
-pub use crate::audio::Progress;
+pub use crate::audio::{Progress, Separation};
 
 /// A voice of one model.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, utoipa::ToSchema)]
@@ -97,16 +97,17 @@ pub trait AudioProvider: Send + Sync {
         cancel: &CancellationToken,
     ) -> impl Future<Output = Result<(), VoiceError>> + Send;
 
-    /// Writes the sound `prompt` describes to `sound`, and the rest to `rest` when given (both WAV).
+    /// Writes the sound `what` describes to `sound`, and the rest to `rest` when given (both WAV). Returns the seed
+    /// that ran.
     fn separate(
         &self,
         input: &Path,
-        prompt: &str,
+        what: &Separation<'_>,
         sound: &Path,
         rest: Option<&Path>,
         progress: Progress<'_>,
         cancel: &CancellationToken,
-    ) -> impl Future<Output = Result<(), VoiceError>> + Send;
+    ) -> impl Future<Output = Result<u64, VoiceError>> + Send;
 
     /// Every voice that can speak now, sorted by model and voice id.
     fn voices(&self) -> impl Future<Output = Result<Vec<Voice>, VoiceError>> + Send;
@@ -186,13 +187,13 @@ impl AudioProvider for SuiteAudio {
     async fn separate(
         &self,
         input: &Path,
-        prompt: &str,
+        what: &Separation<'_>,
         sound: &Path,
         rest: Option<&Path>,
         progress: Progress<'_>,
         cancel: &CancellationToken,
-    ) -> Result<(), VoiceError> {
-        self.engine()?.separate(input, prompt, sound, rest, progress, cancel).await
+    ) -> Result<u64, VoiceError> {
+        self.engine()?.separate(input, what, sound, rest, progress, cancel).await
     }
 
     async fn voices(&self) -> Result<Vec<Voice>, VoiceError> {
