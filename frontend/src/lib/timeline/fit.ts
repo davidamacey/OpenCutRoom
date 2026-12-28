@@ -4,6 +4,7 @@
 import {
   clipEnd,
   findClipLocation,
+  isCompoundId,
   linkedPartners,
   type MediaAsset,
   type MediaClip,
@@ -108,6 +109,9 @@ export function replaceOps(
   const at = findClipLocation(timeline, clipId);
   if (at?.clip.kind !== 'media') return { problem: 'Only a clip of a file can be replaced.' };
   const lead = at.clip;
+  if (isCompoundId(lead.mediaId)) {
+    return { problem: 'A compound clip can’t be replaced. Open it and replace a clip inside.' };
+  }
   const span = sourceSpan(asset, marks);
   if (!span) return { problem: `${asset.name} has nothing marked to use.` };
   const together = [

@@ -3,6 +3,7 @@ import { flushSync } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ChatStore } from '#lib/chat/chatStore.svelte.js';
 import { defaultModel } from '#lib/chat/defaultModel.svelte.js';
+import { withPlace } from '#lib/test/editorPlace.js';
 import { mountUi } from '#lib/test/mountUi.js';
 import ChatPanel from './ChatPanel.svelte';
 
@@ -63,7 +64,7 @@ const mocks = vi.hoisted(() => {
   };
 });
 
-vi.mock('#lib/editor/session.svelte.js', () => ({ editorSession: () => mocks.session }));
+vi.mock('#lib/editor/session.svelte.js', () => ({ editorSession: () => withPlace(mocks.session) }));
 // The editor makes one chat store and starts it; the panel only reads it.
 const shared = vi.hoisted(() => ({ chat: null as unknown }));
 vi.mock('#lib/editor/shared.js', () => ({ chatStore: () => shared.chat }));

@@ -87,14 +87,25 @@ parts, so it is left out and listed. One that is reversed, held or ramped is lef
 `<version>~<definition id>` names a definition as a timeline of its own, read only, wherever the engine reads a version.
 So the player, sections, stills, scopes and meters work inside it with no new routes. The page keeps the main timeline,
 shows the opened one with a bar to go back, and wraps each edit in `editCompound` against the real version. Undo and
-redo are the main timeline's. Where a tool is about the whole video (chat, review, export, generation) it keeps the main
-timeline.
+redo are the main timeline's. The inside opens at the moment under the playhead, and going back returns to it.
+
+- `session.timeline` stays the whole video; `session.shown` is what the timeline and the player show; `session.place` is
+  the playhead, range and selection on the whole video's clock, for what works on that: chat, quick edits, narration,
+  library sounds, the export link. Going to a change in review closes what is open.
+- The inside is closed when its definition is gone (an undo, the assistant) or another mix is opened.
+- Hidden or refused inside, each with a sentence: captions, the video's loudness, steps the engine works out (ducking,
+  split sound, restoring words, matching colour, tracking a window), and the tools that send a recording away (AI masks,
+  takes, smooth slow motion, sound clean-up, fit music). These last look a clip up by its id in the whole video.
+- On the compound clip itself those tools, replace, match frame, beats and shot changes are not offered.
+- On the timeline it shows its name, an icon and the pictures of the lowest picture track inside; no waveform.
+- The transcript reads what plays, so words inside are found and cut on the whole video's clock.
 
 ## 8. Left out
 
 - A separate copy of one compound clip ("reference new parent").
 - Captions inside; AI masks and replacing footage on one.
 - Compound clips written as such to other editors.
+- A waveform on a compound clip, and wide range in an HDR export for one changed as a whole.
 - Scarlet's dialogue checks inside a compound clip.
 
 ## 9. Checks

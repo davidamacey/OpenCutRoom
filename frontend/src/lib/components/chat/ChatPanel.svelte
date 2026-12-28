@@ -27,6 +27,7 @@
   import ThreadList from './ThreadList.svelte';
 
   const session = editorSession();
+  const place = $derived(session.place);
   // The editor's one chat store, started by the editor page; quick edits read the same one.
   const store = chatStore();
 
@@ -96,17 +97,7 @@
     follow = true;
     if (asking) return store.answer(asking, text);
     if (!run) throw new Error('Choose a model first.');
-    const task = await store.send(
-      text,
-      run,
-      {
-        version: session.timeline?.version,
-        playhead: session.playhead,
-        range: session.range,
-        clipIds: session.selectedClipIds,
-      },
-      { threadId: thread?.id, doubleCheck }
-    );
+    const task = await store.send(text, run, session.place, { threadId: thread?.id, doubleCheck });
     doubleCheck = false;
     open(task.context.threadId ?? task.id);
   }
@@ -128,8 +119,8 @@
 
   function show(change: Change) {
     const range = change.ranges[0];
+    session.seekVideo(range.start);
     session.range = { start: range.start, end: range.end };
-    session.seek(range.start);
   }
 </script>
 
@@ -196,21 +187,21 @@
 
   {#if !asking}
     <div class="flex flex-wrap items-center gap-1">
-      {#if session.range}
+      {#if place.range}
         <button
           type="button"
           class="chip chip-accent"
           aria-label="Remove the marked range from the message"
           onclick={() => (session.range = null)}
         >
-          Range {formatTime(session.range.start)} to {formatTime(session.range.end)}
+          Range {formatTime(place.range.start)} to {formatTime(place.range.end)}
           <Icon name="x" size={12} />
         </button>
       {:else}
-        <span class="chip">At {formatTime(session.playhead)}</span>
+        <span class="chip">At {formatTime(place.playhead)}</span>
       {/if}
-      {#if session.selectedClipIds.length}
-        <span class="chip">{session.selectedClipIds.length} selected</span>
+      {#if place.clipIds.length}
+        <span class="chip">{place.clipIds.length} selected</span>
       {/if}
       <button
         type="button"

@@ -1,9 +1,16 @@
 // @vitest-environment jsdom
-import { KEYABLE_EFFECT_PARAMS, Timeline as TimelineSchema } from '@scarlet/timeline';
+import {
+  applyOps,
+  compoundTimeline,
+  KEYABLE_EFFECT_PARAMS,
+  Timeline as TimelineSchema,
+} from '@scarlet/timeline';
 import { flushSync } from 'svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PICTURE_DEFS } from '#lib/inspector/effects.js';
+import { withPlace } from '#lib/test/editorPlace.js';
 import { mountUi } from '#lib/test/mountUi.js';
+import { makeOps } from '#lib/timeline/compound.js';
 import { TimelineController } from '#lib/timeline/controller.svelte.js';
 import { adjustment, asset, caption, media, timeline, track } from '#lib/timeline/testFixtures.js';
 import { HAND_EDIT } from '#lib/timeline/handEdit.js';
@@ -21,7 +28,7 @@ const fake = vi.hoisted(() => ({
     createTask: vi.fn(),
   },
 }));
-vi.mock('#lib/editor/session.svelte.js', () => ({ editorSession: () => fake.session }));
+vi.mock('#lib/editor/session.svelte.js', () => ({ editorSession: () => withPlace(fake.session) }));
 // The editor makes one timeline controller; the timeline and the inspector both use it.
 const shared = vi.hoisted(() => ({ timeline: null as unknown }));
 vi.mock('#lib/editor/shared.js', () => ({ timelineController: () => shared.timeline }));
@@ -105,6 +112,51 @@ function tab(el: HTMLElement, name: string) {
 }
 
 const saved = (call = 0) => fake.engine.proposeChangeSummary.mock.calls[call]![1];
+
+describe('a compound clip in the inspector', () => {
+  const cut = TimelineSchema.parse(
+    timeline([track('v1', 'video', [media('a', 0, 0, 4), media('b', 4, 10, 14)])])
+  );
+  const { ops, clipId } = makeOps(cut, ['a']);
+  const withOne = applyOps(cut, ops);
+  const said = (el: HTMLElement) => el.textContent!.replace(/\s+/g, ' ');
+
+  it('is set as one clip, picture and sound, and says why the tools for a recording are missing', async () => {
+    const el = open([clipId, 'b'], withOne);
+    expect(el.querySelector('option')!.textContent).toContain('v1: Compound clip,');
+    expect(said(el)).toContain('Take the compound clip apart to use them');
+    expect(said(el)).not.toContain('Subject mask');
+    expect(el.querySelector('section[aria-label="Takes"]')).toBeNull();
+    change(field(el, 'Speed (times)'), '0.5');
+    await vi.waitFor(() => expect(fake.engine.proposeChangeSummary).toHaveBeenCalledTimes(1));
+    expect(saved().ops[0]).toMatchObject({ op: 'updateClip', clipId, patch: { speed: 0.5 } });
+
+    tab(el, 'Sound');
+    expect(field(el, 'Volume (dB)')).toBeDefined();
+    expect(said(el)).toContain('Take the compound clip apart to use them');
+    tab(el, 'Transition');
+    expect(said(el)).not.toContain('Take the compound clip apart');
+  });
+
+  it('says the same tools are for the whole video on a clip inside an opened one', () => {
+    const compoundId = withOne.compounds![0].id;
+    const el = open(['a'], compoundTimeline(withOne, compoundId));
+    expect(said(el)).not.toContain('not inside a compound clip');
+    fake.session.opened = [{ id: compoundId, clipId }];
+    fake.session.timeline = withOne;
+    shared.timeline = new TimelineController(fake.session as never, fake.engine as never);
+    const inside = mountUi(ClipInspector as never);
+    expect(said(inside)).toContain('not inside a compound clip');
+    expect(inside.querySelector('section[aria-label="Takes"]')).toBeNull();
+    tab(inside, 'Captions');
+    expect(said(inside)).toContain('Go back to the whole video');
+    fake.session.selectedClipIds = [];
+    const none = mountUi(ClipInspector as never);
+    tab(none, 'Sound');
+    expect(field(none, 'Level the whole video to a loudness')).toBeUndefined();
+    expect(said(none)).toContain('Go back to the whole video');
+  });
+});
 
 describe('an adjustment clip in the inspector', () => {
   const graded = TimelineSchema.parse(

@@ -121,7 +121,7 @@
     <TitleButton />
     <a href="/p/{projectId}/generate" class="btn-sm btn-ghost">Generate</a>
     <a
-      href="/p/{projectId}/export?{exportQuery(session.playhead, session.range)}"
+      href="/p/{projectId}/export?{exportQuery(session.place.playhead, session.place.range)}"
       class="btn-sm btn-ghost"
     >
       Export

@@ -7,6 +7,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Compound clips: make the selected clips into one clip that plays as they did, then move, trim, retime, grade, mask or
+  fade it as one. Double-click it to open and edit the inside, up to three deep; every clip that plays it follows. **Take
+  apart** gives the clips back. The transcript finds the words inside, and the assistant can make and edit them too. EDL,
+  OTIO and the Final Cut handoff get the clips inside, and list what that leaves out.
 - Adjustment clips: a clip with colour and effects but no picture, drawn over every track under it for as long as it
   lasts, with a strength that can be keyed. **Adjustment** in the timeline's toolbar adds one over the marked range, the
   selected clips or the next few seconds, and the assistant can add them too. The preview shows it. Final Cut, Premiere,

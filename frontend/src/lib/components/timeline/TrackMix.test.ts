@@ -2,6 +2,7 @@
 import { Timeline as TimelineSchema } from '@scarlet/timeline';
 import { flushSync } from 'svelte';
 import { describe, expect, it, vi } from 'vitest';
+import { withPlace } from '#lib/test/editorPlace.js';
 import { mountUi } from '#lib/test/mountUi.js';
 import { TimelineController } from '#lib/timeline/controller.svelte.js';
 import { media, timeline, track } from '#lib/timeline/testFixtures.js';
@@ -26,7 +27,7 @@ function mountMix() {
     selectedClipIds: [],
     refresh: vi.fn().mockResolvedValue(undefined),
   };
-  const controller = new TimelineController(session as never, engine as never);
+  const controller = new TimelineController(withPlace(session) as never, engine as never);
   const el = mountUi(TrackMix as never, { track: tl.tracks[0], controller });
   const set = (selector: string, value: string) => {
     const input = el.querySelector<HTMLInputElement>(selector)!;

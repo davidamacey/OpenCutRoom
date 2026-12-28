@@ -1,13 +1,15 @@
 <!--
-  The clip menu, opened by a right click or the menu key on a clip: link and unlink, detach sound, split and delete.
+  The clip menu, opened by a right click or the menu key on a clip: link and unlink, detach sound,
+  make, open and take apart a compound clip, split and delete.
   The ARIA menu pattern, as ui/Menu.svelte has it, opened at a point instead of under a button.
   https://www.w3.org/WAI/ARIA/apg/patterns/menu/
 -->
 <script lang="ts">
-  import { findClipLocation } from '@scarlet/timeline';
+  import { findClipLocation, isCompoundClip, isCompoundId } from '@scarlet/timeline';
   import Kbd from '#lib/components/ui/Kbd.svelte';
   import { engine } from '#lib/engine/client.js';
   import { toggleBeats } from '#lib/timeline/beats.js';
+  import { compoundOn } from '#lib/timeline/compound.js';
   import { replaceWithSource } from '#lib/timeline/fit.js';
   import type { TimelineController } from '#lib/timeline/controller.svelte.js';
   import { keyFor } from '#lib/timeline/keyboard.js';
@@ -56,6 +58,7 @@
             },
           ]
         : []),
+      ...compoundItems(clipId),
       ...replaceItems(clipId),
       ...beatItem(clipId),
       ...shotItem(clipId),
@@ -80,10 +83,36 @@
     ];
   }
 
+  function compoundItems(clipId: string): Item[] {
+    const make: Item = {
+      id: 'compound',
+      label: 'Make a compound clip',
+      combo: keyFor('makeCompound'),
+      run: () => void controller.run('makeCompound'),
+    };
+    if (!base || !compoundOn(base, clipId)) return [make];
+    return [
+      {
+        id: 'open-compound',
+        label: 'Open the compound clip',
+        combo: keyFor('openCompound'),
+        run: () => void controller.openCompound([clipId]),
+      },
+      {
+        id: 'break-compound',
+        label: 'Take the compound clip apart',
+        combo: keyFor('breakCompound'),
+        run: () => void controller.run('breakCompound'),
+      },
+      ...(selected.length > 1 ? [make] : []),
+    ];
+  }
+
   /** The file open in the source monitor takes the clip's place. */
   function replaceItems(clipId: string): Item[] {
-    const media = base && findClipLocation(base, clipId)?.clip.kind === 'media';
-    if (!media || !controller.session.sourceMediaId) return [];
+    const clip = base && findClipLocation(base, clipId)?.clip;
+    if (clip?.kind !== 'media' || isCompoundClip(clip) || !controller.session.sourceMediaId)
+      return [];
     return [
       {
         id: 'replace',
@@ -101,7 +130,8 @@
   /** Beats are read from a sound file playing on a sound track. */
   function beatItem(clipId: string): Item[] {
     const at = base && findClipLocation(base, clipId);
-    if (!at || at.track.kind !== 'audio' || at.clip.kind !== 'media') return [];
+    if (at?.track.kind !== 'audio' || at.clip.kind !== 'media' || isCompoundClip(at.clip))
+      return [];
     const { mediaId, sourceIn: from, sourceOut: to } = at.clip;
     if (controller.media.get(mediaId)?.kind !== 'audio') return [];
     const shown = controller.beatReading?.mediaId === mediaId;
@@ -119,6 +149,7 @@
   function shotItem(clipId: string): Item[] {
     const at = base && findClipLocation(base, clipId);
     if (at?.track.kind !== 'video' || at.clip.kind !== 'media' || at.clip.freezeFrame) return [];
+    if (isCompoundId(at.clip.mediaId)) return [];
     if (controller.media.get(at.clip.mediaId)?.kind !== 'video') return [];
     return [
       {

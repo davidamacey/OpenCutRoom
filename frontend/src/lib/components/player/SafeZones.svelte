@@ -28,8 +28,8 @@
       : null
   );
   const outside = $derived(
-    zones && size && session.timeline
-      ? captionsOutside(session.timeline, zones.safe, size.width, size.height, measure)
+    zones && size && session.shown
+      ? captionsOutside(session.shown, zones.safe, size.width, size.height, measure)
       : []
   );
   const showing = $derived(

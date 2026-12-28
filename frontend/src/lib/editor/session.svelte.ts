@@ -6,6 +6,7 @@ import { coalesce } from '#lib/editor/coalesce.js';
 import { engine, engineError } from '#lib/engine/client.js';
 import { engineEvents } from '#lib/engine/events.svelte.js';
 import { changesTimeline, upsertMedia } from '#lib/media/state.js';
+import { compoundOn, insideTime, openedIn, outsideTime } from '#lib/timeline/compound.js';
 import { SourceMonitorState } from './source.svelte.js';
 
 const KEY = Symbol('editor-session');
@@ -17,13 +18,30 @@ export interface TimeRange {
   end: number;
 }
 
+/** A compound clip opened: its definition, and the clip it was opened from. */
+interface Opened {
+  id: string;
+  clipId: string;
+}
+
 export class EditorSession {
   readonly projectId: string;
   // Raw: each read replaces them whole and nothing changes them in place. A deep proxy would make every property of
   // every clip its own signal on first read, for each panel that walks the timeline.
   // https://svelte.dev/docs/svelte/$state#$state.raw
   project = $state.raw<Project | null>(null);
+  /** The whole video, as saved. */
   timeline = $state.raw<Timeline | null>(null);
+  /** The compound clips opened, each inside the one before it; none while the whole video shows. */
+  opened = $state.raw<readonly Opened[]>([]);
+  /**
+   * What the player and the timeline show, and what the playhead, the range and the selection are about: the whole
+   * video, or the inside of the compound clip opened last.
+   */
+  shown = $derived(openedIn(this.timeline, this.opened.at(-1)?.id));
+  openedNames = $derived(
+    this.opened.map(({ id }) => this.timeline?.compounds?.find((c) => c.id === id)?.name ?? '')
+  );
   /** The engine confirmed frame-aligned playback windows. */
   playbackWindows = $state(false);
   error = $state<string | null>(null);
@@ -93,13 +111,71 @@ export class EditorSession {
   async #read(): Promise<void> {
     try {
       const workspace = await engine.workspace(this.projectId);
-      this.project = workspace.project as Project;
+      const project = workspace.project as Project;
+      const sameMix = project.branch === this.project?.branch;
+      this.project = project;
       this.timeline = (workspace.timeline as Timeline | null) ?? null;
+      this.#keepOpen(sameMix);
       this.playbackWindows = workspace.playbackWindows === true;
       this.error = null;
     } catch (e) {
       this.error = engineError(e);
     }
+  }
+
+  /** Close what the video no longer has: an undo, the assistant's edit or another mix took it. */
+  #keepOpen(sameMix: boolean): void {
+    if (!this.opened.length) return;
+    const has = ({ id }: Opened) => !!this.timeline?.compounds?.some((c) => c.id === id);
+    const gone = sameMix ? this.opened.findIndex((o) => !has(o)) : 0;
+    if (gone >= 0) this.closeCompound(gone);
+  }
+
+  /** Open the compound clip `clipId` of the timeline shown, at the moment under the playhead. False when it is none. */
+  openCompound(clipId: string): boolean {
+    const at = compoundOn(this.shown, clipId);
+    if (!at) return false;
+    this.#show([...this.opened, { id: at.compound.id, clipId }]);
+    this.seek(insideTime(at.clip, this.playhead));
+    return true;
+  }
+
+  /** Go back until `depth` compound clips are open, to the same moment, with the clip that was open selected. */
+  closeCompound(depth = this.opened.length - 1): void {
+    const left = this.opened[depth];
+    if (!left) return;
+    const time = this.#timeAt(depth);
+    this.#show(this.opened.slice(0, depth));
+    if (compoundOn(this.shown, left.clipId)) this.selectedClipIds = [left.clipId];
+    this.seek(time);
+  }
+
+  #show(opened: readonly Opened[]): void {
+    this.opened = opened;
+    this.selectedClipIds = [];
+    this.range = null;
+  }
+
+  /** The playhead on the clock of the timeline `depth` compound clips deep. */
+  #timeAt(depth: number): number {
+    return this.opened.reduceRight((time, { clipId }, level) => {
+      const around = level < depth ? null : openedIn(this.timeline, this.opened[level - 1]?.id);
+      return (around && outsideTime(around, clipId, time)) ?? time;
+    }, this.playhead);
+  }
+
+  /** Where the editor is in the whole video, for what works on that: the assistant, quick edits and review. */
+  get place() {
+    const version = this.timeline?.version;
+    return this.opened.length
+      ? { version, playhead: this.#timeAt(0), range: null, clipIds: [this.opened[0].clipId] }
+      : { version, playhead: this.playhead, range: this.range, clipIds: this.selectedClipIds };
+  }
+
+  /** `seek` to a time of the whole video, closing what is open. */
+  seekVideo(time: number): void {
+    if (this.opened.length) this.#show([]);
+    this.seek(time);
   }
 
   /** The player registers how to seek; everyone else calls `seek`. */

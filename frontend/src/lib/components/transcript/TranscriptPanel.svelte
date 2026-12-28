@@ -12,8 +12,9 @@
   import { engineError, TRANSCRIPTION_NOT_SET_UP } from '#lib/engine/errors.js';
   import { engineEvents } from '#lib/engine/events.svelte.js';
   import { plural } from '#lib/format.js';
+  import { playedThrough } from '#lib/timeline/compound.js';
   import { queueCut } from '#lib/transcript/cut.js';
-  import { groupByTrack } from '#lib/transcript/heard.js';
+  import { groupByTrack, onOuterClips } from '#lib/transcript/heard.js';
   import { paragraphStep, queueMove } from '#lib/transcript/move.js';
   import { paragraphs } from '#lib/transcript/paragraphs.js';
   import { queueRestore } from '#lib/transcript/restore.js';
@@ -56,27 +57,33 @@
   const media = $derived(session.project?.media ?? []);
   const recordings = $derived(media.filter(carriesAudio));
   const source = $derived(recordings.find((asset) => asset.id === view));
-  const assets = $derived(source ? [source] : speechAssets(controller.base, media));
+  const assets = $derived(
+    source
+      ? [source]
+      : speechAssets(controller.base && playedThrough(controller.base).timeline, media)
+  );
   const untranscribed = $derived(assets.filter((asset) => !asset.transcriptId));
   /** The files that can be sent to the transcriber here: the one shown, again if it has words. */
   const offered = $derived(source ? [source] : untranscribed);
   const names = $derived(new Map(assets.map((asset) => [asset.id, asset.name])));
 
-  /** The words of `recording`, else of the cut, as `timeline` plays them. */
-  function wordsOn(timeline: Timeline | null, recording: MediaAsset | undefined): MappedWord[] {
+  /** The words of `recording`, else of the cut, as `video` plays them, inside its compound clips too. */
+  function wordsOn(video: Timeline | null, recording: MediaAsset | undefined): MappedWord[] {
+    const played = video && playedThrough(video);
     if (recording) {
       const transcript = store.byMedia.get(recording.id);
       if (!transcript) return [];
-      return timeline ? mapWords(transcript, timeline, recording.id) : sourceWords(transcript);
+      return played
+        ? onOuterClips(mapWords(transcript, played.timeline, recording.id), played.outer)
+        : sourceWords(transcript);
     }
-    if (!timeline) return [];
-    const spoken = speechAssets(timeline, media);
-    return groupByTrack(
-      cutWords(
-        timeline,
-        spoken.flatMap((asset) => store.byMedia.get(asset.id) ?? [])
-      )
+    if (!played) return [];
+    const spoken = speechAssets(played.timeline, media);
+    const heard = cutWords(
+      played.timeline,
+      spoken.flatMap((asset) => store.byMedia.get(asset.id) ?? [])
     );
+    return groupByTrack(onOuterClips(heard, played.outer));
   }
   const words = $derived(wordsOn(controller.base, source));
   const trackNames = $derived(new Map(controller.base?.tracks.map((t) => [t.id, t.name])));

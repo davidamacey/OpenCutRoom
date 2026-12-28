@@ -17,10 +17,12 @@
   import { engineWaveforms } from '#lib/timeline/waveforms.js';
   import BeatMarks from './BeatMarks.svelte';
   import ClipMenu from './ClipMenu.svelte';
+  import CompoundPath from './CompoundPath.svelte';
   import MarkerFlags from './MarkerFlags.svelte';
   import CueMarkers from '#lib/components/cues/CueMarkers.svelte';
   import Ruler from './Ruler.svelte';
   import ShortcutsSheet from './ShortcutsSheet.svelte';
+  import { showTime } from '#lib/timeline/playheadCommands.js';
   import Toolbar from './Toolbar.svelte';
   import TrackHeader from './TrackHeader.svelte';
   import TrackLane from './TrackLane.svelte';
@@ -49,6 +51,15 @@
     const left = controller.scrollLeft;
     void width;
     if (scroller && Math.abs(scroller.scrollLeft - left) > 1) scroller.scrollLeft = left;
+  });
+
+  // A compound clip opened or closed shows another timeline, at another time.
+  $effect(() => {
+    void session.opened;
+    untrack(() => {
+      controller.selectedGap = null;
+      showTime(controller, session.playhead);
+    });
   });
 
   // While playing, turn the page when the playhead leaves the view.
@@ -252,6 +263,7 @@
   {@attach onPress(() => (session.sourceFocused = false))}
 >
   <Toolbar {controller} {srtUrl} />
+  <CompoundPath {controller} />
   {#if !controller.shown}
     <EmptyState
       title={session.error ? 'The timeline could not be loaded' : 'No timeline yet'}

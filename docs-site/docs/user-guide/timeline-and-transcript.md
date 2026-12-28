@@ -22,11 +22,11 @@ roll, so that is **Shift+T**.
 While you drag with **Ripple**, **Roll**, **Slip** or **Slide**, the player shows two frames side by side, and they
 follow the pointer:
 
-| Dragging             | Left                                     | Right                                    |
-| -------------------- | ---------------------------------------- | ---------------------------------------- |
-| Ripple or Roll, edge | Last frame out, before the cut           | First frame in, after it                 |
-| Slip, the clip       | The clip's new first frame               | The clip's new last frame                |
-| Slide, the clip      | Last frame of the clip before it         | First frame of the clip after it         |
+| Dragging             | Left                             | Right                            |
+| -------------------- | -------------------------------- | -------------------------------- |
+| Ripple or Roll, edge | Last frame out, before the cut   | First frame in, after it         |
+| Slip, the clip       | The clip's new first frame       | The clip's new last frame        |
+| Slide, the clip      | Last frame of the clip before it | First frame of the clip after it |
 
 The frames come straight from the source files, without effects, transforms or the layers above. A side says "no
 clip" where nothing meets that edge. A plain trim with **Select** shows no two-up view.
@@ -99,6 +99,44 @@ step.
 - **In other editors:** the Final Cut, Premiere, OTIO and EDL files leave it out: see [exports](exports.md#other-editors).
 
 The assistant can add and change adjustment clips too: ask it for one look over a scene.
+
+## Compound clips
+
+A compound clip is several clips made into one, with a small timeline of its own inside: Final Cut's compound clip,
+Premiere's nested sequence. The video looks and sounds the same after you make one, and the whole scene then moves,
+trims, changes speed and takes a grade, a mask or a transition as one clip.
+
+1. Select the clips and choose **Compound** in the toolbar or **Make a compound clip** in the clip menu (**Alt+G**).
+2. To change what is inside, double-click it, or select it and choose **Open** (**Alt+Down**). The timeline and the
+   player show the inside. The bar above the tracks names it, and is where you rename it.
+3. Choose **Back** (**Alt+Up**) or **Whole video** in that bar to return, to the same moment.
+4. **Take apart** (**Ctrl+Shift+G**) puts the clips back on the timeline.
+
+Each of these edits is one undo step, also the ones you make inside.
+
+- **Copies:** splitting a compound clip leaves two clips that play the same inside. An edit inside changes both, and the
+  bar says how many clips it changes.
+- **Length:** the clip keeps its length when the inside gets longer or shorter. Trim its end out to show more; past the
+  end of what is inside it shows nothing.
+- **One inside another:** three deep at most. A compound clip can't hold itself.
+- **Where it can't be made**, a message says why: a caption is selected, a track is locked or on solo, a picture you left
+  out lies between the ones you chose, or a transition joins a chosen clip to one you left out.
+- **Taking one apart** drops what you set on the compound clip itself, such as its opacity, effects or fades, and a
+  message names it. One that plays backwards, holds a frame or has a speed ramp can't be taken apart until it plays at
+  one speed again.
+- **What is only for the whole video:** captions, the video's loudness, and changes the engine or the assistant works out
+  (ducking, J and L cuts, restoring cut words, matching colour). While a compound clip is open, they ask you to go back
+  to the whole video. **Chat**, **Quick edits** and **Review** always work on the whole video.
+- **What needs one recording:** AI masks, takes, smooth slow motion, **Clean the sound**, **Fit music** and **Replace**
+  don't work on a compound clip. All but **Replace** need a clip of the whole video, so to use them on a clip inside,
+  take the compound clip apart first.
+- **Its look:** an adjustment clip or a blend mode inside reaches what is under the compound clip until you change the
+  compound clip's own picture (size, opacity, effects, speed, a mask or a transition). From then on it reaches only what
+  is inside.
+- **In other editors:** the files hold the clips inside instead: see [exports](exports.md#other-editors).
+
+The **Transcript** tab finds words said inside a compound clip and cuts them from the video like any others. The
+assistant can make, open and take apart compound clips too.
 
 ## Cutting to music
 
@@ -190,6 +228,10 @@ Picture and sound can be linked, so they move, split and trim together:
 | Q                             | Ripple trim the start to the playhead                        |
 | W                             | Ripple trim the end to the playhead                          |
 | Ctrl+L                        | Link or unlink the selected clips                            |
+| Alt+G                         | Make a compound clip of the selected clips                   |
+| Ctrl+Shift+G                  | Take the selected compound clip apart                        |
+| Alt+Down                      | Open the selected compound clip                              |
+| Alt+Up                        | Go back out of a compound clip                               |
 | Ctrl+Z                        | Undo                                                         |
 | Ctrl+Shift+Z, Ctrl+Y          | Redo                                                         |
 | Esc                           | Cancel a drag, else clear the selection                      |

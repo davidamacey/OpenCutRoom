@@ -33,6 +33,7 @@
   import { lookOps } from '#lib/inspector/ops.js';
   import { fits, type LookClip, type Placed } from '#lib/inspector/targets.js';
   import { toast } from '#lib/stores/toast.svelte.js';
+  import { NOT_INSIDE } from '#lib/timeline/compound.js';
   import Group from '../Group.svelte';
   import Toggle from '../Toggle.svelte';
   import ColorWheel from './ColorWheel.svelte';
@@ -106,7 +107,7 @@
 
   /** The engine's frame at `at` with `effects` on the clip, laid on the saved video and not saved. */
   async function draw(effects: Effect[], at: number, width: number, signal?: AbortSignal) {
-    const { projectId, project, timeline } = inspector.session;
+    const { projectId, project, shown: timeline } = inspector.session;
     const { pictures } = await engine.timelinePictures(
       projectId,
       {
@@ -124,8 +125,7 @@
   const wanted = $derived.by(() => {
     const at = time;
     const moved = showMatte || (at !== null && watched === at);
-    if (!moved || at === null || inspector.session.playing || !inspector.session.timeline)
-      return null;
+    if (!moved || at === null || inspector.session.playing || !inspector.session.shown) return null;
     const effects = previewEffects(clip.effects, layer, draft ?? grade, showMatte);
     return {
       subject: `${clip.id}@${at}`,
@@ -214,6 +214,7 @@
     const at = layers[layer]?.at;
     if (clip.kind !== 'media' || at === undefined || time === null) return;
     const { projectId, project, playhead } = inspector.session;
+    if (inspector.session.opened.length) return void toast.info(NOT_INSIDE);
     try {
       await askTrackWindow(
         engine,

@@ -2,6 +2,7 @@
 import { buildMulticamTimeline, type TimelineOp } from '@scarlet/timeline';
 import { flushSync } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { withPlace } from '#lib/test/editorPlace.js';
 import { mountUi } from '#lib/test/mountUi.js';
 import { asset } from '#lib/timeline/testFixtures.js';
 import { TimelineController } from '#lib/timeline/controller.svelte.js';
@@ -13,7 +14,9 @@ const mocks = vi.hoisted(() => ({
   timeline: null as unknown,
   chat: null as unknown as { send: ReturnType<typeof vi.fn> } & Record<string, unknown>,
 }));
-vi.mock('#lib/editor/session.svelte.js', () => ({ editorSession: () => mocks.session }));
+vi.mock('#lib/editor/session.svelte.js', () => ({
+  editorSession: () => withPlace(mocks.session as object),
+}));
 vi.mock('#lib/editor/shared.js', () => ({
   timelineController: () => mocks.timeline,
   chatStore: () => mocks.chat,
@@ -53,7 +56,10 @@ function open(ids: string[], timeline: unknown = synced(ids), extra: object = {}
   engine = {
     proposeChangeSummary: vi.fn(async () => ({ change: { id: 'chg', toVersion: 'v2' } })),
   };
-  mocks.timeline = new TimelineController(mocks.session as never, engine as never);
+  mocks.timeline = new TimelineController(
+    withPlace(mocks.session as object) as never,
+    engine as never
+  );
   return mountUi(MulticamPanel as never);
 }
 

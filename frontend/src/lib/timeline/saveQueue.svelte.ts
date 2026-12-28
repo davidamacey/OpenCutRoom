@@ -5,6 +5,7 @@ import type { EditorSession } from '#lib/editor/session.svelte.js';
 import { engineError } from '#lib/engine/errors.js';
 import { MAIN_MIX } from '#lib/mixes/mixes.js';
 import { toast } from '#lib/stores/toast.svelte.js';
+import { NOT_INSIDE, openedIn, setsWholeVideo, wrapped } from './compound';
 import { saveOps, type SaveResult, type TimelineEngine } from './save';
 import { changedUnder, unmoved } from './unmoved';
 
@@ -19,6 +20,8 @@ interface Pending {
   edit: Edit;
   /** The mix it was made on. */
   mix: string;
+  /** The definition of the compound clip it was made inside, if one was open. */
+  inside?: string;
   /** False on a video where the ops no longer mean what they did. */
   holds?: (timeline: Timeline) => boolean;
 }
@@ -33,17 +36,15 @@ export class SaveQueue {
   #jobs = 0;
   readonly #session: EditorSession;
   readonly #engine: TimelineEngine;
-  /** The timeline shown, which a new edit is made on. */
-  readonly #base: () => Timeline | null;
 
-  constructor(session: EditorSession, engine: TimelineEngine, base: () => Timeline | null) {
+  constructor(session: EditorSession, engine: TimelineEngine) {
     this.#session = session;
     this.#engine = engine;
-    this.#base = base;
   }
 
   /**
-   * Queue an edit made on the timeline shown (`base`, which holds every edit still on its way). Returns the save, or
+   * Queue an edit made on the timeline shown (`base`, which holds every edit still on its way): the video, or the
+   * inside of the compound clip that is open, whose ops, `holds` and times are then the inside's. Returns the save, or
    * null when the ops are empty or do not apply, which is said here. `holds` is asked when their turn comes, false
    * when the ops no longer mean what they did, so nothing is saved (asked at once too, of the timeline shown). Ops
    * that name times get one by default: the video must still be laid out as `base` is now. A caller that aimed them
@@ -55,8 +56,10 @@ export class SaveQueue {
     description: string,
     aimed?: (timeline: Timeline) => boolean
   ): Promise<boolean> | null {
-    const base = this.#base();
-    if (!base) return null;
+    const inside = this.#session.opened.at(-1)?.id;
+    const video = this.optimistic ?? this.current();
+    const base = openedIn(video, inside);
+    if (!video || !base) return null;
     let ops: TimelineOp[];
     try {
       ops = opsOf(edit, base);
@@ -65,6 +68,10 @@ export class SaveQueue {
       return null;
     }
     if (!ops.length) return null;
+    if (inside && ops.some(setsWholeVideo)) {
+      toast.error(`${description}: not saved. ${NOT_INSIDE}`);
+      return null;
+    }
     const holds = aimed ?? unmoved(base, ops);
     // Aimed before a refusal and made after it.
     if (holds && !holds(base)) {
@@ -73,28 +80,29 @@ export class SaveQueue {
     }
     let result: Timeline;
     try {
-      result = applyOps(base, ops);
+      result = applyOps(video, wrapped(ops, inside));
     } catch (e) {
       toast.error(engineError(e, (id) => base.tracks.find((t) => t.id === id)?.name));
       return null;
     }
-    const entry: Pending = { edit, holds, mix: this.#mix() };
+    const entry: Pending = { edit, holds, inside, mix: this.#mix() };
     this.#pending = [...this.#pending, entry];
     this.optimistic = result;
     const write = this.#onThisMix(description, () => {
-      const head = this.current();
-      if (!head)
+      const saved = this.current();
+      const head = openedIn(saved, inside);
+      if (!saved || !head)
         return Promise.resolve({
           ok: false,
-          message: `${description}: not saved, the timeline is gone.`,
+          message: `${description}: not saved, the ${inside ? 'compound clip' : 'timeline'} is gone.`,
         });
       // Made on the edits before it; when one of those was refused, check it still fits the video as saved.
       if (holds && !holds(head))
         return Promise.resolve({ ok: false, message: changedUnder(description) });
       let current: TimelineOp[];
       try {
-        current = opsOf(edit, head);
-        applyOps(head, current);
+        current = wrapped(opsOf(edit, head), inside);
+        applyOps(saved, current);
       } catch (e) {
         return Promise.resolve({
           ok: false,
@@ -103,7 +111,7 @@ export class SaveQueue {
       }
       // The edits before it left nothing for it to change.
       if (!current.length) return Promise.resolve({ ok: true });
-      return saveOps(this.#engine, this.#session.projectId, head.version, current, description);
+      return saveOps(this.#engine, this.#session.projectId, saved.version, current, description);
     });
     return this.#enqueue(entry, write).then((r) => r.ok);
   }
@@ -140,6 +148,11 @@ export class SaveQueue {
     holds?: (timeline: Timeline) => boolean
   ): Promise<SaveResult> {
     if (!steps.length) return Promise.resolve({ ok: false, message: 'Nothing to save.' });
+    if (this.#session.opened.length) {
+      const message = `${description}: not saved. ${NOT_INSIDE}`;
+      toast.error(message);
+      return Promise.resolve({ ok: false, message });
+    }
     const write = this.#onThisMix(description, () => {
       const head = this.current();
       if (!head)
@@ -207,18 +220,19 @@ export class SaveQueue {
     const head = this.current();
     const pending = this.#pending.filter((p) => p.mix === this.#mix());
     if (!head || !pending.length) return null;
-    return pending.reduce((tl, { edit, holds }) => {
+    return pending.reduce((tl, { edit, holds, inside }) => {
       try {
+        const base = openedIn(tl, inside);
         // One already doomed is not shown, so the next edit is not aimed at it.
-        if (holds && !holds(tl)) return tl;
-        return applyOps(tl, opsOf(edit, tl));
+        if (!base || (holds && !holds(base))) return tl;
+        return applyOps(tl, wrapped(opsOf(edit, base), inside));
       } catch {
         return tl;
       }
     }, head);
   }
 
-  /** Read from the session itself: the controller's `base` follows it only inside a reaction. */
+  /** The whole video, read from the session itself: the controller's `base` follows it only inside a reaction. */
   current(): Timeline | null {
     return ($state.snapshot(this.#session.timeline) ?? null) as Timeline | null;
   }

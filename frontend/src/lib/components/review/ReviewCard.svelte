@@ -74,7 +74,7 @@
         type="button"
         class="chip"
         aria-label="Go to {formatTime(at)}"
-        onclick={() => session.seek(at)}
+        onclick={() => session.seekVideo(at)}
       >
         {formatTime(at)}{item.range && item.range.end > item.range.start
           ? ` to ${formatTime(item.range.end)}`

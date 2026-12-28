@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { gradeClipboard } from '#lib/inspector/gradeClipboard.svelte.js';
 import { readStills } from '#lib/inspector/gradeStills.js';
 import { Inspector } from '#lib/inspector/inspector.svelte.js';
+import { withPlace } from '#lib/test/editorPlace.js';
 import { mountUi } from '#lib/test/mountUi.js';
 import { TimelineController } from '#lib/timeline/controller.svelte.js';
 import { asset, media, timeline, track } from '#lib/timeline/testFixtures.js';
@@ -74,7 +75,7 @@ function open({
     seek: vi.fn(),
     refresh: vi.fn().mockResolvedValue(undefined),
   };
-  controller = new TimelineController(session as never, engine as never);
+  controller = new TimelineController(withPlace(session) as never, engine as never);
   inspector = new Inspector(session as never, controller, engine as never);
   return mountUi(GradePanel as never, {
     inspector,

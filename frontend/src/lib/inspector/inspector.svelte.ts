@@ -11,6 +11,7 @@ import type {
   Edit,
   TimelineController,
 } from '#lib/timeline/controller.svelte.js';
+import { needsRecording, NOT_INSIDE } from '#lib/timeline/compound.js';
 import type { SaveResult } from '#lib/timeline/save.js';
 import { askColorMatch } from './colorMatch';
 import { clamp, RANGES } from './numbers';
@@ -58,6 +59,11 @@ export class Inspector {
   target(section: 'sound' | 'transition'): Placed | null;
   target(section: Section): Placed<LookClip> | null {
     return targetClip(this.selected, section, this.timeline.media, this.picked);
+  }
+
+  /** Why the tools that work on one recording of the whole video can't take this clip; null when they can. */
+  noTools(clip: LookClip): string | null {
+    return needsRecording(clip, !!this.session.opened.length);
   }
 
   /** The playhead in a clip's own seconds, or null while it is elsewhere. */
@@ -165,6 +171,7 @@ export class Inspector {
 
   async matchColor(target: string, reference: string): Promise<void> {
     const { project, playhead } = this.session;
+    if (this.session.opened.length) return void toast.info(NOT_INSIDE);
     try {
       await askColorMatch(
         this.#engine,

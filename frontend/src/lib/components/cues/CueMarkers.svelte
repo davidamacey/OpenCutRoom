@@ -11,7 +11,7 @@
 
   let { controller }: { controller: TimelineController } = $props();
 
-  const timeline = $derived(cueStore.markers ? controller.session.timeline : null);
+  const timeline = $derived(cueStore.markers ? controller.session.shown : null);
   const mediaIds = $derived(
     timeline ? [...new Set(mediaClipsFor(timeline).map(({ clip }) => clip.mediaId))] : []
   );
