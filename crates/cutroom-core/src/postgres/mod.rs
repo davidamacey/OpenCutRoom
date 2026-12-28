@@ -25,7 +25,7 @@ pub use deadpool_postgres::{Client, GenericClient};
 pub use tokio_postgres::types::ToSql;
 pub use tokio_postgres::{Error as DriverError, Row};
 
-pub(crate) use instance::{claim_for_move, hold as hold_instance_lock};
+pub(crate) use instance::{claim, hold as hold_instance_lock};
 
 use crate::config::DatabaseConfig;
 use crate::{Error, Result};

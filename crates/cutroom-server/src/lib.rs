@@ -247,9 +247,10 @@ pub async fn serve_behind_gate(
 ) -> Result<(), ServeError> {
     // Before the store: opening it changes the schema, and starting the jobs fails the unfinished ones.
     let instance = Instance::claim(&config).await?;
-    run(config, gate, listener, until_either(shutdown, instance.lost())).await?;
+    let lost = instance.lost();
+    run(config, gate, listener, shutdown, &lost).await?;
     // Held until here, so that the next server starts when this one is done.
-    if instance.is_lost() {
+    if lost.is_cancelled() {
         return Err(cutroom_core::Error::Conflict(
             "stopped: another OpenCutRoom server took this database while this one could not reach it".into(),
         )
@@ -258,31 +259,85 @@ pub async fn serve_behind_gate(
     Ok(())
 }
 
-/// [`serve_behind_gate`] on an install that is this server's.
+/// What a start has at hand before it runs the engine.
+struct Ready {
+    store: Store,
+    jobs: Jobs,
+    http: Clients,
+    long_http: Clients,
+    settings: Settings,
+    api_token: Secret,
+    api_url: String,
+    providers: Providers,
+    tools: cutroom_tools::Tools,
+    seed: Option<std::path::PathBuf>,
+}
+
+/// Opens the stores, ends the jobs of the run before and reads the settings. `port` is where this server listens.
+async fn get_ready(
+    config: &Config,
+    port: u16,
+    tasks: &TaskTracker,
+    stop: &CancellationToken,
+) -> Result<Ready, ServeError> {
+    let store = Store::connect(config).await?;
+    cutroom_core::sweep::sweep(&config.data_dir).await;
+    let jobs = Jobs::start(store.clone(), MAX_PENDING_JOBS).await?;
+    wire::register_jobs(&jobs);
+    let (http, long_http) = clients()?;
+    let api_token = Secret::new(auth::new_token().map_err(|e| ServeError::Random(e.to_string()))?);
+    let api_url = format!("http://127.0.0.1:{port}");
+    let settings = Settings::load(&store, config).await?;
+    write_mcp_config(config, &api_url, &api_token).await;
+    let providers = providers(config, &long_http, tasks, stop).await?;
+    let tools = cutroom_tools::Tools::open(config, cutroom_tools::public_url_from_env()).await?;
+    let seed = skills_seed(config).await;
+    Ok(Ready { store, jobs, http, long_http, settings, api_token, api_url, providers, tools, seed })
+}
+
+/// [`get_ready`], or `None` when `lost` is cancelled first. The tasks of a start that does not go on are ended.
+///
+/// The loss is looked at first each time the start goes on. So the jobs of the server that took the install, which the
+/// start would mark failed, are left alone.
+async fn ready_unless_lost(
+    config: &Config,
+    port: u16,
+    tasks: &TaskTracker,
+    stop: &CancellationToken,
+    lost: &CancellationToken,
+) -> Result<Option<Ready>, ServeError> {
+    let ready = tokio::select! {
+        biased;
+        () = lost.cancelled() => Ok(None),
+        ready = get_ready(config, port, tasks, stop) => ready.map(Some),
+    };
+    if !matches!(ready, Ok(Some(_))) {
+        stop.cancel();
+        tasks.close();
+        tasks.wait().await;
+    }
+    ready
+}
+
+/// [`serve_behind_gate`] on an install that is this server's until `lost` is cancelled, which stops it like `shutdown`.
 async fn run(
     config: Config,
     gate: Option<auth::Gate>,
     listener: TcpListener,
     shutdown: impl Future<Output = ()> + Send + 'static,
+    lost: &CancellationToken,
 ) -> Result<(), ServeError> {
     let config = Arc::new(config);
-    let store = Store::connect(&config).await?;
-    cutroom_core::sweep::sweep(&config.data_dir).await;
-    let jobs = Jobs::start(store.clone(), MAX_PENDING_JOBS).await?;
-    wire::register_jobs(&jobs);
-    let (http, long_http) = clients()?;
     let stop = CancellationToken::new();
     let engine_stop = CancellationToken::new();
     let tasks = TaskTracker::new();
+    let port = listener.local_addr()?.port();
+    let ready = ready_unless_lost(&config, port, &tasks, &stop, lost).await?;
+    let Some(Ready { store, jobs, http, long_http, settings, api_token, api_url, providers, tools, seed }) = ready
+    else {
+        return Ok(());
+    };
 
-    let api_token = Secret::new(auth::new_token().map_err(|e| ServeError::Random(e.to_string()))?);
-    let api_url = format!("http://127.0.0.1:{}", listener.local_addr()?.port());
-    let settings = Settings::load(&store, &config).await?;
-    write_mcp_config(&config, &api_url, &api_token).await;
-    let providers = providers(&config, &long_http, &tasks, &stop).await?;
-    let tools = cutroom_tools::Tools::open(&config, cutroom_tools::public_url_from_env()).await?;
-
-    let seed = skills_seed(&config).await;
     // Read once: Scarlet takes it at its start. Turns that come without it still replace Scarlet's own.
     let speakers_from_outside = settings.transcribe_url.is_some();
     let launch = launch::engine(&config, seed, speakers_from_outside);
@@ -331,6 +386,7 @@ async fn run(
     tasks.spawn(speakers::follow(state.clone(), speakers_from_outside, stop.child_token()));
     tasks.spawn(background::purge_sessions(state.clone(), stop.child_token()));
 
+    let shutdown = until_either(shutdown, lost.clone().cancelled_owned());
     let served = serve_until(listener, app::build(state), &jobs, shutdown, DRAIN_GRACE).await;
     stop.cancel();
     if let Some(task) = agent_task
@@ -423,6 +479,27 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         serve(config, listener, std::future::ready(())).await.unwrap();
         assert!(!left.exists(), "the scratch file is still there");
+    }
+
+    /// The jobs in the database are the other server's by then: they are running.
+    #[tokio::test]
+    async fn a_start_that_loses_the_install_stops_before_it_fails_any_job() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().display().to_string();
+        let config = Config::from_lookup(|key| match key {
+            "CUTROOM_ACCESS_TOKEN" => Some("t".into()),
+            "CUTROOM_DATA" => Some(data.clone()),
+            "CUTROOM_AGENT" => Some("off".into()),
+            _ => None,
+        })
+        .unwrap();
+        let store = Store::open(&config.database_path()).await.unwrap();
+        let (_, job) = store.insert_job(uuid::Uuid::new_v4(), "k".into(), None, serde_json::Value::Null).await.unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let lost = CancellationToken::new();
+        lost.cancel();
+        run(config, None, listener, std::future::pending(), &lost).await.unwrap();
+        assert_eq!(store.job(job.id).await.unwrap().1.state, cutroom_core::JobState::Queued);
     }
 
     /// Another server may be using the install: nothing is swept, written or marked failed before it is claimed.

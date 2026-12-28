@@ -125,6 +125,33 @@ impl Store {
 pub(crate) mod test_support {
     use super::*;
 
+    /// How the database of a test fails: as one that cannot be reached, with [`Error::Busy`].
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum Fault {
+        #[default]
+        None,
+        /// Nothing is done.
+        Down,
+        /// The next piece of work is done, but its answer is lost, and then the database is down.
+        AnswerLost,
+    }
+
+    impl Fault {
+        const BUSY: Error = Error::Busy("the test's database is away");
+
+        pub fn before(&mut self) -> Result<()> {
+            if *self == Self::Down { Err(Self::BUSY) } else { Ok(()) }
+        }
+
+        pub fn after(&mut self) -> Result<()> {
+            if *self == Self::None {
+                return Ok(());
+            }
+            *self = Self::Down;
+            Err(Self::BUSY)
+        }
+    }
+
     /// A store in a fresh temp folder; keep the folder alive as long as the store.
     pub async fn store() -> (Store, tempfile::TempDir) {
         let dir = tempfile::tempdir().unwrap();
@@ -139,6 +166,15 @@ pub(crate) mod test_support {
     }
 
     impl Store {
+        /// Makes the database of a [`store`] fail from now on, or work again.
+        pub(crate) fn fail_with(&self, fault: Fault) {
+            match &self.backend {
+                Backend::Sqlite(db) => *db.fault.lock().unwrap() = fault,
+                #[cfg(feature = "postgres")]
+                Backend::Postgres(_) => unimplemented!("faults are made in SQLite only"),
+            }
+        }
+
         /// Runs statements as they are, for a state no method can make.
         pub(crate) async fn execute(&self, sql: &str) -> Result<()> {
             let sql = sql.to_owned();

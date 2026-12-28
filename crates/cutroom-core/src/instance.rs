@@ -1,7 +1,6 @@
 //! The right to be the one server of an install. Unfinished jobs are marked failed at a start, which would end the
 //! running jobs of another server on the same database.
 
-use std::future::Future;
 #[cfg(feature = "postgres")]
 use std::time::Duration;
 
@@ -24,17 +23,19 @@ pub struct Instance {
 }
 
 impl Instance {
-    /// Claims the install, before anything in its database is changed.
+    /// Claims the install, before anything in its database is changed, and brings the schema up to date.
     ///
     /// # Errors
     /// [`crate::Error::Conflict`] when another server keeps it for 30 seconds; what [`postgres_database`] refuses;
-    /// [`crate::Error::Busy`] when the database cannot be reached.
+    /// [`crate::Error::Busy`] when the database cannot be reached; as [`crate::Store::connect`].
     pub async fn claim(config: &Config) -> Result<Self> {
         match postgres_database(config).await? {
             None => Ok(Self { lost: CancellationToken::new(), _keeper: None }),
             #[cfg(feature = "postgres")]
             Some(database) => {
-                let (lost, keeper) = crate::postgres::hold_instance_lock(database, WAIT).await?;
+                // The claim is counted in a table, so the schema comes first; the server's own start then finds it done.
+                let schema = async { crate::Store::connect(config).await.map(drop) };
+                let (lost, keeper) = crate::postgres::hold_instance_lock(database, WAIT, schema).await?;
                 Ok(Self { lost, _keeper: Some(keeper) })
             }
             #[cfg(not(feature = "postgres"))]
@@ -42,14 +43,10 @@ impl Instance {
         }
     }
 
-    /// Ends when another server has taken the install, after this one lost its connection. It must stop then.
-    pub fn lost(&self) -> impl Future<Output = ()> + Send + 'static {
-        self.lost.clone().cancelled_owned()
-    }
-
-    /// Whether another server has taken the install.
+    /// Cancelled when another server has taken the install after this one lost its connection, though it may have let
+    /// go of it since. This one must stop then.
     #[must_use]
-    pub fn is_lost(&self) -> bool {
-        self.lost.is_cancelled()
+    pub fn lost(&self) -> CancellationToken {
+        self.lost.clone()
     }
 }

@@ -336,7 +336,8 @@ impl Settings {
     }
 
     /// Checks and saves a change, then returns the settings in effect. An address that changes without its key takes
-    /// the key in effect with it, the environment's included.
+    /// the key in effect with it, the environment's included. It reads, then writes: the caller makes one change at a
+    /// time, or a key could stay beside an address another change saves meanwhile.
     ///
     /// # Errors
     /// [`Error::Invalid`] for a bad URL or path; [`Error::Db`].

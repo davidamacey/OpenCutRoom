@@ -12,7 +12,7 @@ use super::source::{Read, Reader};
 use super::value::{Contents, Digested, Value};
 use super::{Part, Source, Table, TransferError};
 use crate::config::DatabaseConfig;
-use crate::postgres::{Session, claim_for_move, migrate};
+use crate::postgres::{Session, claim, migrate};
 
 type Result<T> = std::result::Result<T, TransferError>;
 
@@ -54,10 +54,13 @@ impl Target {
     /// # Errors
     /// [`crate::Error::Conflict`] when a server uses the database, [`crate::Error::Busy`] when it cannot be reached.
     pub async fn claim(database: &DatabaseConfig, parts: &[Part], wait: Duration) -> crate::Result<Self> {
-        let session = claim_for_move(database, wait).await?;
-        for part in parts {
-            migrate(database, (part.migrations)(), part.history).await?;
-        }
+        let schema = async {
+            for part in parts {
+                migrate(database, (part.migrations)(), part.history).await?;
+            }
+            Ok(())
+        };
+        let (session, _) = claim(database, wait, schema).await?;
         session.client.batch_execute(LIMITS).await?;
         Ok(Self { session })
     }

@@ -212,7 +212,7 @@ async fn the_app_goes_on_in_the_database() {
     install.moves().await;
     let store = Store::connect(&install.config).await.unwrap();
     assert_eq!(store.settings_rows().await.unwrap()["k"], json!({"a": "\u{fc}\u{1f3ac}"}));
-    let (key, _) = store.insert_job("film".into(), None, Value::Null).await.unwrap();
+    let (key, _) = store.insert_job(uuid::Uuid::new_v4(), "film".into(), None, Value::Null).await.unwrap();
     assert_eq!(key, 10);
     let takes = store.list_takes("p".into(), Some("c".into()), PageRequest::first()).await.unwrap();
     assert_eq!(takes.items.len(), 1);
@@ -403,6 +403,17 @@ async fn a_database_a_server_uses_is_refused() {
     let error = install.refuses().await;
     assert!(matches!(error, MoveError::Transfer(TransferError::Database(Error::Conflict(_)))), "{error}");
     drop(server);
+}
+
+/// A server whose connection dropped before the move compares this number and stops, however late it comes back.
+#[tokio::test]
+async fn a_move_counts_as_a_claim_of_the_database() {
+    let install = Install::new().await;
+    let empty = tempfile::tempdir().unwrap();
+    drop(Instance::claim(&Config { data_dir: empty.path().into(), ..install.config.clone() }).await.unwrap());
+    install.moves().await;
+    let claims = install.database().row("SELECT claims FROM instance", &[]).await.unwrap().unwrap();
+    assert_eq!(claims.try_get::<_, i64>(0).unwrap(), 2);
 }
 
 /// `./opencutroom.sh database undo-move` gives the files their names back.

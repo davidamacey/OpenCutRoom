@@ -176,7 +176,9 @@ mod tests {
     async fn a_waiting_job_is_still_reported_behind_two_hundred_finished_ones() {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::open(&dir.path().join("t.sqlite")).await.unwrap();
-        let add = |project: &str| store.insert_job("gen_image".into(), Some(project.into()), serde_json::Value::Null);
+        let add = |project: &str| {
+            store.insert_job(uuid::Uuid::new_v4(), "gen_image".into(), Some(project.into()), serde_json::Value::Null)
+        };
         let (_, waiting) = add("p").await.unwrap();
         for _ in 0..200 {
             let (key, _) = add("p").await.unwrap();
@@ -193,9 +195,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::open(&dir.path().join("t.sqlite")).await.unwrap();
         let input = serde_json::Value::Null;
-        let (_, film) = store.insert_job(FILM_KIND.into(), Some("p".into()), input.clone()).await.unwrap();
+        let (_, film) =
+            store.insert_job(uuid::Uuid::new_v4(), FILM_KIND.into(), Some("p".into()), input.clone()).await.unwrap();
         for _ in 0..1000 {
-            store.insert_job("gen_image".into(), Some("p".into()), input.clone()).await.unwrap();
+            store.insert_job(uuid::Uuid::new_v4(), "gen_image".into(), Some("p".into()), input.clone()).await.unwrap();
         }
         for project in [Some("p"), None] {
             let listed = recent_exports(&store, project, 5).await.unwrap();

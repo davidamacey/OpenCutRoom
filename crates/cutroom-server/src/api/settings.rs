@@ -41,8 +41,7 @@ pub(crate) async fn patch(
     State(state): State<AppState>,
     Json(patch): Json<SettingsPatch>,
 ) -> ApiResult<Json<SettingsView>> {
-    Settings::apply(&state.store, &state.config, patch).await?;
-    let settings = state.reload_settings().await?;
+    let settings = state.change_settings(patch).await?;
     Ok(Json(settings.view(&state.config)))
 }
 
@@ -63,4 +62,34 @@ pub(crate) async fn check(
     let key = request.key.as_ref().map(Secret::expose);
     let connection = settings.connection(request.service, request.url.as_deref(), key)?;
     Ok(Json(suite_check::check(&state.http, &settings, request.service, connection).await))
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    /// Each change reads what is saved before it writes. A saved key must not reach an address it was not saved with,
+    /// and what the server goes on with must be what was saved last.
+    #[tokio::test]
+    async fn two_changes_at_once_end_as_if_one_came_after_the_other() {
+        let harness = crate::app_tests::harness(true).await;
+        let state = &harness.state;
+        let change = async |fields: serde_json::Value| {
+            let fields = serde_json::from_value(fields).unwrap();
+            patch(State(state.clone()), Json(fields)).await.map(drop).unwrap();
+        };
+        for round in 0..40 {
+            change(json!({"hearth_url": null, "hearth_key": null})).await;
+            tokio::join!(
+                change(json!({"hearth_url": "http://ours:1", "hearth_key": "our key"})),
+                change(json!({"hearth_url": "http://theirs:1"})),
+            );
+            let saved = Settings::load(&state.store, &state.config).await.unwrap();
+            let theirs = saved.hearth_url.as_deref() == Some("http://theirs:1");
+            assert!(!(theirs && saved.hearth_key.is_some()), "round {round}: the key went to the other address");
+            assert_eq!(state.settings.get(), saved, "round {round}: the server goes on with older settings");
+        }
+    }
 }

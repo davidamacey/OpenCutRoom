@@ -19,6 +19,8 @@ All notable changes to this project are documented here. The format follows
 
 - Tool keys: after the newest key was revoked, the next key made could be given an answer kept for the old one, if it
   repeated a request id. Revoking a key now removes its answers, and no key takes the place of an older one.
+- A tool call whose client disconnected at the wrong moment could be started a second time when it was repeated.
+- Two changes of the settings at the same moment could leave a saved key beside the address of the other change.
 - Text with a zero character (some captions and error messages have one) is kept without it; an id with one is refused.
 
 ## [0.3.0] - 2026-12-28

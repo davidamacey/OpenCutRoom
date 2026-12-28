@@ -85,7 +85,7 @@ pub async fn fill(database: &DatabaseConfig, statements: &[&str]) -> Result<()> 
     Ok(())
 }
 
-/// Every column of the schema `cutroom` but the history of its migrations, as `table.column`, with whether it may be
+/// Every column of the schema `cutroom` but those of the history of its migrations and of `instance`, as `table.column`, with whether it may be
 /// empty. A primary key is left out: `SQLite` does not say that it cannot be empty.
 ///
 /// # Errors
@@ -93,7 +93,8 @@ pub async fn fill(database: &DatabaseConfig, statements: &[&str]) -> Result<()> 
 pub async fn columns(database: &Database) -> Result<Vec<(String, bool)>> {
     let columns = "SELECT (table_name || '.' || column_name)::text COLLATE \"C\", is_nullable = 'YES' \
                    FROM information_schema.columns WHERE table_schema = 'cutroom' \
-                   AND table_name NOT LIKE '%schema_history' AND column_name <> 'id' ORDER BY 1";
+                   AND table_name NOT LIKE '%schema_history' AND table_name <> 'instance' \
+                   AND column_name <> 'id' ORDER BY 1";
     database.rows(columns, &[]).await?.iter().map(|row| Ok((row.try_get(0)?, row.try_get(1)?))).collect()
 }
 

@@ -1,6 +1,14 @@
--- The store's tables as the nine SQLite migrations leave them (crates/cutroom-core/src/store/sqlite/migrations.rs).
+-- The store's tables as the nine SQLite migrations leave them (crates/cutroom-core/src/store/sqlite/migrations.rs), and
+-- `instance`.
 -- A released file is never edited: a change is a new file here and a new SQLite entry, in one commit.
 -- Each index names the query that needs it.
+
+-- How many servers have claimed this database, one after the other. It is about the database itself, so it is in no other
+-- store and is not moved. One row, read and raised by its key (postgres::instance::CLAIM, NEWEST_CLAIM).
+CREATE TABLE instance (
+    id bigint PRIMARY KEY CHECK (id = 1),
+    claims bigint NOT NULL
+);
 
 CREATE TABLE settings (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,

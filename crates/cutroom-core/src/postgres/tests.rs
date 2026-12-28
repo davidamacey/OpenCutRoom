@@ -96,8 +96,11 @@ fn a_session_has_its_limits_and_its_password_is_not_shown() {
 
 #[cfg(feature = "postgres-tests")]
 mod with_server {
+    use tokio_util::sync::CancellationToken;
+
     use super::*;
-    use crate::postgres::testing::{database, end_sessions};
+    use crate::Config;
+    use crate::postgres::testing::{config, database, end_sessions};
 
     const SOON: Duration = Duration::from_millis(300);
     const LONG: Duration = Duration::from_secs(20);
@@ -141,51 +144,83 @@ mod with_server {
         tokio::time::timeout(LONG, recovered).await.unwrap();
     }
 
-    #[tokio::test]
-    async fn a_second_server_is_refused_until_the_first_one_stops() {
-        let config = database().await.unwrap();
-        let first = hold_instance_lock(&config, SOON).await.unwrap();
-        let refused = hold_instance_lock(&config, SOON).await.map(|_| ()).unwrap_err();
-        assert!(matches!(refused, Error::Conflict(_)), "{refused:?}");
-        drop(first);
-        drop(hold_instance_lock(&config, LONG).await.unwrap());
+    /// What a server holds: the token that says it lost the database, and the task that keeps the lock.
+    type Claim = (CancellationToken, AbortOnDropHandle<()>);
+
+    async fn claim(config: &Config, wait: Duration) -> Result<Claim> {
+        let schema = async { crate::Store::connect(config).await.map(drop) };
+        hold_instance_lock(config.database.as_ref().unwrap(), wait, schema).await
     }
 
-    #[tokio::test]
-    async fn a_server_takes_its_lock_again_after_the_connection_dropped() {
-        let config = database().await.unwrap();
-        let (lost, _keeper) = hold_instance_lock(&config, LONG).await.unwrap();
-        end_sessions(&config).await.unwrap();
-        let taken_again = async {
-            // A probe that finds the lock free gives it back at once.
-            while hold_instance_lock(&config, SOON).await.is_ok() {
-                tokio::time::sleep(SOON).await;
-            }
-        };
-        tokio::time::timeout(LONG, taken_again).await.unwrap();
-        assert!(!lost.is_cancelled());
-    }
-
-    #[tokio::test]
-    async fn a_server_stops_when_another_one_took_the_lock() {
-        let config = database().await.unwrap();
-        let (lost, _keeper) = hold_instance_lock(&config, SOON).await.unwrap();
-        let waiting = config.clone();
-        let next = tokio::spawn(async move { hold_instance_lock(&waiting, LONG).await });
+    /// Waits until someone waits for the instance lock.
+    async fn queued(database: &DatabaseConfig) {
+        let database = Database::new(database, 1).unwrap();
+        let waits = "SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND NOT granted \
+                     AND database = (SELECT oid FROM pg_database WHERE datname = current_database())";
         let queued = async {
-            let database = Database::new(&config, 1).unwrap();
-            let waits = "SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND NOT granted \
-                         AND database = (SELECT oid FROM pg_database WHERE datname = current_database())";
             while database.row(waits, &[]).await.unwrap().is_none() {
                 tokio::time::sleep(Duration::from_millis(20)).await;
             }
         };
         tokio::time::timeout(LONG, queued).await.unwrap();
-        // Only the holder's session ends; the server hands the lock to the one that waits.
+    }
+
+    /// Ends the session that holds the lock; the server hands it to the one that waits.
+    async fn hand_over(config: &Config) -> Claim {
+        let waiting = config.clone();
+        let next = tokio::spawn(async move { claim(&waiting, LONG).await });
+        let database = config.database.as_ref().unwrap();
+        queued(database).await;
         let holder = "SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype = 'advisory' AND granted \
                       AND database = (SELECT oid FROM pg_database WHERE datname = current_database())";
-        Database::new(&config, 1).unwrap().rows(holder, &[]).await.unwrap();
-        let _next = next.await.unwrap().unwrap();
+        Database::new(database, 1).unwrap().rows(holder, &[]).await.unwrap();
+        next.await.unwrap().unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_second_server_is_refused_until_the_first_one_stops() {
+        let config = config().await.unwrap();
+        let first = claim(&config, SOON).await.unwrap();
+        let refused = claim(&config, SOON).await.map(|_| ()).unwrap_err();
+        assert!(matches!(refused, Error::Conflict(_)), "{refused:?}");
+        drop(first);
+        drop(claim(&config, LONG).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn a_server_takes_its_lock_again_after_the_connection_dropped() {
+        let config = config().await.unwrap();
+        let database = config.database.as_ref().unwrap();
+        let (lost, _keeper) = claim(&config, LONG).await.unwrap();
+        end_sessions(database).await.unwrap();
+        let taken_again = async {
+            // A probe that finds the lock free gives it back at once.
+            while instance::lock(database, SOON).await.unwrap().is_some() {
+                tokio::time::sleep(SOON).await;
+            }
+        };
+        tokio::time::timeout(LONG, taken_again).await.unwrap();
+        // Time to compare the claims.
+        assert!(tokio::time::timeout(SOON, lost.cancelled()).await.is_err());
+    }
+
+    /// The other one failed this server's jobs at its start, though it is gone by now.
+    #[tokio::test]
+    async fn a_server_stops_when_another_one_had_the_lock_meanwhile() {
+        let config = config().await.unwrap();
+        let (lost, _keeper) = claim(&config, LONG).await.unwrap();
+        let next = hand_over(&config).await;
+        queued(config.database.as_ref().unwrap()).await;
+        assert!(!lost.is_cancelled());
+        drop(next);
+        tokio::time::timeout(LONG, lost.cancelled()).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_server_stops_when_another_one_took_the_lock() {
+        let config = config().await.unwrap();
+        let (lost, _keeper) = claim(&config, SOON).await.unwrap();
+        let _next = hand_over(&config).await;
         tokio::time::timeout(LONG, lost.cancelled()).await.unwrap();
     }
 }

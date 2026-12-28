@@ -215,7 +215,7 @@ pub(crate) struct Inner {
     pub public_url: Option<String>,
     pub http: reqwest::Client,
     /// Held while "is it already queued?" and "queue it" run, so a repeated call does not queue twice.
-    pub starting: tokio::sync::Mutex<()>,
+    pub starting: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl Tools {
@@ -238,7 +238,7 @@ impl Tools {
                 limits: Limiter::default(),
                 public_url: public_url.map(|u| u.trim_end_matches('/').to_owned()).filter(|u| !u.is_empty()),
                 http,
-                starting: tokio::sync::Mutex::new(()),
+                starting: Arc::default(),
             }),
         })
     }
