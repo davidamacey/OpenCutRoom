@@ -9,6 +9,8 @@ export const stack = {
   hearth: process.env.E2E_HEARTH === '1',
   /** OpenProcessor is set up, with memories in its library. */
   library: process.env.E2E_LIBRARY === '1',
+  /** The image's own transcriber; its first run downloads the Whisper model. */
+  transcript: process.env.E2E_TRANSCRIPT === '1',
   /** OpenSpeakers is set up, with Kokoro ready. */
   speakers: process.env.E2E_SPEAKERS === '1',
   /** The OpenTranscribe engine is set up, with its models. */

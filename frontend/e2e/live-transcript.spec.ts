@@ -1,0 +1,49 @@
+/**
+ * The image's own transcriber (E2E_TRANSCRIPT=1), with no other service set up: speech becomes words, a word is cut
+ * from the video by its transcript, and the cut is exported as a film. The first run downloads the Whisper model.
+ *
+ * fixtures/talk.mp4 is the sound of fixtures/talk.m4a (made speech, see live-engine.spec.ts) over a plain picture.
+ */
+import { clipDuration, type MediaClip } from '@scarlet/timeline';
+import { append, openEditor, saved } from './support/editor';
+import { expect, test } from './support/test';
+
+// The model is downloaded once and then read on the processor.
+const WORDS_MS = 15 * 60_000;
+const RENDER_MS = 5 * 60_000;
+
+const length = (clips: MediaClip[]) => clips.reduce((sum, clip) => sum + clipDuration(clip), 0);
+
+test('a new install transcribes, cuts by a word and exports', async ({ page, project }) => {
+  test.setTimeout(WORDS_MS + RENDER_MS);
+  const read = await page.request.get('/engine/api/settings');
+  const { transcriptionAvailable } = (await read.json()) as { transcriptionAvailable?: boolean };
+  expect(transcriptionAvailable, 'the engine has a transcriber').toBe(true);
+  await project.upload('talk.mp4');
+  const [talk] = await project.media();
+  await openEditor(page, project);
+  await append(page, project, 'talk.mp4');
+  await expect(
+    await page.request.post(`/engine/api/media/${talk.id}/transcribe`, { data: {} })
+  ).toBeOK();
+
+  await page.getByRole('tab', { name: 'Transcript', exact: true }).click();
+  const words = page.getByRole('textbox', { name: 'Transcript words' });
+  await expect(words).toContainText(/wooden bridge/i, { timeout: WORDS_MS });
+
+  const before = length(await project.clips('V1'));
+  await words.locator('[data-w="10"]').click();
+  await page
+    .getByRole('toolbar', { name: 'Chosen words' })
+    .getByRole('button', { name: 'Cut', exact: true })
+    .click();
+  await expect.poll(async () => length(await project.clips('V1'))).toBeLessThan(before);
+  await saved(page);
+
+  await page.goto(`${project.path}/export`);
+  const film = page.getByRole('region', { name: 'Film (MP4)' });
+  await film.getByRole('button', { name: 'Export film' }).click();
+  await expect(film.getByText(/^Saved .+ in the films folder\.$/)).toBeVisible({
+    timeout: RENDER_MS,
+  });
+});

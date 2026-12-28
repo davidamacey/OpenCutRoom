@@ -43,6 +43,19 @@ transcript, asks for an edit, reviews it and exports a film.
    publish the image and Linux packages, then run the published one-liner on a clean folder.
 6. Move the owner's live app from `0.2.1-g81a431ab92c4` to the released image.
 
+## 3a. Before the Rust engine is offered to users as the upgrade
+
+Found by reading the code on 2026-12-28; none holds back 0.3.0.
+
+| Item | Now | To do |
+| --- | --- | --- |
+| Transcripts made before the engine was turned on | they stay: the Transcript panel offers **Transcribe** only for files with none, though the editing engine takes a second request | a **Transcribe again** action, so footage already in a project gets the engine's words and speakers |
+| Sound events (laughter, applause) | ran against a clip with none, so detection is unproven end to end | a freely licensed test clip with laughter and applause; assert that `sound_facts` names them; say in setup which models this needs |
+| The engine stops after it was in use | the editing engine stays pointed at it, so a new transcription fails; whisper.cpp does not take over | keep that (no silent drop in quality), show it plainly, and correct the sentence in `docs-site/docs/integrations/suite.md` |
+
+The engine reaches users as a published container image, not as code: this repository copies only its contract
+(`crates/cutroom-suite/proto`). Its detail goes to the assistant (`sound_facts`, `cues_get`); no page shows it.
+
 ## 4. Waits on others
 
 | Item | Waits on | Then |

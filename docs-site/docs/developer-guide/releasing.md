@@ -121,4 +121,6 @@ The `docs` workflow publishes this site from `main`.
 FRESH_PUBLISHED=1 scripts/test/fresh_install.sh
 ```
 
-This runs the one-line installer from GitHub, as a new user does, against the release and its Docker Hub image.
+This runs the one-line installer from GitHub, as a new user does, against the release and its Docker Hub image. With
+`FRESH_JOURNEY=1` it also adds footage on each new install, transcribes it, cuts by a word and exports the film. That
+downloads the Whisper model each time, and needs `engine/prepare.sh` run once and `npm install` in `frontend/`.

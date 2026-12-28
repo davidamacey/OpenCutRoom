@@ -4,7 +4,11 @@
 #
 # The stack gets its own password, data folder and media folder (frontend/e2e/fixtures) under .claude/tmp/e2e/, and
 # reads no .env. E2E_ASSISTANT=1 and E2E_HEARTH=1 add the model key or Hearth from an env file (E2E_ENV_FILE,
-# default .env), which Docker Compose reads; this script never does.
+# default .env), which Docker Compose reads; this script never does. E2E_TRANSCRIPT=1 adds the built-in transcriber's
+# spec, which downloads the Whisper model.
+#
+# E2E_ATTACH_APP=CONTAINER with E2E_PASSWORD runs only the browser, against an app that already runs (a fresh install):
+# no stack is started or removed.
 #
 # The browser runs in Playwright's image, in the app container's network. On the host, Chromium fails every request in
 # flight with ERR_NETWORK_CHANGED when an interface comes or goes, as they do whenever any container starts or stops.
@@ -16,7 +20,9 @@ artifacts="$root/frontend/e2e/.artifacts"
 port="${E2E_PORT:-5673}"
 assistant="${E2E_ASSISTANT:-0}"
 hearth="${E2E_HEARTH:-0}"
-app=opencutroom-e2e-app
+transcript="${E2E_TRANSCRIPT:-0}"
+attach="${E2E_ATTACH_APP:-}"
+app="${attach:-opencutroom-e2e-app}"
 browser=opencutroom-e2e-browser
 browser_image=
 compose=()
@@ -33,7 +39,7 @@ check_host() {
     [[ -d "$root/frontend/node_modules/@scarlet/timeline" ]] || die "run engine/prepare.sh first"
     # The container runs as user 1000 and has to write the data folder made here.
     [[ "$(id -u)" == 1000 ]] || die "run this as user 1000, the container's user"
-    if (exec 3<> "/dev/tcp/127.0.0.1/$port") 2> /dev/null; then
+    if [[ -z "$attach" ]] && (exec 3<> "/dev/tcp/127.0.0.1/$port") 2> /dev/null; then
         die "port $port is in use; set E2E_PORT to a free one"
     fi
 }
@@ -134,7 +140,18 @@ run_browser() {
         --volume "$scarlet:$scarlet:ro" \
         --workdir "$root/frontend" --env HOME=/tmp --env "BASE_URL=http://127.0.0.1:5673" \
         --env E2E_PASSWORD --env "E2E_ASSISTANT=$assistant" --env "E2E_HEARTH=$hearth" \
+        --env "E2E_TRANSCRIPT=$transcript" \
         "$browser_image" node_modules/.bin/playwright test "$@"
+}
+
+# The browser alone, against an app somebody else started and will remove.
+run_attached() {
+    local password="${E2E_PASSWORD:?E2E_ATTACH_APP needs E2E_PASSWORD, the password of that app}"
+    mkdir -p "$artifacts"
+    rm -rf "${artifacts:?}/report" "${artifacts:?}/results"
+    build_browser
+    trap 'docker rm --force "$browser" > /dev/null 2>&1 || true; rm -f "$artifacts/auth.json"' EXIT
+    run_browser "$@"
 }
 
 finish() {
@@ -159,6 +176,10 @@ main() {
     clear_shell_settings
 
     umask 077
+    if [[ -n "$attach" ]]; then
+        run_attached "$@"
+        return
+    fi
     mkdir -p "$work"
     rm -rf "${work:?}/data" "${work:?}/media"
     mkdir "$work/data" "$work/media"

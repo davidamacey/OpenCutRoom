@@ -31,6 +31,18 @@ FROM engine-source AS chrome
 WORKDIR /app/engine/.scarlet
 RUN node apps/desktop/scripts/fetch-chrome.mjs --target x86_64-unknown-linux-gnu
 
+# whisper-cli, what the engine transcribes with while no OpenTranscribe engine is set up: Scarlet's own build at the pin
+# (it fetches whisper.cpp at a pinned commit and checks its checksum). CPU programs only, as there is no Vulkan SDK or
+# CUDA here: a portable one and one for processors with AVX2, which the engine chooses between. No model is built in; the
+# engine downloads one at first use.
+FROM engine-source AS whisper
+RUN apt-get update && apt-get install -y --no-install-recommends cmake && rm -rf /var/lib/apt/lists/*
+WORKDIR /app/engine/.scarlet
+RUN node apps/desktop/scripts/build-whisper.mjs \
+  && built=apps/desktop/src-tauri/binaries \
+  && install -D -m 755 "$built/whisper-cli-x86_64-unknown-linux-gnu" /whisper/whisper-cli \
+  && install -D -m 755 "$built/whisper-cpu/whisper-cli" /whisper/whisper-cpu/whisper-cli
+
 FROM engine-source AS engine
 RUN --mount=type=cache,id=ocr-pnpm,target=/pnpm-store --mount=type=cache,id=ocr-npm,target=/root/.npm \
     SCARLET_PNPM_STORE=/pnpm-store ./prepare.sh --local
@@ -113,6 +125,9 @@ COPY --from=chrome /app/engine/.scarlet/apps/desktop/src-tauri/binaries/chrome-h
      chrome-headless-shell.txt
 # Scarlet's notices for the speech, filler and text-reading runtimes and models its engine uses.
 COPY --from=engine-source /app/engine/.scarlet/apps/desktop/src-tauri/licenses/ scarlet-runtime/
+# The libraries built into whisper-cli.
+COPY --from=engine-source /app/engine/.scarlet/apps/desktop/scripts/runtime-notice-sources/whisper-audio-dependencies.txt \
+     scarlet-runtime/
 # scarlet-artifacts, the assistant's file helper, is a Go program built from the Go standard library alone.
 COPY --from=go /usr/local/go/LICENSE go.txt
 COPY scripts/licenses/third_party.sh /app/scripts/licenses/third_party.sh
@@ -142,6 +157,7 @@ RUN apt-get update && apt-get upgrade -y --no-install-recommends \
     /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg \
   && mkdir -p /data && chown node:node /data
 COPY --from=chrome /app/engine/.scarlet/apps/desktop/src-tauri/binaries/chrome-headless-shell /opt/chrome-headless-shell
+COPY --from=whisper /whisper /opt/whisper
 COPY --from=engine-runtime /scarlet-runtime /app/engine/.scarlet
 COPY --from=mcp /app/cutroom-mcp/package.json /app/cutroom-mcp/package.json
 COPY --from=mcp /app/cutroom-mcp/dist /app/cutroom-mcp/dist
@@ -163,6 +179,7 @@ ENV CUTROOM_BIND=0.0.0.0:5673 CUTROOM_DATA=/data CUTROOM_STATIC=/app/static CUTR
     SCARLET_SAMPLE_DIR=/app/engine/.scarlet/samples/first-project SCARLET_TELEMETRY_ENABLED=false \
     SCARLET_HOME=/data/agent CLAUDE_CONFIG_DIR=/data/claude \
     SCARLET_CHROME=/opt/chrome-headless-shell/chrome-headless-shell \
+    SCARLET_BIN_DIR=/opt/whisper \
     HOME=/data/home TMPDIR=/data/tmp SCARLET_VIDEO_DIR=/data/videos \
     DISABLE_TELEMETRY=1 DISABLE_ERROR_REPORTING=1 DISABLE_AUTOUPDATER=1 UV_THREADPOOL_SIZE=16
 EXPOSE 5673

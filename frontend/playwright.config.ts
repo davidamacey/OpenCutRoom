@@ -34,6 +34,7 @@ export default defineConfig({
         ...(stack.hearth ? [] : [/live-hearth\.spec\.ts/]),
         ...(stack.library ? [] : [/live-library\.spec\.ts/]),
         ...(stack.speakers ? [] : [/live-narration\.spec\.ts/]),
+        ...(stack.transcript ? [] : [/live-transcript\.spec\.ts/]),
         ...(stack.engine ? [] : [/live-engine\.spec\.ts/]),
         ...(stack.separation ? [] : [/live-separation\.spec\.ts/]),
       ],

@@ -25,6 +25,7 @@ The editing engine is [Scarlet](https://github.com/Forward-Future/scarlet)'s (MI
 - Linux x86_64 with Docker Engine and the Compose plugin.
 - `git` and `bash`.
 - A data folder that user 1000 can write to, and a footage folder (mounted read-only).
+- For the assistant: [Claude Code](https://code.claude.com/docs/en/setup) installed on this computer (setup finds it), whichever model you choose. Editing by hand, transcripts and exports work without it.
 - Optional: an NVIDIA GPU with the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html) for hardware encoding.
 
 The desktop app is for Linux, Windows and macOS; see [its guide](docs-site/docs/installation/desktop.md).
