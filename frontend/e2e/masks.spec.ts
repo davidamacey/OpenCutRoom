@@ -3,11 +3,20 @@
  * again and export the film with the subject as a hole; and what the page does when the service is busy or stops
  * early. The stand-in's subject is an ellipse that moves right as the file plays.
  */
-import { spawnSync } from 'node:child_process';
-import type { Locator, Page, TestInfo } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import type { MediaClip } from '@scarlet/timeline';
-import { clipBlock, openEditor, openReview, panel, saved, toolButton } from './support/editor';
+import {
+  clipBlock,
+  inspect,
+  openEditor,
+  openGroup,
+  openReview,
+  panel,
+  saved,
+  toolButton,
+} from './support/editor';
 import { fixture } from './support/env';
+import { exportFilm, frameAt, HIGH, RENDER_MS, WIDE } from './support/film';
 import { ellipseAt, maskStandIn, withMasks, type MaskStandIn } from './support/masks';
 import type { Project } from './support/project';
 import { expect, test } from './support/test';
@@ -26,7 +35,6 @@ const UI = {
 const CLICK = { x: 0.3, y: 0.5 };
 /** Following a clip and making its mask video, on a busy machine. */
 const JOB_MS = 4 * 60_000;
-const RENDER_MS = 5 * 60_000;
 
 const subjectMask = async (project: Project) => (await project.clip('V1')).subjectMask;
 
@@ -34,15 +42,7 @@ const subjectMask = async (project: Project) => (await project.clip('V1')).subje
 async function subjectGroup(page: Page, project: Project): Promise<Locator> {
   const clip: MediaClip = await project.clip('V1');
   await clipBlock(page, clip).click();
-  await page.getByRole('tab', { name: 'Clip', exact: true }).click();
-  const inspector = page.getByRole('region', { name: 'Inspector' });
-  await inspector.getByRole('tab', { name: 'Picture', exact: true }).click();
-  const group = inspector
-    .locator('details')
-    .filter({ has: page.locator('summary', { hasText: UI.group }) });
-  await expect(group).toBeVisible();
-  if ((await group.getAttribute('open')) === null) await group.locator('summary').click();
-  return group;
+  return openGroup(await inspect(page), UI.group);
 }
 
 /** Click the programme's picture, which lies letterboxed (16:9) in the player. */
@@ -89,40 +89,6 @@ async function maskAndKeep(page: Page, project: Project, stand: MaskStandIn): Pr
   await saved(page);
   const { mediaId } = (await subjectMask(project))!;
   expect((await project.media()).map((m) => m.id)).toContain(mediaId);
-}
-
-/** Make an MP4 of the first three seconds on the Export page and download it. */
-async function exportFilm(page: Page, project: Project, testInfo: TestInfo): Promise<string> {
-  await page.goto(`${project.path}/export`);
-  const section = page.getByRole('region', { name: 'Download a file' });
-  await section.getByText('Advanced').click();
-  await section.getByLabel('From', { exact: true }).fill('0');
-  await section.getByLabel('To', { exact: true }).fill('3');
-  await section.getByRole('button', { name: /^Make / }).click();
-  await expect(section.getByText('Done', { exact: true })).toBeVisible({ timeout: RENDER_MS });
-  const [file] = await Promise.all([
-    page.waitForEvent('download'),
-    section.getByRole('link', { name: 'Download', exact: true }).click(),
-  ]);
-  const path = testInfo.outputPath(file.suggestedFilename());
-  await file.saveAs(path);
-  return path;
-}
-
-const [WIDE, HIGH] = [160, 90];
-
-/** The frame of a video at a time, small, three bytes a pixel. */
-function frameAt(path: string, time: number): Buffer {
-  const run = spawnSync(
-    'ffmpeg',
-    [
-      ['-v', 'error', '-ss', String(time), '-i', path, '-frames:v', '1'],
-      ['-vf', `scale=${WIDE}:${HIGH}`, '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-'],
-    ].flat()
-  );
-  expect(run.status, String(run.error ?? run.stderr)).toBe(0);
-  expect(run.stdout.length).toBe(WIDE * HIGH * 3);
-  return run.stdout;
 }
 
 /**
@@ -181,7 +147,7 @@ test('a clicked subject is masked, cut out, undone, masked again and in the film
     expect(range).toMatchObject({ start_us: 0, direction: 'both' });
     expect(range.end_us).toBeGreaterThan(7_900_000);
     const { prompts } = subjects[0]!;
-    const film = await exportFilm(page, cut, testInfo);
+    const film = await exportFilm(page, cut, testInfo, { from: 0, to: 3 });
     // Two times, between which the ellipse moves further than the margin: a mask that stood still would fail.
     for (const time of [0.5, 2.5]) expectHole(film, time, ellipseAt(prompts, time * 1e6));
   });

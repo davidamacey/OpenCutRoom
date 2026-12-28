@@ -1,24 +1,16 @@
 /** The colour grade panel against the real engine: the still while grading, what is saved, and reset. */
 import type { Locator, Page } from '@playwright/test';
 import { Grade } from '@scarlet/timeline';
-import { clipBlock, saved, seek } from './support/editor';
+import { clipBlock, inspect, saved, seek, setNumber } from './support/editor';
 import type { Project } from './support/project';
 import { expect, test } from './support/test';
 
 async function openGrade(page: Page, project: Project): Promise<Locator> {
   await seek(page, 2);
   await clipBlock(page, await project.clip('V1')).click();
-  await page.getByRole('tab', { name: 'Clip', exact: true }).click();
-  const inspector = page.getByRole('region', { name: 'Inspector' });
-  await inspector.getByRole('tab', { name: 'Picture', exact: true }).click();
+  const inspector = await inspect(page);
   await inspector.getByText('Colour grade').click();
   return inspector;
-}
-
-async function setNumber(inspector: Locator, name: string, value: string): Promise<void> {
-  const field = inspector.getByRole('spinbutton', { name, exact: true });
-  await field.fill(value);
-  await field.press('Enter');
 }
 
 const grades = async (project: Project): Promise<Grade[]> =>
