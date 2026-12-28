@@ -5,6 +5,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-28
+
 ### Added
 
 - The web app transcribes by itself: whisper.cpp is built into the image, so transcripts, cutting by text and captions
@@ -261,7 +263,8 @@ All notable changes to this project are documented here. The format follows
 - The runtime image carries only production dependencies; base images are pinned by digest; `npm ci` and
   `cargo build --locked`.
 
-[Unreleased]: https://github.com/davidamacey/OpenCutRoom/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/davidamacey/OpenCutRoom/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/davidamacey/OpenCutRoom/releases/tag/v0.3.0
 [0.2.1]: https://github.com/davidamacey/OpenCutRoom/releases/tag/v0.2.1
 [0.2.0]: https://github.com/davidamacey/OpenCutRoom/releases/tag/v0.2.0
 [0.1.1]: https://github.com/davidamacey/OpenCutRoom/releases/tag/v0.1.1
