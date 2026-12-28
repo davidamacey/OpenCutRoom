@@ -16,6 +16,13 @@ Lane cards are in [`07_upstream_and_ai_media_plan.md`](07_upstream_and_ai_media_
 - Engine: Scarlet v0.1.1666 with patches `0001` to `0016` (`opencutroom/fixes-v0.1.1666` in the Scarlet checkout).
 - A new engine migrates the library's database. Back up before updating an install: `./opencutroom.sh backup`.
 
+**Audio engine work lives on the branch `next/audio-engine`** (worktree `.claude/worktrees/audio-engine`), not on
+`main`. Its plan, `docs/design/10_audio_engine_plan.md` on that branch, replaces the audio engine rows in section 4.
+
+State on 2026-12-27: proven against engine 0.8.0 (contract 1.21), including sound separation with `sam-audio-small`, on
+a running install with its own engine. Waiting on OpenTranscribe: checksums for the converted SAM Audio models (setup
+cannot convert them for a user until then), contract 1.23, a release-candidate image and the shared-engine client.
+
 ## 1. Known limits
 
 Nothing below blocks normal use. Anything taken up starts with a test seen to fail.
