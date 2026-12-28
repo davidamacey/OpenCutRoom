@@ -106,8 +106,7 @@ Each needs its own plan file in `docs/design/` before code.
 | macOS and Windows packages | built and driven by a person | `docs/release/desktop_checklist.md`, skill `tauri-desktop` |
 | Small follow-ups | `knip` for dead frontend code (needs a config to skip the generated API and routes) | `frontend/` |
 
-Before promoting the app publicly with LTX built in, ask <licensing@ltx.io> about item 20 of Attachment A (no product
-that competes with theirs). Waiting on the owner: OpenProcessor write access for library ingest beyond a personal
+Waiting on the owner: OpenProcessor write access for library ingest beyond a personal
 key (D8).
 
 ## 4. Next, in order

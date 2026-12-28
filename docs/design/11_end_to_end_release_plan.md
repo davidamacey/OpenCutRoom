@@ -3,6 +3,11 @@
 State on 2026-12-28, for a fresh agent. Read the root `CLAUDE.md` and [`08_handoff.md`](08_handoff.md) first. The
 audio engine detail stays in [`10_audio_engine_plan.md`](10_audio_engine_plan.md).
 
+**Owner, 2026-12-28:** whisper.cpp in the image is the default for now. The OpenTranscribe engine stays the suite's own
+engine: keep all the code that sets it up and uses it, and test it with each change to transcription. It becomes the
+recommended path once it is vetted on Linux, macOS and Windows. Engines are to be shared later, so that apps on one
+computer do not each load a model onto the card.
+
 **Goal:** someone with a Linux computer and none of the owner's other apps installs OpenCutRoom, adds footage, gets a
 transcript, asks for an edit, reviews it and exports a film.
 
@@ -25,7 +30,8 @@ transcript, asks for an edit, reviews it and exports a film.
 
 ## 3. Work, in order
 
-1. **B1.** A test seen to fail first: a clean image transcribes a short clip with no engine configured. Then the
+1. **B1.** A test seen to fail first: a clean image transcribes a short clip with no engine configured. A second one:
+   with the engine set up, the words still come from the engine. Then the
    Dockerfile stage, the licence listing (`NOTICE`, `scripts/licenses/third_party.sh`, the image gate) and the docs.
    Read Scarlet's `docs/transcription-models.md` for the model download and its first-use prompt before writing any code.
 2. **End-to-end test on a clean install.** Extend `scripts/test/fresh_install.sh`, or add a browser spec it runs:
@@ -47,7 +53,6 @@ transcript, asks for an edit, reviews it and exports a film.
 
 ## 5. Owner
 
-- Before promoting the app with LTX built in: ask <licensing@ltx.io> about item 20 of Attachment A.
 - Desktop packages have not been installed and driven on their own systems (`docs/release/desktop_checklist.md`).
   0.3.0 can ship Linux packages marked as such; macOS and Windows stay build-your-own.
 
