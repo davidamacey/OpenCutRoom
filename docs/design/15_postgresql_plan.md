@@ -1,6 +1,7 @@
 # Plan: PostgreSQL for the server build
 
-State on 2026-12-28: planned, no code. It details §7.1 of the suite's shared platform plan
+State on 2026-12-28: approved (decisions in §9). Step 1 is built on `lane/postgres`; steps 2 to 4 are not started. It
+ships in the release after 0.3.0. It details §7.1 of the suite's shared platform plan
 (`open-suite/docs/plans/shared_platform_plan.md`), which the owner approved, and corrects it where §9 says so.
 
 ## 1. Outcome
@@ -44,7 +45,8 @@ No query sorts or compares text by order, only by equality, so the database's lo
 
 1. SQLite gives a new row the highest id in use plus one. So when the newest tool key is deleted, the next key gets
    its id, and with it the answers kept for the deleted key until they age out. A call with the same request id and
-   arguments would return one. Deleting a key must delete its requests (step 1, test first).
+   arguments would return one. Step 1 fixed it: deleting a key deletes its answers, and ids are never reused, because an
+   answer can also arrive after the next key exists.
 2. `docker/entrypoint.sh` always creates an empty `cutroom.sqlite`. With PostgreSQL it must not (§4.3).
 3. `cutroom services` (`./opencutroom.sh health`) opens the store in a second process beside the running server. So the
    instance lock belongs to `serve`, never to opening the store.
@@ -213,7 +215,7 @@ password file and adds the overlay.
 3. Runs `cutroom database move` in a one-off container. It takes the instance lock, brings both SQLite files to the
    latest schema, runs `integrity_check` and `foreign_key_check`, and refuses a database that already has rows.
 4. In **one transaction**, copies all eleven tables with the driver's binary `COPY` [d1], keeping ids, then sets the id
-   counters. Zero bytes are removed and the rows named. Requests of deleted tool keys are left out and counted.
+   counters. Zero bytes are removed and the rows named.
 5. Reads every table back and compares row counts and a hash of the contents. Any difference rolls back.
 6. Commits, renames the SQLite files to `*.moved`, adds the overlay to `COMPOSE_FILE` and starts the app.
 
@@ -247,7 +249,7 @@ Each is one lane. Step 1 lands alone; 2 and 4 can run side by side after it; 3 f
 An Opus review reads step 2's concurrency and step 3 before the wave. The owner's live install is moved only when the
 owner asks.
 
-## 9. Changes to the suite plan, and open questions
+## 9. Decisions, and changes to the suite plan
 
 | Suite plan §7.1 | Here | Why |
 | --- | --- | --- |
@@ -255,12 +257,12 @@ owner asks.
 | plan tests with sequential scans off | filled tables, no switch off | it tests what the planner will do, and the rule asks for realistic size |
 | tables in the default schema | schema `cutroom` | restore in one transaction without extra rights |
 
-**For the coordinator or owner:**
+**Decided on 2026-12-28,** by the coordinator from the suite plan the owner approved:
 
-1. A new server install gets PostgreSQL by default, as the suite plan says. That is a second container, about 100 to
-   200 MB of memory by estimate, for a small store. The other choice is SQLite by default and PostgreSQL by option.
-   Recommended: follow the suite plan.
-2. Which release carries it. Step 1 is safe alone. Steps 2 to 4 should ship together.
+1. A new server install gets PostgreSQL by default. That is a second container, about 100 to 200 MB of memory by
+   estimate. The desktop app and standalone installs keep SQLite.
+2. It ships in the release after 0.3.0, not in 0.3.0. Steps 2 to 4 ship together.
+3. The three changes to the suite plan above are accepted.
 
 **Unverified until the wave:** the password file's rights inside the `postgres` container (its entrypoint reads the file
 as root, which needs `DAC_OVERRIDE`), the client container of the suite overlay, and every timing.
