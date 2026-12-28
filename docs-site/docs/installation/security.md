@@ -18,6 +18,7 @@ Whoever signs in can read the media folder, change and delete projects, run an a
 - A wrong password costs a delay. One sign-in attempt is checked at a time for each address, and eight in all; the rest are turned away at once, not queued, so a flood from one computer does not hold up another. Behind a proxy that hides addresses, everyone counts as one.
 - Every answer that is not a page of the app carries `Content-Security-Policy: default-src 'none'; sandbox`, so a file such as an SVG thumbnail cannot run anything when opened by itself.
 - Requests from another origin are refused. So are requests to `/api` and `/engine` that the browser says another page made (`Sec-Fetch-Site` other than `same-origin` or `none`), another app on the same host or a sibling domain included. Browsers send that header over HTTPS and on `localhost`.
+- The PostgreSQL database of a new install is on an internal network with no published port. Its password is a file, never a variable, mounted into the containers that need it.
 - The editing engine listens on loopback only; its token is added by the server and never reaches the browser.
 - Suite and model keys stay on the server and are never sent back to the page.
 - The container runs as user 1000 with all capabilities dropped except `SYS_CHROOT`, `no-new-privileges`, a seccomp profile and a read-only root file system; footage is mounted read-only.
@@ -68,4 +69,4 @@ Transcripts, text read from pictures, library metadata and model output are trea
 
 ## Backups
 
-A backup made by `./opencutroom.sh backup` holds the store with your keys and a copy of `.env` with the password. Keep the `backups/` folder private.
+A backup made by `./opencutroom.sh backup` holds the database with your keys and a copy of `.env` with the password. Keep the `backups/` folder private.

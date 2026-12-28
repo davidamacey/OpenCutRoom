@@ -21,10 +21,10 @@ Every test file belongs to a tier in `scripts/guards/tiers.toml`; a hook fails w
 | postgres | `scripts/test/postgres.sh` |
 | frontend | `npm ci`, check, tests and build in `frontend/`; the same in `cutroom-mcp/` |
 | docs | `npm ci`, typecheck and build in `docs-site/` |
-| images | `scripts/build-push.sh --no-push --no-latest`: only the commit tag (build, contents check, Trivy gate), then a Trivy configuration scan of the tree and a Grype report that never fails the tier |
-| stack | `./opencutroom.sh start` and `./opencutroom.sh health` on its own instance (port 5694) from that tag; a running instance and its image tags are left alone |
-| e2e | `scripts/e2e.sh`, on its own stack from the built image (port 5674) |
-| fresh | `scripts/test/fresh_install.sh`: the one-line installer in a new folder on port 6673, with and without the GPU, an update from inside the folder, a plain `docker compose`, then health, sign-in, backup, restore and purge |
+| images | `scripts/build-push.sh --no-push --no-latest`: only the commit tag (build, contents check, Trivy gate), then a Trivy configuration scan of the tree, a Trivy scan of the pinned `postgres` image, and a Grype report that never fails the tier |
+| stack | `./opencutroom.sh start` and `./opencutroom.sh health` on its own instance (port 5694) from that tag, on SQLite, as an updated older install is; a running instance and its image tags are left alone |
+| e2e | `scripts/e2e.sh`, on its own stack from the built image (port 5674), on PostgreSQL |
+| fresh | `scripts/test/fresh_install.sh`: the one-line installer in a new folder on port 6673, with and without the GPU, an update from inside the folder, a plain `docker compose`, then health, sign-in, backup, restore (on PostgreSQL, with a setting changed in between) and purge |
 | desktop | `scripts/build_desktop.sh` (the Linux packages); only with `ROUND_DESKTOP=1` |
 
 ## Shell tests

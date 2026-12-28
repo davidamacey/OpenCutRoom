@@ -29,13 +29,15 @@ resolves() {
 for file in docker-compose.*.yml; do
     name="${file#docker-compose.}"
     name="${name%.yml}"
-    # engine-gpu only adds to the engine's own service, so it has no meaning alone.
-    [[ "$name" == *.example || "$name" == engine-gpu ]] || resolves "$name"
+    # engine-gpu and suite-db only change a service that another of these files defines, so they have no meaning alone.
+    [[ "$name" == *.example || "$name" == engine-gpu || "$name" == suite-db ]] || resolves "$name"
 done
+resolves postgres suite-db
+resolves postgres suite-db gate
 resolves suite audio
 resolves openprocessor engine-shared audio
 resolves openprocessor suite
 resolves openprocessor openspeakers engine-shared audio
 resolves audio engine
-resolves prod openprocessor audio engine engine-gpu gate
+resolves prod postgres openprocessor audio engine engine-gpu gate
 exit "$failed"

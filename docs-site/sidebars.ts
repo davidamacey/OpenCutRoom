@@ -70,6 +70,7 @@ const sidebars: SidebarsConfig = {
         'operations/commands',
         'operations/update',
         'operations/backup-restore',
+        'operations/database',
         'operations/uninstall',
         'operations/second-instance',
         'operations/troubleshooting',

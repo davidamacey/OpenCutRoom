@@ -13,6 +13,9 @@ When `start` fails it prints the app's last 30 log lines; `./opencutroom.sh logs
 - **SELinux refuses the folders:** `sudo chcon -Rt container_file_t <data folder> <media folder>`.
 - **The GPU is gone:** run setup again; it takes `docker-compose.gpu.yml` out of `COMPOSE_FILE`. With a card that Docker cannot use, it links the NVIDIA Container Toolkit guide.
 - **"no .env here":** run `./setup-opencutroom.sh` first.
+- **"no secrets/db_password here":** run `./setup-opencutroom.sh`. If the database already exists, see [a lost password file](database.md#a-lost-password-file).
+- **The logs name `./opencutroom.sh database move`:** `COMPOSE_FILE` names PostgreSQL but the data folder still holds a SQLite store. Run that command.
+- **"the database did not start":** read `./opencutroom.sh logs postgres`.
 - **"set it in .env":** `CUTROOM_DATA_DIR` or `CUTROOM_MEDIA_DIR` is missing, or an optional compose file is in use without the settings [it needs](../configuration/compose-files.md#optional-additions).
 - **"set CUTROOM_PASSWORD" in the logs:** no password is set, in `CUTROOM_PASSWORD` or `CUTROOM_PASSWORD_FILE`.
 - **A `_FILE` "could not be read":** the path is inside the container and must name a small file there. Comment the variable out if you do not use it.

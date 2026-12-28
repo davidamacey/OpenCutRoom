@@ -56,10 +56,11 @@ E2E_ASSISTANT=1 scripts/e2e.sh       # also the assistant, with the model key fr
 E2E_HEARTH=1 scripts/e2e.sh          # also generation, with the Hearth settings from .env
 ```
 
-The script needs Docker, `engine/prepare.sh` run once, the frontend's `npm install` and a host user with id 1000. The browser is in a container too ([why](testing.md#browser-tests)); its image, about 2.5 GB, is downloaded and built the first time and after a Playwright update. The script starts its own stack with a new password, an empty data folder and the clips in `frontend/e2e/fixtures/` as media, runs the tests, then stops the stack and deletes the data. The report is in `.claude/tmp/e2e/report/` and the stack's log in `.claude/tmp/e2e/stack.log`.
+The script needs Docker, `engine/prepare.sh` run once, the frontend's `npm install` and a host user with id 1000. The browser is in a container too ([why](testing.md#browser-tests)); its image, about 2.5 GB, is downloaded and built the first time and after a Playwright update. The script starts its own stack with a new password, an empty data folder, a database of its own and the clips in `frontend/e2e/fixtures/` as media, runs the tests, then stops the stack and deletes the data. The report is in `.claude/tmp/e2e/report/` and the stack's log in `.claude/tmp/e2e/stack.log`.
 
 | Setting | Meaning |
 | --- | --- |
+| `E2E_DATABASE` | `postgres` (the default, as a new install has it) or `sqlite`. |
 | `E2E_PORT` | Host port of the test stack (default 5673). Set it while your own stack is running. |
 | `E2E_IMAGE_VERSION` | Use the built image with this tag and skip the build. Without it the script builds the tag `e2e`. |
 | `E2E_ASSISTANT`, `E2E_HEARTH` | `1` adds the specs that need a language model or Hearth, and the matching Compose file. |

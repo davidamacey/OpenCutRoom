@@ -44,6 +44,7 @@ check "the gpu run reaches the first start and stops at the fake" 1 "$status"
 check "it did start" yes "$([[ -f "$tmp/up.env" ]] && echo yes || echo "$output")"
 check "the instance has its own host port, not the caller's" 6673 "$port"
 check "on a GPU host it takes the GPU overlay" yes "$([[ "$files" == *:docker-compose.gpu.yml:* ]] && echo yes)"
+check "a new install is on PostgreSQL" yes "$([[ "$files" == *:docker-compose.postgres.yml:* ]] && echo yes)"
 check "no override file stands in for the port" no \
     "$([[ "$files" == *:docker-compose.fresh.yml:* ]] && echo yes || echo no)"
 
@@ -82,6 +83,7 @@ output="$(env PATH="$tmp/bin:$PATH" DOCKER_LOG="$tmp/docker.log" FRESH_DIR="$tmp
 log="$(cat "$tmp/docker.log" 2> /dev/null || true)"
 install="$tmp/fresh/nogpu"
 check_contains "the run gets as far as sign-in" "/api/status without a session" "$output"
+check "with its database password in the install folder" yes "$([[ -s "$install/secrets/db_password" ]] && echo yes)"
 check "the install runs the named image" 9.9.9-gabc "$(cat "$install/VERSION" 2> /dev/null)"
 check "it looks for no other image" "" "$(grep ' image inspect ' <<< "$log" | grep -v ':9.9.9-gabc$' || true)"
 check "it pulls and tags nothing" "" "$(grep -E '^[^ ]+ (compose )?(pull|tag)( |$)' <<< "$log" || true)"

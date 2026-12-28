@@ -38,4 +38,6 @@ git pull
 
 ## What is kept
 
-Everything OpenCutRoom writes is in `CUTROOM_DATA_DIR`, which an update does not touch. The store in it is upgraded when the new version starts.
+An update does not touch `CUTROOM_DATA_DIR` or the database volume. The database is upgraded when the new version starts.
+
+An install on SQLite stays on SQLite: an update does not move it to PostgreSQL. When you want that, see [move from SQLite to PostgreSQL](database.md#move-from-sqlite-to-postgresql).

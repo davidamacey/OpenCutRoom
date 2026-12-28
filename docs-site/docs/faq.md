@@ -26,7 +26,7 @@ No. The media folder is mounted read-only. Imports, renders and films are writte
 
 ## Where is my data, and how do I back it up?
 
-Everything is in `CUTROOM_DATA_DIR`. `./opencutroom.sh backup` writes it to `backups/`. See [backup and restore](operations/backup-restore.md).
+In `CUTROOM_DATA_DIR`, and, in a new Docker install, settings, keys, jobs and takes in [the database](operations/database.md). `./opencutroom.sh backup` writes both to `backups/`. See [backup and restore](operations/backup-restore.md).
 
 ## Is there a published image or an installer?
 

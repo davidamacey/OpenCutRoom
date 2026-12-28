@@ -283,6 +283,52 @@ npm_ci_if_changed() {
     echo "$hash" > "$stamp"
 }
 
+# The database: PostgreSQL when COMPOSE_FILE names its file, else the SQLite files of the data folder.
+DB_PASSWORD_FILE=secrets/db_password
+
+uses_postgres() {
+    [[ "${COMPOSE_FILE:-$(get_env_value COMPOSE_FILE)}" == *docker-compose.postgres.yml* ]]
+}
+
+uses_suite_database() {
+    [[ "${COMPOSE_FILE:-$(get_env_value COMPOSE_FILE)}" == *docker-compose.suite-db.yml* ]]
+}
+
+# database_volume: the Docker volume of this instance's own PostgreSQL server.
+database_volume() {
+    printf '%s_pgdata\n' "$(project_name)"
+}
+
+# make_db_password SUITE LOOK: ./secrets/db_password, made once and never replaced, as PostgreSQL stores it when it
+# first starts. SUITE true: the password is the suite server's, so none is made. LOOK true (needs Docker): a volume that
+# already has another password stops it. The folder keeps this computer's other users out; the file is readable by the
+# containers' users, who are not the one who made it.
+make_db_password() {
+    local suite="$1" look="$2"
+    [[ ! -s "$DB_PASSWORD_FILE" ]] || return 0
+    if [[ "$suite" == true ]]; then
+        die "$DB_PASSWORD_FILE is missing: it is the password the suite's server made. In OpenSuite run \
+platform/suite-db.sh provision opencutroom and copy platform/secrets/opencutroom_db_password here (mode 644)"
+    fi
+    if [[ "$look" == true ]]; then
+        local volume
+        volume="$(database_volume)"
+        if grep -qxF "$volume" <<< "$(docker volume ls -q --filter "name=$volume" 2> /dev/null || true)"; then
+            die "the Docker volume $volume holds a database, but $DB_PASSWORD_FILE is gone. Put the file back with its \
+password, or delete that database: docker volume rm $volume"
+        fi
+    fi
+    if [[ -d secrets ]]; then
+        chmod 700 secrets 2> /dev/null || log_warn "Could not make ./secrets private (chmod 700)"
+    else
+        (umask 077 && mkdir secrets)
+    fi
+    # One short write of a new file, so that it has mode 644 from the start; an empty one left behind is not reused.
+    [[ ! -e "$DB_PASSWORD_FILE" ]] || rm -f "$DB_PASSWORD_FILE"
+    (umask 022 && generate_password > "$DB_PASSWORD_FILE")
+    log_success "Made $DB_PASSWORD_FILE, the database password"
+}
+
 # export_image_tag: VERSION, the image's tag in docker-compose.yml. A build from the checkout gets "-local", so it
 # never stands in for the published image of the same release.
 export_image_tag() {

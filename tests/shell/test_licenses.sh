@@ -1,6 +1,7 @@
 #!/bin/bash
 # scripts/licenses/third_party.sh: the allowlist read from deny.toml, the npm check's verdicts (with a fake npx that
-# answers as license-checker-rseidelsohn does) and the index the About section reads. No network.
+# answers as license-checker-rseidelsohn does), the features cargo-about is given (a fake one) and the index the About
+# section reads. No network.
 # The desktop package is also built on macOS, so every check runs with `paste` and `find` that refuse what BSD's refuse.
 set -euo pipefail
 # shellcheck source=tests/shell/lib.sh
@@ -79,6 +80,31 @@ out="$(run_npm "$tmp/bundled.txt" || echo refused)"
 check_contains "a bundled package the tool cannot find fails the build" "bundled but not found" "$out"
 check_contains "and is named" "zod@4.6.6" "$out"
 check_contains "a bundle list narrows the tool to it" "--includePackages svelte@5.63.0;zod@4.6.6" "$(head -n 1 "$NPX_LOG")"
+
+# The crate list follows the features the program is built with, or the crates a feature adds are missing from it.
+cat > "$tmp/bin/cargo-about" << 'FAKE'
+#!/bin/bash
+[[ "$1" != --version ]] || { echo "cargo-about 0.9.3"; exit 0; }
+echo "$*" > "$ABOUT_LOG"
+while (($#)); do
+    [[ $1 != -c ]] || cp "$2" "$ABOUT_LOG.config"
+    shift
+done
+FAKE
+chmod +x "$tmp/bin/cargo-about"
+export ABOUT_LOG="$tmp/about.log"
+about() { PATH="$tmp/bin:$PATH" "$script" rust "$tmp/project/Cargo.toml" "$tmp/crates.txt" "$@" 2>&1 || true; }
+about --features cutroom-server/postgres x86_64-unknown-linux-gnu > /dev/null
+check_contains "cargo-about is given the features" "--features cutroom-server/postgres " "$(cat "$ABOUT_LOG")"
+check "and the target stays the only target" 'targets = ["x86_64-unknown-linux-gnu", ]' \
+    "$(grep '^targets' "$ABOUT_LOG.config")"
+about x86_64-unknown-linux-gnu > /dev/null
+check "without --features none are named" "" "$(grep -e --features "$ABOUT_LOG" || true)"
+# The image: what cargo builds and what cargo-about lists are the same features, and PostgreSQL is one.
+built="$(grep -o 'cargo build .* -p cutroom-server[^&]*--features [^ ]*' "$ROOT/Dockerfile" | awk '{ print $NF }' || true)"
+listed="$(grep -o 'third_party.sh rust Cargo.toml [^ ]* --features [^ ]*' "$ROOT/Dockerfile" | awk '{ print $NF }' || true)"
+check "the image is built with PostgreSQL" cutroom-server/postgres "$built"
+check "and its crate licences are listed with it" "$built" "$listed"
 
 mkdir -p "$tmp/licenses/ffmpeg"
 touch "$tmp/licenses/NOTICE" "$tmp/licenses/LICENSE" "$tmp/licenses/ffmpeg/GPL-3.0.txt"
