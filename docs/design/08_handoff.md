@@ -13,7 +13,7 @@ Lane cards are in [`07_upstream_and_ai_media_plan.md`](07_upstream_and_ai_media_
 - Waves 0 to 4 of plan 07 and every small and medium item of plan 09: music and sound effects (generate, and search
   free libraries), fit music to the cut, level meters and loudness, two-up trim view, keyframe curves, changeable
   shortcuts, FCPXML import, smooth slow motion, the Styles page, a longer limit for a long film's last join.
-- Engine: Scarlet v0.1.1666 with patches `0001` to `0016` (`opencutroom/fixes-v0.1.1666` in the Scarlet checkout).
+- Engine: Scarlet v0.1.1666 with patches `0001` to `0017` (`opencutroom/fixes-v0.1.1666` in the Scarlet checkout).
 - A new engine migrates the library's database. Back up before updating an install: `./opencutroom.sh backup`.
 
 **Audio engine:** the work is on `main`, not yet in a release. Its plan, `docs/design/10_audio_engine_plan.md`,

@@ -24,7 +24,7 @@
 
 ## Patches
 
-Sixteen, in `patches/0001`–`0016`, one per merged fix lane of the Scarlet branch `opencutroom/fixes-<tag>`, written by
+Seventeen, in `patches/0001`–`0017`, one per merged fix lane of the Scarlet branch `opencutroom/fixes-<tag>`, written by
 `engine/export_patches.sh` (which also checks that the tag plus the patches equals the branch). The owner cleared
 fixing Scarlet's bugs and adding standard editor features (build plan §7). The first round's branch
 (`opencutroom/fixes`) and its lane branches (`ocr/<lane>`) stay on `v0.1.1538`; an upstream PR, which needs the owner's
