@@ -19,6 +19,20 @@ pub fn safe_dotted_segment(value: &str) -> bool {
     bounded(value) && !value.starts_with('.') && value.bytes().all(|b| plain(b) || b == b'.')
 }
 
+/// Whether `value` can name a timeline version: a saved one, or a compound clip of one opened as a timeline of its own
+/// (`<version>~<definition>`, as Scarlet's `openedVersion` writes it).
+#[must_use]
+pub fn timeline_version(value: &str) -> bool {
+    let (version, inside) = value.split_once('~').map_or((value, None), |(version, id)| (version, Some(id)));
+    safe_segment(version) && inside.is_none_or(|id| safe_segment(id) && is_compound(id))
+}
+
+/// Whether a clip's `mediaId` names a small timeline of its own instead of a media file (Scarlet's compound clips).
+#[must_use]
+pub fn is_compound(media_id: &str) -> bool {
+    media_id.starts_with("compound_")
+}
+
 /// Whether `value` can be a mix's name. People write these, so it is any text and never goes into a path.
 #[must_use]
 pub fn mix_name(value: &str) -> bool {
@@ -52,6 +66,14 @@ mod tests {
         assert!(mix_name("Promo 9:16") && mix_name("Été"));
         for bad in ["", "  ", "a\nb", &"x".repeat(MAX_MIX_NAME + 1)] {
             assert!(!mix_name(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_version_can_be_a_compound_clip_opened() {
+        assert!(timeline_version("4f1c") && timeline_version("4f1c~compound_9a"));
+        for bad in ["", "a/b", "4f1c~", "4f1c~m1", "~compound_9a", "4f1c~compound_9a~compound_b", "4f1c~compound_/.."] {
+            assert!(!timeline_version(bad), "{bad}");
         }
     }
 

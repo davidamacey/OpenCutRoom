@@ -1,5 +1,6 @@
-Scarlet fixes from lane compound-clips, merged into opencutroom/fixes-v0.1.1666 at bc89de45d.
+Scarlet fixes from lane compound-clips, merged into opencutroom/fixes-v0.1.1666 at 29996c008.
 Commits:
+  9d4023658 Name the settings a compound clip loses when it is taken apart
   9d48b2ea2 Read, draw, back up and hand off compound clips and what is inside them
   84c96f1ee Tell the assistant how to make, open and take apart compound clips
   03652e7ed Name what a compound clip holds for those that read a timeline
@@ -2365,7 +2366,7 @@ index 000000000..c2fdc2460
 +}
 diff --git a/packages/timeline/src/compoundExport.ts b/packages/timeline/src/compoundExport.ts
 new file mode 100644
-index 000000000..ea00af576
+index 000000000..494f0e848
 --- /dev/null
 +++ b/packages/timeline/src/compoundExport.ts
 @@ -0,0 +1,68 @@
@@ -2385,8 +2386,8 @@ index 000000000..ea00af576
 +const settings = ({ clips: _clips, id: _id, name: _name, locked: _locked, ...rest }: Track) => ({ ...rest, volume: rest.volume ?? 1, pan: rest.pan ?? 0, effects: rest.effects ?? [] });
 +const fits = (track: Track, clips: readonly Clip[]) => !track.clips.some(a => clips.some(b => a.timelineIn < clipEnd(b) - MEET && clipEnd(a) > b.timelineIn + MEET));
 +
-+/** What was set on a compound clip that its parts are written without. */
-+function setOn(clip: MediaClip, track: Track): string[] {
++/** What was set on a compound clip that its parts go without when it is taken apart or written out. */
++export function setOnCompound(clip: MediaClip, track: Track): string[] {
 +  const names: Array<[string, unknown]> = [
 +    ["framing", clip.transform || clip.keyframes?.length], ["mask", clip.mask || clip.subjectMask], ["opacity", clip.opacity !== 1 || clip.opacityKeyframes?.length],
 +    ["blend mode", clip.blendMode && clip.blendMode !== "normal"], ["fades", clip.videoFadeIn || clip.videoFadeOut || clip.audioFadeIn || clip.audioFadeOut],
@@ -2408,7 +2409,7 @@ index 000000000..ea00af576
 +        note(clip.freezeFrame ? ": it holds a frame, so it is left out" : clip.reverse ? ": it plays backwards, so it is left out" : ": it changes speed, so it is left out");
 +        continue;
 +      }
-+      const set = setOn(clip, track);
++      const set = setOnCompound(clip, track);
 +      note(`: written as the clips inside it${set.length ? `, without its ${set.join(", ")}` : ""}`);
 +      let lane = 0;
 +      for (const inner of laidIn(apart(compound.tracks, false), clip)) {
@@ -2973,7 +2974,7 @@ index 1c1d38e5f..8bacce567 100644
    merged.tracks = mergeItems(base.tracks, piecesOnto(base, next, onto, change).tracks, onto.tracks, (a, b, c) => ({
      ...mergeFields(a, b, c, a.id, ["clips"]),
 diff --git a/packages/timeline/src/index.ts b/packages/timeline/src/index.ts
-index 4b33c0ef2..d48916151 100644
+index 4b33c0ef2..43e673579 100644
 --- a/packages/timeline/src/index.ts
 +++ b/packages/timeline/src/index.ts
 @@ -18,6 +18,10 @@ export * from "./ops.js";
@@ -2982,7 +2983,7 @@ index 4b33c0ef2..d48916151 100644
  export { linkedPartners } from "./links.js";
 +export * from "./compoundClips.js";
 +export { flattened, laidIn, SOUND_OF, withTracks } from "./compoundPlay.js";
-+export { withoutCompounds } from "./compoundExport.js";
++export { setOnCompound, withoutCompounds } from "./compoundExport.js";
 +export { asPlayed } from "./changedSpots.js";
  export { effectValueAt, effectsFromStart, hasEffectKeys, movedKeys, opacityAt, opacityLines, seeThrough } from "./keyedValues.js";
  export * from "./transitions.js";

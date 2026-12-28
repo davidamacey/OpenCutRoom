@@ -114,6 +114,13 @@ fn a_placed_song_is_cut_in_two_with_a_crossfade_on_the_bar() {
 }
 
 #[test]
+fn a_compound_clip_is_no_song() {
+    let mut nest = placed();
+    nest["mediaId"] = json!("compound_a");
+    assert!(matches!(Place::of_clip(&timeline(&[nest]), "s1"), Err(Unfit::Clip(_))));
+}
+
+#[test]
 fn a_fitted_song_can_be_fitted_again_from_either_part() {
     let first = timeline(&[placed()]);
     let fit = Fit { parts: vec![(0.0, 8.5), (40.5, 60.0)] };
