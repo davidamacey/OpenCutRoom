@@ -272,12 +272,12 @@ repos:
         pass_filenames: false
         files: ^docker/entrypoint(_test)?\.sh$
       - id: shell-scripts-test
-        name: opencutroom.sh, setup-opencutroom.sh and scripts/common.sh (tests/shell, fake docker)
+        name: opencutroom.sh, setup-opencutroom.sh and the scripts they source (tests/shell, fake docker)
         entry: bash -c 'for t in tests/shell/test_*.sh; do "$t" > /dev/null || { "$t" | grep FAIL; exit 1; }; done'
         language: system
         pass_filenames: false
         # Also what those tests read: the release number, the documented installer URLs and the compose files.
-        files: ^(opencutroom\.sh|setup-opencutroom\.sh|scripts/common\.sh|scripts/test/fresh_install\.sh|scripts/e2e\.sh|scripts/test/round\.sh|frontend/e2e/support/browser\.Dockerfile|tests/shell/.*\.sh|\.env\.example|VERSION|README\.md|docs-site/docs/.*|docker-compose[^/]*\.yml|\.pre-commit-config\.yaml)$
+        files: ^(opencutroom\.sh|setup-opencutroom\.sh|scripts/(common|database)\.sh|scripts/test/fresh_install\.sh|scripts/e2e\.sh|scripts/test/round\.sh|frontend/e2e/support/browser\.Dockerfile|tests/shell/.*\.sh|\.env\.example|VERSION|README\.md|docs-site/docs/.*|docker-compose[^/]*\.yml|docker/claude-managed-settings\.json|\.pre-commit-config\.yaml)$
       # One release number in every manifest and lock file; the image is built, checked and pushed as intended.
       - id: release-scripts-test
         name: VERSION agrees everywhere and is bumped whole, scripts/build-push.sh and the image contents check (fake docker)
