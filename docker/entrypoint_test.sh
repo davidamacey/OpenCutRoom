@@ -53,6 +53,12 @@ for file in cutroom.sqlite cutroom.sqlite-wal cutroom.sqlite-shm; do
 done
 [[ ! -e "$work/elsewhere" ]] || fail "a HOME outside the data folder was made"
 
+# A one-off command (the data move) on a bad data folder fails at once: it must not wait as the server does.
+status=0
+timeout 5 env CUTROOM_DATA="$work/nowhere" HOME= TMPDIR= SCARLET_VIDEO_DIR= "$entry" cutroom database move \
+    2> /dev/null || status=$?
+[[ "$status" == 1 ]] || fail "a one-off command on a missing data folder ended with $status, not 1"
+
 # 3. With a database host the store is in PostgreSQL: no SQLite file is made, and one that is there stays private.
 data="$work/postgres"
 mkdir -p "$data"

@@ -58,7 +58,10 @@ pub async fn postgres_database(config: &Config) -> Result<Option<&DatabaseConfig
 }
 
 async fn chosen_database(config: &Config, in_this_build: bool) -> Result<Option<&DatabaseConfig>> {
-    let Some(database) = &config.database else { return Ok(None) };
+    let Some(database) = &config.database else {
+        refuse_moved_data(config).await?;
+        return Ok(None);
+    };
     if !in_this_build {
         return Err(not_in_this_build());
     }
@@ -78,6 +81,23 @@ async fn chosen_database(config: &Config, in_this_build: bool) -> Result<Option<
         }
     }
     Ok(Some(database))
+}
+
+/// Refuses to open an empty `SQLite` store over data that was moved to a database: the app would start with nothing in
+/// it, and nothing would say why.
+async fn refuse_moved_data(config: &Config) -> Result<()> {
+    let file = config.database_path();
+    let mut moved = file.clone().into_os_string();
+    moved.push(".moved");
+    let held = tokio::fs::metadata(&file).await.is_ok_and(|found| found.len() > 0);
+    if held || !tokio::fs::try_exists(&moved).await.map_err(|error| Error::io(&moved, error))? {
+        return Ok(());
+    }
+    Err(Error::Config(
+        "this install's data was moved to PostgreSQL, but CUTROOM_DB_HOST is not set; add docker-compose.postgres.yml \
+         to COMPOSE_FILE in .env, or go back with ./opencutroom.sh database undo-move"
+            .into(),
+    ))
 }
 
 /// The refusal of a build without the feature `postgres`.
@@ -243,6 +263,30 @@ mod tests {
             let refused = chosen_database(&config, true).await.unwrap_err().to_string();
             assert!(refused.contains(file) && refused.contains("./opencutroom.sh database move"), "{refused}");
         }
+    }
+
+    #[tokio::test]
+    async fn moved_data_and_no_host_refuses_the_start_instead_of_opening_an_empty_store() {
+        for empty_file_made in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let config = Config { database: None, ..with_host(dir.path()) };
+            if !empty_file_made {
+                std::fs::remove_file(config.database_path()).unwrap();
+            }
+            std::fs::write(dir.path().join("cutroom.sqlite.moved"), "rows").unwrap();
+
+            let refused = Store::connect(&config).await.unwrap_err().to_string();
+            assert!(refused.contains("./opencutroom.sh database undo-move"), "{refused}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_store_with_data_beside_an_old_moved_file_still_opens() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = Config { database: None, ..with_host(dir.path()) };
+        Store::connect(&config).await.unwrap();
+        std::fs::write(dir.path().join("cutroom.sqlite.moved"), "rows").unwrap();
+        Store::connect(&config).await.unwrap();
     }
 
     #[tokio::test]

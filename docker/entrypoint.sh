@@ -8,10 +8,13 @@ data="${CUTROOM_DATA:-/data}"
 
 # A missing or read-only data folder is a setup mistake: say what to run on the host, then wait instead of exiting,
 # so `restart: unless-stopped` does not loop. The health check reports the container as unhealthy meanwhile.
+# A one-off command (`cutroom database move`) fails at once instead: nothing would end the wait.
+command="${2:-}"
 refuse() {
     echo "opencutroom: $1" >&2
     echo "opencutroom: on the host run: install -d -o $(id -u) -g $(id -g) -m 700 \"\$CUTROOM_DATA_DIR\"" >&2
     echo "opencutroom: then: ./opencutroom.sh restart" >&2
+    [[ "$command" != database ]] || exit 1
     exec sleep infinity
 }
 

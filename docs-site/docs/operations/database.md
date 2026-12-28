@@ -48,6 +48,9 @@ It:
 
 If nothing could be moved, the install is left on SQLite as it was, and the reason is printed. If the command is cut off, or cannot tell whether the data arrived, the app stays stopped: run the same command again, and it finishes. It refuses a database that already holds other data.
 
+After a move, the app does not start without the database: started with `docker-compose.postgres.yml` missing from
+`COMPOSE_FILE`, it says so instead of opening an empty library.
+
 ### Go back
 
 ```bash
