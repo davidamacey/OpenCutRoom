@@ -78,6 +78,8 @@ pub(crate) struct Media {
     #[serde(default)]
     missing: bool,
     #[serde(default)]
+    has_audio: Option<bool>,
+    #[serde(default)]
     storage: Option<String>,
     #[serde(default)]
     audio_track: Option<Value>,
@@ -113,9 +115,9 @@ impl Media {
         self.kind.as_deref() == Some("video")
     }
 
-    /// A file that is there and can be heard: not a picture.
+    /// A file that is there and can be heard: not a picture, nor a video with no sound track.
     pub(crate) fn has_sound(&self) -> bool {
-        !self.missing && self.kind.as_deref() != Some("image") && safe_segment(&self.id)
+        self.is_there() && self.kind.as_deref() != Some("image") && self.has_audio != Some(false)
     }
 
     /// The track Scarlet hears speakers on (`recordingSpeakers.ts`, `speakerAudio`).
