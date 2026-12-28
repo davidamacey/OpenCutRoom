@@ -85,6 +85,30 @@ async fn a_database_that_is_down_leaves_the_files_as_they_are() {
     assert_eq!(text(dir.path(), "cutroom.sqlite"), "rows");
 }
 
+/// `./opencutroom.sh database move` starts the app on the files again after 1, and leaves it stopped after 3.
+#[test]
+fn the_exit_code_says_whether_the_app_may_go_on_with_the_files() {
+    let file = || PathBuf::from("cutroom.sqlite");
+    let maybe_moved = [
+        MoveError::Rename { path: file(), source: std::io::ErrorKind::PermissionDenied.into() },
+        TransferError::Unconfirmed(Error::Busy("gone")).into(),
+    ];
+    let not_moved = [
+        MoveError::NoDatabase,
+        MoveError::BothThere { file: file(), moved: file() },
+        Error::Busy("gone").into(),
+        TransferError::InUse(file()).into(),
+        TransferError::NotEmpty("jobs").into(),
+        TransferError::Differs { table: "jobs", read: 2, held: 1 }.into(),
+    ];
+    for (errors, code) in [(&maybe_moved[..], 3), (&not_moved, 1)] {
+        for error in errors {
+            assert_eq!(error.exit_code(), code, "{error}");
+            assert_eq!(error.advice().contains("Do not start OpenCutRoom"), code == 3, "{error}");
+        }
+    }
+}
+
 /// Half renamed, a start without a database host would make a new, empty store beside the data.
 #[tokio::test]
 async fn when_one_file_cannot_be_renamed_neither_is() {

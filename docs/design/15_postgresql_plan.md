@@ -233,8 +233,9 @@ password file and adds the overlay.
 
 - **Cut off between commit and rename,** or between the two renames: run it again. It finds the same contents, copies
   nothing and finishes. A file that already has its new name is read under that name.
-- **`cutroom database move`** exits with 0 when the database holds the data, was given it before, or there was none; with
-  1 and what to do on standard error otherwise. `cutroom.sqlite` is renamed last.
+- **`cutroom database move`** exits with 0 when the database holds the data, was given it before, or there was none. Otherwise
+  it says what to do on standard error and exits with 1 when nothing was moved, or with 3 when the database has the data
+  or may have it (a commit without an answer, a file that could not be renamed): the app must not start on the files then. `cutroom.sqlite` is renamed last.
 - **Refused, with nothing changed:** a file another program has open (it is locked for the move alone, which also writes
   its write-ahead log back into it), a damaged file, a value the database cannot hold (table, row and column are named), a
   database a server uses, a database with other rows, and a file beside an older `*.moved` of its own.

@@ -56,6 +56,16 @@ impl From<Error> for MoveError {
 }
 
 impl MoveError {
+    /// What the command exits with: 1 when nothing was moved, 3 when the database has the data or may have it, so that
+    /// the app must not go on with the files.
+    #[must_use]
+    pub fn exit_code(&self) -> u8 {
+        match self {
+            Self::Transfer(TransferError::Unconfirmed(_)) | Self::Rename { .. } => 3,
+            _ => 1,
+        }
+    }
+
     /// Where the data is after this error, and what to do.
     #[must_use]
     pub fn advice(&self) -> &'static str {

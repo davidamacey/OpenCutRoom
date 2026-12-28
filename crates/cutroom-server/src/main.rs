@@ -118,7 +118,7 @@ async fn read_config() -> cutroom_core::Result<Config> {
         .unwrap_or_else(|e| Err(cutroom_core::Error::Config(format!("reading the configuration stopped: {e}"))))
 }
 
-/// Exits with 0 when the database holds the data, or there was none; with 1 and what to do otherwise.
+/// Exits with 0 when the database holds the data, or there was none; otherwise with what `MoveError::exit_code` says.
 #[cfg(feature = "postgres")]
 async fn database_move() -> ExitCode {
     // The report is the output; the reasons behind an error go beside it.
@@ -141,7 +141,7 @@ async fn database_move() -> ExitCode {
         }
         Err(e) => {
             eprintln!("cutroom database move: {e}\n{}", e.advice());
-            ExitCode::FAILURE
+            ExitCode::from(e.exit_code())
         }
     }
 }
