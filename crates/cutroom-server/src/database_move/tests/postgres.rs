@@ -308,8 +308,8 @@ async fn a_database_with_other_rows_is_refused() {
         install.prepare(&[other]).await;
         let error = install.refuses().await;
         assert!(matches!(error, MoveError::Transfer(TransferError::NotEmpty(_))), "{error}");
-        assert!(error.to_string().contains("DROP SCHEMA cutroom CASCADE"), "{error}");
-        // What the message says works.
+        assert!(error.to_string().contains("A move needs an empty database"), "{error}");
+        // How ./opencutroom.sh empties the suite's works.
         testing::fill(install.config.database.as_ref().unwrap(), &["DROP SCHEMA cutroom CASCADE"]).await.unwrap();
         assert!(install.moves().await.copied);
     }

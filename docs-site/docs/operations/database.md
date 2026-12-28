@@ -41,12 +41,21 @@ An install updated from an earlier release keeps working on SQLite. To move it:
 
 It:
 
-1. checks the free space, makes the password file and starts `postgres`;
+1. checks the free space, makes the password file, starts `postgres` and checks that its database is empty;
 2. stops the app and writes a [backup](backup-restore.md) of the data folder;
 3. copies every setting, key, session, job and take in one transaction, reads them back and compares them;
 4. renames `cutroom.sqlite` and `tool_keys.sqlite` to `*.moved` in the data folder, adds `docker-compose.postgres.yml` to `COMPOSE_FILE` and starts the app.
 
-If nothing could be moved, the install is left on SQLite as it was, and the reason is printed. If the command is cut off, or cannot tell whether the data arrived, the app stays stopped: run the same command again, and it finishes. It refuses a database that already holds other data.
+If nothing could be moved, the install is left on SQLite as it was, and the reason is printed. If the command is cut off, or cannot tell whether the data arrived, the app stays stopped: run the same command again, and it finishes and starts the app. A command that was killed can leave its container still working; until it has ended, `./opencutroom.sh` says so and does nothing. Wait, then run the command again.
+
+### A database that is not empty
+
+A move fills an empty database only. One that already holds data is refused before the app is stopped. If nothing in it is needed (for example, it is what an earlier move left before `undo-move`), empty it and run the move again:
+
+- our own server, by deleting its volume: `docker rm -f opencutroom-postgres && docker volume rm opencutroom_pgdata`
+- the suite's server, by dropping the schema: `docker compose up -d --wait postgres && docker compose exec postgres psql -c 'DROP SCHEMA cutroom CASCADE'`
+
+With another `COMPOSE_PROJECT_NAME`, its name takes the place of `opencutroom`; the command prints the exact line.
 
 After a move, the app does not start without the database: started with `docker-compose.postgres.yml` missing from
 `COMPOSE_FILE`, it says so instead of opening an empty library.
@@ -57,7 +66,7 @@ After a move, the app does not start without the database: started with `docker-
 ./opencutroom.sh database undo-move
 ```
 
-It asks first, as **settings, jobs and takes made since the move are lost**. It renames the files back, takes the database files out of `COMPOSE_FILE` and starts the app. Projects, timelines and media are not touched. The database is kept; delete its volume before you move again: `docker volume rm opencutroom_pgdata` (on the suite's server, drop the `cutroom` schema of the `opencutroom` database).
+It asks first, as **settings, jobs and takes made since the move are lost**. It renames the files back, takes the database files out of `COMPOSE_FILE` and starts the app. Projects, timelines and media are not touched. The database is kept; [empty it](#a-database-that-is-not-empty) before you move again.
 
 ## Use the suite's database server
 

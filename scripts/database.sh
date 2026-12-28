@@ -138,17 +138,37 @@ refuse_shell_compose_file() {
     [[ -z "${COMPOSE_FILE:-}" ]] || die "unset COMPOSE_FILE first: this command changes it in .env, and the shell's wins"
 }
 
+# database_has_rows: t when a table of ours has a row, else f. `instance` and the migrations' history are the server's.
+database_has_rows() {
+    docker compose exec -T postgres psql -X -q -At -v ON_ERROR_STOP=1 -c "SELECT EXISTS (SELECT FROM pg_tables
+        WHERE schemaname = 'cutroom' AND tablename <> 'instance' AND tablename NOT LIKE '%schema_history'
+        AND xpath_exists('/table/row', query_to_xml(format('SELECT 1 FROM cutroom.%I LIMIT 1', tablename),
+            false, false, '')))" < /dev/null
+}
+
+# empty_database_hint SUITE: how to empty a database that a move refuses, on our own server or (true) the suite's.
+empty_database_hint() {
+    local how
+    how="docker rm -f $(project_name)-postgres && docker volume rm $(database_volume)"
+    [[ "$1" != true ]] \
+        || how="docker compose up -d --wait postgres && docker compose exec postgres psql -c 'DROP SCHEMA cutroom CASCADE'"
+    printf '%s\n' "If nothing in it is needed (an earlier move left it there), empty it with: $how"
+}
+
 # database_move: docs/design/15_postgresql_plan.md §7. The copy itself is `cutroom database move`: one transaction into
 # an empty database, checked, then the SQLite files renamed to *.moved. PostgreSQL goes into COMPOSE_FILE before the
 # copy, so a move cut off anywhere leaves an app that refuses to start and names this command, never an empty store.
 database_move() {
     require_env
+    refuse_running_job
     repair_claude_path
     refuse_shell_compose_file
     data_dir > /dev/null
     if ! has_unmoved_store; then
         if uses_postgres; then
-            log_success "This install already keeps its data in PostgreSQL: nothing to move"
+            log_success "This install already keeps its data in PostgreSQL: nothing to move. Starting the app"
+            # A run that was killed leaves the app down, though its copy can end well by itself.
+            start
             return 0
         fi
         ! data_has -e cutroom.sqlite.moved || die "this data folder was moved already (cutroom.sqlite.moved): add \
@@ -164,6 +184,14 @@ docker-compose.postgres.yml to COMPOSE_FILE in .env, or go back with ./opencutro
     # Before the app is stopped, so that a database that does not start costs no downtime.
     COMPOSE_FILE="$files" start_database
     MOVE_FILES="$files"
+    # Before the app is stopped: the copy takes an empty database only. A move that was cut off left PostgreSQL in
+    # COMPOSE_FILE and the app down, and its rows are for the copy to compare.
+    if ! uses_postgres || [[ "$(service_state "$SERVICE")" == "running healthy" ]]; then
+        local held
+        held="$(COMPOSE_FILE="$files" database_has_rows)" || die "could not look into the database; nothing was changed"
+        [[ "$held" != t ]] || die "the database already holds data, and a move fills an empty one; nothing was changed. \
+$(empty_database_hint "$suite")"
+    fi
     file="backups/opencutroom_$(date +%Y%m%d_%H%M%S)"
     stop_app
     write_backup "$file"
@@ -171,18 +199,16 @@ docker-compose.postgres.yml to COMPOSE_FILE in .env, or go back with ./opencutro
         MOVE_ADDED=true
         add_overlay docker-compose.postgres.yml
     fi
-    local status=0 empty
-    empty="docker volume rm $(database_volume)"
-    [[ "$suite" != true ]] || empty="drop the schema cutroom on the suite's server"
+    local status=0
     MOVE_COPYING=true
-    docker compose run --rm --no-deps -T app cutroom database move < /dev/null || status=$?
+    one_off "$SERVICE" cutroom database move < /dev/null || status=$?
     case "$status" in
         0) ;;
         # Nothing was moved: the command's own 1 (2: an image that has no such command), or docker's before it ran.
         1 | 2 | 125 | 126 | 127)
             MOVE_COPYING=false
-            die "the move failed and nothing was moved (the reason is above). If the database already has rows from \
-an earlier move, empty it first: $empty"
+            die "the move failed and nothing was moved (the reason is above). If it says that the database is not empty: \
+$(empty_database_hint "$suite")"
             ;;
         # 3: an unconfirmed commit or a failed rename. A kill says as little about where the data is.
         *) die "the move did not finish (exit $status; the reason is above)" ;;
@@ -211,6 +237,7 @@ again, which finishes it (then ./opencutroom.sh start, if it says there is nothi
 
 database_undo_move() {
     require_env
+    refuse_running_job
     repair_claude_path
     refuse_shell_compose_file
     data_dir > /dev/null

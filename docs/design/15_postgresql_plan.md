@@ -202,7 +202,8 @@ when it first starts. A restore replaces the data folder, and would put back a p
 password file and adds the overlay.
 
 **Backup** stays one archive. With the app stopped, `pg_dump -Fc --schema=cutroom` is written into the data folder as
-`database.dump`, the folder is packed, and the dump is removed. So the database and the project files have one age.
+`database.dump`, the folder is packed, and the dump is removed. So the database and the project files have one age. The
+engine's downloaded models (`library/models`) are left out, and a restore keeps the ones the install has.
 
 **Restore** in this order, so a failure at any step leaves the install as it was:
 
@@ -222,7 +223,8 @@ password file and adds the overlay.
 
 `./opencutroom.sh database move`:
 
-1. Checks free space, makes the password file, starts `postgres`.
+1. Checks free space, makes the password file, starts `postgres`. Unless an earlier run was cut off (PostgreSQL in
+   `COMPOSE_FILE` and the app down), a database that holds rows is refused here, before the app is stopped.
 2. Stops the app and makes a full backup.
 3. Runs `cutroom database move` in a one-off container. It takes the instance lock, brings both SQLite files to the
    latest schema, runs `integrity_check` and `foreign_key_check`, and refuses a database that already has rows.
@@ -231,6 +233,9 @@ password file and adds the overlay.
 5. Reads every table back and compares row counts and a hash of the contents. Any difference rolls back.
 6. Commits, renames the SQLite files to `*.moved`, adds the overlay to `COMPOSE_FILE` and starts the app.
 
+- **The script's one-off containers** run tini as process 1, so that Ctrl-C ends them, and carry the label
+  `opencutroom.job`. A killed script can leave one working; while one runs, the commands that touch the data refuse.
+  A rerun that finds nothing left to move starts the app.
 - **Cut off between commit and rename,** or between the two renames: run it again. It finds the same contents, copies
   nothing and finishes. A file that already has its new name is read under that name.
 - **`cutroom database move`** exits with 0 when the database holds the data, was given it before, or there was none. Otherwise

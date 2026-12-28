@@ -9,7 +9,7 @@
 | `./opencutroom.sh restart` | stop, then start and wait until healthy |
 | `./opencutroom.sh status` | the container and its state |
 | `./opencutroom.sh logs` | follow the logs |
-| `./opencutroom.sh health` | the app's health (exits 1 when it is not healthy), then what each [suite service](../integrations/suite.md#what-works-now) can do |
+| `./opencutroom.sh health` | the app's health and, on PostgreSQL, the database's (exits 1 when either is not well), then what each [suite service](../integrations/suite.md#what-works-now) can do |
 | `./opencutroom.sh engine-models` | our own audio engine's models: list, or install after asking, from [models you already have](../integrations/suite.md#models-you-already-have) where it can ([suite integrations](../integrations/suite.md#our-own-engine)) |
 | `./opencutroom.sh build` | build the image from the checkout; takes `docker compose build` options such as `--no-cache` |
 | `./opencutroom.sh update` | rebuild with newer base images (or pull the release's image with `docker-compose.prod.yml`), then start |
@@ -29,4 +29,4 @@ A question (in `restore`, `purge` and `database undo-move`) is answered **no** w
 
 ## Health
 
-The app is healthy when the editing engine is ready; `GET /healthz` answers 200 then and 503 before. After a start allow about a minute and a half. `./opencutroom.sh health` reads the container's health check, which calls that route.
+The app is healthy when the editing engine is ready; `GET /healthz` answers 200 then and 503 before. After a start allow about a minute and a half. `./opencutroom.sh health` reads the container's health check, which calls that route. The route says that the app answers, not that its database does, so on PostgreSQL `health` also asks the database: `pg_isready` for our own server, a query for the suite's. A database that does not answer is reported as unreachable.

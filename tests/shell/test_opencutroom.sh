@@ -20,7 +20,25 @@ fake_docker "$tmp/bin"
 mv "$tmp/bin/docker" "$tmp/bin/docker.shared"
 cat > "$tmp/bin/docker" << 'FAKE'
 #!/bin/bash
-if [[ "$*" == "compose run --rm --no-deps -T app cutroom database move" ]]; then
+# DOCKER_JOBS: one-off containers of an earlier command that still run; DOCKER_OWN_JOBS: this run's, left behind.
+case "$*" in
+    "ps "*"label=opencutroom.run="*)
+        echo "$*" >> "$DOCKER_LOG"
+        printf '%s\n' "${DOCKER_OWN_JOBS:-}"
+        exit 0
+        ;;
+    "ps "*"label=opencutroom.job"*)
+        echo "$*" >> "$DOCKER_LOG"
+        printf '%s\n' "${DOCKER_JOBS:-}"
+        exit 0
+        ;;
+esac
+# FAKE_ORPHAN: a postgres container is there. A one-off run under settings that do not name it gets Compose's warning.
+if [[ -n "${FAKE_ORPHAN:-}" && "$1 $2" == "compose run" && "${COMPOSE_IGNORE_ORPHANS:-}" != true ]] \
+    && ! grep -q '^COMPOSE_FILE=.*docker-compose.postgres.yml' .env; then
+    echo "WARN Found orphan containers ([x-postgres]); run this command with the --remove-orphans flag" >&2
+fi
+if [[ "$*" == "compose run --rm --no-deps -T "*"app cutroom database move" ]]; then
     echo "$*" >> "$DOCKER_LOG"
     # The settings the one-off container gets.
     grep '^COMPOSE_FILE=' .env > "$DOCKER_LOG.move"
@@ -41,9 +59,15 @@ if [[ "$1 $2 $3 $4" == "compose exec -T postgres" && -n "${FAKE_DB:-}" ]]; then
     PATH="$FAKE_PG_BIN:$PATH" exec "$@"
 fi
 if [[ "$1 $2" == "compose run" && -n "${FAKE_DATA:-}" ]]; then
+    echo "$*" >> "$DOCKER_LOG.runs"
     while [[ "$1" != --entrypoint ]]; do shift; done
     program="$2"
     shift 3
+    # Behind tini: `-g -- program`.
+    if [[ "$program" == tini ]]; then
+        program="$3"
+        shift 3
+    fi
     echo "compose run $program" >> "$DOCKER_LOG"
     args=()
     # The folder /data, not the /data in /database.dump.
@@ -107,9 +131,10 @@ run() {
     shift
     : > "$DOCKER_LOG"
     : > "$DOCKER_LOG.version"
+    : > "$DOCKER_LOG.runs"
     status=0
     output="$(env "${vars[@]}" bash "$project/opencutroom.sh" "$@" 2>&1 < /dev/null)" || status=$?
-    calls="$(grep -vE '^(info|compose version( --short)?)$' "$DOCKER_LOG" || true)"
+    calls="$(grep -vE '^(info|compose version( --short)?)$|^ps --filter ' "$DOCKER_LOG" || true)"
 }
 
 run -- start
@@ -220,8 +245,8 @@ check "the .env copy is beside it, with the release that made the backup" \
 check "and private" 600 "$(stat -c %a "${archive%.tar.gz}.env")"
 check "the backups folder is private" 700 "$(stat -c %a "$project/backups")"
 check_contains "the app is stopped first" "compose stop app" "$calls"
-check_contains "tar runs in the image, without scratch" \
-    "run --rm --no-deps -T --entrypoint tar app -C /data --exclude=./tmp --exclude=./home/.cache --exclude=./.restore-* -czf - ." "$calls"
+check_contains "tar runs in the image behind an init, without scratch and downloaded models" \
+    "--entrypoint tini app -g -- tar -C /data --exclude=./tmp --exclude=./home/.cache --exclude=./.restore-* --exclude=./library/models -czf - ." "$calls"
 check "and it is started again" "compose up -d --wait --wait-timeout 300 --remove-orphans" "$(tail -n1 <<< "$calls")"
 rm -rf "$project/backups"
 run DOCKER_PS="app exited" -- backup
@@ -385,6 +410,8 @@ check_contains "clean is limited to this instance" "label=com.docker.compose.pro
 export FAKE_PG_BIN="$tmp/pg-bin"
 mkdir -p "$FAKE_PG_BIN"
 printf '#!/bin/bash\n[[ -z "${DUMP_FAIL:-}" ]] || { echo partial; exit 1; }\ncat "$FAKE_DB"\n' > "$FAKE_PG_BIN/pg_dump"
+# DB_DOWN: the server does not answer.
+printf '#!/bin/bash\necho "pg_isready $*" >> "$DOCKER_LOG"\n[[ -z "${DB_DOWN:-}" ]]\n' > "$FAKE_PG_BIN/pg_isready"
 cat > "$FAKE_PG_BIN/pg_restore" << 'FAKE'
 #!/bin/bash
 out=""
@@ -400,6 +427,13 @@ FAKE
 cat > "$FAKE_PG_BIN/psql" << 'FAKE'
 #!/bin/bash
 echo "psql $*" >> "$DOCKER_LOG"
+[[ -z "${DB_DOWN:-}" ]] || exit 2
+# The question whether a table holds rows: FAKE_ROWS (t or f); ROWS_FAIL: it cannot be asked.
+if [[ "$*" == *pg_tables* ]]; then
+    [[ -z "${ROWS_FAIL:-}" ]] || exit 2
+    echo "${FAKE_ROWS:-f}"
+    exit 0
+fi
 file=""
 while (($#)); do
     [[ $1 != -f ]] || file="$2"
@@ -697,6 +731,169 @@ as_moved
 echo newer > "$data/cutroom.sqlite"
 run_pg ASSUME_YES=true DOCKER_PS="$running" -- database undo-move
 check "a store written since the move is not overwritten" "1 newer" "$status $(cat "$data/cutroom.sqlite")"
+# A move's one-off container outlives a killed script, commits and renames: running the command again starts the app.
+sqlite_install
+pg_install
+echo old > "$data/cutroom.sqlite.moved"
+rm -f "${data:?}/cutroom.sqlite" "${data:?}/tool_keys.sqlite"
+run_pg DOCKER_PS="app exited" -- database move
+check "a rerun after the orphaned move ended succeeds" 0 "$status"
+check "and starts the app, waiting for health" "$start_app" "$(tail -n1 <<< "$calls")"
+check_contains "and says so" "Starting the app" "$output"
+run_pg DOCKER_PS="app exited" DOCKER_UP_FAIL=1 -- database move
+check "an app that does not start then fails the command" 1 "$status"
+
+# While an earlier command's one-off container still works, nothing is touched.
+job="opencutroom-app-run-1a2b (database move)"
+for command in "database move" "database undo-move" backup "restore $tmp/good.tar.gz" start stop restart purge; do
+    sqlite_install
+    read -ra words <<< "$command"
+    run_pg ASSUME_YES=true DOCKER_PS="app exited" DOCKER_JOBS="$job" -- "${words[@]}"
+    name="${command%% /*}"
+    check "$name: refused while an earlier one-off runs" 1 "$status"
+    check_contains "$name: naming it" "$job" "$output"
+    check_contains "$name: and saying to wait and run again" "Wait until it has ended, then run this again" "$output"
+    check "$name: nothing is stopped, run or started" "" "$(grep -E 'compose (stop|down|run|up|exec)' <<< "$calls" || true)"
+done
+check_contains "the look is for this project's one-off containers" \
+    "ps --filter label=com.docker.compose.project=opencutroom --filter label=opencutroom.job" "$(cat "$DOCKER_LOG")"
+# Every one-off container says which command it works for.
+sqlite_install
+run_pg DOCKER_PS="app running healthy" -- database move
+runs="$(
+    cat "$DOCKER_LOG.runs"
+    grep '^compose run .*cutroom database move' "$DOCKER_LOG"
+)"
+check "there are one-offs" yes "$([[ -n "$runs" ]] && echo yes)"
+check "every one-off of a move is labelled with it" "" \
+    "$(grep -v -- '--label opencutroom.job=database move --label opencutroom.run=' <<< "$runs" || true)"
+
+# An interrupt reaches the program in the one-off container (tini is process 1), and one left behind is stopped.
+rm -rf "${project:?}/backups"
+run_pg DOCKER_PS="app running healthy" DOCKER_OWN_JOBS=left1 INTERRUPT=tar -- backup
+check "an interrupted backup fails (one-off left behind)" 143 "$status"
+check_contains "tar is not process 1" "--entrypoint tini app -g -- tar -C /data" "$(cat "$DOCKER_LOG.runs")"
+check_contains "its container is stopped" "stop -t 60 left1" "$calls"
+check "before the app is started again" yes "$(in_order "stop -t 60 left1" "$start_app")"
+rm -rf "${project:?}/backups"
+run_pg DOCKER_PS="app running healthy" DOCKER_OWN_JOBS=left1 -- backup
+check "a backup that ends by itself stops no container" "" "$(grep -x 'stop -t 60 left1' <<< "$calls" || true)"
+
+# A postgres container from before must not draw Compose's advice to remove it (--remove-orphans).
+sqlite_install
+run_pg DOCKER_PS="app running healthy" FAKE_ORPHAN=1 -- database move
+check "a move beside an existing database container succeeds" 0 "$status"
+check "and prints no advice to remove it" "" "$(grep -i 'orphan' <<< "$output" || true)"
+
+# A database that holds other data is found before the app is stopped.
+refused_early() {
+    check "$1: refused" 1 "$status"
+    check "$1: the app is not stopped" "" "$(grep -E 'compose stop app' <<< "$calls" || true)"
+    check "$1: no backup is made" "" "$(ls "$project"/backups/ 2> /dev/null || true)"
+    check "$1: the store is as it was" "$unmoved" "$(present)"
+    check_contains "$1: and says so" "nothing was changed" "$output"
+}
+sqlite_install
+run_pg DOCKER_PS="app running healthy" FAKE_ROWS=t -- database move
+refused_early "our own database with rows"
+check_contains "naming the volume to delete" \
+    "docker rm -f opencutroom-postgres && docker volume rm opencutroom_pgdata" "$output"
+check "and no schema command" "" "$(grep 'DROP SCHEMA' <<< "$output" || true)"
+check "the database it started is stopped again" yes \
+    "$(in_order "$start_database" "pg_tables" "compose stop postgres")"
+check "COMPOSE_FILE is as it was" docker-compose.yml "$(files)"
+# The suite's server, set in .env before the move while the app still runs on SQLite.
+sqlite_install
+pg_install
+set_env_value COMPOSE_FILE docker-compose.yml:docker-compose.postgres.yml:docker-compose.suite-db.yml "$project/.env"
+echo old > "$data/cutroom.sqlite"
+echo old > "$data/tool_keys.sqlite"
+rm -rf "${data:?}/.hidden" "${data:?}/projects/a"
+run_pg DOCKER_PS="app running healthy" FAKE_ROWS=t -- database move
+refused_early "the suite's database with rows"
+check_contains "naming the schema to drop" \
+    "docker compose exec postgres psql -c 'DROP SCHEMA cutroom CASCADE'" "$output"
+check "and no volume" "" "$(grep 'docker volume rm' <<< "$output" || true)"
+sqlite_install
+run_pg DOCKER_PS="app running healthy" ROWS_FAIL=1 -- database move
+refused_early "a database that cannot be asked"
+# A move that was cut off left its rows and PostgreSQL in COMPOSE_FILE, and the app down: the copy compares them.
+sqlite_install
+pg_install
+echo old > "$data/cutroom.sqlite"
+run_pg DOCKER_PS="app exited" FAKE_ROWS=t -- database move
+check "a cut-off move is finished although the database has rows" 0 "$status"
+check_contains "by the copy" "app cutroom database move" "$calls"
+# The binary's own refusal names the same fix.
+sqlite_install
+run_pg DOCKER_PS="app running healthy" MOVE_FAIL=1 -- database move
+check_contains "a refused copy names the same fix" \
+    "docker rm -f opencutroom-postgres && docker volume rm opencutroom_pgdata" "$output"
+
+# health: a database that does not answer is not healthy, whatever the app's own liveness check says.
+pg_install
+run_pg DOCKER_PS="$running" -- health
+check "a healthy app and database" 0 "$status"
+check_contains "our own server is asked with pg_isready" "pg_isready" "$calls"
+run_pg DOCKER_PS="$running" DB_DOWN=1 -- health
+check "a database that is down is not healthy" 1 "$status"
+check_contains "and is named" "database: unreachable" "$output"
+set_env_value COMPOSE_FILE docker-compose.yml:docker-compose.postgres.yml:docker-compose.suite-db.yml "$project/.env"
+run_pg DOCKER_PS="$running" -- health
+check "the suite's server answers" 0 "$status"
+check_contains "asked with a query" "psql -w -XAtc select 1" "$calls"
+run_pg DOCKER_PS="$running" DB_DOWN=1 -- health
+check "the suite's server down is not healthy" 1 "$status"
+check_contains "and is named too" "database: unreachable" "$output"
+
+# Downloaded models (data/library/models) are not in a backup, and a restore keeps the install's own.
+sqlite_install
+mkdir -p "$data/library/models/sub" "$data/library/projects"
+echo mine > "$data/library/models/sub/weights"
+echo old > "$data/library/projects/p"
+run_pg DOCKER_PS="app running healthy" -- backup
+check "a backup with models succeeds" 0 "$status"
+check_contains "the free-space check leaves them out too" "--exclude=/data/library/models" \
+    "$(grep -- ' du ' "$DOCKER_LOG.runs" || true)"
+listing="$(tar -tzf "$project"/backups/opencutroom_*.tar.gz)"
+check "it holds the library" 1 "$(grep -cx './library/projects/p' <<< "$listing")"
+check "but no models" "" "$(grep 'library/models' <<< "$listing" || true)"
+cp "$project"/backups/opencutroom_*.tar.gz "$tmp/no-models.tar.gz"
+echo newer > "$data/library/projects/p"
+run_pg ASSUME_YES=true DOCKER_PS="app running healthy" -- restore "$tmp/no-models.tar.gz"
+check "a restore beside models succeeds" 0 "$status"
+check "the data is the backup's" old "$(cat "$data/library/projects/p")"
+check "and the models are kept" mine "$(cat "$data/library/models/sub/weights" 2> /dev/null)"
+check "nothing of the swap is left" "" "$(cd "$data" && ls -d .restore-* 2> /dev/null || true)"
+# A backup without any library folder.
+run_pg ASSUME_YES=true DOCKER_PS="app running healthy" -- restore "$tmp/good.tar.gz"
+check "models are kept when the backup has no library" mine "$(cat "$data/library/models/sub/weights" 2> /dev/null)"
+# A backup of an earlier release holds models: the install's win, and what it lacks comes from the backup.
+mkdir -p "$tmp/with-models/library/models/sub" "$tmp/with-models/library/models/extra"
+echo theirs > "$tmp/with-models/library/models/sub/weights"
+echo theirs > "$tmp/with-models/library/models/extra/weights"
+echo new > "$tmp/with-models/cutroom.sqlite"
+tar -C "$tmp/with-models" -czf "$tmp/with-models.tar.gz" .
+run_pg ASSUME_YES=true DOCKER_PS="app running healthy" -- restore "$tmp/with-models.tar.gz"
+check "an older backup with models restores" 0 "$status"
+check "the install's model wins" mine "$(cat "$data/library/models/sub/weights" 2> /dev/null)"
+check "a model only the backup has arrives" theirs "$(cat "$data/library/models/extra/weights" 2> /dev/null)"
+rm -rf "${data:?}/library"
+run_pg ASSUME_YES=true DOCKER_PS="app running healthy" -- restore "$tmp/with-models.tar.gz"
+check "an install without models takes the backup's" theirs "$(cat "$data/library/models/sub/weights" 2> /dev/null)"
+# A restore that fails leaves the models where they were.
+echo mine > "$data/library/models/sub/weights"
+run_pg ASSUME_YES=true DOCKER_PS="app running healthy" MV_FAIL="$data/.restore-new.*/cutroom.sqlite" \
+    -- restore "$tmp/no-models.tar.gz"
+check "a failed restore with models fails" 1 "$status"
+check "and leaves them" mine "$(cat "$data/library/models/sub/weights" 2> /dev/null)"
+# The models cannot be moved across: they stay in the previous data's folder, which is then kept and named.
+run_pg ASSUME_YES=true DOCKER_PS="app running healthy" MV_FAIL="$data/.restore-old.*/library/models/*" \
+    -- restore "$tmp/no-models.tar.gz"
+check "a restore that cannot move the models still restores" 0 "$status"
+check_contains "and says where they are" "$data/.restore-old." "$output"
+check "they are still there" mine "$(cat "$data"/.restore-old.*/library/models/sub/weights 2> /dev/null)"
+
 rm -rf "$project/secrets" "$project/backups" "$data"
 mkdir -p "$data"
 set_env_value COMPOSE_FILE docker-compose.yml "$project/.env"
