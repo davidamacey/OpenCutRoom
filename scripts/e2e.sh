@@ -141,6 +141,7 @@ run_browser() {
         --workdir "$root/frontend" --env HOME=/tmp --env "BASE_URL=http://127.0.0.1:5673" \
         --env E2E_PASSWORD --env "E2E_ASSISTANT=$assistant" --env "E2E_HEARTH=$hearth" \
         --env "E2E_TRANSCRIPT=$transcript" \
+        --env E2E_ENGINE --env E2E_SEPARATION --env E2E_LIBRARY --env E2E_SPEAKERS \
         "$browser_image" node_modules/.bin/playwright test "$@"
 }
 
