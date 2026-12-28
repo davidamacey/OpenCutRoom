@@ -412,6 +412,26 @@
         }
       }
     },
+    "/api/masks": {
+      "get": {
+        "tags": [
+          "masks"
+        ],
+        "summary": "Whether AI masks can be made now, with the reason when they cannot, and what the mask service can do.",
+        "operationId": "mask_status",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MaskStatus"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/op/links": {
       "get": {
         "tags": [
@@ -1719,6 +1739,100 @@
           "400": {},
           "403": {},
           "409": {},
+          "429": {
+            "description": "The job queue is full; see Retry-After"
+          }
+        }
+      }
+    },
+    "/api/projects/{pid}/masks/find": {
+      "post": {
+        "tags": [
+          "masks"
+        ],
+        "summary": "Finds subjects in one frame of a video and answers their masks at once. Changes nothing.",
+        "operationId": "find_mask",
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FindMask"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MaskFrame"
+                }
+              }
+            }
+          },
+          "400": {},
+          "409": {
+            "description": "AI masks are off; the message says why"
+          },
+          "429": {
+            "description": "The mask service is busy; see Retry-After"
+          }
+        }
+      }
+    },
+    "/api/projects/{pid}/masks/follow": {
+      "post": {
+        "tags": [
+          "masks"
+        ],
+        "summary": "Follows subjects through a clip's part of its file, adds the mask to the project and proposes it on the clip as a\nchange to review; starts a job.",
+        "operationId": "follow_mask",
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FollowMask"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FollowAccepted"
+                }
+              }
+            }
+          },
+          "400": {},
+          "409": {
+            "description": "AI masks are off; the message says why"
+          },
           "429": {
             "description": "The job queue is full; see Retry-After"
           }
@@ -4496,6 +4610,37 @@
         },
         "additionalProperties": false
       },
+      "FindMask": {
+        "type": "object",
+        "description": "A frame of a video and what to find in it.",
+        "required": [
+          "media_id",
+          "time_us",
+          "subjects"
+        ],
+        "properties": {
+          "media_id": {
+            "type": "string",
+            "description": "The video, an item of the project's media."
+          },
+          "subjects": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MaskSubject"
+            },
+            "description": "The subjects to find, 1 to 4.",
+            "maxItems": 4,
+            "minItems": 1
+          },
+          "time_us": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The time in the file; the frame shown then is used, and the answer has that frame's own time.",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
       "Finding": {
         "type": "object",
         "description": "One thing a check found.",
@@ -4591,6 +4736,114 @@
             ],
             "format": "double",
             "description": "How long the song is to play, in seconds; to the end of the picture when absent."
+          }
+        },
+        "additionalProperties": false
+      },
+      "FollowAccepted": {
+        "type": "object",
+        "description": "The answer of a route that starts a job.",
+        "required": [
+          "job"
+        ],
+        "properties": {
+          "job": {
+            "description": "The queued job, as `GET /api/jobs/{id}` shows it."
+          }
+        }
+      },
+      "FollowDirection": {
+        "type": "string",
+        "description": "Which way to follow a subject from the frames it was prompted on.",
+        "enum": [
+          "forward",
+          "back",
+          "both"
+        ]
+      },
+      "FollowMask": {
+        "type": "object",
+        "description": "A clip and the subjects to follow through it.",
+        "required": [
+          "clip_id",
+          "subjects"
+        ],
+        "properties": {
+          "branch": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The mix to change; the one open in the editor when absent."
+          },
+          "clip_id": {
+            "type": "string",
+            "description": "A video clip. Its file is followed, and the change gives it the mask."
+          },
+          "direction": {
+            "$ref": "#/components/schemas/FollowDirection",
+            "description": "Which way to follow; both when absent."
+          },
+          "end_us": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Where in the file to end, at most 60 seconds later; where the clip does when absent.",
+            "minimum": 0
+          },
+          "quality": {
+            "$ref": "#/components/schemas/MaskQuality",
+            "description": "Quick or careful; careful when absent."
+          },
+          "start_us": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Where in the file to start; where the clip does, with what its transitions show, when absent.",
+            "minimum": 0
+          },
+          "subjects": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FollowedSubject"
+            },
+            "description": "The subjects to follow, 1 to 4, each with all its prompts. One mask covers them all.",
+            "maxItems": 4,
+            "minItems": 1
+          },
+          "use": {
+            "$ref": "#/components/schemas/MaskUse",
+            "description": "What the mask is for; to cut the subject out when absent."
+          }
+        },
+        "additionalProperties": false
+      },
+      "FollowedSubject": {
+        "type": "object",
+        "description": "A subject to follow. A correction sends all its prompts again, the new one among them.",
+        "required": [
+          "object",
+          "prompts"
+        ],
+        "properties": {
+          "object": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Its number, chosen by the caller, from 1; every frame names it by this.",
+            "minimum": 1
+          },
+          "prompts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TimedPrompt"
+            },
+            "description": "Its prompts, one a frame, earliest first.",
+            "maxItems": 64,
+            "minItems": 1
           }
         },
         "additionalProperties": false
@@ -5561,6 +5814,313 @@
           }
         },
         "additionalProperties": false
+      },
+      "Mask": {
+        "type": "object",
+        "description": "One bit a pixel as run lengths, in the form COCO calls uncompressed: the pixels are taken **column by column**, each\nfrom top to bottom, the columns from left to right; `counts` are the lengths of the runs, the first **outside** the\nsubject (0 when the first pixel is in it), then inside, outside and so on, as plain numbers. They add up to\n`height * width`, the size of the picture as displayed. No run but the first is 0.\n\nA [`Mask`] always holds to this: one that does not cannot be made or read.",
+        "required": [
+          "height",
+          "width",
+          "counts"
+        ],
+        "properties": {
+          "counts": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            },
+            "minItems": 1
+          },
+          "height": {
+            "type": "integer",
+            "format": "int32",
+            "maximum": 16384,
+            "minimum": 1
+          },
+          "width": {
+            "type": "integer",
+            "format": "int32",
+            "maximum": 16384,
+            "minimum": 1
+          }
+        }
+      },
+      "MaskAbilities": {
+        "type": "object",
+        "description": "What a mask service can do now.",
+        "required": [
+          "model",
+          "find",
+          "follow",
+          "prompts",
+          "qualities",
+          "max_objects",
+          "max_range_us"
+        ],
+        "properties": {
+          "find": {
+            "type": "boolean",
+            "description": "It finds a subject in one frame."
+          },
+          "follow": {
+            "type": "boolean",
+            "description": "It follows a subject through a range."
+          },
+          "max_objects": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Most subjects a call takes.",
+            "minimum": 0
+          },
+          "max_range_us": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The longest range of a call, in microseconds.",
+            "minimum": 0
+          },
+          "model": {
+            "type": "string",
+            "description": "The model it runs, as it names it."
+          },
+          "prompts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PromptKind"
+            },
+            "description": "The prompts its model takes."
+          },
+          "qualities": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MaskQuality"
+            },
+            "description": "The qualities it offers."
+          }
+        }
+      },
+      "MaskBox": {
+        "type": "object",
+        "description": "A rectangle on the picture: its left, top, right and bottom edges, each 0 to 1.",
+        "required": [
+          "x1",
+          "y1",
+          "x2",
+          "y2"
+        ],
+        "properties": {
+          "x1": {
+            "type": "number",
+            "format": "double",
+            "description": "Left edge.",
+            "maximum": 1,
+            "minimum": 0
+          },
+          "x2": {
+            "type": "number",
+            "format": "double",
+            "description": "Right edge.",
+            "maximum": 1,
+            "minimum": 0
+          },
+          "y1": {
+            "type": "number",
+            "format": "double",
+            "description": "Top edge.",
+            "maximum": 1,
+            "minimum": 0
+          },
+          "y2": {
+            "type": "number",
+            "format": "double",
+            "description": "Bottom edge.",
+            "maximum": 1,
+            "minimum": 0
+          }
+        }
+      },
+      "MaskFrame": {
+        "type": "object",
+        "description": "The masks of one frame of a file.",
+        "required": [
+          "time_us",
+          "objects"
+        ],
+        "properties": {
+          "objects": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MaskedObject"
+            },
+            "description": "Every subject asked for, in the order of the request."
+          },
+          "time_us": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The frame's own time in the file.",
+            "minimum": 0
+          }
+        }
+      },
+      "MaskPoint": {
+        "type": "object",
+        "description": "A click on the picture: 0 to 1 from the left and from the top.",
+        "required": [
+          "x",
+          "y",
+          "keep"
+        ],
+        "properties": {
+          "keep": {
+            "type": "boolean",
+            "description": "Whether what is here belongs to the subject (`true`) or is to be left out."
+          },
+          "x": {
+            "type": "number",
+            "format": "double",
+            "description": "From the left edge.",
+            "maximum": 1,
+            "minimum": 0
+          },
+          "y": {
+            "type": "number",
+            "format": "double",
+            "description": "From the top edge.",
+            "maximum": 1,
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
+      "MaskPrompt": {
+        "type": "object",
+        "description": "What says which subject is meant, on one frame: clicks, a box or words, at least one of them.",
+        "properties": {
+          "box": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MaskBox",
+                "description": "A box around it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "points": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MaskPoint"
+            },
+            "description": "Clicks on it and beside it.",
+            "maxItems": 64
+          },
+          "text": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What it is, in words.",
+            "maxLength": 200
+          }
+        },
+        "additionalProperties": false
+      },
+      "MaskQuality": {
+        "type": "string",
+        "description": "Quick or careful.",
+        "enum": [
+          "fast",
+          "better"
+        ]
+      },
+      "MaskStatus": {
+        "type": "object",
+        "description": "Whether AI masks can be made now.",
+        "required": [
+          "ready"
+        ],
+        "properties": {
+          "abilities": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MaskAbilities",
+                "description": "What the mask service can do, when it is ready."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ready": {
+            "type": "boolean",
+            "description": "They can."
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why not, in a sentence."
+          }
+        }
+      },
+      "MaskSubject": {
+        "type": "object",
+        "description": "A subject to find in one frame.",
+        "required": [
+          "object",
+          "prompt"
+        ],
+        "properties": {
+          "object": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Its number, chosen by the caller, from 1; the answer names it by this.",
+            "minimum": 1
+          },
+          "prompt": {
+            "$ref": "#/components/schemas/MaskPrompt",
+            "description": "What says which one it is."
+          }
+        },
+        "additionalProperties": false
+      },
+      "MaskUse": {
+        "type": "string",
+        "description": "How a followed mask is used on its clip.",
+        "enum": [
+          "cutout",
+          "effects"
+        ]
+      },
+      "MaskedObject": {
+        "type": "object",
+        "description": "One asked subject in one frame.",
+        "required": [
+          "object",
+          "seen"
+        ],
+        "properties": {
+          "object": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Its number in the request.",
+            "minimum": 0
+          },
+          "seen": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SeenObject",
+                "description": "Where it is; `null` when it is hidden, out of the picture or was not found."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
       },
       "MediaAnalysis": {
         "type": "object",
@@ -7166,6 +7726,15 @@
           }
         }
       },
+      "PromptKind": {
+        "type": "string",
+        "description": "A kind of prompt.",
+        "enum": [
+          "points",
+          "box",
+          "text"
+        ]
+      },
       "ProviderCheck": {
         "type": "object",
         "description": "What a test of one provider found.",
@@ -7325,6 +7894,32 @@
           "read",
           "read+run"
         ]
+      },
+      "SeenObject": {
+        "type": "object",
+        "description": "A subject as seen in one frame.",
+        "required": [
+          "score",
+          "box",
+          "mask"
+        ],
+        "properties": {
+          "box": {
+            "$ref": "#/components/schemas/MaskBox",
+            "description": "The box around its mask."
+          },
+          "mask": {
+            "$ref": "#/components/schemas/Mask",
+            "description": "The pixels it covers."
+          },
+          "score": {
+            "type": "number",
+            "format": "double",
+            "description": "How sure the model is, 0 to 1.",
+            "maximum": 1,
+            "minimum": 0
+          }
+        }
       },
       "SendRequest": {
         "type": "object",
@@ -7595,6 +8190,14 @@
             "description": "Hearth base URL.",
             "default": null
           },
+          "masks_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The mask service's base URL (AI masks).",
+            "default": null
+          },
           "op_films_dir": {
             "type": [
               "string",
@@ -7768,6 +8371,13 @@
               "null"
             ],
             "description": "Hearth base URL."
+          },
+          "masks_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The mask service's base URL (AI masks)."
           },
           "op_films_dir": {
             "type": [
@@ -8840,6 +9450,27 @@
           }
         }
       },
+      "TimedPrompt": {
+        "type": "object",
+        "description": "A prompt and the frame it was made on.",
+        "required": [
+          "time_us",
+          "prompt"
+        ],
+        "properties": {
+          "prompt": {
+            "$ref": "#/components/schemas/MaskPrompt",
+            "description": "What says which subject it is."
+          },
+          "time_us": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The time of that frame in the file.",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
       "ToolKey": {
         "type": "object",
         "description": "A key as it is listed: never the key itself.",
@@ -9201,6 +9832,10 @@
     {
       "name": "voice",
       "description": "Narration and sound clean-up"
+    },
+    {
+      "name": "masks",
+      "description": "AI masks: find a subject and follow it"
     },
     {
       "name": "gen",

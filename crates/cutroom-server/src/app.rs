@@ -35,6 +35,7 @@ use crate::{api, auth, delivery, licenses, proxy, security, trace};
         (name = "suite", description = "The OpenProcessor library"),
         (name = "cues", description = "Editing cues from OpenTranscribe's voice context"),
         (name = "voice", description = "Narration and sound clean-up"),
+        (name = "masks", description = "AI masks: find a subject and follow it"),
         (name = "gen", description = "Generation and takes"),
         (name = "exports", description = "Film export and the Final Cut handoff"),
         (name = "tools", description = "Keys for the Open WebUI tool server"),
@@ -52,6 +53,7 @@ fn api_routes() -> OpenApiRouter<AppState> {
         .merge(crate::wire::overview::router())
         .merge(crate::wire::reel::router())
         .merge(crate::wire::smooth::router())
+        .merge(crate::wire::masks::router())
         .merge(cutroom_suite::cues::router())
         .merge(cutroom_suite::audio::facts::routes::router())
         .merge(cutroom_suite::voice::router())

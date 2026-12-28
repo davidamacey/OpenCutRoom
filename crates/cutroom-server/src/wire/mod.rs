@@ -6,6 +6,7 @@ pub mod cues;
 mod edit_room;
 pub mod exports;
 pub mod generation;
+pub mod masks;
 pub mod music;
 pub mod music_fit;
 pub mod op_write;

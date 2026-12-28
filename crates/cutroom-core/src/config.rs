@@ -131,6 +131,8 @@ pub struct SeedSettings {
     pub openspeakers_url: Option<String>,
     /// `CUTROOM_OPENSPEAKERS_KEY`.
     pub openspeakers_key: Option<Secret>,
+    /// `CUTROOM_MASKS_URL`: the service that finds and follows a subject (AI masks).
+    pub masks_url: Option<String>,
     /// `CUTROOM_AUDIO_GRPC_URL`: the audio engine's gRPC address (default: the transcribe host, port 8711).
     pub audio_grpc_url: Option<String>,
     /// `CUTROOM_AUDIO_SHARE_DIR`: a folder shared with the audio engine, as cutroom sees it.
@@ -249,6 +251,7 @@ impl Config {
                 op_films_dir: get("CUTROOM_OP_FILMS_DIR"),
                 openspeakers_url: get("CUTROOM_OPENSPEAKERS_URL"),
                 openspeakers_key: get("CUTROOM_OPENSPEAKERS_KEY").map(Secret::new),
+                masks_url: get("CUTROOM_MASKS_URL"),
                 audio_grpc_url: get("CUTROOM_AUDIO_GRPC_URL"),
                 audio_share_dir: get("CUTROOM_AUDIO_SHARE_DIR"),
                 audio_engine_share_dir: get("CUTROOM_AUDIO_ENGINE_SHARE_DIR"),
