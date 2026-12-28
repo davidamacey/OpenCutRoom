@@ -28,6 +28,13 @@ transcript, asks for an edit, reviews it and exports a film.
 | B3 | The assistant needs Claude Code installed on the host, which the README's install steps do not say | `README.md` "Install" and "First start"; `check_claude` in `setup-opencutroom.sh` | say it under Requirements and First start; make Settings say what is missing and how to add it (check first what it says today) |
 | B4 | The docs promise transcripts without any other app | `docs-site/docs/faq.md`, `docs-site/docs/installation/requirements.md` | true after B1; correct them in the same change |
 
+**Owner, 2026-12-28, how the engine ships:** the desktop app carries the Rust engine inside its bundle for each system;
+the Docker version runs transcription and audio work in a container of the engine. The desktop bundling is later work
+(it needs the engine proven on Linux, macOS and Windows); until then the desktop build keeps whisper.cpp.
+
+**Owner, 2026-12-28, releases:** 0.3.0 ships the Docker image alone. Do not build or wait for desktop packages; they
+are taken up later, on their own machines.
+
 ## 3. Work, in order
 
 1. **B1.** A test seen to fail first: a clean image transcribes a short clip with no engine configured. A second one:
@@ -40,7 +47,7 @@ transcript, asks for an edit, reviews it and exports a film.
 3. **B3, B4** and README screenshots (there are none).
 4. **Separation seed** (plan 10, "News"). Small; only matters with the engine.
 5. **Release 0.3.0** with the `release-round` skill: bump `VERSION` and `CHANGELOG.md`, run the full round, tag,
-   publish the image and Linux packages, then run the published one-liner on a clean folder.
+   publish the image (no desktop packages), then run the published one-liner on a clean folder.
 6. Move the owner's live app from `0.2.1-g81a431ab92c4` to the released image.
 
 ## 3a. Before the Rust engine is offered to users as the upgrade
@@ -51,7 +58,7 @@ Found by reading the code on 2026-12-28; none holds back 0.3.0.
 | --- | --- | --- |
 | Transcripts made before the engine was turned on | they stay: the Transcript panel offers **Transcribe** only for files with none, though the editing engine takes a second request | a **Transcribe again** action, so footage already in a project gets the engine's words and speakers |
 | Sound events (laughter, applause) | ran against a clip with none, so detection is unproven end to end | a freely licensed test clip with laughter and applause; assert that `sound_facts` names them; say in setup which models this needs |
-| The engine stops after it was in use | the editing engine stays pointed at it, so a new transcription fails; whisper.cpp does not take over | keep that (no silent drop in quality), show it plainly, and correct the sentence in `docs-site/docs/integrations/suite.md` |
+| The engine stops after it was in use | the editing engine stays pointed at it, so a new transcription fails; whisper.cpp does not take over | kept (no silent drop in quality); the task already says the engine did not answer, and the user page says so (2026-12-28) |
 
 The engine reaches users as a published container image, not as code: this repository copies only its contract
 (`crates/cutroom-suite/proto`). Its detail goes to the assistant (`sound_facts`, `cues_get`); no page shows it.
@@ -67,7 +74,7 @@ The engine reaches users as a published container image, not as code: this repos
 ## 5. Owner
 
 - Desktop packages have not been installed and driven on their own systems (`docs/release/desktop_checklist.md`).
-  0.3.0 can ship Linux packages marked as such; macOS and Windows stay build-your-own.
+  Later work, with the bundles.
 
 ## 6. Not in 0.3.0
 
