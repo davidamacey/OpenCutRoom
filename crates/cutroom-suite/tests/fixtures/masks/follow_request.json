@@ -1,0 +1,12 @@
+{
+  "range": { "start_us": 1000000, "end_us": 1150000, "direction": "both", "quality": "better" },
+  "subjects": [
+    {
+      "object": 1,
+      "prompts": [
+        { "time_us": 1000000, "prompt": { "points": [{ "x": 0.375, "y": 0.5, "keep": true }] } },
+        { "time_us": 1100100, "prompt": { "points": [{ "x": 0.8, "y": 0.5, "keep": false }] } }
+      ]
+    }
+  ]
+}

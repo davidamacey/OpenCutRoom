@@ -1,0 +1,9 @@
+{
+  "model": "sam2.1-hiera-base-plus",
+  "find": true,
+  "follow": true,
+  "prompts": ["points", "box"],
+  "qualities": ["fast", "better"],
+  "max_objects": 4,
+  "max_range_us": 60000000
+}

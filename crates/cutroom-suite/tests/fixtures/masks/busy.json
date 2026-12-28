@@ -1,0 +1,4 @@
+{
+  "error": { "code": "busy", "message": "Another clip is being followed." },
+  "retry_after_s": 20
+}

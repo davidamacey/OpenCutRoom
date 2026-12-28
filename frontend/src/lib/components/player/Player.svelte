@@ -7,6 +7,7 @@
   import { MediaQuery } from 'svelte/reactivity';
   import ErrorState from '#lib/components/ui/ErrorState.svelte';
   import Icon from '#lib/components/ui/Icon.svelte';
+  import MaskOverlay from '#lib/components/masks/MaskOverlay.svelte';
   import CompareMonitor from '#lib/components/review/CompareMonitor.svelte';
   import { editorSession } from '#lib/editor/session.svelte.js';
   import { engine } from '#lib/engine/client.js';
@@ -148,6 +149,7 @@
         Append.
       </p>
     {/if}
+    <MaskOverlay {player} {covered} />
     <SafeZones />
     {#if split && !session.sourceFocused}
       <div class="pointer-events-none absolute inset-0 border-2 border-accent"></div>

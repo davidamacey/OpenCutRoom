@@ -1,0 +1,147 @@
+Scarlet fixes from lane subject-mask, merged into opencutroom/fixes-v0.1.1666 at 3d3409ff0.
+Commits:
+  bfec58c73 feat(timeline): let a clip wear a moving mask of its subject
+---
+diff --git a/packages/timeline/src/mergeItems.ts b/packages/timeline/src/mergeItems.ts
+index f49d67af6..4bbc8b11d 100644
+--- a/packages/timeline/src/mergeItems.ts
++++ b/packages/timeline/src/mergeItems.ts
+@@ -12,7 +12,7 @@ export function conflict(field: string): never {
+ export function mergeFields<T extends object>(base: T, next: T, onto: T, field: string, exclude: string[] = []): T {
+   const result = { ...onto };
+   const changed = Object.keys({ ...base, ...next }).filter(k => !exclude.includes(k) && !equal(base[k as keyof T], next[k as keyof T]));
+-  const groups = [["text", "words"], ["transform", "keyframes", "mask"], ["time", "end"]];
++  const groups = [["text", "words"], ["transform", "keyframes", "mask"], ["time", "end"], ["mediaId", "subjectMask"]];
+   for (const k of changed) {
+     const coupled = groups.find(g => g.includes(k)) ?? [k];
+     if (coupled.some(key => !equal(base[key as keyof T], onto[key as keyof T]))) conflict(field + "." + k);
+diff --git a/packages/timeline/src/ops.ts b/packages/timeline/src/ops.ts
+index 297ef0220..bbb69b480 100644
+--- a/packages/timeline/src/ops.ts
++++ b/packages/timeline/src/ops.ts
+@@ -481,13 +481,16 @@ function applyStep(tl: Timeline, op: TimelineOp, splitId = freshClipId, batch?:
+       const patch = { ...op.patch };
+       delete patch.id;
+       delete patch.kind;
+-      const next: Record<string, unknown> = { ...found.track.clips[found.index], ...patch };
++      const before: Record<string, unknown> = found.track.clips[found.index]!;
++      const next: Record<string, unknown> = { ...before, ...patch };
+       // A null transition takes the transition off: the join is a straight cut again.
+       if (next.transitionIn === null) delete next.transitionIn;
+       // A null split edit says the sound cuts with its picture again.
+       if (next.splitEdit === null) delete next.splitEdit;
+       // A null mask, keyframes, speed ramp, blend mode, reverse, or freeze frame takes it off.
+       if (next.mask === null) delete next.mask;
++      // So does a null subject mask, or another file without a mask of its own: a mask follows one file's subject.
++      if (next.subjectMask === null || (next.mediaId !== before.mediaId && !Object.hasOwn(patch, "subjectMask"))) delete next.subjectMask;
+       if (next.keyframes === null) delete next.keyframes;
+       if (next.opacityKeyframes === null) delete next.opacityKeyframes;
+       if (next.speedKeyframes === null) delete next.speedKeyframes;
+diff --git a/packages/timeline/src/subjectMask.test.ts b/packages/timeline/src/subjectMask.test.ts
+new file mode 100644
+index 000000000..fd13f7442
+--- /dev/null
++++ b/packages/timeline/src/subjectMask.test.ts
+@@ -0,0 +1,61 @@
++import { describe, expect, it } from "vitest";
++import { ZodError } from "zod/v3";
++import {
++  applyOp, applyOps, emptyTimeline, findClip, makeMediaClip, SubjectMask, type MediaClip, type Timeline,
++} from "./index.js";
++import { HistoryConflict, mergeFields } from "./mergeItems.js";
++
++const mask = { mediaId: "mask-1", sourceStart: 4, use: "effects", invert: true, feather: 0.01, grow: -0.02 } as const;
++
++/** A picture (cam 5–15 at 0) that wears the mask of its subject. */
++function masked(): Timeline {
++  const tl = emptyTimeline("project");
++  tl.tracks[0]!.clips = [makeMediaClip("cam", 5, 15, 0, { id: "a", subjectMask: { ...mask } })];
++  return tl;
++}
++const worn = (tl: Timeline, id = "a") => (findClip(tl, id) as MediaClip).subjectMask;
++const patched = (tl: Timeline, patch: Record<string, unknown>) => applyOp(tl, { op: "updateClip", clipId: "a", patch });
++
++describe("a clip's subject mask", () => {
++  it("is kept whole, and cuts the subject out unless told otherwise", () => {
++    expect(worn(patched(masked(), { volume: 0.5 }))).toEqual(mask);
++    expect(worn(patched(masked(), { subjectMask: { mediaId: "mask-2", sourceStart: 0 } })))
++      .toEqual({ mediaId: "mask-2", sourceStart: 0, use: "cutout", invert: false, feather: 0, grow: 0 });
++  });
++
++  it.each([
++    { mediaId: "" }, { sourceStart: Number.NaN }, { use: "blur" }, { feather: -0.01 }, { feather: 0.2 }, { grow: 0.1 }, { grow: -0.1 },
++    { grow: Number.NaN },
++  ])("refuses %j", wrong => {
++    expect(SubjectMask.safeParse({ ...mask, ...wrong }).success).toBe(false);
++    expect(() => patched(masked(), { subjectMask: { ...mask, ...wrong } })).toThrow(ZodError);
++  });
++
++  it("comes off with null", () => {
++    expect(findClip(patched(masked(), { subjectMask: null }), "a")).not.toHaveProperty("subjectMask");
++  });
++
++  it("stays on the source: a split, a trim and a slip leave its start where it was", () => {
++    const split = applyOps(masked(), [{ op: "splitClip", clipId: "a", at: 4, newClipId: "b" }]);
++    expect([worn(split), worn(split, "b")]).toEqual([mask, mask]);
++    expect(worn(patched(masked(), { sourceIn: 7, sourceOut: 12, timelineIn: 2 }))).toEqual(mask);
++  });
++
++  it("goes when the clip plays another file, unless the edit brings that file's own", () => {
++    expect(findClip(patched(masked(), { mediaId: "take-2" }), "a")).not.toHaveProperty("subjectMask");
++    expect(worn(patched(masked(), { mediaId: "cam", volume: 0.5 }))).toEqual(mask);
++    const own = { ...mask, mediaId: "mask-2", sourceStart: 1 };
++    expect(worn(patched(masked(), { mediaId: "take-2", subjectMask: own }))).toEqual(own);
++    // A copy of a later part of the file: the mask starts before the copy does.
++    const later = { ...mask, sourceStart: -1.5 };
++    expect(worn(patched(masked(), { mediaId: "copy", sourceIn: 0, sourceOut: 10, subjectMask: later }))).toEqual(later);
++  });
++
++  it("is not put on by one edit while another swaps the file", () => {
++    const base = makeMediaClip("cam", 5, 15, 0, { id: "a" });
++    const followed = { ...base, subjectMask: { ...mask } }, swapped = { ...base, mediaId: "take-2" };
++    expect(() => mergeFields(base, followed, swapped, "a")).toThrow(HistoryConflict);
++    expect(() => mergeFields(base, swapped, followed, "a")).toThrow(HistoryConflict);
++    expect(mergeFields(base, followed, { ...base, volume: 0.5 }, "a")).toEqual({ ...followed, volume: 0.5 });
++  });
++});
+diff --git a/packages/timeline/src/timelineSchema.ts b/packages/timeline/src/timelineSchema.ts
+index 3955f6703..382c331c4 100644
+--- a/packages/timeline/src/timelineSchema.ts
++++ b/packages/timeline/src/timelineSchema.ts
+@@ -90,6 +90,28 @@ export type ClipMask = z.infer<typeof ClipMask>;
+ export const MaskKeyframePatch = ClipMask.omit({ shape: true, invert: true }).partial();
+ export type MaskKeyframePatch = z.infer<typeof MaskKeyframePatch>;
+ 
++/**
++ * A moving mask that follows a subject through the clip's file, such as one an AI model made: a grey video, white where
++ * the subject is, of the picture as it is displayed (after rotation, before the clip's crop). Its times are the file's,
++ * so a trim, a slip, a speed or a reverse leaves it on the subject. It belongs to that one file: `updateClip` with
++ * another `mediaId` and no `subjectMask` takes it off.
++ */
++export const SubjectMask = z.object({
++  /** The mask video, an item of the project's media. */
++  mediaId: Id,
++  /** The second of the clip's file that the mask's first frame sits at. Below 0 when the file is a copy of a later part of the one the mask was made from. */
++  sourceStart: z.number().finite(),
++  /** `cutout` shows the subject alone; `effects` keeps the whole picture and limits the clip's picture effects to the subject. */
++  use: z.enum(["cutout", "effects"]).default("cutout"),
++  /** Everything but the subject instead. */
++  invert: z.boolean().default(false),
++  /** Soft edge width as a fraction of the picture's shorter side (0 = as the mask is). */
++  feather: z.number().finite().min(0).max(0.1).default(0),
++  /** Moves the edge outward, or inward when negative, as a fraction of the picture's shorter side. */
++  grow: z.number().finite().min(-0.05).max(0.05).default(0),
++});
++export type SubjectMask = z.infer<typeof SubjectMask>;
++
+ /** A keyframed transform and/or mask: value at `time` (timeline seconds, relative to clip start). */
+ export const TransformKeyframe = z.object({
+   /** A preceding keyframe can land before zero after a trim; keep its easing curve intact. */
+@@ -260,6 +282,7 @@ export const MediaClip = ClipBase.extend({
+   freezeFrame: z.boolean().optional(),
+   transform: Transform.optional(),
+   mask: ClipMask.optional(),
++  subjectMask: SubjectMask.optional(),
+   keyframes: z.array(TransformKeyframe).optional(),
+   opacity: z.number().min(0).max(1).default(1),
+   /** The opacity moving over the clip, such as a picture fading halfway in. */
