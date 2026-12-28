@@ -1,7 +1,7 @@
 # Plan: PostgreSQL for the server build
 
-State on 2026-12-28: approved (decisions in §9). Step 1 is built on `lane/postgres`; steps 2 to 4 are not started. It
-ships in the release after 0.3.0. It details §7.1 of the suite's shared platform plan
+State on 2026-12-28: approved (decisions in §9). Steps 1 and 2 are built. The tests of step 2 that need a server have
+not run yet; they first run in the wave. Steps 3 and 4 are not started. It ships in the release after 0.3.0. It details §7.1 of the suite's shared platform plan
 (`open-suite/docs/plans/shared_platform_plan.md`), which the owner approved, and corrects it where §9 says so.
 
 ## 1. Outcome
@@ -86,7 +86,7 @@ docs nor its source guard against two runs at once, so we take a lock first (§4
   `store/<table>.rs`. Only SQL and row reading move to `store/sqlite/<table>.rs` and `store/postgres/<table>.rs`.
 - `Store::open(path)` stays, for SQLite and today's tests. `Store::connect(&Config)` chooses.
 - `cutroom-tools` is split the same way and uses the same database with its own pool of 2 and its own history table. Its
-  pool comes from `cutroom_core::postgres::pool`, so building one exists once.
+  pool is a `cutroom_core::postgres::Database`, so building one exists once.
 - The feature is off by default. `cutroom-server/postgres` turns it on in both crates, and the `Dockerfile` builds with
   it. A build without it refuses to start when a host is set.
 
@@ -94,6 +94,10 @@ docs nor its source guard against two runs at once, so we take a lock first (§4
 
 - PostgreSQL starts at today's final schema: `crates/cutroom-core/migrations/postgres/V1__schema.sql` and
   `crates/cutroom-tools/migrations/postgres/V1__tool_keys.sql`. It does not replay the nine SQLite steps.
+- **Indexes that differ from SQLite's:** `jobs_unfinished` is left out, as `jobs_unfinished_project` holds the same rows;
+  `takes_loose_project_id` is new (below); `sound_moments_analysis` ends in `id`, the order it is read in;
+  `sound_analyses_file` is a hash index, as an ordinary entry may not hold a long path.
+- `tool_requests.key_id` is a foreign key that deletes, where SQLite uses a transaction.
 - Everything is in a schema `cutroom`, not `public`, so a restore can replace it whole (§6).
 - One lock, `pg_advisory_lock`, is held by the session that migrates; both history tables use it
   (`cutroom_schema_history`, `tools_schema_history`). Advisory locks are local to a database [p1].
@@ -142,9 +146,12 @@ docs nor its source guard against two runs at once, so we take a lock first (§4
   this app 40.
 - Waits for a connection and for connecting are 5 s. Every session starts with `statement_timeout` 15 s,
   `lock_timeout` 5 s and `idle_in_transaction_session_timeout` 30 s, set per session as the docs advise [p3]. Migration
-  and move use their own, longer limits.
+  uses its own limit of 10 minutes, and the move needs one too.
+- Deletes by age (old jobs, expired sessions, old answers) take the oldest 100 at a time. A prepared statement is planned
+  without its values, and for an open range the planner may then prefer to read the whole table.
 - A full pool, a refused or lost connection and a server that is shutting down all become `Error::Busy`: 503 with
-  `Retry-After`. Other failures stay 500. The pool drops closed connections itself, so a database restart needs no app
+  `Retry-After`. Other failures stay 500. The suite, generation and sound routes wrap store errors in types of their own
+  and still answer 500 for all of them; a follow-up gives those a "busy" too. The pool drops closed connections itself, so a database restart needs no app
   restart.
 - **One server per database.** `serve` takes a session advisory lock on a connection of its own before it migrates and
   before it fails unfinished jobs. A second server waits 30 s, then stops with a clear message. If the connection drops,

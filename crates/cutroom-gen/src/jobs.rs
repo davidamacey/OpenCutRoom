@@ -41,7 +41,7 @@ pub(crate) const DAY: f64 = 86_400.0;
 /// How far a clip's length may be from its gap's and still meet the next shot.
 const LENGTH_SLACK: f64 = 0.05;
 /// How long the engine may take to read an imported file.
-const INGEST: Duration = Duration::from_secs(5 * 60);
+const INGEST: Duration = Duration::from_mins(5);
 
 /// Where the first frame of an image-to-video clip comes from.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]

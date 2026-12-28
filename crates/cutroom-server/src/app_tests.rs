@@ -116,7 +116,7 @@ pub(crate) async fn harness(desktop: bool) -> Harness {
     })
     .await
     .unwrap();
-    let tools = cutroom_tools::Tools::open(&config.data_dir, None).await.unwrap();
+    let tools = cutroom_tools::Tools::open(&config, None).await.unwrap();
     let settings = cutroom_core::Settings::load(&store, &config).await.unwrap();
     let state = AppState {
         settings: crate::state::SettingsCache::new(settings),

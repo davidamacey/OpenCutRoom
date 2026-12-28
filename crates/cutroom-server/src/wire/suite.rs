@@ -20,7 +20,7 @@ use serde_json::{Value, json};
 use crate::state::AppState;
 
 /// Timeout of copying a file from the engine.
-const ENGINE_FILE: Duration = Duration::from_secs(30 * 60);
+const ENGINE_FILE: Duration = Duration::from_mins(30);
 /// The job kind of a pull.
 pub const PULL_KIND: &str = cutroom_tools::PULL_JOB_KIND;
 /// The job kind that reads what is known about a project's media.
@@ -34,8 +34,8 @@ const ENGINE_CALL: Duration = Duration::from_secs(120);
 
 /// One pull at a time (it copies originals), each up to two hours; one reading of facts at a time beside it.
 pub fn register(jobs: &Jobs) {
-    jobs.register(JobKind { name: FACTS_KIND, concurrency: 1, timeout: Duration::from_secs(2 * 60 * 60) });
-    jobs.register(JobKind { name: PULL_KIND, concurrency: 1, timeout: Duration::from_secs(2 * 60 * 60) });
+    jobs.register(JobKind { name: FACTS_KIND, concurrency: 1, timeout: Duration::from_hours(2) });
+    jobs.register(JobKind { name: PULL_KIND, concurrency: 1, timeout: Duration::from_hours(2) });
 }
 
 /// What a pull asks of the server: the engine, over the server's client, and the record of what it imported.

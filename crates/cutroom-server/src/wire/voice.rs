@@ -15,7 +15,7 @@ use crate::state::AppState;
 /// One job of each kind at a time (they share the audio engine's GPU), each up to an hour.
 pub fn register(jobs: &cutroom_core::Jobs) {
     for name in VoiceJob::KINDS {
-        jobs.register(JobKind { name, concurrency: 1, timeout: Duration::from_secs(60 * 60) });
+        jobs.register(JobKind { name, concurrency: 1, timeout: Duration::from_hours(1) });
     }
 }
 

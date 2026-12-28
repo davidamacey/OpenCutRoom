@@ -50,5 +50,9 @@ tower = { workspace = true }
 # The stand-in mask service of the tests.
 wiremock = { workspace = true }
 
+[features]
+# Keeps the app's own data in PostgreSQL when CUTROOM_DB_HOST is set. The image is built with it.
+postgres = ["cutroom-core/postgres", "cutroom-tools/postgres"]
+
 [lints]
 workspace = true

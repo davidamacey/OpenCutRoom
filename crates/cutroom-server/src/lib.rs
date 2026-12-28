@@ -37,7 +37,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use cutroom_core::net::Clients;
-use cutroom_core::{Config, Jobs, Secret, Settings, Store};
+use cutroom_core::{Config, Instance, Jobs, Secret, Settings, Store};
 use cutroom_engine::providers::{Mode, Providers, ProvidersOptions, Seed, model_proxy};
 use cutroom_engine::{AgentHandle, EngineClient, launch, skills};
 use tokio::net::TcpListener;
@@ -171,7 +171,8 @@ pub async fn services_report() -> Result<String, ServeError> {
     let config = tokio::task::spawn_blocking(Config::from_env)
         .await
         .unwrap_or_else(|e| Err(cutroom_core::Error::Config(format!("reading the configuration stopped: {e}"))))?;
-    let store = Store::open(&config.database_path()).await?;
+    // Beside the running server, so without its claim on the install.
+    let store = Store::connect(&config).await?;
     let settings = Settings::load(&store, &config).await?;
     let (http, _) = clients()?;
     let check = |service| suite_check::check_saved(&http, &settings, service);
@@ -242,8 +243,28 @@ pub async fn serve_behind_gate(
     listener: TcpListener,
     shutdown: impl Future<Output = ()> + Send + 'static,
 ) -> Result<(), ServeError> {
+    // Before the store: opening it changes the schema, and starting the jobs fails the unfinished ones.
+    let instance = Instance::claim(&config).await?;
+    run(config, gate, listener, until_either(shutdown, instance.lost())).await?;
+    // Held until here, so that the next server starts when this one is done.
+    if instance.is_lost() {
+        return Err(cutroom_core::Error::Conflict(
+            "stopped: another OpenCutRoom server took this database while this one could not reach it".into(),
+        )
+        .into());
+    }
+    Ok(())
+}
+
+/// [`serve_behind_gate`] on an install that is this server's.
+async fn run(
+    config: Config,
+    gate: Option<auth::Gate>,
+    listener: TcpListener,
+    shutdown: impl Future<Output = ()> + Send + 'static,
+) -> Result<(), ServeError> {
     let config = Arc::new(config);
-    let store = Store::open(&config.database_path()).await?;
+    let store = Store::connect(&config).await?;
     cutroom_core::sweep::sweep(&config.data_dir).await;
     let jobs = Jobs::start(store.clone(), MAX_PENDING_JOBS).await?;
     wire::register_jobs(&jobs);
@@ -257,7 +278,7 @@ pub async fn serve_behind_gate(
     let settings = Settings::load(&store, &config).await?;
     write_mcp_config(&config, &api_url, &api_token).await;
     let providers = providers(&config, &long_http, &tasks, &stop).await?;
-    let tools = cutroom_tools::Tools::open(&config.data_dir, cutroom_tools::public_url_from_env()).await?;
+    let tools = cutroom_tools::Tools::open(&config, cutroom_tools::public_url_from_env()).await?;
 
     let seed = skills_seed(&config).await;
     // Read once: Scarlet takes it at its start. Turns that come without it still replace Scarlet's own.
@@ -323,6 +344,14 @@ pub async fn serve_behind_gate(
     tasks.close();
     tasks.wait().await;
     Ok(served?)
+}
+
+/// Resolves when one of the two does.
+async fn until_either(a: impl Future<Output = ()>, b: impl Future<Output = ()>) {
+    tokio::select! {
+        () = a => {}
+        () = b => {}
+    }
 }
 
 #[cfg(test)]
@@ -392,6 +421,35 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         serve(config, listener, std::future::ready(())).await.unwrap();
         assert!(!left.exists(), "the scratch file is still there");
+    }
+
+    /// Another server may be using the install: nothing is swept, written or marked failed before it is claimed.
+    #[cfg(feature = "postgres")]
+    #[tokio::test]
+    async fn a_start_that_cannot_reach_its_database_changes_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let left = dir.path().join("voice/work/.tmpAbc/source");
+        std::fs::create_dir_all(left.parent().unwrap()).unwrap();
+        std::fs::write(&left, b"in use").unwrap();
+        let password = dir.path().join("db");
+        std::fs::write(&password, "a password").unwrap();
+        let taken = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = taken.local_addr().unwrap().port().to_string();
+        drop(taken);
+        let set = [
+            ("CUTROOM_ACCESS_TOKEN", "t"),
+            ("CUTROOM_DATA", dir.path().to_str().unwrap()),
+            ("CUTROOM_DB_HOST", "127.0.0.1"),
+            ("CUTROOM_DB_PORT", &port),
+            ("CUTROOM_DB_PASSWORD_FILE", password.to_str().unwrap()),
+        ];
+        let config =
+            Config::from_lookup(|k| set.iter().find(|(name, _)| *name == k).map(|(_, v)| (*v).into())).unwrap();
+        let database = config.database_path();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let ended = serve(config, listener, std::future::pending()).await;
+        assert!(matches!(ended, Err(ServeError::Core(cutroom_core::Error::Busy(_)))), "{ended:?}");
+        assert!(left.exists() && !database.exists());
     }
 
     /// The rules the image gives Claude Code (docker/README.md) are a fixed file, so a store, token or key that moves or is

@@ -29,7 +29,7 @@ use crate::wire::sound::{Hearing, Wanted, words};
 
 const KIND: &str = "speakers";
 /// The longest one recording may take, with its waits.
-const JOB_TIMEOUT: Duration = Duration::from_secs(3 * 3600);
+const JOB_TIMEOUT: Duration = Duration::from_hours(3);
 /// How often Scarlet is asked while a transcript may be on its way, and otherwise.
 const LOOK_ACTIVE: Duration = Duration::from_secs(10);
 const LOOK_IDLE: Duration = Duration::from_secs(30);

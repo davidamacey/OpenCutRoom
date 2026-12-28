@@ -23,7 +23,7 @@ const CONNECT: Duration = Duration::from_secs(5);
 const ABILITIES: Duration = Duration::from_secs(10);
 const FIND: Duration = Duration::from_secs(120);
 /// How long sending the video and waiting for the answer to begin may take.
-const SEND: Duration = Duration::from_secs(1800);
+const SEND: Duration = Duration::from_mins(30);
 /// The longest quiet of a follow's answer: a model may load before the first frame.
 const IDLE: Duration = Duration::from_secs(300);
 /// The largest JSON answer, and the longest line of a stream: a ragged mask of a large picture is under a megabyte.

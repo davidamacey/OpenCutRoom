@@ -21,7 +21,7 @@ use crate::state::AppState;
 /// The job kind.
 const KIND: &str = "sound_facts";
 /// The longest one job may take, with its waits.
-const JOB_TIMEOUT: Duration = Duration::from_secs(6 * 3600);
+const JOB_TIMEOUT: Duration = Duration::from_hours(6);
 /// How long after a failed job the next one may start.
 const RETRY_MS: i64 = 5 * 60 * 1000;
 /// Longest the engine may take to say what it offers while a page waits.

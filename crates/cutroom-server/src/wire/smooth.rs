@@ -26,7 +26,7 @@ use crate::state::AppState;
 
 const KIND: &str = "smooth_motion";
 /// A minute of 4K takes hours on a slow processor.
-const JOB_TIMEOUT: Duration = Duration::from_secs(8 * 3600);
+const JOB_TIMEOUT: Duration = Duration::from_hours(8);
 
 /// One copy at a time: each keeps a processor core busy.
 pub fn register(jobs: &Jobs) {

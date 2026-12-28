@@ -19,7 +19,7 @@ use crate::state::AppState;
 /// The job kind.
 const KIND: &str = "mask_follow";
 /// A minute of video on a slow card, with waits for a busy service.
-const JOB_TIMEOUT: Duration = Duration::from_secs(4 * 3600);
+const JOB_TIMEOUT: Duration = Duration::from_hours(4);
 /// The media bin's folder for mask videos.
 const FOLDER: &str = "Masks";
 

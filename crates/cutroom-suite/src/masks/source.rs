@@ -16,7 +16,7 @@ use tokio_util::sync::CancellationToken;
 use super::MaskError;
 
 /// The longest one run of `ffmpeg` or `ffprobe` may take: a mask video of a minute of 8K.
-const TIMEOUT: Duration = Duration::from_secs(1800);
+const TIMEOUT: Duration = Duration::from_mins(30);
 /// The most read of what a program writes: a frame of the largest picture, or the list of an hour's frames.
 const MAX_OUTPUT: u64 = 256 * 1024 * 1024;
 const MAX_MESSAGES: u64 = 64 * 1024;

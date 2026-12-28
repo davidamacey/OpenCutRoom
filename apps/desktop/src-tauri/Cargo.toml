@@ -5,7 +5,7 @@ description = "OpenCutRoom desktop app: cutroom in-process behind a Tauri window
 version = "0.3.0"
 license = "AGPL-3.0-or-later"
 edition = "2024"
-rust-version = "1.90"
+rust-version = "1.92"
 publish = false
 
 [[bin]]
