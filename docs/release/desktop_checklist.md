@@ -18,6 +18,7 @@ App identifier: `org.opencutroom.desktop`. Config: `apps/desktop/src-tauri/tauri
 - [ ] Built by `scripts/build_desktop.sh` on the oldest supported distribution, or the glibc floor it prints is written in the notes.
 - [ ] `dpkg -I` shows the `Depends` of `tauri.linux.conf.json` (media: `gstreamer1.0-libav`, `gstreamer1.0-plugins-good`).
 - [ ] The script's comparison of the AppImage's programs with the staged ones passed.
+- [ ] The deb and the AppImage, unpacked, hold no model weights ([Releasing](../../docs-site/docs/developer-guide/releasing.md#no-model-weights)).
 - [ ] Installed with `apt install ./<deb>` on a clean machine; the app starts from the menu, not a terminal; a video plays; captions render; the log appears under `~/.local/share/org.opencutroom.desktop/logs/`.
 - [ ] AppImage starts on a second distribution.
 - [ ] Quit leaves no process of the app (`ps`); the same after killing the app's process.

@@ -32,6 +32,10 @@ image `opentranscribe-engine:otfresh-run7`, on an RTX A6000 limited to 12 GB, th
 
 Separation needed one step that a user cannot take yet: see 3.3.
 
+The owner's app (release 0.2.1, port 5673) has used an engine of its own with this image since 2026-12-27, limited to
+16 GB. On it `live-engine`, `live-separation`, `live-narration` and `live-library` pass. With the engine stopped, the
+app stays up and says that the engine does not answer.
+
 The values of contract 1.22 (`DEVICE_MEMORY_REFUSED`, `does_not_fit`, `load_failed`) are tested against our fake engine
 only.
 
@@ -107,19 +111,19 @@ Every item starts with a test seen to fail, and ends with the live run of sectio
 
 ### 3.5 The owner's live app
 
-- **Unblocked by:** the owner's word, a released engine image (3.2) and a card to run it on. Do it last.
-- **Do:** `./opencutroom.sh backup`; then setup with `--audio-engine shared`, or `own` with `ENGINE_IMAGE`,
-  `SETUP_ENGINE_GPU` and `OT_ENGINE__GPU__VRAM_BUDGET_MB` in `.env`. The prepared models of the test runs are in
-  `.claude/work/engine-models` of the main checkout: name that folder in `CUTROOM_ENGINE_MODELS_DIR`. The live app's
-  settings and compose files are listed in the private note `.claude/work/handoff-2026-12-27.md`.
-- **Check:** `./opencutroom.sh health` lists every ability as ready, or missing with a true reason. By hand: transcribe,
-  clean and separate one clip, and take each change back with **Reject**.
-- **Way back:** `./setup-opencutroom.sh --audio-engine none`, then `restart`.
+- **Done on 2026-12-27:** an engine of its own, with the test image and the prepared models of
+  `.claude/work/engine-models` in the main checkout. The settings, and the commands to stop, start and take it out, are
+  in the private note `.claude/work/handoff-2026-12-27.md`.
+- **Left:** put the released image (3.2) in `ENGINE_IMAGE` and recreate `ot-engine`; or, once 3.4 is unblocked, join the
+  shared engine instead.
+- **Check:** `cutroom services` in the container lists every ability as ready, or missing with a true reason; then the
+  four specs named in section 2.
 
 ### 3.6 For our release
 
-- **Unblocked by:** `opentranscribe` sending how it checks that a package holds no model weights.
-- **Files:** `scripts/release/check_image_contents.sh` and the desktop build scripts. Add the check once, there.
+- **No model weights:** OpenTranscribe's `check_image_model_weights.py` found none in the 0.2.1 image, deb and AppImage
+  (2026-12-27). It is a step of [Releasing](../../docs-site/docs/developer-guide/releasing.md#no-model-weights), run by
+  hand from its checkout: it is Python and reads its model list, so it is not copied here.
 - **Also:** when the engine is published, name its image as the default of `ENGINE_IMAGE` in `scripts/suite.sh`, let
   setup pull it after asking, and take "it is never pulled" out of `docker-compose.engine.yml`, `.env.example` and the
   docs. Until then a user must build or load the image.
