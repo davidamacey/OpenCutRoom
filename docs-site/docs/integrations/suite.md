@@ -88,7 +88,7 @@ What comes across is limited: place names, never coordinates, and only people so
 
 [OpenTranscribe](https://github.com/attevon-llc/OpenTranscribe)'s engine gives transcripts with a time for every word, which cutting by text and captions use. It also finds who speaks, and cleans up and separates a clip's sound.
 
-You do not need it for transcripts. Without an engine, the editing engine transcribes with [whisper.cpp](https://github.com/ggml-org/whisper.cpp), which is built into the image and runs on the processor. It downloads its model (Whisper large-v3-turbo, 574 MB, from Hugging Face) the first time; your footage is not sent anywhere. Sound clean-up, separation and sound facts need the engine.
+You do not need it for transcripts. Without an engine, the editing engine transcribes with [whisper.cpp](https://github.com/ggml-org/whisper.cpp), which is built into the image and runs on the processor. The first transcript downloads its models from Hugging Face, about 1 GB in all: Whisper large-v3-turbo (574 MB), one that times each word (378 MB) and two that tell speakers apart (46 MB). Your footage is not sent anywhere. Sound clean-up, separation and sound facts need the engine.
 
 Speakers are found once over the whole recording, so one person keeps one name through a long file. Without the engine, the editing engine finds them itself.
 

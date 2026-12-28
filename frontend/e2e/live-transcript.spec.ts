@@ -12,11 +12,14 @@ import { expect, test } from './support/test';
 // The model is downloaded once and then read on the processor.
 const WORDS_MS = 15 * 60_000;
 const RENDER_MS = 5 * 60_000;
+// With our own audio engine the speakers come from a job of ours, after the transcript.
+const SPEAKERS_MS = 5 * 60_000;
 
 const length = (clips: MediaClip[]) => clips.reduce((sum, clip) => sum + clipDuration(clip), 0);
 
+// A speaker is named on each word: one stretch of speech may hold two voices.
 interface Transcript {
-  segments: { speaker?: string }[];
+  segments: { words?: { speaker?: string }[] }[];
 }
 
 async function taskState(page: Page, id: string): Promise<string> {
@@ -25,7 +28,7 @@ async function taskState(page: Page, id: string): Promise<string> {
 }
 
 test('a new install transcribes, cuts by a word and exports', async ({ page, project }) => {
-  test.setTimeout(2 * WORDS_MS + RENDER_MS);
+  test.setTimeout(2 * (WORDS_MS + SPEAKERS_MS) + RENDER_MS);
   const read = await page.request.get('/engine/api/settings');
   const { transcriptionAvailable } = (await read.json()) as { transcriptionAvailable?: boolean };
   expect(transcriptionAvailable, 'the engine has a transcriber').toBe(true);
@@ -41,15 +44,19 @@ test('a new install transcribes, cuts by a word and exports', async ({ page, pro
   const words = page.getByRole('textbox', { name: 'Transcript words' });
   await expect(words).toContainText(/wooden bridge/i, { timeout: WORDS_MS });
 
-  // The words come first; speakers and word times follow in the same task.
+  // The words come first; word times, and the built-in transcriber's speakers, follow in the same task.
   await expect
     .poll(async () => taskState(page, task.id), { timeout: WORDS_MS })
     .not.toMatch(/queued|claimed|running/);
   expect(await taskState(page, task.id)).toBe('done');
   const url = `/engine/api/projects/${project.id}/media/${talk.id}/transcript?granularity=word`;
-  const { segments } = (await (await page.request.get(url)).json()) as Transcript;
+  const voices = async () => {
+    const { segments } = (await (await page.request.get(url)).json()) as Transcript;
+    return new Set(segments.flatMap((s) => (s.words ?? []).map((w) => w.speaker)).filter(Boolean))
+      .size;
+  };
   // Two voices read the recording in turn.
-  expect(new Set(segments.map((s) => s.speaker).filter(Boolean)).size).toBeGreaterThan(1);
+  await expect.poll(voices, { timeout: SPEAKERS_MS }).toBeGreaterThan(1);
 
   // The same file again: the engine reads it anew and links a new transcript.
   const view = page.getByRole('combobox', { name: 'Words of' });
@@ -62,6 +69,7 @@ test('a new install transcribes, cuts by a word and exports', async ({ page, pro
     .poll(async () => (await project.media())[0].transcriptId, { timeout: WORDS_MS })
     .not.toBe(first);
   await expect(words).toContainText(/wooden bridge/i);
+  await expect.poll(voices, { timeout: SPEAKERS_MS }).toBeGreaterThan(1);
   await view.selectOption({ label: 'The video' });
 
   const before = length(await project.clips('V1'));
