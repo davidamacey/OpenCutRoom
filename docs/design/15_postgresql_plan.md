@@ -102,7 +102,7 @@ docs nor its source guard against two runs at once, so we take a lock first (§4
 - One lock, `pg_advisory_lock`, is held by the session that migrates; both history tables use it
   (`cutroom_schema_history`, `tools_schema_history`). Advisory locks are local to a database [p1].
 - From then on a schema change is two files, one per database, in one commit. A test compares the tables and columns of
-  both, so one cannot be forgotten. Another holds the checksums of released PostgreSQL files.
+  both, `instance` (§4.4) apart, so one cannot be forgotten. Another holds the checksums of released PostgreSQL files.
 
 | SQLite | PostgreSQL |
 | --- | --- |
@@ -155,7 +155,12 @@ docs nor its source guard against two runs at once, so we take a lock first (§4
   restart.
 - **One server per database.** `serve` takes a session advisory lock on a connection of its own before it migrates and
   before it fails unfinished jobs. A second server waits 30 s, then stops with a clear message. If the connection drops,
-  it takes the lock again; if another server has it by then, this one shuts down.
+  it takes the lock again; if another server has it by then, or had it in between, this one shuts down. Each claim raises
+  a number in the table `instance`, which no other store has, and the lock taken again is compared with the claim's own.
+  A start also stops as soon as the claim is lost, before it fails any job.
+- **A job that ends during an outage** keeps trying to record its end, at most 10 s apart, until it can or the app stops.
+  Its lane is free meanwhile. A submit that fails removes the row it may have left, since a commit can go through while its
+  answer is lost.
 
 ## 5. Tests
 
