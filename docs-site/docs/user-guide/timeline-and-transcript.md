@@ -208,7 +208,7 @@ Press **M** to add a note marker at the playhead. Press it again on a marker to 
 
 ## Transcript
 
-The **Transcript** tab shows the words of the cut or of one media file. Click a word to go there, search the text, or select words and choose **Cut** to remove them from the video. Word times need [transcription](../integrations/suite.md#opentranscribe-engine). With none set up, **Transcribe** is off and links to **Settings**. A transcription under way still shows as **Transcribing** after you reload the page.
+The **Transcript** tab shows the words of the cut or of one media file. Click a word to go there, search the text, or select words and choose **Cut** to remove them from the video. Every file with sound is transcribed as you add it, by the transcriber built into the app or by the [OpenTranscribe engine](../integrations/suite.md#opentranscribe-engine) when one is set up. The first transcript downloads the built-in transcriber's models, about 1 GB. A build with no transcriber leaves **Transcribe** off, with a link to **Settings**. A transcription under way still shows as **Transcribing** after you reload the page.
 
 ### Transcribe again
 

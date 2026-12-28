@@ -101,6 +101,9 @@ services:
       # Scarlet makes no proxies and reads no pictures ahead: what a test sees is what the page asked for.
       SCARLET_BACKGROUND_PREP: "0"
 END
+    # With a transcriber every added file is transcribed, which first downloads about 1 GB of models. Only the
+    # transcript run wants that: elsewhere the engine is pointed past its bundled whisper.cpp.
+    [[ "$transcript" == 1 ]] || printf '      SCARLET_BIN_DIR: /nonexistent\n' >> "$work/override.yml"
 }
 
 compose_command() {
