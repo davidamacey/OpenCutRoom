@@ -1,0 +1,148 @@
+# The OpenTranscribe audio engine as OpenCutRoom's audio backend
+
+State on 2026-12-27, for a fresh agent. The owner wants this engine, once it is released, to do all of OpenCutRoom's
+sound work: words, speakers, clean-up, separation and sound facts. The code is on the long-lived branch
+`next/audio-engine`; the owner decides when it merges into `main`.
+
+Read with it: the root `CLAUDE.md`, [`07_upstream_and_ai_media_plan.md`](07_upstream_and_ai_media_plan.md) §4 (who does
+which audio path) and [the user's page](../../docs-site/docs/integrations/suite.md#opentranscribe-engine).
+
+## 1. How it fits together
+
+- One client, `crates/cutroom-suite/src/audio/`, speaks the engine's gRPC contract. The contract is copied unchanged
+  into `crates/cutroom-suite/proto` and pinned in `engine.pin`. No call is made for a feature the engine does not list.
+- `crates/cutroom-suite/src/voice/` turns clean-up and separation into a change to review. `audio/facts.rs` gives the
+  sound facts. `crates/cutroom-server/src/transcription.rs` gives the words to the editing engine.
+- Sound goes through one folder that both mount; the engine only reads it.
+- Setup (`scripts/suite.sh`) offers our own engine, a shared one, or none. `scripts/engine-models.sh` installs models by
+  running the engine's own `models` command. No model is ever in an image or an installer (owner's rule).
+
+## 2. What works today
+
+Tried on 2026-12-27 against a real engine of our own, set up by `setup-opencutroom.sh`: build 0.8.0, contract 1.21,
+image `opentranscribe-engine:otfresh-run7`, on an RTX A6000 limited to 12 GB, then 16 GB.
+
+| Path | Proof |
+| --- | --- |
+| Words with times, two speakers, loudness, clean-up | `frontend/e2e/live-engine.spec.ts` |
+| Separation: keep one described sound, or take it out | `frontend/e2e/live-separation.spec.ts`: the words are in one file and not in the other |
+| Sound events, noise, pace | ran; the test recording has nothing to find |
+| Joining as a named client | by hand, with an operator file |
+| Models taken from a folder already downloaded | `sam-audio-small` and its encoder installed from a Hugging Face cache with nothing downloaded; `tests/shell/test_suite.sh` |
+
+Separation needed one step that a user cannot take yet: see 3.3.
+
+The values of contract 1.22 (`DEVICE_MEMORY_REFUSED`, `does_not_fit`, `load_failed`) are tested against our fake engine
+only.
+
+## 3. What is pending, in order
+
+Every item starts with a test seen to fail, and ends with the live run of section 4 where it says so.
+
+### 3.1 Contract 1.23
+
+- **Unblocked by:** a note from `opentranscribe` over relay that 1.23 is merged into its `next/audio-engine`.
+- **What it brings:** a reason on every refusal of a sound call; one field that says what to do with a refusal (wait,
+  counted retry, final); `SOURCE_REFUSED` becomes final; one spelling of "licence" in `AnalysisModel`; `Denoise`
+  refuses before the stream; `sound_spans` gives a true reason when it is off.
+- **Files:**
+  1. `crates/cutroom-suite/proto/ot_engine/v1/{engine.proto,event-vectors.json}`: copy from that commit. Put the
+     commit and both checksums in `engine.pin`, then run `proto/check.sh`.
+  2. `crates/cutroom-suite/src/audio/error.rs` (`retry_after`, `job_retry_after`, `device_refused`): decide by the new
+     field when it is set, and by today's codes when it is not, so that an older engine still works. An unknown value is
+     a failure with its reason, never a retry.
+  3. `crates/cutroom-suite/src/audio/client.rs` (`Patience::wait`): count only what the field calls a counted retry.
+  4. `crates/cutroom-suite/src/audio/fixtures.rs` and `tests.rs`: the fake answers with each value.
+  5. The renamed `AnalysisModel` field: nothing here reads it today, so the build should not change. Check with
+     `rg license crates/cutroom-suite/src/audio`.
+- **Check:** `cargo test -p cutroom-suite`; each value of the field has a red-then-green test; then section 4.
+
+### 3.2 The release-candidate image
+
+- **Unblocked by:** the image tag, which `opentranscribe` sends after its test wave.
+- **Do:** run section 4 with that image. It is the first real run of the 1.22 and 1.23 values. To see a refusal,
+  lower `OT_ENGINE__GPU__VRAM_BUDGET_MB` until separation no longer fits: the page must say so. Not yet seen: at 5000,
+  build 0.8.0 does not start at all (exit 2), and the app stays up and lists every ability as missing.
+- **Then:** update the build and contract named in section 2, in [`08_handoff.md`](08_handoff.md) and in the user's
+  page. Report anything odd to `opentranscribe` before it tags its release.
+
+### 3.3 Separation without a hand step
+
+- **The gap:** the engine loads SAM Audio from converted files (`dit`, `codec` and a manifest of each). Its own model
+  list says that their checksums "are not here yet", so `models convert` has nothing to do. `engine-models` then
+  says "Installed", the engine says it has nothing that may be used, and Settings shows separation as missing.
+- **What was done for the test:** the engine's own `models convert --manifest <file>` with a copy of its list that names
+  the four files. Their sizes and checksums, from the conversion of `sam-audio-small` at `20b65f56`:
+
+  | File | Bytes | SHA-256 |
+  | --- | --- | --- |
+  | `dit.safetensors` | 1975491616 | `5872254fa9183adace11c51ddbd22999d5f9d8d6db1130e84433ced57bc571d1` |
+  | `codec.safetensors` | 430582912 | `3bcfbea8c04e65259b86e80b0b8c83518964b7c0aa4c1df1f72a408db79e0a83` |
+  | `dit.manifest.json` | 31800 | `96a47e3415bb955c1757bd78c0979aa211a583be66a84b6daa0b349ce6e343ae` |
+  | `codec.manifest.json` | 42188 | `bcefa23841ecc6a08e1eae227f3250cbb241e8a1124c0a8414924a8a6ace9d94` |
+
+- **Unblocked by:** an engine whose model list has these entries. It was reported to `opentranscribe`. We do not ship a
+  model list of our own: the engine's list is the one that says what may be loaded.
+- **Then:** in a new models folder, `./opencutroom.sh engine-models sam-audio-small` must be enough. Prove it with
+  `live-separation.spec.ts`, and take the sentence about 0.8.0 out of `docs-site/docs/integrations/suite.md`.
+- **Files if it is not enough:** `scripts/engine-models.sh` (`install_set`), `tests/shell/test_suite.sh`.
+
+### 3.4 The shared engine
+
+- **Unblocked by:** OpenTranscribe merging its list of clients (`./opentr.sh start prod --with-engine-share opencutroom`)
+  into what the owner runs, and the owner's word to restart that stack.
+- **Ours, already built:** `./setup-opencutroom.sh --audio-engine shared`, `docker-compose.engine-shared.yml`, the client
+  and its secret in `scripts/suite.sh`.
+- **Do:**
+  1. Compare the `opencutroom` row of its `deploy/compose/engine-share-clients.tsv` with `client_stanza` in
+     `scripts/suite.sh`: name, class, jobs at once. On 2026-12-27 they
+     agree. The folder it mounts is `../OpenCutRoom/audio-share` unless its `ENGINE_SHARE_OPENCUTROOM_DIR` names
+     another: it must be the `CUTROOM_AUDIO_SHARE_HOST_DIR` of the install that joins.
+  2. OpenTranscribe makes the client's secret itself. Give setup that file with `SETUP_ENGINE_SECRET_FILE`.
+  3. Named clients may now use four HTTP routes with their own key, among them `/v1/audio/transcriptions`. Our client
+     still sends words as jobs (`has_http` in `audio/client.rs`, `named` in `cutroom-server/src/transcription.rs`).
+     Jobs work, so change this only if it removes code.
+- **Check:** `scripts/test/suite_live.sh <install>`; section 4 against the shared engine; a job here and one in
+  OpenTranscribe at the same time, and both finish.
+
+### 3.5 The owner's live app
+
+- **Unblocked by:** the owner's word, a released engine image (3.2) and a card to run it on. Do it last.
+- **Do:** `./opencutroom.sh backup`; then setup with `--audio-engine shared`, or `own` with `ENGINE_IMAGE`,
+  `SETUP_ENGINE_GPU` and `OT_ENGINE__GPU__VRAM_BUDGET_MB` in `.env`. The prepared models of the test runs are in
+  `.claude/work/engine-models` of the main checkout: name that folder in `CUTROOM_ENGINE_MODELS_DIR`. The live app's
+  settings and compose files are listed in the private note `.claude/work/handoff-2026-12-27.md`.
+- **Check:** `./opencutroom.sh health` lists every ability as ready, or missing with a true reason. By hand: transcribe,
+  clean and separate one clip, and take each change back with **Reject**.
+- **Way back:** `./setup-opencutroom.sh --audio-engine none`, then `restart`.
+
+### 3.6 For our release
+
+- **Unblocked by:** `opentranscribe` sending how it checks that a package holds no model weights.
+- **Files:** `scripts/release/check_image_contents.sh` and the desktop build scripts. Add the check once, there.
+- **Also:** when the engine is published, name its image as the default of `ENGINE_IMAGE` in `scripts/suite.sh`, let
+  setup pull it after asking, and take "it is never pulled" out of `docker-compose.engine.yml`, `.env.example` and the
+  docs. Until then a user must build or load the image.
+
+### 3.7 Later, small
+
+- Let a user mark where the sound is (`SeparateRequest.sound_spans`), and choose `fast`, `balanced` or `best`.
+- Try the larger SAM Audio models, and compare them by ear with the small one on real footage.
+
+## 4. The live run
+
+It uses a throwaway install, never the app on port 5673 and never another project's containers.
+
+1. Tell `opentranscribe` and `openprocessor` over relay which card, how much memory and how long. Take the card with the
+   most free memory.
+2. Copy the tracked files into a scratch folder. There, run setup with `--prod --yes --audio-engine own` and, in the
+   environment, `COMPOSE_PROJECT_NAME`, `CUTROOM_PORT`, `CUTROOM_DATA_DIR`, `CUTROOM_MEDIA_DIR`,
+   `CUTROOM_AUDIO_SHARE_HOST_DIR`, `ENGINE_IMAGE`, `SETUP_ENGINE_GPU`, `CUTROOM_ENGINE_MODELS_DIR` and, for models to
+   copy, `CUTROOM_ENGINE_DOWNLOADED_DIR`.
+3. Start `app` and `ot-engine` with `docker compose up -d --pull never --wait`, `OT_ENGINE__GPU__VRAM_BUDGET_MB=16000`
+   and a `CUTROOM_PASSWORD` made for the test.
+4. `docker exec <project>-app cutroom services` lists the abilities.
+5. Run the browser image on the app container's network, with `BASE_URL=http://127.0.0.1:5673`, `E2E_PASSWORD`,
+   `E2E_ENGINE=1` and `E2E_SEPARATION=1`: `playwright test live-engine live-separation`. Wait until step 4 shows
+   separation as ready: the page asks once, when it opens.
+6. `docker compose down -v`, then say over relay that the card is free.

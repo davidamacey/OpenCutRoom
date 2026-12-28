@@ -5,6 +5,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Setup can take the audio engine's models from a folder already on your computer instead of downloading them again
+  (`CUTROOM_ENGINE_DOWNLOADED_DIR`).
+
+### Fixed
+
+- Installing a sound separation model also installs the encoder it cannot work without.
+
 ## [0.2.1] - 2026-12-27
 
 ### Added

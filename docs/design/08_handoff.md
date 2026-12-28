@@ -70,8 +70,8 @@ is never in its project list, so `cutroom` asks for it by name.
 Also tried: **OpenSpeakers** narration in a built-in voice (`live-narration.spec.ts`, `E2E_SPEAKERS=1`), free sound
 search and a local sound effect through **Hearth** (`live-hearth.spec.ts`), and the **OpenTranscribe audio engine**
 (build 0.8.0, contract 1.21): words with times, two speakers, loudness and clean-up (`live-engine.spec.ts`). Events,
-noise and pace ran but the test clip has nothing to find; separation needs the SAM Audio licence accepted in the
-engine.
+noise and pace ran but the test clip has nothing to find. Separation works too (`live-separation.spec.ts`), after a step
+by hand that the next engine should not need: [`10_audio_engine_plan.md`](10_audio_engine_plan.md) §3.3.
 
 Still to try. Each needs a running service and, where it sends footage to a model, the owner's test key.
 
@@ -104,6 +104,8 @@ that competes with theirs). Waiting on the owner: OpenProcessor write access for
 key (D8).
 
 ## 4. Next, in order
+
+All audio engine work is planned in [`10_audio_engine_plan.md`](10_audio_engine_plan.md), on branch `next/audio-engine`.
 
 | Item | What | Where |
 | --- | --- | --- |
