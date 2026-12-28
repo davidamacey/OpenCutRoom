@@ -1,11 +1,7 @@
 # The OpenTranscribe audio engine as OpenCutRoom's audio backend
 
 State on 2026-12-27, for a fresh agent. The owner wants this engine, once it is released, to do all of OpenCutRoom's
-sound work: words, speakers, clean-up, separation and sound facts. The code is on the long-lived branch
-`next/audio-engine`; the owner decides when it merges into `main`.
-
-Read with it: the root `CLAUDE.md`, [`07_upstream_and_ai_media_plan.md`](07_upstream_and_ai_media_plan.md) §4 (who does
-which audio path) and [the user's page](../../docs-site/docs/integrations/suite.md#opentranscribe-engine).
+sound work: words, speakers, clean-up, separation and sound facts. The code is on `main` (merged 2026-12-28), not yet in a release.
 
 ## 1. How it fits together
 

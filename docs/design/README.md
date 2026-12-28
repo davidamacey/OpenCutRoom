@@ -11,7 +11,7 @@
 | [06_next_steps.md](06_next_steps.md) | after 0.1.1: the work left, in order, and how to resume | current |
 | [08_handoff.md](08_handoff.md) | after wave 4: known bugs, what is untried, features left (start here) | current |
 | [09_medium_items_plan.md](09_medium_items_plan.md) | who does the medium items, then the release | current |
-| [10_audio_engine_plan.md](10_audio_engine_plan.md) | OpenTranscribe's Rust engine as the audio backend: what works, what waits for its release, in order (branch `next/audio-engine`) | current |
+| [10_audio_engine_plan.md](10_audio_engine_plan.md) | OpenTranscribe's Rust engine as the audio backend: what works, what waits for its release, in order | current |
 | [07_upstream_and_ai_media_plan.md](07_upstream_and_ai_media_plan.md) | upstream Scarlet features, AI media and context, and every review finding: lanes, waves and owner decisions | current |
 
 Change the plan before changing direction. Where the build plan corrects the plan, the build plan wins.

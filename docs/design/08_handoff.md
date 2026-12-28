@@ -16,8 +16,8 @@ Lane cards are in [`07_upstream_and_ai_media_plan.md`](07_upstream_and_ai_media_
 - Engine: Scarlet v0.1.1666 with patches `0001` to `0016` (`opencutroom/fixes-v0.1.1666` in the Scarlet checkout).
 - A new engine migrates the library's database. Back up before updating an install: `./opencutroom.sh backup`.
 
-**Audio engine work lives on the branch `next/audio-engine`** (worktree `.claude/worktrees/audio-engine`), not on
-`main`. Its plan, `docs/design/10_audio_engine_plan.md` on that branch, replaces the audio engine rows in section 4.
+**Audio engine:** the work is on `main`, not yet in a release. Its plan, `docs/design/10_audio_engine_plan.md`,
+replaces the audio engine rows in section 4.
 
 State on 2026-12-27: proven against engine 0.8.0 (contract 1.21), including sound separation with `sam-audio-small`, on
 a running install with its own engine. Waiting on OpenTranscribe: checksums for the converted SAM Audio models (setup
@@ -112,11 +112,11 @@ key (D8).
 
 ## 4. Next, in order
 
-All audio engine work is planned in [`10_audio_engine_plan.md`](10_audio_engine_plan.md), on branch `next/audio-engine`.
+All audio engine work is planned in [`10_audio_engine_plan.md`](10_audio_engine_plan.md).
 
 | Item | What | Where |
 | --- | --- | --- |
-| Audio engine contract 1.23 | built on `next/audio-engine`; rerun `live-engine.spec.ts` and `live-separation.spec.ts` on a 1.23 image (the 1.22 and 1.23 values are proven only against the fake) | plan 10 §3.1 and §3.2; `opentranscribe` sends the image tag |
+| Audio engine contract 1.23 | built; rerun `live-engine.spec.ts` and `live-separation.spec.ts` on a 1.23 image (the 1.22 and 1.23 values are proven only against the fake) | plan 10 §3.1 and §3.2; `opentranscribe` sends the image tag |
 | Shared audio engine | `--audio-engine shared` is ready on our side | blocked until OpenTranscribe adds the client `opencutroom` |
 | OpenSpeakers sign-in | built on `lane/speech` in `open_speakers`, merges cleanly, integration tests not run. Order: (1) Hearth's `hearth_conversation.py` and `hearth_switchboard.py` must send the speech token, not Hearth's key, or its voice tools get 401; (2) merge and test the lane; (3) the owner puts one token in Hearth's `.env`, OpenCutRoom's Settings and OpenSpeakers' `.env`, in that order; (4) restart OpenSpeakers | narration works without it; until then its API is open on the home network |
 | Licence labels elsewhere | OpenSpeakers' `configs/models.yaml` labels F5 Spanish CC0 (publisher: CC BY-NC 4.0, so no warning shows), and Russian and Japanese CC BY-NC (publisher: BY-NC-SA). Hearth marks FLUX home use only, stricter than the publisher on outputs, and marks LTX not home use only | those repos |
