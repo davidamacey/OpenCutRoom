@@ -31,6 +31,7 @@ const UNFINISHED_IN_PROJECT: &str =
 pub(super) const KEY_OF: &str = "SELECT id FROM jobs WHERE public_id = ?1";
 const FAIL_UNFINISHED: &str =
     "UPDATE jobs SET state = 'failed', error = ?1, updated_at = ?2 WHERE state IN ('queued', 'running')";
+const DISCARD: &str = "DELETE FROM jobs WHERE public_id = ?1";
 const PRUNE: &str = "DELETE FROM jobs WHERE state IN ('succeeded', 'failed', 'cancelled') AND updated_at < ?1";
 const SET_RUNNING: &str = "UPDATE jobs SET state = 'running', updated_at = ?2 WHERE id = ?1 AND state = 'queued'";
 const SET_PROGRESS: &str = "UPDATE jobs SET progress = ?2, message = coalesce(?3, message), \
@@ -93,6 +94,15 @@ impl Db {
             let job = job_by_key(&tx, key)?;
             tx.commit()?;
             Ok((key, job))
+        })
+        .await
+    }
+
+    /// Removes a job. There is one writer at a time, so no insert can still be under way.
+    pub(in crate::store) async fn discard_job(&self, id: Uuid) -> Result<()> {
+        self.run(move |c| {
+            c.execute(DISCARD, [id.to_string()])?;
+            Ok(())
         })
         .await
     }
@@ -240,6 +250,7 @@ mod tests {
         plan_uses(LIST_ALL, "USING INTEGER PRIMARY KEY");
         plan_uses(LIST_PROJECT, "USING INDEX jobs_project_id");
         plan_uses(KEY_OF, "INDEX sqlite_autoindex_jobs_1");
+        plan_uses(DISCARD, "INDEX sqlite_autoindex_jobs_1");
         plan_uses(FAIL_UNFINISHED, "USING INDEX jobs_unfinished");
         for sql in [BY_KEY, SET_RUNNING, SET_PROGRESS, FINISH] {
             plan_uses(sql, "USING INTEGER PRIMARY KEY");

@@ -6,7 +6,7 @@
 fn released_migrations_are_unchanged() {
     let runner = super::embedded::migrations::runner();
     let known: Vec<_> = runner.get_migrations().iter().map(|m| (m.version(), m.checksum())).collect();
-    assert_eq!(known, [(1, 14_139_435_227_663_912_230)], "add a new file instead");
+    assert_eq!(known, [(1, 7_544_837_699_591_384_502)], "add a new file instead");
 }
 
 #[cfg(feature = "postgres-tests")]

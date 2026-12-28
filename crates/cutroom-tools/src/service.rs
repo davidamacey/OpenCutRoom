@@ -1,5 +1,7 @@
 //! What each tool does: ask the engine and the server, and keep the answer short.
 
+use std::sync::Arc;
+
 use cutroom_core::id::safe_segment;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -221,16 +223,34 @@ fn task_body(model: &ModelChoice, instruction: &str, skill: Option<&Skill>) -> R
     Ok(body)
 }
 
+/// Runs what looks for earlier work and starts new work, one call at a time. It runs in a task of its own: a client that
+/// disconnects makes axum drop the handler at its await, which must not come between a start and what a repeat of the
+/// call finds it by. The wait for the turn is the caller's, so there is at most one such task.
+async fn alone<S, A, F>(host: &S, work: impl FnOnce(S) -> F) -> Result<A, ToolError>
+where
+    S: ToolsHost,
+    A: Send + 'static,
+    F: Future<Output = Result<A, ToolError>> + Send + 'static,
+{
+    let turn = Arc::clone(&host.tools().inner.starting).lock_owned().await;
+    let work = work(host.clone());
+    let run = async move {
+        let _turn = turn;
+        work.await
+    };
+    tokio::spawn(run).await.unwrap_or_else(|e| Err(ToolError::store(&e)))
+}
+
 pub(crate) async fn start_edit<S: ToolsHost>(
     host: &S,
     project: &str,
     request: StartEdit,
 ) -> Result<EditStarted, ToolError> {
-    let _starting = host.tools().inner.starting.lock().await;
-    queue_edit(host, project, request).await
+    let project = project.to_owned();
+    alone(host, |host| async move { queue_edit(&host, &project, request).await }).await
 }
 
-/// Puts an edit request with the engine. The caller holds the `starting` lock.
+/// Puts an edit request with the engine. The caller runs it [`alone`].
 async fn queue_edit<S: ToolsHost>(host: &S, project: &str, request: StartEdit) -> Result<EditStarted, ToolError> {
     let said = request.instruction.trim();
     if said.is_empty() || said.chars().count() > INSTRUCTION_MAX {
@@ -289,14 +309,15 @@ pub(crate) async fn export_film<S: ToolsHost>(
     let Some(version) = view.head else {
         return Err(ToolError::Invalid("This project has no video to export yet.".into()));
     };
-    let _starting = host.tools().inner.starting.lock().await;
-    let running = host.export_jobs(Some(project), EXPORTS.1).await?;
-    let running = running.into_iter().find(|j| j.kind == FILM_JOB_KIND && j.state.is_active());
-    let already_running = running.is_some();
-    let job = match running {
-        Some(job) => job,
-        None => host.start_film_export(project, &version, quality).await?,
+    let project = project.to_owned();
+    let find_or_start = |host: S| async move {
+        let running = host.export_jobs(Some(&project), EXPORTS.1).await?;
+        match running.into_iter().find(|j| j.kind == FILM_JOB_KIND && j.state.is_active()) {
+            Some(job) => Ok((job, true)),
+            None => Ok((host.start_film_export(&project, &version, quality).await?, false)),
+        }
     };
+    let (job, already_running) = alone(host, find_or_start).await?;
     let message = if already_running {
         "A film of this project is already being made, so nothing new was started."
     } else {
@@ -329,41 +350,42 @@ const REEL_SKILL: &str = "prompt-reel";
 async fn once<S, A, F>(
     host: &S,
     key: i64,
-    request_id: &str,
+    request_id: String,
     asked: (&str, &impl Serialize),
-    repeated: impl FnOnce(&mut A),
-    start: F,
+    repeated: impl FnOnce(&mut A) + Send + 'static,
+    start: impl FnOnce(S) -> F + Send + 'static,
 ) -> Result<A, ToolError>
 where
     S: ToolsHost,
-    A: Serialize + DeserializeOwned,
-    F: Future<Output = Result<A, ToolError>>,
+    A: Serialize + DeserializeOwned + Send + 'static,
+    F: Future<Output = Result<A, ToolError>> + Send + 'static,
 {
-    if !(8..=64).contains(&request_id.len()) || !safe_segment(request_id) {
+    if !(8..=64).contains(&request_id.len()) || !safe_segment(&request_id) {
         return Err(ToolError::Invalid("request_id must be 8 to 64 letters, digits or dashes.".into()));
     }
     let asked = serde_json::to_vec(&asked).map_err(|e| ToolError::store(&e))?;
     let asked: [u8; 32] = Sha256::digest(asked).into();
-    let tools = host.tools();
-    // Held from the look to the note, so two calls at once cannot both start.
-    let _starting = tools.inner.starting.lock().await;
-    if let Some((before, answer)) = tools.keys().recall(key, request_id).await? {
-        if before != asked {
-            return Err(ToolError::Invalid(
-                "That request_id was used for something else. Use a new one for a new request.".into(),
-            ));
+    let recall_or_start = move |host: S| async move {
+        let keys = host.tools().keys().clone();
+        if let Some((before, answer)) = keys.recall(key, &request_id).await? {
+            if before != asked {
+                return Err(ToolError::Invalid(
+                    "That request_id was used for something else. Use a new one for a new request.".into(),
+                ));
+            }
+            let mut answer: A = serde_json::from_str(&answer).map_err(|e| ToolError::store(&e))?;
+            repeated(&mut answer);
+            return Ok(answer);
         }
-        let mut answer: A = serde_json::from_str(&answer).map_err(|e| ToolError::store(&e))?;
-        repeated(&mut answer);
-        return Ok(answer);
-    }
-    let answer = start.await?;
-    let kept = serde_json::to_string(&answer).map_err(|e| ToolError::store(&e))?;
-    // The work has started; failing to note it must not say otherwise.
-    if let Err(error) = tools.keys().remember(key, request_id, asked, kept).await {
-        tracing::warn!(%error, "could not note a tool request");
-    }
-    Ok(answer)
+        let answer = start(host).await?;
+        let kept = serde_json::to_string(&answer).map_err(|e| ToolError::store(&e))?;
+        // The work has started; failing to note it must not say otherwise.
+        if let Err(error) = keys.remember(key, &request_id, asked, kept).await {
+            tracing::warn!(%error, "could not note a tool request");
+        }
+        Ok(answer)
+    };
+    alone(host, recall_or_start).await
 }
 
 pub(crate) async fn create_project<S: ToolsHost>(
@@ -371,17 +393,17 @@ pub(crate) async fn create_project<S: ToolsHost>(
     key: i64,
     request: NewProject,
 ) -> Result<ProjectMade, ToolError> {
-    let name = request.name.trim();
+    let name = request.name.trim().to_owned();
     if name.is_empty() || name.chars().count() > NAME || name.chars().any(char::is_control) {
         return Err(ToolError::Invalid(format!("A project name is 1 to {NAME} characters.")));
     }
-    let engine = engine(host)?;
-    let make = async {
-        let project_id = engine.create_project(name).await?;
-        let link = link(host, &format!("/p/{project_id}"));
+    let asked = name.clone();
+    let make = |host: S| async move {
+        let project_id = engine(&host)?.create_project(&name).await?;
+        let link = link(&host, &format!("/p/{project_id}"));
         Ok(ProjectMade { project_id, link, already_started: false })
     };
-    once(host, key, &request.request_id, ("create", &name), |a: &mut ProjectMade| a.already_started = true, make).await
+    once(host, key, request.request_id, ("create", &asked), |a: &mut ProjectMade| a.already_started = true, make).await
 }
 
 fn day(value: Option<String>) -> Result<Option<String>, ToolError> {
@@ -430,13 +452,14 @@ pub(crate) async fn pull_items<S: ToolsHost>(
     }
     // Ask the engine first: nothing is copied into a project that does not exist.
     engine(host)?.project(project).await?;
-    let asked = (project.to_owned(), library.clone(), ids.clone());
-    let pull = async {
-        let job_id = host.pull_items(project, library, ids).await?;
-        let link = link(host, &format!("/p/{project}"));
-        Ok(PullStarted { job_id, project_id: project.to_owned(), link, already_started: false })
+    let project_id = project.to_owned();
+    let asked = (project_id.clone(), library.clone(), ids.clone());
+    let pull = |host: S| async move {
+        let job_id = host.pull_items(&project_id, library, ids).await?;
+        let link = link(&host, &format!("/p/{project_id}"));
+        Ok(PullStarted { job_id, project_id, link, already_started: false })
     };
-    once(host, key, &request_id, ("pull", &asked), |a: &mut PullStarted| a.already_started = true, pull).await
+    once(host, key, request_id, ("pull", &asked), |a: &mut PullStarted| a.already_started = true, pull).await
 }
 
 pub(crate) async fn start_reel<S: ToolsHost>(
@@ -446,16 +469,18 @@ pub(crate) async fn start_reel<S: ToolsHost>(
     request: StartReel,
 ) -> Result<ReelStarted, ToolError> {
     engine::id(project, "project")?;
-    let asked = (project.to_owned(), request.instruction.clone());
-    let reel = async {
-        let jobs = host.active_jobs(project, JOBS).await?;
+    let StartReel { instruction, request_id } = request;
+    let project = project.to_owned();
+    let asked = (project.clone(), instruction.clone());
+    let reel = |host: S| async move {
+        let jobs = host.active_jobs(&project, JOBS).await?;
         if jobs.iter().any(|j| j.kind == PULL_JOB_KIND) {
             return Err(
                 HostError::Refused("The files are still being copied. Try again when they are in.".into()).into()
             );
         }
-        let edit = StartEdit { instruction: request.instruction, skill: Some(REEL_SKILL.into()) };
-        let started = queue_edit(host, project, edit).await?;
+        let edit = StartEdit { instruction, skill: Some(REEL_SKILL.into()) };
+        let started = queue_edit(&host, &project, edit).await?;
         Ok(ReelStarted {
             task_id: started.task_id,
             assistant: started.assistant,
@@ -463,5 +488,5 @@ pub(crate) async fn start_reel<S: ToolsHost>(
             already_started: started.already_waiting,
         })
     };
-    once(host, key, &request.request_id, ("reel", &asked), |a: &mut ReelStarted| a.already_started = true, reel).await
+    once(host, key, request_id, ("reel", &asked), |a: &mut ReelStarted| a.already_started = true, reel).await
 }

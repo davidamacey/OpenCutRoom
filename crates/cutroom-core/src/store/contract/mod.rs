@@ -45,6 +45,7 @@ cases! {
     jobs::a_new_job_removes_only_finished_jobs_past_retention,
     jobs::the_first_end_of_a_job_stands,
     jobs::restart_fails_unfinished_jobs,
+    jobs::a_discarded_job_is_gone_and_no_other,
     jobs::a_cursor_that_names_no_row_is_refused,
     media_facts::marks_and_measurements_do_not_overwrite_each_other,
     sessions::sessions_expire_and_end,

@@ -24,7 +24,7 @@ use std::sync::{Arc, PoisonError, RwLock};
 
 use axum::extract::FromRef;
 use cutroom_core::net::Clients;
-use cutroom_core::{Config, Jobs, Secret, Settings, Store};
+use cutroom_core::{Config, Jobs, Secret, Settings, SettingsPatch, Store};
 use cutroom_engine::providers::Providers;
 use cutroom_engine::{AgentHandle, EngineClient, EngineHandle};
 use cutroom_gen::engine::HttpEngine;
@@ -33,26 +33,30 @@ use cutroom_tools::Tools;
 use crate::suite_check;
 
 /// The settings in effect, kept in memory so sync callers (the generation provider) can read them. Refreshed by
-/// [`AppState::reload_settings`] after every change.
+/// [`AppState::change_settings`].
 #[derive(Clone, Debug, Default)]
-pub struct SettingsCache(Arc<RwLock<Settings>>);
+pub struct SettingsCache {
+    now: Arc<RwLock<Settings>>,
+    /// Held while a change is saved and taken over.
+    changing: Arc<tokio::sync::Mutex<()>>,
+}
 
 impl SettingsCache {
     /// A cache holding `settings`.
     #[must_use]
     pub fn new(settings: Settings) -> Self {
-        Self(Arc::new(RwLock::new(settings)))
+        Self { now: Arc::new(RwLock::new(settings)), changing: Arc::default() }
     }
 
     /// The settings now.
     #[must_use]
     pub fn get(&self) -> Settings {
-        self.0.read().unwrap_or_else(PoisonError::into_inner).clone()
+        self.now.read().unwrap_or_else(PoisonError::into_inner).clone()
     }
 
     /// Replaces them.
     pub fn set(&self, settings: Settings) {
-        *self.0.write().unwrap_or_else(PoisonError::into_inner) = settings;
+        *self.now.write().unwrap_or_else(PoisonError::into_inner) = settings;
     }
 }
 
@@ -102,12 +106,15 @@ pub struct AppState {
 }
 
 impl AppState {
-    /// Reads the settings from the store into [`AppState::settings`] and pokes the background work that follows them.
+    /// Saves a change of the settings, takes the result into [`AppState::settings`] and pokes the background work that
+    /// follows them. One change at a time: each reads what is saved to decide which keys go with it, and the last one
+    /// saved must be the last one taken over. One server uses a database, so a lock in this process is enough.
     ///
     /// # Errors
-    /// When the settings cannot be read.
-    pub async fn reload_settings(&self) -> cutroom_core::Result<Settings> {
-        let settings = Settings::load(&self.store, &self.config).await?;
+    /// As [`Settings::apply`].
+    pub async fn change_settings(&self, patch: SettingsPatch) -> cutroom_core::Result<Settings> {
+        let _changing = self.settings.changing.lock().await;
+        let settings = Settings::apply(&self.store, &self.config, patch).await?;
         self.settings.set(settings.clone());
         self.settings_changed.notify_one();
         Ok(settings)

@@ -37,11 +37,14 @@ const PRAGMAS: &str = "PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; P
 #[derive(Clone)]
 pub(super) struct Db {
     pool: Pool,
+    /// What a test makes go wrong.
+    #[cfg(test)]
+    pub(super) fault: std::sync::Arc<std::sync::Mutex<super::test_support::Fault>>,
 }
 
 impl std::fmt::Debug for Db {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Sqlite").field("status", &self.pool.status()).finish()
+        f.debug_struct("Sqlite").field("status", &self.pool.status()).finish_non_exhaustive()
     }
 }
 
@@ -64,7 +67,11 @@ impl Db {
             }))
             .build()
             .map_err(|e| Error::Pool(e.to_string()))?;
-        let db = Self { pool };
+        let db = Self {
+            pool,
+            #[cfg(test)]
+            fault: std::sync::Arc::default(),
+        };
         db.run(migrations::migrate).await?;
         Ok(db)
     }
@@ -79,11 +86,16 @@ impl Db {
         T: Send + 'static,
         F: FnOnce(&mut Connection) -> Result<T> + Send + 'static,
     {
+        #[cfg(test)]
+        self.fault.lock().unwrap().before()?;
         let conn = self.pool.get().await.map_err(|e| match e {
             PoolError::Timeout(_) => Error::Busy("every database connection is in use"),
             other => Error::Pool(other.to_string()),
         })?;
-        conn.interact(f).await.map_err(|e| Error::Pool(e.to_string()))?
+        let answer = conn.interact(f).await.map_err(|e| Error::Pool(e.to_string()))?;
+        #[cfg(test)]
+        self.fault.lock().unwrap().after()?;
+        answer
     }
 }
 

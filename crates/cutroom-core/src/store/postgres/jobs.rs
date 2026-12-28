@@ -41,6 +41,11 @@ const UNFINISHED_IN_PROJECT: &str =
 const KEY_OF: &str = "SELECT id FROM jobs WHERE public_id = $1";
 const FAIL_UNFINISHED: &str =
     "UPDATE jobs SET state = 'failed', error = $1, updated_at = $2 WHERE state IN ('queued', 'running')";
+/// Takes a public id, or finds it taken. A transaction that is adding the same id is waited for by the unique index
+/// (<https://www.postgresql.org/docs/18/index-unique-checks.html>); a `DELETE` alone would not see its row.
+const TAKE_ID: &str = "INSERT INTO jobs (public_id, kind, state, input, created_at, updated_at) \
+     VALUES ($1, '', 'cancelled', 'null', 0, 0) ON CONFLICT (public_id) DO NOTHING";
+const DISCARD: &str = "DELETE FROM jobs WHERE public_id = $1";
 /// The oldest hundred, which a start of a job each time keeps up with. A bounded piece is read from the index, however
 /// many the planner expects to be old; rows another start is removing are left to it.
 const PRUNE: &str = "DELETE FROM jobs WHERE id = ANY(ARRAY( \
@@ -105,6 +110,15 @@ impl Db {
         let added = keyed_job(&tx.query_one(&insert, &[&id, &kind, &project, &input, &now]).await?)?;
         tx.commit().await?;
         Ok(added)
+    }
+
+    /// Removes a job, once no other transaction is still adding it.
+    pub(in crate::store) async fn discard_job(&self, id: Uuid) -> Result<()> {
+        let mut client = self.client().await?;
+        let tx = client.transaction().await?;
+        execute(&tx, TAKE_ID, &[&id]).await?;
+        execute(&tx, DISCARD, &[&id]).await?;
+        Ok(tx.commit().await?)
     }
 
     pub(in crate::store) async fn job(&self, id: Uuid) -> Result<Option<KeyedJob>> {
@@ -207,13 +221,40 @@ impl Db {
 #[cfg(all(test, feature = "postgres-tests"))]
 mod tests {
     use super::*;
+    use crate::postgres::testing::database;
     use crate::store::postgres::tests::plan;
+
+    /// The server can still be at a commit when the client has lost its connection and asks on another one.
+    #[tokio::test]
+    async fn a_discard_waits_for_the_insert_it_is_about() {
+        let db = Db::open(&database().await.unwrap()).await.unwrap();
+        let id = Uuid::new_v4();
+        let mut client = db.client().await.unwrap();
+        let adding = client.transaction().await.unwrap();
+        execute(&adding, INSERT, &[&id, &"k", &None::<String>, &"null", &1_i64]).await.unwrap();
+        let discarding = tokio::spawn({
+            let db = db.clone();
+            async move { db.discard_job(id).await }
+        });
+        let waiting = async {
+            let waits =
+                "SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'";
+            while !discarding.is_finished() && db.row(waits, &[]).await.unwrap().is_none() {
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+        };
+        tokio::time::timeout(std::time::Duration::from_secs(4), waiting).await.unwrap();
+        adding.commit().await.unwrap();
+        discarding.await.unwrap().unwrap();
+        assert_eq!(db.job(id).await.unwrap(), None);
+    }
 
     #[tokio::test]
     async fn one_job_is_found_by_its_key() {
-        for sql in [BY_PUBLIC_ID, KEY_OF] {
+        for sql in [BY_PUBLIC_ID, KEY_OF, DISCARD] {
             plan(sql).await.uses(&["jobs_public_id_key"]);
         }
+        plan(TAKE_ID).await.conflicts_on("jobs_public_id_key");
         for sql in [SET_RUNNING, SET_PROGRESS, FINISH] {
             plan(sql).await.uses(&["jobs_pkey"]);
         }
