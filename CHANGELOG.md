@@ -27,6 +27,8 @@ All notable changes to this project are documented here. The format follows
 
 - `engine-models` with no name now installs what a new install was missing: the word-timing model (word times measured
   on the sound, not only the recogniser's own), sound events and noise removal.
+- Turning the audio engine off (or changing to a shared one) left its container running, holding the graphics card.
+  `start` and `stop` now remove containers that setup has dropped.
 - Installing a sound separation model also installs the encoder it cannot work without.
 
 ## [0.2.1] - 2026-12-27
