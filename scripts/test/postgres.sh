@@ -1,6 +1,6 @@
 #!/bin/bash
 # The tests that need a PostgreSQL server: the store's and the tool keys' behaviour, query plans on filled tables,
-# migrations and the instance lock. It starts a throwaway server on a free loopback port with its data in memory, runs
+# migrations, the instance lock and the move from SQLite. It starts a throwaway server on a free loopback port with its data in memory, runs
 # them and removes it. They sit behind the Cargo feature `postgres-tests`, so a plain `cargo test` leaves them out.
 #
 # usage: scripts/test/postgres.sh [TEST_FILTER]   (default: postgres, which is in the path of each of them)
@@ -10,7 +10,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 
 # The image an install runs, by digest.
 IMAGE="postgres:18.7-trixie@sha256:6ffe8a1f493d046f17c6ba72238347d9b9c63bf90d1dd385ecee394942eaf8bc"
-FEATURES="cutroom-server/postgres,cutroom-tools/postgres-tests"
+FEATURES="cutroom-server/postgres-tests"
 READY_SECONDS=60
 
 for tool in docker cargo; do
@@ -52,7 +52,7 @@ export TEST_POSTGRES_PORT TEST_POSTGRES_PASSWORD="$POSTGRES_PASSWORD"
 # A filter that matches nothing passes, so the tests are counted first.
 tests=(cargo test --locked -p cutroom-core -p cutroom-tools -p cutroom-server --features "$FEATURES" --lib)
 listed="$("${tests[@]}" -- --list)"
-for suite in store::contract::postgres:: store::postgres:: keys::contract::postgres::; do
+for suite in store::contract::postgres:: store::postgres:: keys::contract::postgres:: database_move::tests::postgres::; do
     grep -q "^$suite" <<< "$listed" || {
         echo "no test of $suite was built" >&2
         exit 1

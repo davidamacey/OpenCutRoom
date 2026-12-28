@@ -24,10 +24,15 @@ use crate::config::DatabaseConfig;
 use crate::postgres::{Database, migrate};
 
 const POOL_SIZE: usize = 8;
-const HISTORY: &str = "cutroom_schema_history";
+pub(super) const HISTORY: &str = "cutroom_schema_history";
 
 mod embedded {
     refinery::embed_migrations!("migrations/postgres");
+}
+
+/// The migrations, for a run.
+pub(super) fn migrations_to_run() -> refinery::Runner {
+    embedded::migrations::runner()
 }
 
 /// The pool of one database.
@@ -39,7 +44,7 @@ pub(super) struct Db {
 impl Db {
     /// Brings the schema up to date and makes the pool.
     pub(super) async fn open(config: &DatabaseConfig) -> Result<Self> {
-        migrate(config, embedded::migrations::runner(), HISTORY).await?;
+        migrate(config, migrations_to_run(), HISTORY).await?;
         Ok(Self { database: Database::new(config, POOL_SIZE)? })
     }
 }

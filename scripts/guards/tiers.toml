@@ -10,10 +10,10 @@ markers = []
 # keeps its tests inline in src/; the desktop-cargo-test hook runs them with --manifest-path.
 
 [tier.postgres]
-description = "The store and the tool keys on a real PostgreSQL server: the contract suite (store/contract, keys/contract.rs), query plans on filled tables, migrations, the instance lock. Behind the Cargo feature postgres-tests. Pending its first wave run."
+description = "The store and the tool keys on a real PostgreSQL server: the contract suite (store/contract, keys/contract.rs), query plans on filled tables, migrations, the instance lock, the move from SQLite (database_move/tests/postgres.rs). Behind the Cargo feature postgres-tests. Pending its first wave run."
 runs = "scripts/test/postgres.sh"
 needs = ["docker"]
-paths = ["scripts/test/postgres.sh", "crates/*/src/**/postgres/tests.rs"]
+paths = ["scripts/test/postgres.sh", "crates/*/src/**/postgres/tests.rs", "crates/cutroom-server/src/database_move/tests/postgres.rs"]
 markers = []
 
 [tier.e2e]

@@ -34,13 +34,27 @@ pub(crate) async fn hold(
     wait: Duration,
     schema: impl Future<Output = Result<()>>,
 ) -> Result<(CancellationToken, AbortOnDropHandle<()>)> {
+    let (session, claim) = claim(database, wait, schema).await?;
+    let lost = CancellationToken::new();
+    let keeper = tokio::spawn(keep(database.clone(), session, claim, wait, lost.clone()));
+    Ok((lost, AbortOnDropHandle::new(keeper)))
+}
+
+/// Takes the lock and counts the claim, as [`hold`] does, for as long as the session lives. What is written in the session
+/// is written while no server uses the database, and a server that had it before does not go on afterwards.
+///
+/// # Errors
+/// As [`hold`].
+pub(crate) async fn claim(
+    database: &DatabaseConfig,
+    wait: Duration,
+    schema: impl Future<Output = Result<()>>,
+) -> Result<(Session, i64)> {
     let session = lock(database, wait).await?.ok_or_else(|| Error::Conflict(TAKEN.into()))?;
     schema.await?;
     // In the session that holds the lock: had it been lost since, this would fail.
     let claim = session.client.query_one(CLAIM, &[]).await?.try_get(0)?;
-    let lost = CancellationToken::new();
-    let keeper = tokio::spawn(keep(database.clone(), session, claim, wait, lost.clone()));
-    Ok((lost, AbortOnDropHandle::new(keeper)))
+    Ok((session, claim))
 }
 
 async fn keep(database: DatabaseConfig, mut session: Session, claim: i64, wait: Duration, lost: CancellationToken) {

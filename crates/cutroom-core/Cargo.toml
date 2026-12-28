@@ -23,6 +23,9 @@ utoipa = { workspace = true }
 tokio-postgres = { workspace = true, optional = true }
 deadpool-postgres = { workspace = true, optional = true }
 refinery = { workspace = true, optional = true }
+# Moving the SQLite files into PostgreSQL: the rows a COPY answers, and the hash both sides are compared by.
+futures-util = { workspace = true, optional = true }
+sha2 = { workspace = true, optional = true }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["test-util"] }
@@ -32,7 +35,7 @@ tempfile = { workspace = true }
 # Helpers for other crates' tests; never on in a build.
 test-support = []
 # The store in PostgreSQL, beside the one in SQLite. The server image has it; the desktop app never does.
-postgres = ["dep:tokio-postgres", "dep:deadpool-postgres", "dep:refinery"]
+postgres = ["dep:tokio-postgres", "dep:deadpool-postgres", "dep:refinery", "dep:futures-util", "dep:sha2"]
 # Tests that need a PostgreSQL server; scripts/test/postgres.sh starts one and runs them.
 postgres-tests = ["postgres"]
 

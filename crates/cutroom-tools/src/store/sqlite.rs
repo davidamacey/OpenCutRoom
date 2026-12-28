@@ -89,6 +89,11 @@ const REMEMBER: &str = "INSERT OR REPLACE INTO tool_requests (key_id, request_id
 /// Index `tool_requests_age`.
 const FORGET: &str = "DELETE FROM tool_requests WHERE created_at < ?1";
 
+/// Brings the schema up to date.
+pub(super) fn upgrade(conn: &mut Connection) -> cutroom_core::Result<()> {
+    Ok(Migrations::from_slice(MIGRATIONS).to_latest(conn)?)
+}
+
 #[derive(Clone)]
 pub(super) struct Db {
     pool: Pool,
@@ -102,7 +107,7 @@ impl Db {
         let db = Self { pool };
         db.run(|c| {
             c.execute_batch("PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;")?;
-            Migrations::from_slice(MIGRATIONS).to_latest(c).map_err(|e| ToolError::store(&e))
+            upgrade(c).map_err(|e| ToolError::store(&e))
         })
         .await?;
         Ok(db)

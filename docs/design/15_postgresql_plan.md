@@ -1,7 +1,7 @@
 # Plan: PostgreSQL for the server build
 
-State on 2026-12-28: approved (decisions in §9). Steps 1 and 2 are built, and the tests of step 2 that need a server pass
-on PostgreSQL 18. Steps 3 and 4 are not started. It ships in the release after 0.3.0. It details §7.1 of the suite's shared platform plan
+State on 2026-12-28: approved (decisions in §9). Steps 1 to 3 are built, and their tests that need a server pass on
+PostgreSQL 18. Step 4 is not finished. It ships in the release after 0.3.0. It details §7.1 of the suite's shared platform plan
 (`open-suite/docs/plans/shared_platform_plan.md`), which the owner approved, and corrects it where §9 says so.
 
 ## 1. Outcome
@@ -231,7 +231,15 @@ password file and adds the overlay.
 5. Reads every table back and compares row counts and a hash of the contents. Any difference rolls back.
 6. Commits, renames the SQLite files to `*.moved`, adds the overlay to `COMPOSE_FILE` and starts the app.
 
-- **Cut off between commit and rename:** run it again. It finds the same contents, copies nothing and finishes.
+- **Cut off between commit and rename,** or between the two renames: run it again. It finds the same contents, copies
+  nothing and finishes. A file that already has its new name is read under that name.
+- **`cutroom database move`** exits with 0 when the database holds the data, was given it before, or there was none. Otherwise
+  it says what to do on standard error and exits with 1 when nothing was moved, or with 3 when the database has the data
+  or may have it (a commit without an answer, a file that could not be renamed): the app must not start on the files then. `cutroom.sqlite` is renamed last.
+- **Refused, with nothing changed:** a file another program has open (it is locked for the move alone, which also writes
+  its write-ahead log back into it), a damaged file, a value the database cannot hold (table, row and column are named), a
+  database a server uses, a database with other rows, and a file beside an older `*.moved` of its own.
+- **Id counters** go on after the highest id ever given out, so a revoked tool key's id is not used again.
 - **Going back:** `./opencutroom.sh database undo-move` renames the files and drops the overlay. It first says that
   settings, jobs and takes made since the move are lost.
 - A test compares the list of copied columns with both schemas, so a new column cannot be left behind.
@@ -244,7 +252,7 @@ Each is one lane. Step 1 lands alone; 2 and 4 can run side by side after it; 3 f
 | --- | --- | --- | --- |
 | 1 `store-seam`, M | no new crate: split SQL from shared code, contract suite on SQLite, zero bytes, deleted key's requests. Direction documents changed first: `00_plan.md` §4 and §5, `02_build_plan.md`, `CLAUDE.md` | `crates/cutroom-core/src/store/**`, `crates/cutroom-tools/src/{store,keys}.rs`, a parity ledger row for each moved test | every old test has its case; nothing else in the workspace changes |
 | 2 `store-postgres`, L | crates, feature, `CUTROOM_DB_*`, pool, migrations, both stores, instance lock, error mapping, plan tests | `Cargo.toml`, `Cargo.lock`, `crates/cutroom-core/{Cargo.toml,migrations/postgres/,src/{config,error,postgres}.rs,src/store/postgres/}`, the same in `cutroom-tools`, `crates/cutroom-server/{Cargo.toml,src/{lib,error,assistant}.rs}`, `scripts/test/postgres.sh`, `.pre-commit-config.yaml`, `ci.yml`, `tiers.toml` | clippy passes with and without the feature; the contract cases compile for both. They first run in the wave |
-| 3 `database-move`, M | `cutroom database move` | `crates/cutroom-server/src/{main,database_move}.rs`, table list in `cutroom-core` and `cutroom-tools` | move, rerun, refusal and rollback cases written |
+| 3 `database-move`, M | `cutroom database move` | `crates/cutroom-server/src/{main,database_move}.rs`, `crates/cutroom-core/src/store/transfer/` (the copy, and the list of its tables), `crates/cutroom-tools/src/store/transfer.rs` (the list of its own) | move, rerun, refusal and rollback cases written |
 | 4 `server-install`, L | overlays, setup, commands, image, entrypoint, backup, restore, docs | `docker-compose.{postgres,suite-db}.yml`, `Dockerfile`, `docker/entrypoint.sh`, `setup-opencutroom.sh`, `opencutroom.sh`, `.env.example`, `tests/shell/test_{setup,opencutroom}.sh`, `docker/entrypoint_test.sh`, `scripts/{e2e.sh,test/round.sh,test/fresh_install.sh}`, `docs-site/docs/{installation,operations,configuration,architecture}/` | shell tests pass; `docker compose config` renders every combination of overlays |
 
 **The wave,** once, on the merged tree:
