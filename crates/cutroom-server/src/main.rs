@@ -1,6 +1,7 @@
 //! `cutroom`: `cutroom serve` runs the web build from `CUTROOM_*` variables; `cutroom services` checks the suite
-//! services as the settings have them; `cutroom transcribe ...` is the engine's transcription adapter. The engine calls the adapter with whisper.cpp's flags and no subcommand
-//! (`cutroom -m ... -f ...`), so arguments that start with `-` also mean `transcribe`.
+//! services as the settings have them; `cutroom database move` moves the data of an install from SQLite to `PostgreSQL`;
+//! `cutroom transcribe ...` is the engine's transcription adapter. The engine calls the adapter with whisper.cpp's flags
+//! and no subcommand (`cutroom -m ... -f ...`), so arguments that start with `-` also mean `transcribe`.
 
 #![forbid(unsafe_code)]
 
@@ -13,7 +14,7 @@ use tokio::net::TcpListener;
 
 fn usage() -> ExitCode {
     eprintln!(
-        "usage: cutroom serve | cutroom services | \
+        "usage: cutroom serve | cutroom services | cutroom database move | \
          cutroom transcribe -f INPUT.wav -of PREFIX -m CONFIG.json [whisper.cpp flags]"
     );
     ExitCode::from(2)
@@ -109,6 +110,48 @@ async fn services() -> ExitCode {
     }
 }
 
+/// The configuration, read off the async threads.
+#[cfg(feature = "postgres")]
+async fn read_config() -> cutroom_core::Result<Config> {
+    tokio::task::spawn_blocking(Config::from_env)
+        .await
+        .unwrap_or_else(|e| Err(cutroom_core::Error::Config(format!("reading the configuration stopped: {e}"))))
+}
+
+/// Exits with 0 when the database holds the data, or there was none; with 1 and what to do otherwise.
+#[cfg(feature = "postgres")]
+async fn database_move() -> ExitCode {
+    // The report is the output; the reasons behind an error go beside it.
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("warn")),
+        )
+        .with_writer(std::io::stderr)
+        .init();
+    let moved = match read_config().await {
+        Ok(config) => Box::pin(cutroom_server::database_move::run(&config)).await,
+        Err(e) => Err(e.into()),
+    };
+    match moved {
+        Ok(moved) => {
+            // The move is done, whether or not anybody reads about it.
+            let _ = std::io::Write::write_all(&mut std::io::stdout(), moved.to_string().as_bytes());
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("cutroom database move: {e}\n{}", e.advice());
+            ExitCode::FAILURE
+        }
+    }
+}
+
+#[cfg(not(feature = "postgres"))]
+fn database_move() -> ExitCode {
+    eprintln!("cutroom database move: this build keeps its data in SQLite only; use one with the feature postgres");
+    ExitCode::FAILURE
+}
+
 async fn run_transcribe(args: Vec<String>) -> ExitCode {
     let parsed = match transcribe::parse_args(args) {
         Ok(a) => a,
@@ -132,6 +175,10 @@ async fn main() -> ExitCode {
     match args.first().map(String::as_str) {
         Some("serve") | None => serve().await,
         Some("services") => services().await,
+        #[cfg(feature = "postgres")]
+        Some("database") if args[1..] == ["move"] => database_move().await,
+        #[cfg(not(feature = "postgres"))]
+        Some("database") if args[1..] == ["move"] => database_move(),
         Some("transcribe") => run_transcribe(args.split_off(1)).await,
         Some(flag) if flag.starts_with('-') => run_transcribe(args).await,
         Some(_) => usage(),

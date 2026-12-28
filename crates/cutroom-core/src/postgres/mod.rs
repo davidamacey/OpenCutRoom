@@ -25,7 +25,7 @@ pub use deadpool_postgres::{Client, GenericClient};
 pub use tokio_postgres::types::ToSql;
 pub use tokio_postgres::{Error as DriverError, Row};
 
-pub(crate) use instance::hold as hold_instance_lock;
+pub(crate) use instance::{claim_for_move, hold as hold_instance_lock};
 
 use crate::config::DatabaseConfig;
 use crate::{Error, Result};
@@ -195,9 +195,15 @@ pub async fn execute(on: &impl GenericClient, sql: &str, values: Params<'_>) -> 
 }
 
 /// One session outside the pool, with the task that drives its connection.
-struct Session {
-    client: tokio_postgres::Client,
+pub(crate) struct Session {
+    pub(crate) client: tokio_postgres::Client,
     connection: AbortOnDropHandle<()>,
+}
+
+impl std::fmt::Debug for Session {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Session").finish_non_exhaustive()
+    }
 }
 
 impl Session {
@@ -214,7 +220,7 @@ impl Session {
     }
 
     /// Says goodbye, so that the server lets go of the session's locks before this returns.
-    async fn close(self) {
+    pub(crate) async fn close(self) {
         drop(self.client);
         tokio::time::timeout(WAIT, self.connection).await.ok();
     }

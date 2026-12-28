@@ -8,7 +8,7 @@ use super::{Kept, KeyRow, Match};
 use crate::error::ToolError;
 
 const POOL_SIZE: usize = 2;
-const HISTORY: &str = "tools_schema_history";
+pub(super) const HISTORY: &str = "tools_schema_history";
 
 mod embedded {
     refinery::embed_migrations!("migrations/postgres");
@@ -40,6 +40,11 @@ const FORGET: &str = "DELETE FROM tool_requests WHERE id = ANY(ARRAY( \
                       SELECT id FROM tool_requests WHERE created_at < $1 ORDER BY created_at LIMIT 100 \
                       FOR UPDATE SKIP LOCKED))";
 
+/// The migrations, for a run.
+pub(super) fn migrations_to_run() -> refinery::Runner {
+    embedded::migrations::runner()
+}
+
 #[derive(Clone)]
 pub(super) struct Db {
     database: Database,
@@ -48,7 +53,7 @@ pub(super) struct Db {
 impl Db {
     /// Brings the two tables up to date and makes the pool.
     pub(super) async fn open(config: &DatabaseConfig) -> Result<Self, ToolError> {
-        migrate(config, embedded::migrations::runner(), HISTORY).await?;
+        migrate(config, migrations_to_run(), HISTORY).await?;
         Ok(Self { database: Database::new(config, POOL_SIZE)? })
     }
 

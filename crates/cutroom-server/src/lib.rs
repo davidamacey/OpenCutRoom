@@ -14,6 +14,8 @@ mod app_tests;
 pub mod assistant;
 pub mod auth;
 mod background;
+#[cfg(feature = "postgres")]
+pub mod database_move;
 mod delivery;
 pub mod error;
 pub mod files;

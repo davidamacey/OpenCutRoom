@@ -41,7 +41,7 @@ for t in tests/shell/test_*.sh; do "$t"; done
 scripts/test/postgres.sh
 ```
 
-It starts a throwaway PostgreSQL on a free loopback port with its data in memory, runs the tests that need one and removes it. They are the same behaviour tests that `cargo test` runs on SQLite, the plan of each query on filled tables, the migrations and the lock that keeps a second server off a database. Each test has a database of its own. They are behind the Cargo feature `postgres-tests`, so a plain `cargo test` neither runs nor skips them; without a server they fail.
+It starts a throwaway PostgreSQL on a free loopback port with its data in memory, runs the tests that need one and removes it. They are the same behaviour tests that `cargo test` runs on SQLite, the plan of each query on filled tables, the migrations, the lock that keeps a second server off a database, and the move of an install from its SQLite files (`cutroom database move`). Each test has a database of its own. They are behind the Cargo feature `postgres-tests`, so a plain `cargo test` neither runs nor skips them; without a server they fail.
 
 ## Browser tests
 

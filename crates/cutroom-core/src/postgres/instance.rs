@@ -52,6 +52,15 @@ async fn keep(database: DatabaseConfig, mut session: Session, wait: Duration, lo
     }
 }
 
+/// Takes the lock for a move of the data. It goes with the session, so what is written in the session is written while no
+/// server uses the database.
+///
+/// # Errors
+/// As [`hold`].
+pub(crate) async fn claim_for_move(database: &DatabaseConfig, wait: Duration) -> Result<Session> {
+    lock(database, wait).await?.ok_or_else(|| Error::Conflict(TAKEN.into()))
+}
+
 /// A session that holds the lock, or `None` when another one still has it after `wait`.
 async fn lock(database: &DatabaseConfig, wait: Duration) -> Result<Option<Session>> {
     let session = Session::open(database, Limits { statement: Duration::ZERO, lock: wait }).await?;

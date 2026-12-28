@@ -33,6 +33,8 @@ pub mod suite_links;
 pub mod takes;
 mod text;
 pub mod transcribe_links;
+#[cfg(feature = "postgres")]
+pub mod transfer;
 
 use std::path::Path;
 

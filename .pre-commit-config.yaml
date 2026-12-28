@@ -198,7 +198,7 @@ repos:
       # below build the crates without it.
       - id: cargo-clippy
         name: cargo clippy -D warnings
-        entry: cargo clippy --workspace --all-targets --features cutroom-server/postgres,cutroom-tools/postgres-tests --locked -- -D warnings
+        entry: cargo clippy --workspace --all-targets --features cutroom-server/postgres-tests --locked -- -D warnings
         language: system
         pass_filenames: false
         files: \.rs$|(^|/)Cargo\.(toml|lock)$|^(clippy|rustfmt)\.toml$

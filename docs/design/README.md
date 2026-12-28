@@ -16,7 +16,7 @@
 | [09_medium_items_plan.md](09_medium_items_plan.md) | who does the medium items, then the release | current |
 | [10_audio_engine_plan.md](10_audio_engine_plan.md) | OpenTranscribe's Rust engine as the audio backend: what works, what waits for its release, in order | current |
 | [14_direct_play_plan.md](14_direct_play_plan.md) | direct play of an untouched clip: why it is not built, and what is built instead: preview copies on servers without a GPU | closed 2026-12-28: not built; preview copies built |
-| [15_postgresql_plan.md](15_postgresql_plan.md) | the server build's own store on PostgreSQL, the desktop on SQLite: libraries, tests on both, install, backup, move, steps | approved; steps 1 and 2 of 4 built, ships after 0.3.0 |
+| [15_postgresql_plan.md](15_postgresql_plan.md) | the server build's own store on PostgreSQL, the desktop on SQLite: libraries, tests on both, install, backup, move, steps | approved; steps 1 to 3 of 4 built, ships after 0.3.0 |
 | [07_upstream_and_ai_media_plan.md](07_upstream_and_ai_media_plan.md) | upstream Scarlet features, AI media and context, and every review finding: lanes, waves and owner decisions | current |
 
 Change the plan before changing direction. Where the build plan corrects the plan, the build plan wins.

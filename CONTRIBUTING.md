@@ -73,7 +73,7 @@ python3 -m venv .venv
 
 ```bash
 cargo test --workspace --features cutroom-server/postgres --locked
-cargo clippy --workspace --all-targets --features cutroom-server/postgres,cutroom-tools/postgres-tests --locked -- -D warnings
+cargo clippy --workspace --all-targets --features cutroom-server/postgres-tests --locked -- -D warnings
 scripts/test/postgres.sh               # the store on PostgreSQL; needs Docker
 (cd frontend && npm run check && npm test)
 (cd cutroom-mcp && npm run check && npm test)

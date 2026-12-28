@@ -33,6 +33,9 @@ const POOL_WAIT: Duration = Duration::from_secs(5);
 const PRAGMAS: &str = "PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON; \
                        PRAGMA busy_timeout = 5000;";
 
+#[cfg(feature = "postgres")]
+pub(super) use migrations::migrate as upgrade;
+
 /// The pool of one database file.
 #[derive(Clone)]
 pub(super) struct Db {

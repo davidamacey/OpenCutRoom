@@ -7,6 +7,8 @@
 #[cfg(feature = "postgres")]
 mod postgres;
 mod sqlite;
+#[cfg(feature = "postgres")]
+mod transfer;
 
 use std::path::Path;
 
@@ -14,6 +16,9 @@ use cutroom_core::Config;
 use cutroom_core::store::postgres_database;
 
 use crate::error::ToolError;
+
+#[cfg(feature = "postgres")]
+pub use transfer::PART;
 
 /// An answer kept for a request id: the hash of what was asked, and what was answered.
 pub(crate) type Kept = ([u8; 32], String);
