@@ -13,6 +13,7 @@
 | [11_end_to_end_release_plan.md](11_end_to_end_release_plan.md) | release 0.3.0: what stops a new user using the app end to end, and the order to fix it | current |
 | [09_medium_items_plan.md](09_medium_items_plan.md) | who does the medium items, then the release | current |
 | [10_audio_engine_plan.md](10_audio_engine_plan.md) | OpenTranscribe's Rust engine as the audio backend: what works, what waits for its release, in order | current |
+| [14_direct_play_plan.md](14_direct_play_plan.md) | direct play of an untouched clip: why the gain is small, what to do instead, and the design if it is built | waiting for a decision |
 | [07_upstream_and_ai_media_plan.md](07_upstream_and_ai_media_plan.md) | upstream Scarlet features, AI media and context, and every review finding: lanes, waves and owner decisions | current |
 
 Change the plan before changing direction. Where the build plan corrects the plan, the build plan wins.
