@@ -166,5 +166,9 @@ fn a_song_that_cannot_be_cut_is_refused() {
 
 #[test]
 fn the_picture_ends_with_its_last_clip_that_is_on() {
-    assert!((picture_end(&timeline(&[placed()])) - 32.0).abs() < 1e-9);
+    let mut cut = timeline(&[placed()]);
+    assert!((picture_end(&cut) - 32.0).abs() < 1e-9);
+    let look = json!({ "id": "g", "kind": "adjustment", "timelineIn": 0, "timelineOut": 50, "effects": [] });
+    cut["tracks"].as_array_mut().unwrap().push(json!({ "id": "v2", "kind": "video", "clips": [look] }));
+    assert!((picture_end(&cut) - 32.0).abs() < 1e-9, "an adjustment clip shows nothing past the pictures under it");
 }

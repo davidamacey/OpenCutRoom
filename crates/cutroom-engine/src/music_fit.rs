@@ -203,11 +203,12 @@ fn list<'a>(value: &'a Value, key: &str) -> impl Iterator<Item = &'a Value> {
     value[key].as_array().into_iter().flatten()
 }
 
-/// Where the picture ends: the last clip that is switched on, on a video track that is shown.
+/// Where the picture ends: the last clip that is switched on, on a video track that is shown. An adjustment clip has
+/// no picture.
 #[must_use]
 pub fn picture_end(timeline: &Value) -> f64 {
     let shown = list(timeline, "tracks").filter(|t| t["kind"] == "video" && t["hidden"] != true);
-    let clips = shown.flat_map(|t| list(t, "clips")).filter(|c| c["enabled"] != false);
+    let clips = shown.flat_map(|t| list(t, "clips")).filter(|c| c["enabled"] != false && c["kind"] != "adjustment");
     clips.map(|c| span(c).1).filter(|end| end.is_finite()).fold(0.0, f64::max)
 }
 
