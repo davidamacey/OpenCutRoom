@@ -1,0 +1,73 @@
+# Accepted findings of the PostgreSQL image a new install pulls (docker-compose.postgres.yml), and of no other image; the
+# form and the rules are those of trivy-allowlist.txt. Its container has no host port, an internal network with the app
+# alone, a read-only root, no-new-privileges and only the capabilities its entrypoint needs. Checked 2026-12-28 on the
+# newest postgres:18.7-trixie. Delete a line when a new pin ships the fix; review at every release.
+
+CVE-2025-61726 exp:2027-03-23 # Go code in gosu that it never calls (govulncheck -mode=binary on this digest, 2026-12-28); it only changes user and starts the server
+CVE-2025-61729 exp:2027-03-23 # Go code in gosu that it never calls (govulncheck -mode=binary on this digest, 2026-12-28); it only changes user and starts the server
+CVE-2025-68121 exp:2027-03-23 # Go code in gosu that it never calls (govulncheck -mode=binary on this digest, 2026-12-28); it only changes user and starts the server
+CVE-2026-111943 exp:2027-03-23 # Go code in gosu that it never calls (govulncheck -mode=binary on this digest, 2026-12-28); it only changes user and starts the server
+CVE-2026-25679 exp:2027-03-23 # Go code in gosu that it never calls (govulncheck -mode=binary on this digest, 2026-12-28); it only changes user and starts the server
+CVE-2026-27145 exp:2027-03-23 # Go code in gosu that it never calls (govulncheck -mode=binary on this digest, 2026-12-28); it only changes user and starts the server
+CVE-2026-32280 exp:2027-03-23 # Go code in gosu that it never calls (govulncheck -mode=binary on this digest, 2026-12-28); it only changes user and starts the server
+CVE-2026-32281 exp:2027-03-23 # Go code in gosu that it never calls (govulncheck -mode=binary on this digest, 2026-12-28); it only changes user and starts the server
+CVE-2026-32283 exp:2027-03-23 # Go code in gosu that it never calls (govulncheck -mode=binary on this digest, 2026-12-28); it only changes user and starts the server
+CVE-2026-33811 exp:2027-03-23 # Go code in gosu that it never calls (govulncheck -mode=binary on this digest, 2026-12-28); it only changes user and starts the server
+CVE-2026-33814 exp:2027-03-23 # Go code in gosu that it never calls (govulncheck -mode=binary on this digest, 2026-12-28); it only changes user and starts the server
+CVE-2026-33818 exp:2027-03-23 # Go code in gosu that it never calls (govulncheck -mode=binary on this digest, 2026-12-28); it only changes user and starts the server
+CVE-2026-39820 exp:2027-03-23 # Go code in gosu that it never calls (govulncheck -mode=binary on this digest, 2026-12-28); it only changes user and starts the server
+CVE-2026-39821 exp:2027-03-23 # Go code in gosu that it never calls (govulncheck -mode=binary on this digest, 2026-12-28); it only changes user and starts the server
+CVE-2026-39822 exp:2027-03-23 # Go code in gosu that it never calls (govulncheck -mode=binary on this digest, 2026-12-28); it only changes user and starts the server
+CVE-2026-39836 exp:2027-03-23 # Go code in gosu that it never calls (govulncheck -mode=binary on this digest, 2026-12-28); it only changes user and starts the server
+CVE-2026-42499 exp:2027-03-23 # Go code in gosu that it never calls (govulncheck -mode=binary on this digest, 2026-12-28); it only changes user and starts the server
+CVE-2026-42504 exp:2027-03-23 # Go code in gosu that it never calls (govulncheck -mode=binary on this digest, 2026-12-28); it only changes user and starts the server
+CVE-2026-56853 exp:2027-03-23 # Go code in gosu that it never calls (govulncheck -mode=binary on this digest, 2026-12-28); it only changes user and starts the server
+CVE-2026-56858 exp:2027-03-23 # Go code in gosu that it never calls (govulncheck -mode=binary on this digest, 2026-12-28); it only changes user and starts the server
+CVE-2026-56859 exp:2027-03-23 # Go code in gosu that it never calls (govulncheck -mode=binary on this digest, 2026-12-28); it only changes user and starts the server
+CVE-2026-56860 exp:2027-03-23 # Go code in gosu that it never calls (govulncheck -mode=binary on this digest, 2026-12-28); it only changes user and starts the server
+CVE-2026-56862 exp:2027-03-23 # Go code in gosu that it never calls (govulncheck -mode=binary on this digest, 2026-12-28); it only changes user and starts the server
+CVE-2026-78667 exp:2027-03-23 # Go code in gosu that it never calls (govulncheck -mode=binary on this digest, 2026-12-28); it only changes user and starts the server
+CVE-2026-78669 exp:2027-03-23 # Go code in gosu that it never calls (govulncheck -mode=binary on this digest, 2026-12-28); it only changes user and starts the server
+CVE-2026-97031 exp:2027-03-23 # Go code in gosu that it never calls (govulncheck -mode=binary on this digest, 2026-12-28); it only changes user and starts the server
+CVE-2026-97044 exp:2027-03-23 # Go code in gosu that it never calls (govulncheck -mode=binary on this digest, 2026-12-28); it only changes user and starts the server
+CVE-2026-97048 exp:2027-03-23 # Go code in gosu that it never calls (govulncheck -mode=binary on this digest, 2026-12-28); it only changes user and starts the server
+CVE-2026-97049 exp:2027-03-23 # Go code in gosu that it never calls (govulncheck -mode=binary on this digest, 2026-12-28); it only changes user and starts the server
+CVE-2026-97053 exp:2027-03-23 # Go code in gosu that it never calls (govulncheck -mode=binary on this digest, 2026-12-28); it only changes user and starts the server
+
+CVE-2025-69720 exp:2027-03-23 # no fix in trixie; no terminal program runs in the database container
+
+CVE-2026-146838 exp:2027-03-23 # iconv overflow, no fix in trixie; only the app connects and its database is UTF-8 on both ends, so nothing is converted
+
+CVE-2026-54369 exp:2027-03-23 # no fix in trixie; needs a privileged process working on a path an attacker can change, and only the database runs
+
+CVE-2026-76642 exp:2027-03-23 # no fix in trixie; needs mount or namespace rights the container drops (cap_drop ALL, no-new-privileges)
+CVE-2026-78408 exp:2027-03-23 # no fix in trixie; needs mount or namespace rights the container drops (cap_drop ALL, no-new-privileges)
+CVE-2026-78409 exp:2027-03-23 # no fix in trixie; needs mount or namespace rights the container drops (cap_drop ALL, no-new-privileges)
+CVE-2026-78410 exp:2027-03-23 # no fix in trixie; needs mount or namespace rights the container drops (cap_drop ALL, no-new-privileges)
+
+CVE-2026-91094 exp:2027-03-23 # no fix in trixie; nothing installs or unpacks packages, and the root filesystem is read-only
+
+CVE-2026-9538 exp:2027-03-23 # fix deferred by Debian; no Perl program runs (shell entrypoint, no PL/Perl)
+
+CVE-2026-16742 exp:2027-03-23 # systemd-homed signature check; only the libraries ship, there is no systemd-homed
+
+CVE-2026-24882 exp:2027-03-23 # tpm2daemon overflow; GnuPG is used while the image is built, nothing runs it afterwards
+
+CVE-2026-137717 exp:2027-03-23 # no fix in trixie; GSSAPI login is not enabled, the app logs in with a password over an internal network
+CVE-2026-144713 exp:2027-03-23 # no fix in trixie; GSSAPI login is not enabled, the app logs in with a password over an internal network
+CVE-2026-144715 exp:2027-03-23 # no fix in trixie; GSSAPI login is not enabled, the app logs in with a password over an internal network
+
+CVE-2026-119373 exp:2027-03-23 # no fix in trixie; the database server opens no SQLite file
+CVE-2026-119374 exp:2027-03-23 # no fix in trixie; the database server opens no SQLite file
+CVE-2026-119379 exp:2027-03-23 # no fix in trixie; the database server opens no SQLite file
+CVE-2026-119586 exp:2027-03-23 # no fix in trixie; the database server opens no SQLite file
+CVE-2026-154739 exp:2027-03-23 # no fix in trixie; the database server opens no SQLite file
+CVE-2026-154740 exp:2027-03-23 # no fix in trixie; the database server opens no SQLite file
+
+CVE-2026-6653 exp:2027-03-23 # no fix in trixie; XML is parsed only by SQL that asks for it, ours has none, and only the app connects
+CVE-2026-74860 exp:2027-03-23 # no fix in trixie; XML is parsed only by SQL that asks for it, ours has none, and only the app connects
+CVE-2026-86138 exp:2027-03-23 # no fix in trixie; XML is parsed only by SQL that asks for it, ours has none, and only the app connects
+CVE-2026-86140 exp:2027-03-23 # no fix in trixie; XML is parsed only by SQL that asks for it, ours has none, and only the app connects
+CVE-2026-86142 exp:2027-03-23 # no fix in trixie; XML is parsed only by SQL that asks for it, ours has none, and only the app connects
+CVE-2026-86143 exp:2027-03-23 # no fix in trixie; XML is parsed only by SQL that asks for it, ours has none, and only the app connects
+CVE-2026-86144 exp:2027-03-23 # no fix in trixie; XML is parsed only by SQL that asks for it, ours has none, and only the app connects

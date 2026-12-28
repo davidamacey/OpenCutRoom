@@ -123,7 +123,8 @@ build_images() {
     fi
     scripts/release/trivy_gate.sh config . || rc=1
     # The database image new installs pull beside ours.
-    scripts/release/trivy_gate.sh image "$(sed -n 's/^ *image: \(postgres:.*\)$/\1/p' docker-compose.postgres.yml)" || rc=1
+    scripts/release/trivy_gate.sh --allowlist scripts/release/trivy-allowlist-postgres.txt image \
+        "$(sed -n 's/^ *image: \(postgres:.*\)$/\1/p' docker-compose.postgres.yml)" || rc=1
     return "$rc"
 }
 export -f build_images stack_tier
