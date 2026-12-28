@@ -390,4 +390,11 @@ sed -i '/^CUTROOM_BIND_ADDR=/d' "$project/.env"
 # The gate overlay joins this app's own gate network and no other: one shared with other apps would answer their names.
 check "the gate overlay's only external network is gate_opencutroom" "gate_opencutroom" \
     "$(sed -n '/^networks:/,$s/^    name: //p' "$ROOT/docker-compose.gate.yml")"
+
+# A server without a GPU makes preview copies too. The name must be the one the engine reads.
+check "preview copies are made without a GPU, and .env can turn that off" \
+    '      SCARLET_SOFTWARE_PROXIES: ${SCARLET_SOFTWARE_PROXIES:-1}' \
+    "$(sed -n '/SCARLET_SOFTWARE_PROXIES/p' "$ROOT/docker-compose.yml")"
+check_contains "the engine patch reads that name" "+  const softwareProxies = [\"1\", \"true\"].includes(process.env.SCARLET_SOFTWARE_PROXIES" \
+    "$(cat "$ROOT"/engine/patches/*-software-preview-copies.patch)"
 finish

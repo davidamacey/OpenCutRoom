@@ -120,6 +120,7 @@ Off by default. These apply when `docker-compose.gate.yml` is in `COMPOSE_FILE`;
 | `CUTROOM_ENGINE_PORT` | `4000` | the engine's loopback port in the container; `0` picks a free one, and another when that one is taken |
 | `CUTROOM_FFMPEG` | `ffmpeg` | the program for the sound jobs, a path inside the container |
 | `CUTROOM_CLAUDE` | `claude` | the Claude Code program the assistant runs, a path inside the container |
+| `SCARLET_SOFTWARE_PROXIES` | `1` | on a server without a GPU, make small preview copies of large videos in the background; `0` turns that off. See [preview copies](../user-guide/timeline-and-transcript.md#preview-copies) |
 | `RUST_LOG` | `info` | log level |
 
 ## Set for you

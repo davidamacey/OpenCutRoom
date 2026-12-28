@@ -25,7 +25,8 @@
 ## Patches
 
 Sixteen, in `patches/0001`–`0016`, one per merged fix lane of the Scarlet branch `opencutroom/fixes-<tag>`, written by
-`engine/export_patches.sh` (which also checks that the tag plus the patches equals the branch). The owner cleared
+`engine/export_patches.sh` (which also checks that the tag plus the patches equals the branch). `0018` (preview copies without a GPU) was made in this repo and
+still has to go on that branch, as `ocr/software-preview-copies`, before the next export, which rewrites the folder. The owner cleared
 fixing Scarlet's bugs and adding standard editor features (build plan §7). The first round's branch
 (`opencutroom/fixes`) and its lane branches (`ocr/<lane>`) stay on `v0.1.1538`; an upstream PR, which needs the owner's
 OK, takes its commits from the newest fixes branch. Any other patch is a last resort (plan §4.8) with a header that

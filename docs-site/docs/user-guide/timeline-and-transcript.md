@@ -99,7 +99,7 @@ ready yet, the monitor shows a still of the cut at the playhead, and while playb
 An edit made while the cut plays doesn't stop it. When the edit is away from what is on screen (a blade at the
 playhead, a trim further on), playback goes on and only the changed stretches are rendered again. An edit to the
 seconds now playing, or one made while paused, starts the preview again from the playhead. Stretches that didn't
-change come from the engine's cache.
+change come from the engine's cache. See also [preview copies](#preview-copies).
 
 On a wide screen the editor fills the window and each panel scrolls on its own. Drag the bar above the timeline, or
 focus it and press Up or Down, to give the timeline more or less room.
@@ -193,6 +193,18 @@ playhead or the timeline's in mark. The playhead then moves to the end of what y
 
 The keys work wherever the focus is, except in a text field, a dialog or a menu. With the focus in the media bin, the
 review or another panel beside the player, Delete, Enter, Up and Down act there and not on the timeline.
+
+### Preview copies
+
+The engine makes a small copy of each video in the background and previews from that; exports always use the
+original. With a GPU encoder it copies every video. Without one, the web app copies the videos that are taller than the
+preview (540 lines unless changed), one at a time, at the lowest priority, so playback and exports go first. A video that
+already has its copy is not copied again, and no copy starts while the data disk is nearly full.
+
+Without a GPU, a minute of 1080p took 1.5 minutes of processor time and a minute of 4K about 4 minutes, spread over a few
+cores, on our busy test server. A long 4K recording can take hours on a small machine; you can edit meanwhile. The copies
+took about 6 MB a minute, more for footage with a lot of movement. To turn this off, set `SCARLET_SOFTWARE_PROXIES=0`
+in `.env` and run `./opencutroom.sh restart`.
 
 ## Import captions
 

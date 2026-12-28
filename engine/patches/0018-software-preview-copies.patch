@@ -1,0 +1,475 @@
+Scarlet fixes from lane software-preview-copies, for opencutroom/fixes-v0.1.1666 (not merged there yet: made in OpenCutRoom's
+lane/direct-play. Put it on ocr/software-preview-copies before the next export_patches.sh, which rewrites this folder).
+Commits:
+  feat(server): make preview copies without a GPU encoder where the operator asks
+---
+diff --git a/apps/server/src/cli.test.ts b/apps/server/src/cli.test.ts
+index 0a919b3..f82fd06 100644
+--- a/apps/server/src/cli.test.ts
++++ b/apps/server/src/cli.test.ts
+@@ -5,7 +5,7 @@ import { connect } from "node:net";
+ import { tmpdir } from "node:os";
+ import { join, resolve } from "node:path";
+ import { ScarletClient } from "@scarlet/shared";
+-import { afterEach, beforeEach, expect, it, vi } from "vitest";
++import { afterEach, beforeEach, expect, it, onTestFinished, vi } from "vitest";
+ import { Paths } from "./paths.js";
+ import { SCARLET_VERSION } from "./telemetry/config.js";
+ 
+@@ -157,6 +157,18 @@ it("disables speculative background prep with --no-background-prep or SCARLET_BA
+   })), { timeout: 10_000 });
+ });
+ 
++it.each([["1", undefined, true], [undefined, undefined, false], ["1", "0", false]])(
++  "makes preview copies in software with SCARLET_SOFTWARE_PROXIES=%s and SCARLET_BACKGROUND_PREP=%s: %s", async (software, prep, expected) => {
++    const createApp = vi.fn(() => { throw new Error("no further"); });
++    vi.doMock("./app.js", () => ({ createApp }));
++    onTestFinished(() => { vi.doUnmock("./app.js"); vi.unstubAllEnvs(); });
++    vi.stubEnv("SCARLET_SOFTWARE_PROXIES", software);
++    vi.stubEnv("SCARLET_BACKGROUND_PREP", prep);
++    await engine("serve", "--data", directory);
++    await vi.waitFor(() => expect(createApp).toHaveBeenCalledWith(expect.objectContaining({ softwareSourceProxies: expected })), { timeout: 10_000 });
++    await vi.waitFor(() => expect(exits).toHaveLength(1), { timeout: 10_000 });
++  });
++
+ it("seeds a compiled engine's skills from its bundled set, not from a skills folder three levels above its binary", async ({ onTestFinished }) => {
+   const createApp = vi.fn(() => { throw new Error("no further"); });
+   vi.doMock("./app.js", () => ({ createApp }));
+diff --git a/apps/server/src/cli.ts b/apps/server/src/cli.ts
+index 886008b..078f6bc 100644
+--- a/apps/server/src/cli.ts
++++ b/apps/server/src/cli.ts
+@@ -59,6 +59,7 @@ const HELP = `scarlet-engine <command> [options]
+ Environment: SCARLET_PORT, SCARLET_DATA, SCARLET_SKILLS_SEED,
+              SCARLET_HEADLESS=1, SCARLET_IMPORT_DIR, SCARLET_EXPORT_DIR,
+              SCARLET_BACKGROUND_PREP=0 (same as --no-background-prep),
++             SCARLET_SOFTWARE_PROXIES=1 (make source proxies without a GPU encoder too),
+              SCARLET_HOST (bind address, default 127.0.0.1),
+              OPENAI_API_KEY, ELEVENLABS_API_KEY, ELEVENLABS_TRANSCRIPTION_MODEL (transcription),
+              FFMPEG_PATH / FFPROBE_PATH,
+@@ -115,6 +116,7 @@ async function runServe(argv: string[]) {
+   const solo = args.solo === true;
+   const headless = args.headless === true || process.env.SCARLET_HEADLESS === "1";
+   let backgroundPrep = true;
++  const softwareProxies = ["1", "true"].includes(process.env.SCARLET_SOFTWARE_PROXIES?.trim().toLowerCase() ?? "");
+   let importDir: string | undefined;
+   let exportDir: import("./headless.js").HeadlessOptions["exportDir"];
+   try {
+@@ -188,6 +190,7 @@ async function runServe(argv: string[]) {
+     desktopPid: solo ? process.ppid : undefined,
+     headless: headless ? { importDir, exportDir } : undefined,
+     prepareSourceProxies: backgroundPrep,
++    softwareSourceProxies: backgroundPrep && softwareProxies,
+     readPicturesAhead: backgroundPrep,
+     scanDialogueAhead: backgroundPrep,
+     backgroundCheckpoints: backgroundPrep,
+diff --git a/apps/server/src/context.ts b/apps/server/src/context.ts
+index 188961f..9c49c54 100644
+--- a/apps/server/src/context.ts
++++ b/apps/server/src/context.ts
+@@ -184,6 +184,8 @@ export interface ServerOptions {
+   render?: RenderAdapter;
+   /** Make complete GPU proxies for footage in the background (the desktop engine). */
+   prepareSourceProxies?: boolean;
++  /** Without a GPU encoder, make them in software, one at a time behind everything else, for videos taller than the preview. */
++  softwareSourceProxies?: boolean;
+   /** Read new footage's pictures before a request asks (the desktop engine). It fetches the models it needs. */
+   readPicturesAhead?: boolean;
+   /** Scan spoken recordings' dialogue pages ahead of any pass (defaults to enabled; set false to skip speculative scans). */
+diff --git a/apps/server/src/render/adapter.ts b/apps/server/src/render/adapter.ts
+index 49bd2b2..e4b6ae9 100644
+--- a/apps/server/src/render/adapter.ts
++++ b/apps/server/src/render/adapter.ts
+@@ -136,7 +136,7 @@ export interface RenderAdapter {
+   makeProxy(input: string, output: string, opts: {
+     height?: number; audioTrack?: MediaAsset["audioTrack"]; checkpointDir?: string; checkpointConcurrency?: number;
+     takePriorityTime?: () => number | undefined; range?: TimeRange; hwaccel?: RenderOptions["hwaccel"];
+-    preserveAlpha?: boolean; log?: LogConversion; signal?: AbortSignal; onProgress?: (p: number) => void; onFallback?: (stage: "decode" | "encode") => void;
++    preserveAlpha?: boolean; gentle?: boolean; log?: LogConversion; signal?: AbortSignal; onProgress?: (p: number) => void; onFallback?: (stage: "decode" | "encode") => void;
+   }): Promise<void>;
+   /** True when footage proxies can be encoded on the GPU. The fallback adapter never can. */
+   hardwareProxies?(hwaccel: RenderOptions["hwaccel"]): Promise<boolean>;
+diff --git a/apps/server/src/services/sourcePreviews.test.ts b/apps/server/src/services/sourcePreviews.test.ts
+index ceaad2d..da2aa0b 100644
+--- a/apps/server/src/services/sourcePreviews.test.ts
++++ b/apps/server/src/services/sourcePreviews.test.ts
+@@ -1,8 +1,8 @@
+ import { spawn } from "node:child_process";
+ import { existsSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+ import os, { tmpdir } from "node:os";
+-import { join } from "node:path";
+-import { expect, it, vi, onTestFinished } from "vitest";
++import { basename, join } from "node:path";
++import { describe, expect, it, vi, onTestFinished } from "vitest";
+ import { createProject } from "@scarlet/timeline";
+ import type { SourceCacheStatus } from "@scarlet/shared";
+ import { createApp, type ScarletApp } from "../app.js";
+@@ -50,7 +50,7 @@ function allowBackgroundCaching() {
+  * An engine with one project of two ready videos and a voice recording. An encode hangs until it is stopped, as a
+  * long one does, until `finish` lets them complete. `reopen` quits the engine and launches it again on the same library.
+  */
+-async function withVideos(render: Partial<RenderAdapter>, options: { prepareSourceProxies?: boolean },
++async function withVideos(render: Partial<RenderAdapter>, options: { prepareSourceProxies?: boolean; softwareSourceProxies?: boolean },
+   run: (engine: { app(): ScarletApp; reopen(): Promise<void>; projectId: string; encode: ReturnType<typeof vi.fn<RenderAdapter["makeProxy"]>>;
+     expectEncodes(count: number): Promise<void>; finish(): void; settle(): Promise<void>; states(): Promise<Record<string, string>>;
+     api(method: string, path: string, body?: unknown): Promise<Response> }) => Promise<void>) {
+@@ -507,6 +507,66 @@ it("caches portrait video at the same short-edge resolution as landscape and reo
+     expect(await engine.states()).toEqual({ first: "ready", second: "uncached" });
+   }));
+ 
++describe("without a GPU encoder, on a server asked to make copies in software", () => {
++  const onServer = { prepareSourceProxies: true, softwareSourceProxies: true };
++  const noGpu = { hardwareProxies: async () => false };
++  type Engine = Parameters<Parameters<typeof withVideos>[2]>[0];
++  const sized = (engine: Engine, id: string, height: number) => {
++    const { projects } = engine.app().ctx.repos;
++    projects.putMedia(engine.projectId, { ...projects.getMedia(id)!, width: Math.round(height * 16 / 9), height }, "ready");
++  };
++
++  it("copies videos taller than the preview one at a time and gently, and never again", () => withVideos(noGpu, onServer, async engine => {
++    allowBackgroundCaching();
++    const { ctx } = engine.app();
++    sized(engine, "first", 2160);
++    sized(engine, "second", 1080);
++    let running = 0, most = 0;
++    engine.encode.mockImplementation(async (_, file) => {
++      most = Math.max(most, ++running);
++      await new Promise(resolve => setTimeout(resolve, 20));
++      writeFileSync(file, "complete");
++      running--;
++    });
++    prepareSourceProxies(ctx, ["first", "second"]);
++    await engine.settle();
++    expect(engine.encode.mock.calls.map(([input, , opts]) => [basename(input), opts.gentle])).toEqual([["first.mov", true], ["second.mov", true]]);
++    expect(most).toBe(1);
++    prepareSourceProxies(ctx, ["first", "second"]);
++    await engine.settle();
++    expect(engine.encode).toHaveBeenCalledTimes(2);
++  }));
++
++  it("leaves a video no taller than the preview, or of unknown size, as it is", () => withVideos(noGpu, onServer, async engine => {
++    allowBackgroundCaching();
++    sized(engine, "first", engine.app().ctx.settings().render.previewHeight);
++    engine.finish();
++    prepareSourceProxies(engine.app().ctx, ["first", "second"]);
++    await engine.settle();
++    expect(engine.encode).not.toHaveBeenCalled();
++  }));
++
++  it("starts no copy while the disk is nearly full, and makes it once there is room", () => withVideos(noGpu, onServer, async engine => {
++    allowBackgroundCaching();
++    const { ctx } = engine.app();
++    sized(engine, "first", 2160);
++    const full = vi.spyOn(storage, "isLibraryDiskCritical").mockReturnValue(true);
++    const disk = vi.spyOn(storage, "libraryDisk").mockResolvedValue({ freeBytes: 1024 ** 3, totalBytes: 32 * 1024 ** 3, low: true });
++    const prune = vi.spyOn(storage, "relieveDiskSpaceIfLow").mockResolvedValue(undefined);
++    onTestFinished(() => { full.mockRestore(); disk.mockRestore(); prune.mockRestore(); });
++    engine.finish();
++    prepareSourceProxies(ctx, ["first"]);
++    await engine.settle();
++    expect(await engine.states()).toMatchObject({ first: "uncached, queued" });
++    expect(engine.encode).not.toHaveBeenCalled();
++    full.mockReturnValue(false);
++    disk.mockResolvedValue({ freeBytes: 16 * 1024 ** 3, totalBytes: 32 * 1024 ** 3, low: false });
++    ctx.renders.onMemoryChange();
++    await engine.settle();
++    expect(await engine.states()).toMatchObject({ first: "ready" });
++  }));
++});
++
+ it("automatically prepares lightweight .mov preview copies for large transparent graphics even without a GPU encoder", () =>
+   withVideos({ hardwareProxies: async () => false }, { prepareSourceProxies: true }, async engine => {
+     const ctx = engine.app().ctx;
+diff --git a/apps/server/src/services/sourcePreviews.ts b/apps/server/src/services/sourcePreviews.ts
+index bfc004b..954f4e5 100644
+--- a/apps/server/src/services/sourcePreviews.ts
++++ b/apps/server/src/services/sourcePreviews.ts
+@@ -156,6 +156,7 @@ class SourcePreviews {
+           height, audioTrack: media.audioTrack, hwaccel: ctx.settings().render.hwaccel, signal,
+           ...(checkpointDir ? { checkpointDir, checkpointConcurrency } : {}),
+           ...(ext === ".mov" ? { preserveAlpha: true } : {}),
++          ...(ctx.options.softwareSourceProxies ? { gentle: true } : {}),
+           takePriorityTime: () => takePriorityTime(ctx, media.id),
+           onFallback: stage => ctx.log(`[media] proxy_fallback ${target} stage=${stage}`),
+           onProgress: p => { job.progress = p; job.remainingSeconds = timeLeft(p); },
+@@ -362,7 +363,8 @@ const statusFailures = new WeakMap<Ctx, ReturnType<typeof throttledLog>>();
+ const proxyFallbacks = new WeakMap<Ctx, ReturnType<typeof throttledLog>>();
+ 
+ /**
+- * Prepare complete proxies at the editing resolution, one source at a time, when the GPU can encode them.
++ * Prepare complete proxies at the editing resolution, one source at a time, when the GPU can encode them, or in
++ * software where the operator asked for that (`softwareSourceProxies`).
+  * Cut previews then decode small pictures with frequent keyframes instead of the originals.
+  */
+ export function prepareSourceProxies(ctx: Ctx, mediaIds: Iterable<string>, request: boolean | "import" = false): void {
+@@ -373,12 +375,16 @@ export function prepareSourceProxies(ctx: Ctx, mediaIds: Iterable<string>, reque
+   if (!ids.length) return;
+   const previewHeight = ctx.settings().render.previewHeight;
+   const videos: string[] = [];
++  /** Those a copy makes smaller. One no taller than the preview isn't worth a software encode. */
++  const tall: string[] = [];
+   const graphics: string[] = [];
+   for (const id of ids) {
+     const media = ctx.repos.projects.getMedia(id);
+     if (!media || media.status !== "ready") continue;
+-    if (media.kind === "video" && media.duration) videos.push(id);
+-    else if (isCacheableGraphic(media, previewHeight)) graphics.push(id);
++    if (media.kind === "video" && media.duration) {
++      videos.push(id);
++      if (media.height && media.height > previewPixelHeight(media, previewHeight)) tall.push(id);
++    } else if (isCacheableGraphic(media, previewHeight)) graphics.push(id);
+   }
+   const enqueueMissing = async (batch: string[]) => {
+     // A playback section asks again as it starts. Check the same track, source stamp, size and
+@@ -404,7 +410,10 @@ export function prepareSourceProxies(ctx: Ctx, mediaIds: Iterable<string>, reque
+   // The GPU answers before a video joins the queue, so only one that will be cached is written down as waiting.
+   if (videos.length && ctx.render.hardwareProxies) {
+     void ctx.track(ctx.render.hardwareProxies(ctx.settings().render.hwaccel)
+-      .then(gpu => gpu ? enqueueMissing(videos) : undefined)
++      .then(gpu => {
++        const wanted = gpu ? videos : ctx.options.softwareSourceProxies ? tall : [];
++        return wanted.length ? enqueueMissing(wanted) : undefined;
++      })
+       .catch(error => { if (!ctx.shutdown.aborted) ctx.log(`[media] couldn’t check for a GPU to prepare ${videos.length} source ${videos.length === 1 ? "proxy" : "proxies"}: ${error}`); }));
+   }
+ }
+diff --git a/changelog/2026-12-28-preview-copies-without-a-gpu.md b/changelog/2026-12-28-preview-copies-without-a-gpu.md
+new file mode 100644
+index 0000000..26c9203
+--- /dev/null
++++ b/changelog/2026-12-28-preview-copies-without-a-gpu.md
+@@ -0,0 +1,3 @@
++## December 28, 2026
++
++- An engine on a server with no graphics card can make small preview copies of large videos in the background, so they play smoothly there too. Start it with `SCARLET_SOFTWARE_PROXIES=1`.
+diff --git a/docs/headless.md b/docs/headless.md
+index ab3dcf9..bfb150a 100644
+--- a/docs/headless.md
++++ b/docs/headless.md
+@@ -34,7 +34,7 @@ node apps/server/dist/cli.js serve --headless `
+ 
+ The engine automatically restricts the library folder to the current Windows account on startup.
+ 
+-The engine prints the port and the location of the private token file. Leave the engine running. Its default port is 4000. Keep the library private, separate from the inbox, and use a dedicated library for unattended jobs. Use `--port` or `SCARLET_PORT` to change the port. Add `--no-background-prep` (or set `SCARLET_BACKGROUND_PREP=0`) to skip speculative source proxies, read-ahead picture and dialogue scans, and startup backup checkpoints in batch runs or benchmarks; explicit requests still run on demand. Omitting the import directory disables imports by local path. Linked computers and desktop folder watches stay inactive. Packaged headless runs leave anonymous reporting off by default. The operator can opt in with `SCARLET_TELEMETRY_ENABLED=1`, subject to the library’s reporting preference.
++The engine prints the port and the location of the private token file. Leave the engine running. Its default port is 4000. Keep the library private, separate from the inbox, and use a dedicated library for unattended jobs. Use `--port` or `SCARLET_PORT` to change the port. Add `--no-background-prep` (or set `SCARLET_BACKGROUND_PREP=0`) to skip speculative source proxies, read-ahead picture and dialogue scans, and startup backup checkpoints in batch runs or benchmarks; explicit requests still run on demand. A server without a GPU encoder makes no source proxies by itself; set `SCARLET_SOFTWARE_PROXIES=1` to have it make them in software, one at a time and behind everything else, for videos taller than the preview. Omitting the import directory disables imports by local path. Linked computers and desktop folder watches stay inactive. Packaged headless runs leave anonymous reporting off by default. The operator can opt in with `SCARLET_TELEMETRY_ENABLED=1`, subject to the library’s reporting preference.
+ 
+ ## Drive a project
+ 
+diff --git a/packages/render/src/exec.test.ts b/packages/render/src/exec.test.ts
+index f54532f..9ffd18d 100644
+--- a/packages/render/src/exec.test.ts
++++ b/packages/render/src/exec.test.ts
+@@ -1,4 +1,4 @@
+-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
++import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+ import { tmpdir } from "node:os";
+ import { join } from "node:path";
+ import { describe, expect, it, vi } from "vitest";
+@@ -33,6 +33,29 @@ import {
+   withStreamInfoFallback,
+ } from "./exec.js";
+ 
++it.skipIf(process.platform !== "linux")("runs every thread of a low-priority FFmpeg behind everything else", async () => {
++  const before = spawnObserver.spawned;
++  const stop = new AbortController();
++  let pid: number | undefined;
++  spawnObserver.spawned = child => { pid = child.pid; };
++  const run = runFfmpeg(["-f", "lavfi", "-i", "testsrc2=s=640x360:r=30", "-c:v", "libx264", "-threads", "4", "-f", "null", "-"],
++    { lowPriority: true, signal: stop.signal });
++  const over = expect(run).rejects.toThrow();
++  try {
++    // The 19th field is the nice value. The name, in brackets, can hold spaces.
++    const nice = async (task: string) => Number((await readFile(`/proc/${pid}/task/${task}/stat`, "utf8")).replace(/^.*\) /s, "").split(" ")[16]);
++    await vi.waitFor(async () => {
++      const tasks = await readdir(`/proc/${pid}/task`);
++      expect(tasks.length).toBeGreaterThan(4);
++      expect(new Set(await Promise.all(tasks.map(nice)))).toEqual(new Set([19]));
++    }, { timeout: 20_000 });
++  } finally {
++    stop.abort();
++    spawnObserver.spawned = before;
++    await over;
++  }
++});
++
+ it.skipIf(process.platform !== "darwin")("prefers each Mac helper executable to PATH for the packaged engine", async () => {
+   const home = await mkdtemp(join(tmpdir(), "scarlet-media-lookup-"));
+   const helper = join(home, ".local", "bin");
+diff --git a/packages/render/src/exec.ts b/packages/render/src/exec.ts
+index 8eb4894..d60bbd1 100644
+--- a/packages/render/src/exec.ts
++++ b/packages/render/src/exec.ts
+@@ -6,7 +6,7 @@
+ import { pipeline } from "node:stream/promises";
+ import { spawn, spawnSync, type ChildProcess, type StdioOptions } from "node:child_process";
+ import { accessSync, constants, statSync } from "node:fs";
+-import { availableParallelism, homedir, loadavg } from "node:os";
++import { availableParallelism, constants as osConstants, homedir, loadavg, setPriority } from "node:os";
+ import { basename, delimiter, dirname, isAbsolute, join } from "node:path";
+ import { isSea } from "node:sea";
+ import { exactRate } from "@scarlet/timeline";
+@@ -630,6 +630,8 @@ export interface RunFfmpegOptions {
+   signal?: AbortSignal;
+   /** Called with the output timestamp (seconds) each time ffmpeg reports progress. */
+   onProgress?: (outTimeSeconds: number) => void;
++  /** Run at the lowest priority for as long as it takes, behind everything else on the computer. */
++  lowPriority?: boolean;
+ }
+ 
+ /**
+@@ -659,6 +661,11 @@ export function runFfmpeg(args: string[], opts: RunFfmpegOptions = {}): Promise<
+       if (inputError) throw inputError;
+     },
+     onSpawn(child) {
++      // Linux keeps a priority for each thread, and a new one takes its maker's: this comes before FFmpeg starts any.
++      if (opts.lowPriority && child.pid !== undefined) {
++        try { setPriority(child.pid, osConstants.priority.PRIORITY_LOW); }
++        catch (error) { logRender(() => `[render] couldn't lower a process's priority: ${logReason(error)}`, "low-priority"); }
++      }
+       if (opts.frames) {
+         writing = pipeline(opts.frames, child.stdin!, { signal: opts.signal }).catch((error: unknown) => {
+           inputError = error;
+diff --git a/packages/render/src/proxy.test.ts b/packages/render/src/proxy.test.ts
+index 5802211..142f752 100644
+--- a/packages/render/src/proxy.test.ts
++++ b/packages/render/src/proxy.test.ts
+@@ -79,6 +79,45 @@ it("keeps preview progress moving forward when a decoder retries from a saved pa
+   }
+ });
+ 
++it("makes a gentle copy on a few threads at the lowest priority, its parts and its sound alike", async () => {
++  const dir = await mkdtemp(join(tmpdir(), "scarlet-proxy-gentle-"));
++  const mocked = { videoStartPts: 0, videoStart: 0, fps: 30, hasVideo: true, hasAudio: true, videoCodec: "h264", duration: 45, width: 1920, height: 1080,
++    previewClock: { frameRate: "30/1", startPts: 0 } } as probe.ProbeResult;
++  vi.spyOn(probe, "probeMedia").mockResolvedValue(mocked);
++  const run = vi.spyOn(exec, "runFfmpeg").mockImplementation(async args => { await writeFile(args.at(-1)!, "made"); return { stderr: "" }; });
++  try {
++    await makeProxy("source.mp4", join(dir, "copy.mp4"), { checkpointDir: join(dir, "parts"), hwaccel: "none", gentle: true });
++    // Two parts of the picture, the sound, and the file they are joined in.
++    expect(run.mock.calls.map(([, opts]) => opts?.lowPriority)).toEqual([true, true, true, true]);
++    const parts = run.mock.calls.map(([args]) => args).filter(args => args.includes("libx264"));
++    expect(parts).toHaveLength(2);
++    for (const args of parts) {
++      const input = args.slice(0, args.indexOf("-i")), output = args.slice(args.indexOf("-i"));
++      for (const side of [input, output]) expect(Number(side[side.indexOf("-threads") + 1])).toBeLessThanOrEqual(4);
++      expect(input).toContain("-filter_threads");
++    }
++    run.mockClear();
++    await makeProxy("source.mp4", join(dir, "asked.mp4"), { checkpointDir: join(dir, "asked"), hwaccel: "none" });
++    expect(run.mock.calls.some(([args, opts]) => opts?.lowPriority || args.includes("-threads"))).toBe(false);
++  } finally {
++    vi.restoreAllMocks();
++    await rm(dir, { recursive: true, force: true });
++  }
++});
++
++it("leaves a graphics chip's encode as fast as it was when a gentle copy is asked for", async () => {
++  const dir = await mkdtemp(join(tmpdir(), "scarlet-proxy-gentle-gpu-"));
++  mockHevcCamera();
++  const run = vi.spyOn(exec, "runFfmpeg").mockImplementation(async args => { await writeFile(args.at(-1)!, "made"); return { stderr: "" }; });
++  try {
++    await makeProxy("source.mov", join(dir, "copy.mp4"), { checkpointDir: dir, hwaccel: "videotoolbox", gentle: true });
++    expect(run.mock.calls.some(([, opts]) => opts?.lowPriority)).toBe(false);
++  } finally {
++    vi.restoreAllMocks();
++    await rm(dir, { recursive: true, force: true });
++  }
++});
++
+ function mockHevcCamera() {
+   vi.spyOn(probe, "probeMedia").mockResolvedValue({
+     videoStartPts: 0, videoStart: 0, fps: 30, hasVideo: true, videoCodec: "hevc", duration: 155,
+diff --git a/packages/render/src/proxy.ts b/packages/render/src/proxy.ts
+index 2da8092..c3371ae 100644
+--- a/packages/render/src/proxy.ts
++++ b/packages/render/src/proxy.ts
+@@ -4,6 +4,7 @@
+  */
+ import { randomUUID } from "node:crypto";
+ import { mkdir, readdir, stat, writeFile } from "node:fs/promises";
++import { availableParallelism } from "node:os";
+ import { join } from "node:path";
+ import { previewPixelHeight, type AudioTrackSelection } from "@scarlet/timeline";
+ import { audioMapArgs } from "./audioTrack.js";
+@@ -50,6 +51,8 @@ export interface ProxyOptions {
+   log?: LogConversion;
+   /** Keep an alpha channel in a lightweight ProRes 4444 `.mov` preview copy instead of H.264 `.mp4`. */
+   preserveAlpha?: boolean;
++  /** A copy encoded in software takes a few threads for each step, at the lowest priority. One the graphics chip encodes doesn't change. */
++  gentle?: boolean;
+   onProgress?: (fraction: number) => void;
+   onFallback?: (stage: "decode" | "encode") => void;
+   signal?: AbortSignal;
+@@ -68,6 +71,9 @@ export interface ProxyResult {
+   warnings: string[];
+ }
+ 
++/** A quarter of the cores, four at most, for each of decoding, scaling and encoding: playback and exports get the rest. */
++const gentleThreads = () => String(Math.max(1, Math.min(4, Math.floor(availableParallelism() / 4))));
++
+ /** One checkpoint of a preview copy: its file and the source seconds it holds. */
+ interface Part { index: number; name: string; path: string; start: number; end: number }
+ 
+@@ -232,6 +238,13 @@ async function encodeProxy(input: string, output: string, opts: ProxyOptions, ha
+       ? videoArgs(probe, height, encoding!, opts, hardwareDecode, [...await toneMapFilters(probe.color?.hdr, opts.ffmpegPath, probe.color?.sdrLook), ...stripAmbient, ...logConversionFilters(opts.log), ...fromRgb], chip)
+       : undefined;
+ 
++  const lowPriority = !!opts.gentle && encoder === "libx264";
++  if (lowPriority && video) {
++    const threads = gentleThreads();
++    video.input.push("-filter_threads", threads, "-threads", threads);
++    video.output.push("-threads", threads);
++  }
++
+   // A transparent copy is always decoded on the CPU, so there `hardwareDecode` is false only once this has failed.
+   const held = alphaProxy && hardwareDecode && !opts.range && probe.videoCodec === "prores" ? await heldPictures(input, probe, opts) : undefined;
+   if (held && video) {
+@@ -278,7 +291,7 @@ async function encodeProxy(input: string, output: string, opts: ProxyOptions, ha
+     const PARTS = 0.9;
+     // The sound needs no picture decoding, so it is encoded while the parts are rather than after them.
+     const heard = { audioTrack: opts.audioTrack, audioStreamCount: probe.audioStreams?.length };
+-    const sound = probe.hasAudio ? encodeSound(input, join(dir, randomUUID() + ".sound.m4a"), heard, opts) : undefined;
++    const sound = probe.hasAudio ? encodeSound(input, join(dir, randomUUID() + ".sound.m4a"), heard, { ...opts, lowPriority }) : undefined;
+     const all: Part[] = [];
+     for (let i = 0; i * span < pictureDuration - 0.000001; i++) {
+       // A VFR checkpoint can begin between pictures. Older parts after the first rounded that offset to milliseconds.
+@@ -302,7 +315,7 @@ async function encodeProxy(input: string, output: string, opts: ProxyOptions, ha
+       try {
+         await encodeWithSeek(["-y", ...inputArgs, "-ss", String(part.start), ...await seekInput(input, part.start, { signal, ffmpegPath: opts.ffmpegPath }),
+           "-t", String(part.end - part.start), "-map", "0:v:0", ...video!.output, "-movie_timescale", "1000000", "-an", temp], {
+-          ffmpegPath: opts.ffmpegPath, signal,
++          ffmpegPath: opts.ffmpegPath, signal, lowPriority,
+           onProgress: t => {
+             if (published.has(part.index)) return;
+             making.set(part.index, Math.max(making.get(part.index) ?? 0, Math.min(part.end - part.start, t)));
+@@ -408,7 +421,7 @@ async function encodeProxy(input: string, output: string, opts: ProxyOptions, ha
+           ? [...LOCAL_MEDIA_INPUT, "-i", await sound.ready(), "-map", "0:v:0", "-map", "1:a:0", "-c:a", "copy"]
+           : ["-map", "0:v:0", "-an"];
+         await runFfmpeg(["-y", "-f", "concat", "-safe", "1", "-i", manifest, ...audio,
+-          "-c:v", "copy", "-movflags", "+faststart", output], { signal: opts.signal, ffmpegPath: opts.ffmpegPath,
++          "-c:v", "copy", "-movflags", "+faststart", output], { signal: opts.signal, ffmpegPath: opts.ffmpegPath, lowPriority,
+           onProgress: opts.onProgress && (t => opts.onProgress!(PARTS + (1 - PARTS) * Math.min(1, t / Math.max(probe.duration, pictureDuration)))) });
+       } finally { await removeTemporary(manifest); }
+     } finally { await sound?.stop(); }
+@@ -448,6 +461,7 @@ async function encodeProxy(input: string, output: string, opts: ProxyOptions, ha
+     await encodeWithSeek(args, {
+       ffmpegPath: opts.ffmpegPath,
+       signal: opts.signal,
++      lowPriority,
+       onProgress: opts.onProgress
+         ? (t) => opts.onProgress!(duration > 0 ? Math.min(1, t / duration) : 0)
+         : undefined,
+@@ -462,11 +476,11 @@ async function encodeProxy(input: string, output: string, opts: ProxyOptions, ha
+  * Encode a preview copy's sound alone from the original, as the one-pass copy does, into `file`. `ready` gives the
+  * file once it is complete; `stop` ends the encode if it still runs and removes the file.
+  */
+-function encodeSound(input: string, file: string, heard: { audioTrack?: AudioTrackSelection; audioStreamCount?: number }, opts: ProxyOptions) {
++function encodeSound(input: string, file: string, heard: { audioTrack?: AudioTrackSelection; audioStreamCount?: number }, opts: ProxyOptions & { lowPriority: boolean }) {
+   const stopped = new AbortController();
+   const signal = opts.signal ? AbortSignal.any([opts.signal, stopped.signal]) : stopped.signal;
+   const job = runFfmpeg(["-y", ...LOCAL_MEDIA_INPUT, "-i", input, "-vn",
+-    ...audioMapArgs(heard, { channelLayout: "stereo", label: "pa" }), ...PROXY_AUDIO, file], { ffmpegPath: opts.ffmpegPath, signal });
++    ...audioMapArgs(heard, { channelLayout: "stereo", label: "pa" }), ...PROXY_AUDIO, file], { ffmpegPath: opts.ffmpegPath, signal, lowPriority: opts.lowPriority });
+   // Its failure is reported when the file is asked for; a copy stopped early never asks.
+   job.catch(() => {});
+   return {

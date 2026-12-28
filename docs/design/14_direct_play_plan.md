@@ -1,7 +1,8 @@
 # Direct play of an untouched clip: plan
 
 Card `direct-play` in [07](07_upstream_and_ai_media_plan.md), finding in [06](06_next_steps.md) §6, item in
-[08](08_handoff.md) §3. State: **waiting for a decision; no code yet.** Written 2026-12-28 against 0.3.0 and Scarlet
+[08](08_handoff.md) §3. State: **closed 2026-12-28. Direct play is not built;
+item 1 of "What to do instead" is (§1.1).** Written 2026-12-28 against 0.3.0 and Scarlet
 `v0.1.1666` with our patches. Engine paths below are inside `engine/.scarlet/`.
 
 ## 1. Verdict: the card as written is not worth building
@@ -50,8 +51,40 @@ Both help every stretch, including graded, titled and mixed ones, and leave one 
    original); 0.8 s instead of 2.4 s from a copy. Two other runs stalled for 5–22 s before the first fragment, so
    this must be measured again on a quiet host before it is built.
 
-**Recommendation:** close `direct-play`, open a card for 1, and measure 2 after it. Sections 2 to 8 are the plan if
-the coordinator still wants direct play; it would come after 1, because without 1 it does nothing on a CPU server.
+**Decision (coordinator, 2026-12-28):** `direct-play` is closed. Item 1 is built now. Item 2 is not: its one good run and
+two stalled ones say nothing until it is measured on a quiet host. Sections 2 to 8 stay as the design of direct play,
+in case it is ever wanted.
+
+### 1.1 Item 1 as built: preview copies without a GPU
+
+Engine patch `0018-software-preview-copies.patch`. Upstream had no setting for this (`SCARLET_BACKGROUND_PREP=0` only turns
+all background work off), so the patch adds one, off by default: `SCARLET_SOFTWARE_PROXIES=1`. `docker-compose.yml` sets it
+for the web app and `.env` can turn it off. The desktop app does not set it.
+
+- **Which videos:** with no hardware encoder, those taller than the preview height. The engine's own queue, job, copy
+  format and settings are used as they are, so a copy that exists is not made again, projects that already exist get
+  theirs on their next playback, and a long file resumes from its 30 s parts after a restart.
+- **Bounds:** one copy at a time. FFmpeg runs at nice 19, with a quarter of the cores (one to four threads) for each of
+  decoding, scaling and encoding. This covers the parts, the sound and the join, and a copy that falls back from a GPU. No
+  copy starts while the disk is critical or memory is low; it keeps its place in the queue.
+- **Why nice at the spawn:** the engine's `editorFirst` lowers background processes on macOS and Windows only.
+- **Side effects, all upstream behaviour that now lasts longer on a CPU server:** a file cannot be removed while its copy
+  is being made, its project cannot be moved, backed up or purged, and the long read-ahead scans (faces, picture cuts)
+  wait for the copies.
+- **Tests:** `sourcePreviews.test.ts`, `proxy.test.ts`, `exec.test.ts` and `cli.test.ts` in the patch;
+  `tests/shell/test_opencutroom.sh` for the default. Still to check in a wave: a 4K file on a server started without a
+  GPU, played before and after its copy is ready.
+
+**Cost per minute of footage**, measured 2026-12-28 with the patched `makeProxy` in one pass, no GPU, four threads a step,
+load average 119 to 153 on 48 threads. The footage was a real 720p clip scaled up with noise added, 60 s at 30 fps:
+
+| Source | Processor time | Wall time | Copy |
+| --- | --- | --- | --- |
+| 1080p H.264, 25 Mb/s | 89 s | 45, 98 and 118 s | 5.8 MB |
+| 4K H.264, 80 Mb/s | about 250 s | 155 and 312 s | 5.8 MB |
+
+The wall times are those of the lowest priority on an overloaded host. The 4K processor time is worked out from the total of
+four runs. Not measured: an idle host, a small machine (where 4K can take several times its length), HEVC or 10-bit files.
 
 ## 2. What counts as untouched
 
