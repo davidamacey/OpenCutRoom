@@ -1,0 +1,101 @@
+Scarlet fixes from lane clip-fixes, merged into opencutroom/fixes-v0.1.1666 at 4247f08d9.
+Commits:
+  da9485e96 Play a video with a compound clip: plan its sections on what plays
+---
+diff --git a/packages/timeline/src/compound.test.ts b/packages/timeline/src/compound.test.ts
+index 567424b61..751314197 100644
+--- a/packages/timeline/src/compound.test.ts
++++ b/packages/timeline/src/compound.test.ts
+@@ -1,6 +1,6 @@
+ import { describe, expect, it } from "vitest";
+ import {
+-  applyOps, changedSpots, clipEnd, createProject, compoundTimeline, contentHash, diffTimelines, emptyTimeline, findClip, flattened, handoffLosses, makeMediaClip, mergeSave, planTransitions,
++  applyOps, changedSpots, clipEnd, createProject, compoundTimeline, contentHash, diffTimelines, emptyTimeline, findClip, flattened, handoffLosses, makeMediaClip, mergeSave, planPlaybackSegments, planTransitions,
+   replayHistoryEdit, replayOps, sameContent, timelineDuration, timelineMediaIds, toEdl, toFcpxml, toOtio, toPremiereXml, Track, usedMedia, WritableTimeline, type HandoffSource, type MediaClip, type Timeline, type TimelineOp,
+ } from "./index.js";
+ 
+@@ -53,6 +53,16 @@ describe("making a compound clip", () => {
+     expect(changedSpots(before, made(["a", "b", "logo"], before))).toEqual([]);
+   });
+ 
++  it("is cut into the same sections to play as the clips inside it", () => {
++    // The player plans them from the saved timeline and the engine from the one it draws: a section only one has is refused.
++    const { settings } = createProject("p", {}), before = scene();
++    before.tracks[0]!.clips = [makeMediaClip("cam", 0, 3, 0, { id: "a" }), makeMediaClip("cam", 5, 8, 3, { id: "b" }), makeMediaClip("cam", 1, 3, 6, { id: "c" })];
++    before.tracks[1]!.clips = [{ ...before.tracks[1]!.clips[0]!, timelineIn: 4 }];
++    const tl = made(["b", "c", "logo"], before), sections = planPlaybackSegments({ settings }, tl);
++    expect(sections).toEqual(planPlaybackSegments({ settings }, flattened(tl)));
++    expect(sections).toEqual(planPlaybackSegments({ settings }, before));
++  });
++
+   it("lasts as long as it is on the timeline, shown or not", () => {
+     const tl = made(["b", "c"]);
+     const longer = applyOps(tl, [{ op: "updateClip", clipId: "group", patch: { sourceOut: 15 } }, { op: "removeClip", clipId: "song" }]);
+diff --git a/packages/timeline/src/index.ts b/packages/timeline/src/index.ts
+index 43e673579..087543769 100644
+--- a/packages/timeline/src/index.ts
++++ b/packages/timeline/src/index.ts
+@@ -8,6 +8,7 @@ export { cutsOut, pictureMedia } from "./subjectMask.js";
+ export * from "./projectSchema.js";
+ export * from "./changeSchema.js";
+ export * from "./time.js";
++export { planPlaybackSegments } from "./playbackSegments.js";
+ export { SOUND_EFFECTS } from "./audible.js";
+ export * from "./speedRamp.js";
+ export { firstIndex, firstIndexBy, indexBySource, intervalCandidates } from "./intervals.js";
+diff --git a/packages/timeline/src/playbackSegments.ts b/packages/timeline/src/playbackSegments.ts
+new file mode 100644
+index 000000000..83092ca7e
+--- /dev/null
++++ b/packages/timeline/src/playbackSegments.ts
+@@ -0,0 +1,19 @@
++import { flattened } from "./compoundPlay.js";
++import type { Project } from "./projectSchema.js";
++import type { TimeRange } from "./schemaBase.js";
++import { durationLimit, MAX_TIMELINE_SECONDS, planSegments, sourceClockAnchors, timelineDuration, TimelinePlanningError } from "./time.js";
++import type { Timeline } from "./timelineSchema.js";
++
++/**
++ * Shared by the cut player, the playback endpoint and the background preview encoder. Sections of about 4 s start
++ * where the main picture's source clock crosses a multiple of 4 s, so approving a cut re-renders only the sections
++ * around it: the ones after it cover the same footage as before and keep their cached renders.
++ *
++ * They are planned on what plays, with the clips of a compound clip in its place, so that the player, which has the
++ * saved timeline, and the engine, which has the one it draws, name the same sections.
++ */
++export function planPlaybackSegments(project: Pick<Project, "settings">, timeline: Timeline): TimeRange[] {
++  const plays = flattened(timeline), duration = timelineDuration(plays);
++  if (!Number.isFinite(duration) || duration > MAX_TIMELINE_SECONDS) throw new TimelinePlanningError(durationLimit);
++  return planSegments(project, plays, 4, duration, sourceClockAnchors(plays, 4));
++}
+diff --git a/packages/timeline/src/time.ts b/packages/timeline/src/time.ts
+index 3501c71ef..03612ef2e 100644
+--- a/packages/timeline/src/time.ts
++++ b/packages/timeline/src/time.ts
+@@ -39,7 +39,7 @@ export function timelineDuration(timeline: Timeline): number {
+ export const MAX_TIMELINE_SECONDS = 24 * 60 * 60;
+ const MAX_PLAN_ENTRIES = 50_000;
+ export class TimelinePlanningError extends RangeError {}
+-const durationLimit = "A Scarlet timeline can be up to 24 hours long.";
++export const durationLimit = "A Scarlet timeline can be up to 24 hours long.";
+ const planLimit = "This timeline needs too many playback sections. Split it into shorter timelines.";
+ const hasFootage = (track: Track) => track.clips.some(c => c.kind === "media" && c.enabled !== false);
+ /** The main picture: the first video track with footage, else the first audio track. */
+@@ -316,17 +316,6 @@ export function sourceClockAnchors(timeline: Timeline, seconds: number, limit =
+   return out;
+ }
+ 
+-/**
+- * Shared by the cut player, the playback endpoint and the background preview encoder. Sections of about 4 s start
+- * where the main picture's source clock crosses a multiple of 4 s, so approving a cut re-renders only the sections
+- * around it: the ones after it cover the same footage as before and keep their cached renders.
+- */
+-export function planPlaybackSegments(project: Pick<Project, "settings">, timeline: Timeline): TimeRange[] {
+-  const duration = timelineDuration(timeline);
+-  if (!Number.isFinite(duration) || duration > MAX_TIMELINE_SECONDS) throw new TimelinePlanningError(durationLimit);
+-  return planSegments(project, timeline, 4, duration, sourceClockAnchors(timeline, 4));
+-}
+-
+ /**
+  * A cold seek near a seam can begin with the tail on one side and a second on the other.
+  * Keep very short sections intact. Quantize tail sizes to limit the number of cache variants

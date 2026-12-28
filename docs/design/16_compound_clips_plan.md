@@ -48,7 +48,9 @@ apart. Colour, effects, moves and fades set on the compound clip itself come off
 
 ## 4. How it plays
 
-One step, `played(project, timeline)`, stands before every render, section key and sound mix.
+One step, `played(project, timeline)`, stands before every render, section key and sound mix. The page and the engine
+both cut the video into sections to play from the clips laid in place (`planPlaybackSegments`, patch `0022`); the engine
+refuses a section it did not cut itself.
 
 - **Plain** (nothing set on the clip that changes the look, or for its sound, the sound): its tracks are laid into the
   timeline where the clip is. The renderer sees the timeline that was there before, so frames and samples are the same,
