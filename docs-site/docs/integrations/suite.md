@@ -129,6 +129,21 @@ It needs the image, about 10 GB of disk for its models, and a graphics card with
 
 A set with a licence to accept, or whose use is restricted (non-commercial, research only, custom terms), is installed only when you name it. The command also makes the models ready for the card, or for the CPU: run it again after moving the engine from one to the other. Run `./opencutroom.sh restart` afterwards.
 
+Separation takes a SAM Audio model, whose licence you accept, and the encoder of its prompts, which comes with it: name the model, for example `sam-audio-small` (6 GB, and 2.4 GB more for its converted copy). Its converted copy is made by the engine, and engine 0.8.0 cannot make it yet: separation stays off there, and the card in Settings says so.
+
+#### Models you already have
+
+Point setup at a [Hugging Face cache](https://huggingface.co/docs/huggingface_hub/guides/manage-cache) (the `HF_HOME` folder or its `hub/`) that holds models already downloaded. Setup asks for it, or takes it from its environment:
+
+```bash
+CUTROOM_ENGINE_DOWNLOADED_DIR=/path/to/huggingface ENGINE_IMAGE=<your engine image> \
+  ./setup-opencutroom.sh --audio-engine own
+```
+
+`engine-models` then copies each file it needs from there, and downloads only what is missing or is not exactly the version the engine uses. The engine checks every copy. The folder is only read, and is not needed once the models are installed: they are copies, so they take their space again. A licence still has to be accepted.
+
+A models folder that another engine of the same version has filled can be used as it is: name it in `CUTROOM_ENGINE_MODELS_DIR`. Two engines should not install into one folder at the same time.
+
 ### No engine
 
 `--audio-engine none` takes the engine out. Sound features stay off.

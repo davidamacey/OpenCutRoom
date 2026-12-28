@@ -51,18 +51,67 @@ default_sets() {
     done <<< "$(models_command list --stack openaudio "${args[@]}" --describe)"
 }
 
-# named_sets NAME: a set's own name, else the sets of the capability of that name.
+# The sets without a licence that do SEPARATION's work beside a licensed one: the encoder of its prompts.
+separation_helpers() { models_command list --stack openaudio --capability separation --describe | cut -f1; }
+
+# named_sets NAME: a set's own name (and what it cannot work without), else the sets of the capability of that name.
 named_sets() {
     local sets
     if [[ -n "$(field "$1" 1)" ]]; then
         printf '%s\n' "$1"
+        [[ "$(field "$1" 2)" != separation || "$(field "$1" 5)" == - ]] || separation_helpers
         return 0
     fi
+    [[ "$1" != separation ]] \
+        || die "separation needs a model with a licence: name its set (./opencutroom.sh engine-models --list)"
     grep -qE "(^|,)$1(,|$)" <<< "$(cut -f2 <<< "$CATALOG")" \
         || die "the engine has no model set or capability called $1 (./opencutroom.sh engine-models --list)"
     sets="$(models_command list --stack openaudio --capability "$1" --describe | cut -f1)"
     [[ -n "$sets" ]] || die "$1 needs a licence: name its set (./opencutroom.sh engine-models --list)"
     printf '%s\n' "$sets"
+}
+
+# The folder of models that are already on this computer, as a Hugging Face cache: the one in .env or its hub/. Nothing
+# when none is set.
+downloaded_folder() {
+    local folder
+    folder="$(get_env_value CUTROOM_ENGINE_DOWNLOADED_DIR)"
+    [[ -n "$folder" ]] || return 0
+    [[ -d "$folder" ]] || die "CUTROOM_ENGINE_DOWNLOADED_DIR in .env is not a folder: $folder"
+    [[ ! -d "$folder/hub" ]] || folder="$folder/hub"
+    printf '%s\n' "$folder"
+}
+
+# take_downloaded SET FOLDER: copies what FOLDER has of the set to where the engine looks for it, so that it is not
+# downloaded again. True once the set is whole. The engine alone knows a set's files: asked to fetch from an address that is none, it names the
+# next one it lacks, by the repository, commit and file name that a Hugging Face cache also uses
+# (https://huggingface.co/docs/huggingface_hub/guides/manage-cache). It checks every copy against its pinned hash; one
+# that differs, like one that is not in FOLDER, is left for the download. FOLDER is mounted read-only.
+take_downloaded() {
+    local name="$1" folder="$2" said from last="" nowhere=file:///downloaded
+    local -a job=(docker compose --profile tools run --rm --no-deps -T)
+    while [[ -n "$folder" ]]; do
+        said="$("${job[@]}" -e "HF_ENDPOINT=$nowhere" engine-models pull --set "$name" 2>&1 < /dev/null)" && return 0
+        [[ "$said" =~ download\ of\ $nowhere/([^[:space:]]+)/resolve/([^/[:space:]]+)/([^:[:space:]]+): ]] || return 1
+        from="models--${BASH_REMATCH[1]//\//--}/snapshots/${BASH_REMATCH[2]}/${BASH_REMATCH[3]}"
+        [[ "$from" != "$last" && -f "$folder/$from" ]] || return 1
+        last="$from"
+        log_info "Copying ${BASH_REMATCH[3]} of $name from $folder"
+        # The engine has made the set's folder, named by the commit.
+        "${job[@]}" -v "$folder:/downloaded:ro" --entrypoint sh engine-models \
+            -eus -- "$from" "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}" >&2 << 'COPY' || {
+set -- "$1" "$3" /models/engine/*/"$2"
+[ $# -eq 3 ]
+[ -d "$3" ]
+mkdir -p "$(dirname "$3/$2")"
+cp -L "/downloaded/$1" "$3/$2.copying"
+mv "$3/$2.copying" "$3/$2"
+COPY
+                log_warn "Could not copy it: it is downloaded instead"
+                return 1
+            }
+    done
+    return 1
 }
 
 # accept_licence SET TOKEN: recorded by the engine before anything is downloaded. Never accepted by --yes.
@@ -92,11 +141,11 @@ export_set() {
     models_command export-encoder --set "$1" --device "$device" >&2
 }
 
-# install_set SET: the engine's own steps. Files that are there and whole are kept, so a second run goes on.
+# install_set SET DOWNLOADED: the engine's own steps. Files that are there and whole are kept, so a second run goes on.
 install_set() {
     local name="$1"
     log_info "Installing $name"
-    models_command pull --set "$name" >&2 || return 1
+    take_downloaded "$name" "$2" || models_command pull --set "$name" >&2 || return 1
     models_command convert --set "$name" >&2 || return 1
     export_set "$name" || return 1
     models_command verify --set "$name" >&2
@@ -104,7 +153,7 @@ install_set() {
 
 # engine_models [--list] [--yes] [--accept-licence TOKEN] [SET|CAPABILITY...]
 engine_models() {
-    local list=false yes=false token="" name found folder
+    local list=false yes=false token="" name found folder downloaded
     local -a names=() wanted=() ready=()
     while (($# > 0)); do
         case "$1" in
@@ -124,6 +173,7 @@ engine_models() {
         || die "this instance has no engine of its own (./setup-opencutroom.sh --audio-engine own)"
     folder="$(get_env_value CUTROOM_ENGINE_MODELS_DIR)"
     [[ -d "$folder" ]] || die "CUTROOM_ENGINE_MODELS_DIR in .env is not a folder: ${folder:-unset}"
+    downloaded="$(downloaded_folder)" || exit 1
     # For the engine's record of who accepted a licence.
     OT_OPERATOR="$(id -un)" OT_OPERATOR_HOST="$(hostname)"
     export OT_OPERATOR OT_OPERATOR_HOST
@@ -156,16 +206,19 @@ engine_models() {
     fi
     log_info "To download into $folder ($(df -Ph "$folder" | awk 'NR == 2 { print $4 }') free):"
     for name in "${wanted[@]}"; do log_info "  $(describe "$name")"; done
+    [[ -z "$downloaded" ]] || log_info "What $downloaded has of them is copied, not downloaded."
     if [[ "$yes" != true ]]; then
         is_interactive || die "nothing downloaded: run this on a terminal, or add --yes"
         confirm "Download them now?" || die "nothing downloaded"
     fi
     # Every licence first: one that is refused stops the run before anything is fetched.
     for name in "${wanted[@]}"; do
+        # Its licence, to be read.
+        [[ "$(field "$name" 6)" != pending ]] || take_downloaded "$name" "$downloaded" || true
         accept_licence "$name" "$token"
     done
     for name in "${wanted[@]}"; do
-        install_set "$name" || die "$name was not installed; run this again, whole files are kept"
+        install_set "$name" "$downloaded" || die "$name was not installed; run this again, whole files are kept"
     done
     log_success "Installed. The running engine takes them up after ./opencutroom.sh restart"
 }

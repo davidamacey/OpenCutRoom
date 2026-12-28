@@ -11,7 +11,7 @@ source "$ROOT/scripts/common.sh"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 cd "$tmp"
-export DOCKER_LOG="$tmp/docker.log"
+export DOCKER_LOG="$tmp/docker.log" ENGINE_MODELS="$tmp/project/engine-models"
 PATH="$(tr ':' '\n' <<< "$PATH" | while read -r dir; do [[ -x "$dir/claude" ]] || printf '%s:' "$dir"; done)"
 PATH="${PATH%:}"
 fake_docker "$tmp/bin"
@@ -24,6 +24,17 @@ case "$*" in
     "ps "*) echo "$*" >> "$DOCKER_LOG" && printf '%s\n' "${DOCKER_CONTAINERS:-}" ;;
     "image inspect "*) [[ " ${DOCKER_IMAGES:-} " == *" $3 "* ]] ;;
     "compose config --images"*) echo "davidamacey/opencutroom:${VERSION:-dev}" ;;
+    # The copy step runs here for real, with the container's folders as the host's.
+    "compose "*" --entrypoint sh engine-models "*)
+        echo "$*" >> "$DOCKER_LOG"
+        while [[ "$1" != engine-models ]]; do
+            [[ "$1" != -v ]] || host="${2%:/downloaded:ro}"
+            shift
+        done
+        shift
+        sed -e "s|/models/engine|$ENGINE_MODELS|g" -e "s|/downloaded|$host|g" | sh "$@"
+        exit
+        ;;
     "compose "*" engine-models "*)
         echo "$*" >> "$DOCKER_LOG"
         args="$*"
@@ -34,9 +45,30 @@ case "$*" in
                 printf 'diar\tspeakers\t30000000\n'
                 printf 'terms\tnoise_removal\t5000000\tnon-commercial\n'
                 ;;
-            "list --stack openaudio --all --optional --describe") printf 'extra\tevents\t100\n' ;;
+            "list --stack openaudio --all --optional --describe")
+                printf 'extra\tevents\t100\n'
+                printf 'prompts\tseparation\t900\n'
+                ;;
             "list --stack openaudio --all --gated --describe")
                 printf 'locked\tlic@abc123\tpending\tpresent\temotion\t2000\n'
+                printf 'splitter\tsplit-lic@def456\tpending\tabsent\tseparation\t5000\tcustom-terms\n'
+                ;;
+            "list --stack openaudio --capability separation --describe") printf 'prompts\tseparation\t900\n' ;;
+            # As the engine does: the set's folder is made, then the first file it lacks is fetched. An address that is
+            # none is refused by name.
+            "pull --set splitter" | "pull --set prompts")
+                name="${args##* }"
+                mkdir -p "$ENGINE_MODELS/$name-files/$name-1"
+                for file in LICENSE sub/weights.pt; do
+                    [[ "$(cat "$ENGINE_MODELS/$name-files/$name-1/$file" 2> /dev/null)" != "whole $file" ]] || continue
+                    if [[ "$*" == *HF_ENDPOINT=* ]]; then
+                        address="$*"
+                        address="${address#*HF_ENDPOINT=}"
+                        echo "download of ${address%% *}/maker/$name/resolve/$name-1/$file: builder error" >&2
+                        exit 1
+                    fi
+                    echo "$name $file" >> "$DOCKER_LOG.fetched"
+                done
                 ;;
             "list --stack openaudio --capability transcription --capability speakers --describe")
                 printf 'asr-native\ttranscription\t1600000000\n'
@@ -48,7 +80,7 @@ case "$*" in
             # An engine from before the command answers as clap does.
             "export-encoder --help") [[ -z "${OLD_ENGINE:-}" ]] || exit 2 ;;
             "status --stack openaudio --all")
-                for set in asr-native diar terms extra locked; do
+                for set in asr-native diar terms extra locked prompts splitter; do
                     state=not_installed
                     [[ " ${INSTALLED:-} " != *" $set "* ]] || state=verified
                     printf '%s\t%s\t\n' "$set" "$state"
@@ -70,7 +102,7 @@ unset COMPOSE_FILE COMPOSE_PROJECT_NAME CUTROOM_PASSWORD CUTROOM_PASSWORD_FILE C
     CUTROOM_SUITE_NETWORK NO_GPU DOCKER_NETWORKS DOCKER_IMAGES VERSION ENGINE_IMAGE CUTROOM_OPENPROCESSOR_URL \
     CUTROOM_OPENPROCESSOR_KEY CUTROOM_TRANSCRIBE_URL SETUP_OPENPROCESSOR_KEY SETUP_OPENPROCESSOR_WRITE_KEY \
     CUTROOM_OPENSPEAKERS_URL CUTROOM_OPENSPEAKERS_KEY SETUP_OPENSPEAKERS_KEY \
-    SETUP_ENGINE_SECRET_FILE SETUP_ENGINE_GPU INSTALLED DOCKER_CONTAINERS
+    SETUP_ENGINE_SECRET_FILE SETUP_ENGINE_GPU INSTALLED DOCKER_CONTAINERS CUTROOM_ENGINE_MODELS_DIR CUTROOM_ENGINE_DOWNLOADED_DIR
 
 op='op-one|api|op-local/openprocessor:0.8.0|op-one-api-1|other_net,op-one_op_net'
 op_two='op-two|api|davidamacey/openprocessor-server:v0.7.0|op-two-api-1|op-two_default'
@@ -331,6 +363,49 @@ check "the exact licence named is recorded first" "accept --set locked --accept-
 check_contains "and then installed" "verify --set locked" "$(steps)"
 manage X=1 -- engine-models --yes nothing-like-this
 check "an unknown name is refused" 1 "$status"
+
+# Separation is a licensed model and the encoder of its prompts: one without the other does nothing.
+manage X=1 -- engine-models --yes separation
+check "separation by name asks for a licensed set" 1 "$status"
+check "and does not install half of it" "" "$(steps)"
+manage X=1 -- engine-models --yes splitter --accept-licence split-lic@def456
+check_contains "a separation model brings the encoder of its prompts" "verify --set prompts" "$(steps)"
+
+# Models that are already on this computer, in a Hugging Face cache, are copied and not downloaded.
+cache="$tmp/hf"
+cached() {
+    mkdir -p "$cache/hub/models--maker--$1/blobs" "$cache/hub/models--maker--$1/snapshots/$1-1/$(dirname "$2")"
+    printf '%s' "$3" > "$cache/hub/models--maker--$1/blobs/${2//\//-}"
+    ln -sr "$cache/hub/models--maker--$1/blobs/${2//\//-}" "$cache/hub/models--maker--$1/snapshots/$1-1/$2"
+}
+cached splitter LICENSE "whole LICENSE"
+cached splitter sub/weights.pt "whole sub/weights.pt"
+cached prompts LICENSE "whole LICENSE"
+cached prompts sub/weights.pt "damaged"
+before="$(cd "$cache" && find . -printf '%p %s %T@ %l\n' | sort)"
+setup NO_GPU=1 DOCKER_IMAGES=engine:local CUTROOM_ENGINE_DOWNLOADED_DIR="$tmp/nowhere" -- --audio-engine own
+check "a folder of downloaded models that is not there is refused" 1 "$status"
+setup NO_GPU=1 DOCKER_IMAGES=engine:local CUTROOM_ENGINE_DOWNLOADED_DIR="$cache" -- --audio-engine own
+check "a folder that is there is taken" 0 "$status"
+check "and kept in .env" "$cache" "$(value CUTROOM_ENGINE_DOWNLOADED_DIR)"
+rm -rf "$DOCKER_LOG.fetched" "${ENGINE_MODELS:?}"
+mkdir "$ENGINE_MODELS"
+manage X=1 -- engine-models --yes splitter --accept-licence split-lic@def456
+check "a set in the folder installs" 0 "$status"
+check "with nothing of it downloaded, and what is damaged downloaded" "prompts sub/weights.pt" \
+    "$(cat "$DOCKER_LOG.fetched" 2> /dev/null)"
+check "its files are in the engine's folder, as files" "whole sub/weights.pt" \
+    "$([[ -L "$ENGINE_MODELS/splitter-files/splitter-1/sub/weights.pt" ]] \
+        || cat "$ENGINE_MODELS/splitter-files/splitter-1/sub/weights.pt" 2> /dev/null)"
+check "the licence can be read before it is accepted" yes \
+    "$(awk '/snapshots.*LICENSE/ { copied = 1 } / accept --set splitter/ { print copied ? "yes" : "no" }' \
+        "$DOCKER_LOG")"
+check "the folder itself is left as it was" "$before" "$(cd "$cache" && find . -printf '%p %s %T@ %l\n' | sort)"
+rm -rf "${ENGINE_MODELS:?}" "$DOCKER_LOG.fetched"
+mkdir "$ENGINE_MODELS"
+manage X=1 -- engine-models --yes diar
+check "a set the folder does not have is installed as ever" 0 "$status"
+(cd "$project" && unset_env_value CUTROOM_ENGINE_DOWNLOADED_DIR)
 
 manage DOCKER_PS="app running healthy" -- health
 check "health succeeds" 0 "$status"

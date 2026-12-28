@@ -478,9 +478,12 @@ check "processes: the install starts some" yes "$( ((total > 0)) && echo yes || 
 check "processes: at most $total_ceiling in one install" yes \
     "$( ((total <= total_ceiling)) && echo yes || echo "$total")"
 
-# Every setting .env.example offers is named in a compose file, or writing it in .env would do nothing.
+# Every setting .env.example offers is named in a compose file, or writing it in .env would do nothing. The one
+# here is read by `./opencutroom.sh engine-models` itself.
 unpassed=""
 while read -r key; do
+    [[ "$key" != CUTROOM_ENGINE_DOWNLOADED_DIR ]] \
+        || ! grep -qF "get_env_value $key" "$ROOT/scripts/engine-models.sh" || continue
     grep -qE "^[[:space:]]*(- )?$key(:|\$)|\\$\{${key}[}:?-]" "$ROOT"/docker-compose*.yml || unpassed+="$key "
 done < <(sed -n 's/^\(# \)\{0,1\}\(CUTROOM_[A-Z0-9_]*\)=.*/\2/p' "$ROOT/.env.example")
 check "every CUTROOM_ setting of .env.example reaches a compose file" "" "$unpassed"
