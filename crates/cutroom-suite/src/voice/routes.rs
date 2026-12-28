@@ -27,6 +27,7 @@ use uuid::Uuid;
 use super::jobs::{Words, preview_path};
 use super::provider::{AudioProvider, Capabilities, SuiteAudio, Voice};
 use super::{Keep, VoiceConfig, VoiceError, VoiceJob};
+use crate::audio::Preset;
 
 const DEFAULT_LIMIT: usize = 50;
 const MAX_LIMIT: usize = 200;
@@ -196,8 +197,17 @@ struct SeparateBody {
     /// Which part replaces the clip's sound.
     #[serde(default)]
     keep: Keep,
+    /// How much work to put in; the engine's default when absent.
+    preset: Option<Preset>,
+    /// The `seed` of an earlier separation's result, to repeat that run; a new one is drawn when absent. Text, as a
+    /// 64-bit number.
+    seed: Option<String>,
     /// The mix to change; the one open in the editor when absent.
     branch: Option<String>,
+}
+
+fn seed(text: Option<String>) -> Result<Option<u64>, VoiceError> {
+    text.map(|text| text.parse().map_err(|_| VoiceError::BadRequest("That is not a seed.".into()))).transpose()
 }
 
 /// Keeps or takes out one described sound of a clip; starts a job.
@@ -209,8 +219,9 @@ async fn separate<S: VoiceState>(
     Path(project_id): Path<String>,
     parsed: Body<SeparateBody>,
 ) -> Accepted {
-    let SeparateBody { clip_id, prompt, keep, branch } = body(parsed)?;
-    submit(&state, VoiceJob::Separate { project_id, clip_id, prompt, keep, branch }).await
+    let SeparateBody { clip_id, prompt, keep, preset, seed: text, branch } = body(parsed)?;
+    let seed = seed(text)?;
+    submit(&state, VoiceJob::Separate { project_id, clip_id, prompt, keep, preset, seed, branch }).await
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -250,6 +261,15 @@ mod tests {
             saved: false,
             max_chars: 10,
             licence: None,
+        }
+    }
+
+    #[test]
+    fn a_seed_is_a_64_bit_number_as_text() {
+        assert_eq!(seed(None).unwrap(), None);
+        assert_eq!(seed(Some("18446744073709551615".into())).unwrap(), Some(u64::MAX));
+        for bad in ["", "-1", "18446744073709551616", "seven"] {
+            assert!(seed(Some(bad.into())).is_err(), "{bad}");
         }
     }
 

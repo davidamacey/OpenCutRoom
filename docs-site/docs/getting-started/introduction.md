@@ -8,7 +8,7 @@ The editing engine is [Scarlet](https://github.com/Forward-Future/scarlet), buil
 
 It is not a replacement for Final Cut Pro or DaVinci Resolve: there is no colour grading suite, node compositing or plugins. When a cut needs finishing, [hand it off](../user-guide/exports.md).
 
-OpenCutRoom is in development. The [releases](https://github.com/davidamacey/OpenCutRoom/releases) have a Docker image and Linux desktop packages.
+OpenCutRoom is in development. The [releases](https://github.com/davidamacey/OpenCutRoom/releases) have a Docker image; Linux desktop packages come with some releases.
 
 ## Where to go next
 

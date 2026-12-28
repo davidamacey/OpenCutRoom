@@ -4,7 +4,7 @@ A self-hosted video editor you can talk to. Describe an edit, review each change
 
 Documentation: <https://davidamacey.github.io/OpenCutRoom/> (source in [`docs-site/`](docs-site/README.md)).
 
-**Status:** in development, with [releases](https://github.com/davidamacey/OpenCutRoom/releases): a Docker image and Linux desktop packages. The design is in [`docs/design/00_plan.md`](docs/design/00_plan.md).
+**Status:** in development, with [releases](https://github.com/davidamacey/OpenCutRoom/releases): a Docker image; Linux desktop packages come with some releases. The design is in [`docs/design/00_plan.md`](docs/design/00_plan.md).
 
 ## What it does
 
@@ -25,6 +25,7 @@ The editing engine is [Scarlet](https://github.com/Forward-Future/scarlet)'s (MI
 - Linux x86_64 with Docker Engine and the Compose plugin.
 - `git` and `bash`.
 - A data folder that user 1000 can write to, and a footage folder (mounted read-only).
+- For the assistant: [Claude Code](https://code.claude.com/docs/en/setup) installed on this computer (setup finds it), whichever model you choose. Editing by hand, transcripts and exports work without it.
 - Optional: an NVIDIA GPU with the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html) for hardware encoding.
 
 The desktop app is for Linux, Windows and macOS; see [its guide](docs-site/docs/installation/desktop.md).
@@ -133,7 +134,7 @@ captions inside the app. The server is reachable only from your own computer, so
 | Windows x64 | installer |
 | macOS 13.5 or later | `.app`, dmg |
 
-The Linux packages are on the [releases page](https://github.com/davidamacey/OpenCutRoom/releases) and need glibc 2.39
+The newest Linux packages are with release [0.2.1](https://github.com/davidamacey/OpenCutRoom/releases/tag/v0.2.1) (later releases ship the Docker image alone for now). They need glibc 2.39
 or newer (Ubuntu 24.04, Debian 13). For Windows and macOS you build your own for now:
 [`apps/desktop/README.md`](apps/desktop/README.md) has the steps, the tools each system needs and signing.
 [The desktop guide](docs-site/docs/installation/desktop.md) has how it differs from the web app. Claude Code is not bundled: install it, and the app finds it on your `PATH`.

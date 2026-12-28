@@ -16,8 +16,8 @@ Linux x86_64, Windows x64 or macOS 13.5 or later. The Linux packages need glibc 
 
 ## For the assistant
 
-One of the [AI providers](../ai-providers/overview.md). Editing by hand works without any.
+One of the [AI providers](../ai-providers/overview.md), and for the web app Claude Code installed on the computer, whichever provider you choose: the published image holds no agent program ([how to add it](../ai-providers/overview.md#claude-code-in-the-docker-image)). Editing by hand, transcripts and exports work without either.
 
 ## Optional services
 
-Transcripts with word times, generation and the photo and video library come from [other self-hosted apps](../integrations/suite.md). OpenCutRoom works without them.
+Sound clean-up and separation, generation and the photo and video library come from [other self-hosted apps](../integrations/suite.md). OpenCutRoom works without them: the web app transcribes by itself.

@@ -58,6 +58,8 @@
   const source = $derived(recordings.find((asset) => asset.id === view));
   const assets = $derived(source ? [source] : speechAssets(controller.base, media));
   const untranscribed = $derived(assets.filter((asset) => !asset.transcriptId));
+  /** The files that can be sent to the transcriber here: the one shown, again if it has words. */
+  const offered = $derived(source ? [source] : untranscribed);
   const names = $derived(new Map(assets.map((asset) => [asset.id, asset.name])));
 
   /** The words of `recording`, else of the cut, as `timeline` plays them. */
@@ -351,7 +353,7 @@
       />
     {/if}
 
-    {#if untranscribed.length}
+    {#if offered.length}
       {#if !canTranscribe}
         <p class="mt-2 text-meta text-fg-2">
           No transcriber is set up.
@@ -359,7 +361,7 @@
         </p>
       {/if}
       <ul class="mt-2 flex flex-col gap-1">
-        {#each untranscribed as asset (asset.id)}
+        {#each offered as asset (asset.id)}
           <li class="flex items-center gap-2">
             <span class="min-w-0 flex-1 truncate text-meta text-fg-2">{asset.name}</span>
             {#if transcribing.includes(asset.id)}
@@ -371,7 +373,8 @@
                 disabled={!canTranscribe}
                 onclick={() => void transcribe(asset.id)}
               >
-                <Icon name="audio-lines" size={14} /> Transcribe
+                <Icon name="audio-lines" size={14} />
+                {asset.transcriptId ? 'Transcribe again' : 'Transcribe'}
               </button>
             {/if}
           </li>

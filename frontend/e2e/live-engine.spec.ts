@@ -4,7 +4,8 @@
  * a clip's sound is cleaned into a change to review. What the engine lacks says why.
  *
  * fixtures/talk.m4a is made speech: four lines read in turn by the Kokoro voices af_heart and am_michael (Apache-2.0),
- * with pink noise behind them.
+ * with pink noise behind them. fixtures/crowd.m4a is the start of it, then applause and laughter from two public-domain
+ * recordings on Wikimedia Commons (File:Sound Effects - Applause after a concert.ogg, File:Laughter.ogg).
  */
 import { append, openEditor } from './support/editor';
 import { expect, test } from './support/test';
@@ -26,6 +27,7 @@ interface Transcript {
 }
 interface SoundFacts {
   files: string[];
+  items: { kind: string; start: number }[];
   skipped: string[];
   job: { id: string } | null;
   note: string | null;
@@ -78,6 +80,20 @@ test('two people are heard, word by word', async ({ page, project }) => {
   expect(files).toHaveLength(1);
   expect(files[0]).toMatch(/LUFS/);
   expect(files[0]).toMatch(/S1 .*S2 /);
+});
+
+// The engine names only sounds whose threshold it has measured: laughter, and not the applause before it.
+test('laughter is heard where it is', async ({ page, project }) => {
+  await project.upload('crowd.m4a');
+  const facts = `/api/projects/${project.id}/sound-facts`;
+  const read = async () => (await (await page.request.get(facts)).json()) as SoundFacts;
+  // The first read starts the job that listens.
+  await read();
+  await expect.poll(async () => (await read()).job, { timeout: ENGINE_MS }).toBeNull();
+  const laughs = (await read()).items.filter((i) => i.kind === 'laughter');
+  expect(laughs.length).toBeGreaterThan(0);
+  // Speech ends at 9 s, applause at 17 s.
+  for (const laugh of laughs) expect(laugh.start).toBeGreaterThan(16);
 });
 
 test('a clip is cleaned into a change to review', async ({ page, project }) => {

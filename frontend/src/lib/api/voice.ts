@@ -1,7 +1,7 @@
 // cutroom's voice routes (crates/cutroom-suite/src/voice/routes.rs); each start answers with a job.
 // Voice names and service messages are shown as text only.
 import { apiGet } from '#lib/api/http.js';
-import type { VoiceLicence } from '#lib/api/generated/types.gen.js';
+import type { Keep, SeparatePreset, VoiceLicence } from '#lib/api/generated/types.gen.js';
 import { startJob } from '#lib/api/jobs.js';
 import { API_BASE } from '#lib/api/transport.js';
 
@@ -74,6 +74,7 @@ export const startSeparate = (
   projectId: string,
   clipId: string,
   prompt: string,
-  keep: 'sound' | 'rest',
+  keep: Keep,
+  preset: SeparatePreset,
   branch?: string
-) => start(`${project(projectId)}/separate`, { clip_id: clipId, prompt, keep, branch });
+) => start(`${project(projectId)}/separate`, { clip_id: clipId, prompt, keep, preset, branch });

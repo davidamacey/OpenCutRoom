@@ -52,9 +52,10 @@ chmod +x "$tmp/bin/docker" "$tmp/bin/trivy"
 export PATH="$tmp/bin:$PATH"
 
 # A clean image: what runs, the licences, and the places the check leaves alone.
-mkdir -p "$FAKE_ROOT"/app/{licenses,static,engine/node_modules/pkg/{tests,docs}} "$FAKE_ROOT/usr/share/doc/tool/docs"
+mkdir -p "$FAKE_ROOT"/app/{licenses,static,engine/node_modules/pkg/{tests,docs}} "$FAKE_ROOT/usr/share/doc/tool/docs" \
+    "$FAKE_ROOT/opt/whisper"
 touch "$FAKE_ROOT"/app/licenses/{LICENSE,NOTICE,go.txt} "$FAKE_ROOT/app/static/index.html" "$FAKE_ROOT/app/.env.example" \
-    "$FAKE_ROOT"/app/engine/node_modules/pkg/{.env,vitest.config.ts,x.test.ts}
+    "$FAKE_ROOT"/app/engine/node_modules/pkg/{.env,vitest.config.ts,x.test.ts} "$FAKE_ROOT/opt/whisper/whisper-cli"
 
 # run_in SCRIPT [VAR=VALUE...] -- [ARGS...]: sets $status, $output and $calls.
 run_in() {
@@ -174,6 +175,11 @@ for file in LICENSE NOTICE go.txt; do
     check_contains "and is named" "lacks /app/licenses/$file" "$output"
     mv "$tmp/$file" "$FAKE_ROOT/app/licenses/$file"
 done
+mv "$FAKE_ROOT/opt/whisper/whisper-cli" "$tmp/whisper-cli"
+contents -- "$image:test"
+check "an image with no transcriber fails" 1 "$status"
+check_contains "and is named" "lacks /opt/whisper/whisper-cli" "$output"
+mv "$tmp/whisper-cli" "$FAKE_ROOT/opt/whisper/whisper-cli"
 for user in "" root 0 0:0; do
     contents FAKE_USER="$user" -- "$image:test"
     check "USER [$user] is refused" 1 "$status"

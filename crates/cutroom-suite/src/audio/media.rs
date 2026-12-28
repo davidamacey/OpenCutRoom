@@ -2,6 +2,7 @@
 
 use std::path::Path;
 
+use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 use tonic::Request;
 
@@ -21,6 +22,40 @@ pub struct Loudness {
     pub integrated_lufs: Option<f64>,
     /// Highest true peak, dBTP; `None` for digital silence.
     pub true_peak_dbtp: Option<f64>,
+}
+
+/// How much work the engine puts into a separation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+#[schema(as = SeparatePreset)]
+pub enum Preset {
+    /// The quickest.
+    Fast,
+    /// The engine's default.
+    Balanced,
+    /// The most work.
+    Best,
+}
+
+impl Preset {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Fast => "fast",
+            Self::Balanced => "balanced",
+            Self::Best => "best",
+        }
+    }
+}
+
+/// What to separate, and how.
+#[derive(Debug, Clone, Copy)]
+pub struct Separation<'a> {
+    /// The sound to keep, in English.
+    pub prompt: &'a str,
+    /// The engine's default when `None`.
+    pub preset: Option<Preset>,
+    /// Repeats the run that reported it; the engine draws one when `None`.
+    pub seed: Option<u64>,
 }
 
 fn timed<T>(message: T) -> Request<T> {
@@ -78,25 +113,28 @@ impl Engine {
         }
     }
 
-    /// Writes the sound `prompt` describes to `sound`, and what is left to `rest` when given (both WAV).
+    /// Writes the sound `what` describes to `sound`, and what is left to `rest` when given (both WAV). Returns the
+    /// seed that ran.
     ///
     /// # Errors
     /// [`EngineError`].
     pub async fn separate(
         &self,
         input: &Path,
-        prompt: &str,
+        what: &Separation<'_>,
         sound: &Path,
         rest: Option<&Path>,
         progress: Progress<'_>,
         cancel: &CancellationToken,
-    ) -> Result<(), EngineError> {
+    ) -> Result<u64, EngineError> {
         self.require(Ability::Separate)?;
         let shared = self.share()?.copy(input, 0).await?;
         let message = SeparateRequest {
             file_ref: uuid::Uuid::new_v4().to_string(),
             source: Some(shared.source.clone()),
-            prompt: prompt.to_owned(),
+            prompt: what.prompt.to_owned(),
+            preset: what.preset.map(Preset::name).unwrap_or_default().to_owned(),
+            seed: what.seed,
             residual: rest.is_some(),
             audio_format: AudioExportFormat::Wav.into(),
             priority: self.priority(),
@@ -116,6 +154,7 @@ impl Engine {
                 Some(path) => Some(Incoming::create(path).await?),
                 None => None,
             };
+            let mut seed = 0;
             loop {
                 let part = match next(&mut stream, cancel).await? {
                     Ok(Some(part)) => part,
@@ -129,6 +168,9 @@ impl Engine {
                     progress(fraction, "Separating the sound");
                     continue;
                 }
+                if part.last {
+                    seed = part.seed;
+                }
                 let file = match (part.part(), residual.as_mut()) {
                     (AudioPart::Target, _) => &mut target,
                     (AudioPart::Residual, Some(residual)) => residual,
@@ -137,7 +179,8 @@ impl Engine {
                 file.take(&part.data, part.last, part.bytes, &part.sha256).await?;
             }
             target.finished()?;
-            return residual.as_ref().map_or(Ok(()), Incoming::finished);
+            residual.as_ref().map_or(Ok(()), Incoming::finished)?;
+            return Ok(seed);
         }
     }
 

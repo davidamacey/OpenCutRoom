@@ -28,7 +28,7 @@ pub use abilities::Ability;
 pub use client::Engine;
 pub use config::{EngineConfig, Share};
 pub use error::EngineError;
-pub use media::Loudness;
+pub use media::{Loudness, Preset, Separation};
 pub use speakers::{Recording, Turn};
 pub use state::{AbilityState, ServiceState};
 pub use words::Listening;

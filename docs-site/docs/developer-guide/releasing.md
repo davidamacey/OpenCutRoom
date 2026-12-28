@@ -88,7 +88,8 @@ dmg, mount it and pass its folder.
 
 ### Desktop packages
 
-Build the packages from the tag, one system at a time:
+A release can ship the Docker image alone: the packages take their own machines and time, so they are built when
+wanted, not for every release (owner, 2026-12-28). When they are, build them from the tag, one system at a time:
 
 | System | Command |
 | --- | --- |
@@ -106,8 +107,8 @@ send for three years.
 
 ## 4. The GitHub release
 
-Publish it last, so that the release does not exist before its image does. Attach the desktop packages and their
-`SHA256SUMS-*` files from all three builds:
+Publish it last, so that the release does not exist before its image does. If desktop packages were built, attach them
+and their `SHA256SUMS-*` files; otherwise leave the last argument out:
 
 ```bash
 gh release create vX.Y.Z --title "OpenCutRoom X.Y.Z" --notes-file <the X.Y.Z section of CHANGELOG.md> <packages and SHA256SUMS-* files>
@@ -121,4 +122,6 @@ The `docs` workflow publishes this site from `main`.
 FRESH_PUBLISHED=1 scripts/test/fresh_install.sh
 ```
 
-This runs the one-line installer from GitHub, as a new user does, against the release and its Docker Hub image.
+This runs the one-line installer from GitHub, as a new user does, against the release and its Docker Hub image. With
+`FRESH_JOURNEY=1` it also adds footage on each new install, transcribes it, cuts by a word and exports the film. That
+downloads the Whisper model each time, and needs `engine/prepare.sh` run once and `npm install` in `frontend/`.

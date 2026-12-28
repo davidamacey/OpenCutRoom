@@ -14,8 +14,9 @@ use uuid::Uuid;
 
 use super::openspeakers::MAX_SPEECH_CHARS;
 use super::project::safe_id;
-use super::provider::{AudioProvider, Progress, Speech, SuiteAudio};
+use super::provider::{AudioProvider, Progress, Separation, Speech, SuiteAudio};
 use super::{ProjectEngine, VoiceConfig, VoiceError, edit, extract};
+use crate::audio::Preset;
 
 /// Longest description of a sound to separate.
 pub const MAX_PROMPT_CHARS: usize = 200;
@@ -110,6 +111,12 @@ pub enum VoiceJob {
         /// Which part to keep.
         #[serde(default)]
         keep: Keep,
+        /// How much work to put in; the engine's default when absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        preset: Option<Preset>,
+        /// Repeats an earlier run; the engine draws one when absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        seed: Option<u64>,
         /// The mix it was asked for; the one open in the editor when absent.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         branch: Option<String>,
@@ -214,7 +221,7 @@ pub fn preview_path(config: &VoiceConfig, id: Uuid) -> PathBuf {
 }
 
 /// Runs a voice job with the configured services. Returns the job's result: `{media_id, change_id}`, for a
-/// narration also the voice model's `licence`, or `{preview_id}`.
+/// narration also the voice model's `licence`, for a separation also the `seed` that ran, or `{preview_id}`.
 ///
 /// # Errors
 /// [`VoiceError`], whose message is what the user reads.
@@ -244,8 +251,9 @@ pub async fn run_with<P: AudioProvider>(
         VoiceJob::Clean { project_id, clip_id, strength, .. } => {
             run.clip_sound(project_id, clip_id, &Tool::Clean(*strength)).await
         }
-        VoiceJob::Separate { project_id, clip_id, prompt, keep, .. } => {
-            run.clip_sound(project_id, clip_id, &Tool::Separate(prompt.trim(), *keep)).await
+        VoiceJob::Separate { project_id, clip_id, prompt, keep, preset, seed, .. } => {
+            let what = Separation { prompt: prompt.trim(), preset: *preset, seed: *seed };
+            run.clip_sound(project_id, clip_id, &Tool::Separate(what, *keep)).await
         }
         VoiceJob::Narrate { project_id, words, at, .. } => run.narrate(project_id, words, *at).await,
         VoiceJob::Preview { words } => run.preview(words).await,
@@ -265,7 +273,7 @@ pub async fn work_folder(data_dir: &Path) -> std::io::Result<TempDir> {
 
 enum Tool<'a> {
     Clean(Option<f32>),
-    Separate(&'a str, Keep),
+    Separate(Separation<'a>, Keep),
 }
 
 struct Run<'a, P> {
@@ -311,18 +319,19 @@ impl<P: AudioProvider> Run<'_, P> {
         // The provider's own progress fills 0.2 to 0.85 of the job.
         let scaled = |fraction: f64, step: &str| (self.progress)(0.2 + 0.65 * fraction.clamp(0.0, 1.0), step);
         let sound = work.path().join("sound.wav");
+        let mut seed = None;
         let (out, suffix, track, verb) = match tool {
             Tool::Clean(strength) => {
                 self.provider.clean(&input, *strength, &sound, &scaled, self.cancel).await?;
                 (sound, "cleaned".to_owned(), "Cleaned audio", "Clean the sound of".to_owned())
             }
-            Tool::Separate(prompt, Keep::Sound) => {
-                self.provider.separate(&input, prompt, &sound, None, &scaled, self.cancel).await?;
+            Tool::Separate(what @ Separation { prompt, .. }, Keep::Sound) => {
+                seed = Some(self.provider.separate(&input, what, &sound, None, &scaled, self.cancel).await?);
                 (sound, format!("only {prompt}"), "Separated audio", format!("Keep only {prompt} in"))
             }
-            Tool::Separate(prompt, Keep::Rest) => {
+            Tool::Separate(what @ Separation { prompt, .. }, Keep::Rest) => {
                 let rest = work.path().join("rest.wav");
-                self.provider.separate(&input, prompt, &sound, Some(&rest), &scaled, self.cancel).await?;
+                seed = Some(self.provider.separate(&input, what, &sound, Some(&rest), &scaled, self.cancel).await?);
                 (rest, format!("without {prompt}"), "Separated audio", format!("Take {prompt} out of"))
             }
         };
@@ -341,7 +350,12 @@ impl<P: AudioProvider> Run<'_, P> {
         let ops = edit::replace_sound(&timeline, &now, &media_id, length, track);
         self.check_cancel()?;
         let change = editor.propose(project, self.mix, &ops, &format!("{verb} {}", media.name)).await?;
-        Ok(json!({ "media_id": media_id, "change_id": change }))
+        let mut result = json!({ "media_id": media_id, "change_id": change });
+        if let Some(seed) = seed {
+            // Text: a browser's numbers cannot hold every 64-bit seed.
+            result["seed"] = seed.to_string().into();
+        }
+        Ok(result)
     }
 
     async fn narrate(&self, project: &str, words: &Words, at: f64) -> Result<Value, VoiceError> {

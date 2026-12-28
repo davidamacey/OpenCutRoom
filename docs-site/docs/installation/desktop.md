@@ -8,7 +8,7 @@ The desktop app is the same editor in one window. The server runs inside the app
 | Windows x64 | installer |
 | macOS 13.5 or later | `.app`, dmg |
 
-Download the Linux packages from the [releases page](https://github.com/davidamacey/OpenCutRoom/releases). The Linux packages need glibc 2.39 or newer: Ubuntu 24.04, Debian 13 or later. They do not start on Ubuntu 22.04 or Debian 12.
+Download the newest Linux packages from release [0.2.1](https://github.com/davidamacey/OpenCutRoom/releases/tag/v0.2.1); later releases ship the Docker image alone for now. They need glibc 2.39 or newer: Ubuntu 24.04, Debian 13 or later. They do not start on Ubuntu 22.04 or Debian 12.
 
 For Windows and macOS there is no download so far, so you build your own. The steps, the tools each system needs, and signing are in `apps/desktop/README.md` in the repository.
 

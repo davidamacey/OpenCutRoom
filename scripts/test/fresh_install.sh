@@ -236,6 +236,12 @@ run_mode() {
     step "$mode: sign in"
     sign_in "$dir/cookies.txt"
 
+    if [[ "${FRESH_JOURNEY:-}" == 1 ]]; then
+        step "$mode: add footage, transcribe, cut by a word, export"
+        E2E_ATTACH_APP="$COMPOSE_PROJECT_NAME-app" E2E_PASSWORD="$(get_env_value CUTROOM_PASSWORD)" \
+            E2E_TRANSCRIPT=1 "$REPO/scripts/e2e.sh" live-transcript
+    fi
+
     step "$mode: backup and restore"
     backup_and_restore "$dir/cookies.txt"
 

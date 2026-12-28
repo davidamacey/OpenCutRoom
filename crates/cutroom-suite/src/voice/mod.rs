@@ -26,7 +26,7 @@ pub use jobs::{Keep, VoiceJob, Words, preview_path, run_voice_job, run_with};
 pub use licence::VoiceLicence;
 pub use openspeakers::{OpenSpeakers, SpeakersConfig};
 pub use project::ProjectEngine;
-pub use provider::{AudioProvider, Capabilities, Capability, Speech, SuiteAudio, Voice};
+pub use provider::{AudioProvider, Capabilities, Capability, Separation, Speech, SuiteAudio, Voice};
 pub use routes::{VoiceState, router};
 
 use std::fmt;

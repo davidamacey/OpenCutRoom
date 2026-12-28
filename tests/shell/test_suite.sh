@@ -42,6 +42,7 @@ case "$*" in
         case "$args" in
             "list --stack openaudio --all --describe")
                 printf 'asr-native\ttranscription\t1600000000\n'
+                printf 'align\tword_align\t400000000\n'
                 printf 'diar\tspeakers\t30000000\n'
                 printf 'terms\tnoise_removal\t5000000\tnon-commercial\n'
                 ;;
@@ -70,8 +71,9 @@ case "$*" in
                     echo "$name $file" >> "$DOCKER_LOG.fetched"
                 done
                 ;;
-            "list --stack openaudio --capability transcription --capability speakers --describe")
+            "list --stack openaudio --capability transcription --capability word_align --capability speakers --capability events --capability noise_removal --describe")
                 printf 'asr-native\ttranscription\t1600000000\n'
+                printf 'align\tword_align\t400000000\n'
                 printf 'diar\tspeakers\t30000000\n'
                 ;;
             "list --stack openaudio --capability noise_removal --describe")
@@ -80,7 +82,7 @@ case "$*" in
             # An engine from before the command answers as clap does.
             "export-encoder --help") [[ -z "${OLD_ENGINE:-}" ]] || exit 2 ;;
             "status --stack openaudio --all")
-                for set in asr-native diar terms extra locked prompts splitter; do
+                for set in asr-native align diar terms extra locked prompts splitter; do
                     state=not_installed
                     [[ " ${INSTALLED:-} " != *" $set "* ]] || state=verified
                     printf '%s\t%s\t\n' "$set" "$state"
@@ -338,14 +340,14 @@ check "with nobody to ask nothing is downloaded" "" "$(steps)"
 check "and it fails" 1 "$status"
 manage X=1 -- engine-models --yes
 check "--yes installs the default sets" 0 "$status"
-check "transcription and speakers, each pulled, converted and verified" \
-    $'pull --set asr-native\nconvert --set asr-native\nexport-whisper --model asr\nverify --set asr-native\npull --set diar\nconvert --set diar\nexport-encoder --set diar --device cpu\nverify --set diar' \
+check "words, word times and speakers, each pulled, converted and verified" \
+    $'pull --set asr-native\nconvert --set asr-native\nexport-whisper --model asr\nverify --set asr-native\npull --set align\nconvert --set align\nexport-encoder --set align --device cpu\nverify --set align\npull --set diar\nconvert --set diar\nexport-encoder --set diar --device cpu\nverify --set diar' \
     "$(steps)"
 manage OLD_ENGINE=1 -- engine-models --yes diar
 check "an engine without that export needs none" $'pull --set diar\nconvert --set diar\nverify --set diar' "$(steps)"
-manage INSTALLED="asr-native diar" -- engine-models --yes
+manage INSTALLED="asr-native align diar" -- engine-models --yes
 check "what is installed is not fetched again, only made ready for the engine's device" \
-    "export-encoder --set diar --device cpu" "$(steps)"
+    $'export-encoder --set align --device cpu\nexport-encoder --set diar --device cpu' "$(steps)"
 own_gpu="$(value COMPOSE_FILE)"
 set_env_value COMPOSE_FILE "$own_gpu:docker-compose.engine-gpu.yml" "$env_file"
 manage X=1 -- engine-models --yes diar

@@ -101,7 +101,7 @@ mkdir -p "$tmp/data"
 version="$(< "$project/VERSION")"
 
 run -- start
-check "start waits for health" "compose up -d --wait --wait-timeout 300" "$calls"
+check "start waits for health" "compose up -d --wait --wait-timeout 300 --remove-orphans" "$calls"
 check_contains "and says where to open it" "http://127.0.0.1:5673" "$output"
 echo "CUTROOM_PORT=6001" >> "$project/.env"
 run -- start
@@ -125,17 +125,17 @@ check_contains "and links the troubleshooting page" \
     "https://davidamacey.github.io/OpenCutRoom/docs/operations/troubleshooting" "$output"
 check "and does not claim it is open" "" "$(grep 'http://127.0.0.1:5673' <<< "$output" || true)"
 run -- start --build
-check "start --build builds" "compose up -d --wait --wait-timeout 300 --build" "$calls"
+check "start --build builds" "compose up -d --wait --wait-timeout 300 --remove-orphans --build" "$calls"
 run -- start --bogus
 check "an unknown start option is refused" 1 "$status"
 run -- up --build
-check "up is the old name of start" "compose up -d --wait --wait-timeout 300 --build" "$calls"
+check "up is the old name of start" "compose up -d --wait --wait-timeout 300 --remove-orphans --build" "$calls"
 run -- stop
-check "stop" "compose down" "$calls"
+check "stop" "compose down --remove-orphans" "$calls"
 run -- down
-check "down is the old name of stop" "compose down" "$calls"
+check "down is the old name of stop" "compose down --remove-orphans" "$calls"
 run -- restart
-check "restart stops, then starts" $'compose down\ncompose up -d --wait --wait-timeout 300' "$calls"
+check "restart stops, then starts" $'compose down --remove-orphans\ncompose up -d --wait --wait-timeout 300 --remove-orphans' "$calls"
 run -- logs app
 check "logs follow a service" "compose logs -f --tail 200 app" "$calls"
 run -- build --no-cache
@@ -178,12 +178,12 @@ rm -rf "$project/backups"
 
 run -- update
 check "update rebuilds a checkout" \
-    $'compose build --pull\ncompose up -d --wait --wait-timeout 300' "$calls"
+    $'compose build --pull\ncompose up -d --wait --wait-timeout 300 --remove-orphans' "$calls"
 # A build has its own tag, so it can never stand in for the published image of the same release.
 check "a build is tagged apart from the published image" "$version-local" "$(sort -u "$DOCKER_LOG.version")"
 run COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml -- update
 check "update pulls published images, also a tag that is already here" \
-    $'compose pull --policy always app\ncompose up -d --wait --wait-timeout 300' "$calls"
+    $'compose pull --policy always app\ncompose up -d --wait --wait-timeout 300 --remove-orphans' "$calls"
 check "and they have the release's tag" "$version" "$(sort -u "$DOCKER_LOG.version")"
 check_contains "of this checkout's release" "$version" "$output"
 
@@ -199,7 +199,7 @@ check "the backups folder is private" 700 "$(stat -c %a "$project/backups")"
 check_contains "the app is stopped first" "compose stop app" "$calls"
 check_contains "tar runs in the image, without scratch" \
     "run --rm --no-deps -T --entrypoint tar app -C /data --exclude=./tmp --exclude=./home/.cache --exclude=./.restore-* -czf - ." "$calls"
-check "and it is started again" "compose up -d --wait --wait-timeout 300" "$(tail -n1 <<< "$calls")"
+check "and it is started again" "compose up -d --wait --wait-timeout 300 --remove-orphans" "$(tail -n1 <<< "$calls")"
 rm -rf "$project/backups"
 run DOCKER_PS="app exited" -- backup
 check "a stopped app stays stopped" "" "$(grep 'compose up' <<< "$calls" || true)"
@@ -207,7 +207,7 @@ rm -rf "$project/backups"
 run DOCKER_PS="app running healthy" DOCKER_RUN_FAIL=1 -- backup
 check "a failed backup fails" 1 "$status"
 check "and leaves no archive" "" "$(ls "$project"/backups/ 2> /dev/null || true)"
-check "and starts the app again" "compose up -d --wait --wait-timeout 300" "$(tail -n1 <<< "$calls")"
+check "and starts the app again" "compose up -d --wait --wait-timeout 300 --remove-orphans" "$(tail -n1 <<< "$calls")"
 
 # The data folder's size is measured before the app is stopped: a backup that does not fit is not started.
 mkdir -p "$tmp/full"
@@ -232,12 +232,12 @@ chmod +x "$tmp/host-bin/cp"
 rm -rf "$project/backups"
 run DOCKER_PS="app running healthy" CP_FAIL=1 PATH="$tmp/host-bin:$PATH" -- backup
 check "a backup that cannot copy .env fails" 1 "$status"
-check "and starts the app again" "compose up -d --wait --wait-timeout 300" "$(tail -n1 <<< "$calls")"
+check "and starts the app again" "compose up -d --wait --wait-timeout 300 --remove-orphans" "$(tail -n1 <<< "$calls")"
 rm -rf "$project/backups" "$tmp/data"
 mkdir -p "$tmp/data"
 run DOCKER_PS="app running healthy" FAKE_DATA="$tmp/data" INTERRUPT=1 -- backup
 check "an interrupted backup fails" 143 "$status"
-check "and starts the app again" "compose up -d --wait --wait-timeout 300" "$(tail -n1 <<< "$calls")"
+check "and starts the app again" "compose up -d --wait --wait-timeout 300 --remove-orphans" "$(tail -n1 <<< "$calls")"
 check "and leaves no half archive" "" "$(ls "$project"/backups/)"
 rm -rf "$project/backups"
 run DOCKER_PS="app exited" FAKE_DATA="$tmp/data" INTERRUPT=1 -- backup
@@ -292,7 +292,7 @@ run ASSUME_YES=true DOCKER_PS="app running healthy" FAKE_DATA="$data" -- restore
 check "restore with yes succeeds" 0 "$status"
 check "the data folder holds the backup and nothing else" "$restored" "$(contents "$data")"
 check_contains "the app was stopped" "compose stop app" "$calls"
-check "then starts" "compose up -d --wait --wait-timeout 300" "$(tail -n1 <<< "$calls")"
+check "then starts" "compose up -d --wait --wait-timeout 300 --remove-orphans" "$(tail -n1 <<< "$calls")"
 
 # A failure after the stop leaves the data as it was and the app as it was.
 # failed NAME VAR=VALUE...: a restore of the good backup that is made to fail.
@@ -303,7 +303,7 @@ failed() {
     run ASSUME_YES=true DOCKER_PS="app running healthy" FAKE_DATA="$data" "$@" -- restore "$tmp/good.tar.gz"
     check "$name: restore fails" 1 "$status"
     check "$name: the data is as it was" "$before" "$(contents "$data")"
-    check "$name: the app is started again" "compose up -d --wait --wait-timeout 300" "$(tail -n1 <<< "$calls")"
+    check "$name: the app is started again" "compose up -d --wait --wait-timeout 300 --remove-orphans" "$(tail -n1 <<< "$calls")"
 }
 failed "the disk fills while unpacking" TAR_FAIL=1
 failed "an old entry cannot be moved aside" MV_FAIL="$data/projects"
@@ -315,7 +315,7 @@ run ASSUME_YES=true DOCKER_PS="app exited" FAKE_DATA="$data" TAR_FAIL=1 -- resto
 check "a stopped app stays stopped after a failed restore" "" "$(grep 'compose up' <<< "$calls" || true)"
 run ASSUME_YES=true DOCKER_PS="app running healthy" DOCKER_RUN_FAIL=1 -- restore "$tmp/good.tar.gz"
 check "a container that fails fails the restore" 1 "$status"
-check "and the app is started again" "compose up -d --wait --wait-timeout 300" "$(tail -n1 <<< "$calls")"
+check "and the app is started again" "compose up -d --wait --wait-timeout 300 --remove-orphans" "$(tail -n1 <<< "$calls")"
 
 # The put-back fails as well: the app must not start on half a folder, and the previous data is not deleted.
 fresh_data
@@ -338,7 +338,7 @@ check "and keeps the leftover" old "$(cat "$data/.restore-old.earlier/cutroom.sq
 fresh_data
 run ASSUME_YES=true DOCKER_PS="app running healthy" FAKE_DATA="$data" INTERRUPT=1 -- restore "$tmp/good.tar.gz"
 check "an interrupted restore fails" 143 "$status"
-check "and starts the app again" "compose up -d --wait --wait-timeout 300" "$(tail -n1 <<< "$calls")"
+check "and starts the app again" "compose up -d --wait --wait-timeout 300 --remove-orphans" "$(tail -n1 <<< "$calls")"
 
 # A relative path is the caller's, not the project folder's.
 fresh_data

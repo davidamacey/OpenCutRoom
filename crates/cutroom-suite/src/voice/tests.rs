@@ -13,10 +13,10 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::provider::Progress;
 use super::{
-    AudioProvider, Capabilities, Capability, EngineAudio, OpenSpeakers, ProjectEngineAddress, Secret, SpeakersConfig,
-    Speech, Voice, VoiceConfig, VoiceError, VoiceJob, VoiceLicence, Words, run_with,
+    AudioProvider, Capabilities, Capability, EngineAudio, OpenSpeakers, ProjectEngineAddress, Secret, Separation,
+    SpeakersConfig, Speech, Voice, VoiceConfig, VoiceError, VoiceJob, VoiceLicence, Words, run_with,
 };
-use crate::audio::fixtures::FakeEngine;
+use crate::audio::fixtures::{FakeEngine, Reply};
 use crate::audio::{EngineConfig, Share};
 
 fn ok(body: Value) -> ResponseTemplate {
@@ -221,8 +221,9 @@ async fn the_engine_offers_what_its_health_lists() {
     assert!(clean.ready);
     assert!(!separate.ready && separate.reason.unwrap().contains("separation"));
     let dir = tempfile::tempdir().unwrap();
+    let dog = Separation { prompt: "dog", preset: None, seed: None };
     let asked =
-        engine.separate(dir.path(), "dog", &dir.path().join("o"), None, silent(), &CancellationToken::new()).await;
+        engine.separate(dir.path(), &dog, &dir.path().join("o"), None, silent(), &CancellationToken::new()).await;
     assert!(matches!(asked, Err(VoiceError::Unavailable(_))), "{asked:?}");
     assert!(fake.calls().is_empty());
 }
@@ -252,18 +253,18 @@ impl AudioProvider for Fake {
     async fn separate(
         &self,
         _: &Path,
-        prompt: &str,
+        what: &Separation<'_>,
         sound: &Path,
         rest: Option<&Path>,
         _: Progress<'_>,
         _: &CancellationToken,
-    ) -> Result<(), VoiceError> {
-        self.0.lock().unwrap().push(format!("separate {prompt}"));
+    ) -> Result<u64, VoiceError> {
+        self.0.lock().unwrap().push(format!("separate {}", what.prompt));
         tokio::fs::write(sound, "sound").await?;
         if let Some(rest) = rest {
             tokio::fs::write(rest, "rest").await?;
         }
-        Ok(())
+        Ok(0)
     }
 
     fn voices(&self) -> impl Future<Output = Result<Vec<Voice>, VoiceError>> + Send {
@@ -393,11 +394,42 @@ async fn a_change_the_engine_could_not_apply_fails_the_job() {
         clip_id: "c1".into(),
         prompt: "wind".into(),
         keep: super::Keep::Rest,
+        preset: None,
+        seed: None,
         branch: None,
     };
     let result =
         run_with(&Fake::default(), &config(data.path(), &server), &job, &CancellationToken::new(), silent()).await;
     assert_eq!(result.unwrap_err().to_string(), "The editing engine: The clip is gone.");
+}
+
+#[tokio::test]
+async fn a_separation_sends_the_chosen_seed_and_preset_and_keeps_the_seed_that_ran() {
+    for (asked, preset, sent, ran) in [
+        (json!({ "seed": u64::MAX, "preset": "best" }), "best", Some(u64::MAX), "18446744073709551615"),
+        (json!({}), "", None, "4242"),
+    ] {
+        let server = engine_with_clip().await;
+        Mock::given(method("POST"))
+            .and(path("/api/projects/p1/changes"))
+            .respond_with(ResponseTemplate::new(201).set_body_json(json!({ "change": { "id": "ch1" } })))
+            .mount(&server)
+            .await;
+        let engine = FakeEngine::start(&["media.separate"]).unwrap();
+        engine.answer([Reply::File(b"wind".to_vec())]);
+        let data = tempfile::tempdir().unwrap();
+        let config = VoiceConfig { audio_engine: Some(engine.config()), ..config(data.path(), &server) };
+        let mut stored = json!({ "operation": "separate", "project_id": "p1", "clip_id": "c1", "prompt": "wind" });
+        stored.as_object_mut().unwrap().extend(asked.as_object().unwrap().clone());
+        let job: VoiceJob = serde_json::from_value(stored).unwrap();
+
+        let result = super::run_voice_job(&config, &job, &CancellationToken::new(), silent()).await.unwrap();
+
+        let calls = engine.calls();
+        let request = calls[0].separate.as_ref().unwrap();
+        assert_eq!((request.seed, request.preset.as_str()), (sent, preset));
+        assert_eq!(result, json!({ "media_id": "m2", "change_id": "ch1", "seed": ran }));
+    }
 }
 
 #[tokio::test]

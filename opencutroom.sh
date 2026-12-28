@@ -79,7 +79,8 @@ access_info() {
 
 start() {
     require_start
-    local args=(up -d --wait --wait-timeout 300)
+    # A container that setup has since dropped (our own audio engine, switched off) would keep running, on its card.
+    local args=(up -d --wait --wait-timeout 300 --remove-orphans)
     case "${1:-}" in
         "") ;;
         --build) args+=(--build) ;;
@@ -96,7 +97,7 @@ start() {
 
 stop() {
     require_env
-    docker compose down
+    docker compose down --remove-orphans
 }
 
 # app_state: "<state> <health>" of the app container, empty when it does not exist.
