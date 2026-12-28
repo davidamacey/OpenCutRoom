@@ -13,6 +13,7 @@ mod error;
 pub mod facts;
 pub mod http;
 pub mod ingest;
+pub mod masks;
 pub mod measure;
 pub mod memory_job;
 pub mod music;

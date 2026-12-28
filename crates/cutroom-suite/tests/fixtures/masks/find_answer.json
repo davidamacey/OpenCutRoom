@@ -1,0 +1,21 @@
+{
+  "objects": [
+    {
+      "object": 1,
+      "seen": {
+        "score": 0.97,
+        "box": { "x1": 0.25, "y1": 0.25, "x2": 0.5, "y2": 0.75 },
+        "mask": { "height": 4, "width": 8, "counts": [9, 2, 2, 2, 17] }
+      }
+    },
+    {
+      "object": 2,
+      "seen": {
+        "score": 0.88,
+        "box": { "x1": 0.0, "y1": 0.0, "x2": 0.125, "y2": 1.0 },
+        "mask": { "height": 4, "width": 8, "counts": [0, 4, 28] }
+      }
+    },
+    { "object": 3, "seen": null }
+  ]
+}

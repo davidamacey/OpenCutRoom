@@ -1,0 +1,3 @@
+{"type":"frame","time_us":1000000,"objects":[{"object":1,"seen":{"score":0.97,"box":{"x1":0.25,"y1":0.25,"x2":0.5,"y2":0.75},"mask":{"height":4,"width":8,"counts":[9,2,2,2,17]}}}]}
+{"type":"frame","time_us":1033367,"objects":[{"object":1,"seen":{"score":0.96,"box":{"x1":0.375,"y1":0.25,"x2":0.625,"y2":0.75},"mask":{"height":4,"width":8,"counts":[13,2,2,2,13]}}}]}
+{"type":"done","frames":2,"cut_short":{"at_us":1100100,"reason":"The file could not be read further."}}
