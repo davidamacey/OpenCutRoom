@@ -129,6 +129,21 @@ It needs the image, about 10 GB of disk for its models, and a graphics card with
 
 A set with a licence to accept, or whose use is restricted (non-commercial, research only, custom terms), is installed only when you name it. The command also makes the models ready for the card, or for the CPU: run it again after moving the engine from one to the other. Run `./opencutroom.sh restart` afterwards.
 
+Separation takes a SAM Audio model, whose licence you accept, and the encoder of its prompts, which comes with it: name the model, for example `sam-audio-small` (6 GB, and 2.4 GB more for its converted copy). Its converted copy is made by the engine, and engine 0.8.0 cannot make it yet: separation stays off there, and the card in Settings says so.
+
+#### Models you already have
+
+Point setup at a [Hugging Face cache](https://huggingface.co/docs/huggingface_hub/guides/manage-cache) (the `HF_HOME` folder or its `hub/`) that holds models already downloaded. Setup asks for it, or takes it from its environment:
+
+```bash
+CUTROOM_ENGINE_DOWNLOADED_DIR=/path/to/huggingface ENGINE_IMAGE=<your engine image> \
+  ./setup-opencutroom.sh --audio-engine own
+```
+
+`engine-models` then copies each file it needs from there, and downloads only what is missing or is not exactly the version the engine uses. The engine checks every copy. The folder is only read, and is not needed once the models are installed: they are copies, so they take their space again. A licence still has to be accepted.
+
+A models folder that another engine of the same version has filled can be used as it is: name it in `CUTROOM_ENGINE_MODELS_DIR`. Two engines should not install into one folder at the same time.
+
 ### No engine
 
 `--audio-engine none` takes the engine out. Sound features stay off.
@@ -148,7 +163,7 @@ A set with a licence to accept, or whose use is restricted (non-commercial, rese
 The assistant gets these as text: laughter, loud moments, long pauses, raised or faster voices, and a sound you describe
 in files it names. Scores are hints, and no model is given the sound.
 
-Which of these work depends on the engine's version and the models installed. One that does not work says why: its model is not installed, its licence is not accepted yet, it could not be loaded or it does not fit on the card. When the card runs out of memory during a job, the job is tried a few times and then fails with that reason. Voice and music separation needs a model with a licence of its own (SAM Audio), so it is off until you accept it. An engine can also be given by address in Settings, with its internal secret. While it does not answer, the editing engine keeps its own transcription, and the app asks again by itself, at least every five minutes. Clearing the address stops sound being sent there.
+Which of these work depends on the engine's version and the models installed. One that does not work says why: its model is not installed, its licence is not accepted yet, it could not be loaded, it does not fit on the card, or it is installed but the engine does not use it yet. When the engine is busy, the app waits for up to 30 minutes. When the card runs out of memory or fails during the work, the work is tried five times at most and then fails with that reason. A file the engine cannot use, such as a protected one, fails at once. Voice and music separation needs a model with a licence of its own (SAM Audio), so it is off until you accept it. An engine can also be given by address in Settings, with its internal secret. While it does not answer, the editing engine keeps its own transcription, and the app asks again by itself, at least every five minutes. Clearing the address stops sound being sent there.
 
 ## Hearth
 

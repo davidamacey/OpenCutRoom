@@ -19,8 +19,8 @@ use tokio_util::sync::CancellationToken;
 use super::abilities::{Ability, plain, reason_words};
 use super::client::Engine;
 use super::proto::{
-    Analysis, AnalysisOptions, AnalysisSlotState, AsrFamily, AsrOptions, DiarizationOptions, ExternalTranscript,
-    JobResult, ListModelSetsRequest, ModelSetState, Segment, SoundEvent, SubmitRequest, TurnVoice, Word,
+    Analysis, AnalysisOptions, AnalysisSlotState, AsrFamily, AsrOptions, DiarizationOptions, JobResult,
+    ListModelSetsRequest, ModelSetState, SoundEvent, SubmitRequest, TurnVoice,
 };
 use super::speakers::{Recording, Turn, numbered};
 use super::{EngineError, Progress};
@@ -268,30 +268,13 @@ impl Plan {
     }
 }
 
-/// The feature of an engine that takes our words with a job; one without it refuses the whole job.
-pub(super) const TRANSCRIPT: &str = "jobs.external_transcript";
-
-/// A job that recognises nothing: the words, if any, come from us, when the engine takes them.
-fn job(engine: &Engine, source: super::proto::Source, words: &[Spoken]) -> SubmitRequest {
-    let segments = words.iter().map(|spoken| Segment {
-        start_s: spoken.start,
-        end_s: spoken.end,
-        words: spoken
-            .words
-            .iter()
-            .map(|w| Word { word: w.text.clone(), start_s: w.start, end_s: w.end, probability: 1.0 })
-            .collect(),
-        ..Segment::default()
-    });
-    let segments: Vec<Segment> = if engine.lists(TRANSCRIPT) { segments.collect() } else { Vec::new() };
-    let told = !segments.is_empty();
+/// A job that recognises no words.
+fn job(engine: &Engine, source: super::proto::Source) -> SubmitRequest {
     SubmitRequest {
         job_id: uuid::Uuid::new_v4().to_string(),
         file_ref: uuid::Uuid::new_v4().to_string(),
         source: Some(source),
         asr: Some(AsrOptions { family: AsrFamily::External.into(), ..AsrOptions::default() }),
-        external_transcript: told.then(|| ExternalTranscript { segments, ..ExternalTranscript::default() }),
-        required_features: if told { vec![TRANSCRIPT.into()] } else { Vec::new() },
         priority: engine.priority(),
         ..SubmitRequest::default()
     }
@@ -361,10 +344,9 @@ impl Engine {
         }
         let shared = self.share()?.file(if as_recorded { 0 } else { SPEECH_HZ }).await?;
         cut(recording, shared.path(), as_recorded, cancel).await?;
-        let words = ask.map_or(&[][..], |ask| if slots.is_some() { ask.words } else { &[] });
         let mut result = JobResult::default();
         if speakers || slots.is_some() {
-            let mut request = job(self, shared.source.clone(), words);
+            let mut request = job(self, shared.source.clone());
             if speakers {
                 request.diarization = Some(DiarizationOptions { enabled: true, ..DiarizationOptions::default() });
                 request.required_features.push(Ability::Speakers.feature().into());
@@ -410,7 +392,7 @@ impl Engine {
         self.require(Ability::SoundSpans)?;
         let shared = self.share()?.file(0).await?;
         cut(recording, shared.path(), true, cancel).await?;
-        let mut request = job(self, shared.source.clone(), &[]);
+        let mut request = job(self, shared.source.clone());
         request.analysis = Some(AnalysisOptions {
             sound_spans: "auto".into(),
             sound_prompts: phrases.iter().take(PHRASES).cloned().collect(),
@@ -535,7 +517,7 @@ fn words_per_minute(words: &[&SpokenWord], start: f64, end: f64) -> Option<f64> 
     (seconds > 0.0).then(|| count * 60.0 / seconds)
 }
 
-/// The turns spoken faster than their speaker's usual pace; from our words where the engine was not given them.
+/// The turns spoken faster than their speaker's usual pace, from our words where the engine names no pace.
 fn faster(turns: &[TurnVoice], spoken: &[Spoken]) -> Vec<SoundMoment> {
     let words = in_order(spoken);
     let pace = |turn: &TurnVoice| {

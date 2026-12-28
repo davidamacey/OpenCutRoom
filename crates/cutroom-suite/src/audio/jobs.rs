@@ -8,10 +8,10 @@ use prost::Message;
 use tokio_util::sync::CancellationToken;
 use tonic::{Code, Status, Streaming};
 
-use super::client::{Engine, REQUEST, TRIES, next, pause, when_free};
-use super::error::job_retry_after;
+use super::client::{Engine, PATIENCE, REQUEST, TRIES, next, pause, when_free};
+use super::error::{Next, is_answer, job_status, next_step};
 use super::proto::{
-    CancelRequest, CollectRequest, GetRequest, GetResponse, JobError, JobEvent, JobResult, ProgressStage, ResultChunk,
+    CancelRequest, CollectRequest, GetRequest, GetResponse, JobEvent, JobResult, ProgressStage, ResultChunk,
     SubmitRequest, SubmitResponse, job_event,
 };
 use super::{EngineError, Progress};
@@ -29,7 +29,8 @@ const COLLECT: &str = "jobs.collect";
 /// How a stream of a job's events ended.
 enum End {
     Done(Box<JobResult>),
-    Failed(JobError),
+    /// With a failure of the job.
+    Failed(Status),
     /// Cancelled in the engine by somebody else.
     Stopped,
     /// Without an end: the connection was lost.
@@ -89,7 +90,7 @@ fn report(event: super::proto::Progress, progress: Progress<'_>) {
 
 /// A lost connection, as against an answer about the job.
 fn is_broken(status: &Status) -> bool {
-    matches!(status.code(), Code::Unavailable | Code::Unknown | Code::Internal | Code::Cancelled)
+    !is_answer(status) && matches!(status.code(), Code::Unavailable | Code::Unknown | Code::Internal | Code::Cancelled)
 }
 
 async fn follow<T: HasEvent>(
@@ -103,7 +104,7 @@ async fn follow<T: HasEvent>(
             Ok(Some(message)) => message,
             Ok(None) => return Ok(End::Broken),
             Err(status) if is_broken(&status) => return Ok(End::Broken),
-            Err(status) => return Err(EngineError::from_status(&status)),
+            Err(status) => return Ok(End::Failed(status)),
         };
         match message.event().and_then(|event| event.kind) {
             Some(job_event::Kind::Progress(event)) => report(event, progress),
@@ -113,7 +114,7 @@ async fn follow<T: HasEvent>(
                     return Ok(End::Done(Box::new(result)));
                 }
             }
-            Some(job_event::Kind::Error(error)) => return Ok(End::Failed(error)),
+            Some(job_event::Kind::Error(error)) => return Ok(End::Failed(job_status(&error))),
             Some(job_event::Kind::Cancelled(_)) => return Ok(End::Stopped),
             Some(job_event::Kind::Accepted(_) | job_event::Kind::AnalysisPart(_)) | None => {}
         }
@@ -158,30 +159,35 @@ impl Engine {
             let (mut jobs, request) = (jobs.clone(), request.clone());
             async move { jobs.submit(request).await }
         };
-        let mut last = None;
-        for _ in 0..TRIES {
+        let (mut lost, mut waited) = (0, Duration::ZERO);
+        loop {
             let mut end = follow(when_free(cancel, submit).await?, progress, cancel).await?;
             if matches!(end, End::Broken) {
                 pause(RECONNECT, cancel).await?;
                 end = self.look(&request.job_id, progress, cancel).await?;
             }
-            match end {
+            let (step, failure) = match end {
                 End::Done(result) => return Ok(*result),
                 End::Stopped => return Err(EngineError::failed("the job was stopped there.")),
-                End::Broken => last = None,
-                End::Failed(error) => match job_retry_after(&error) {
-                    Some(wait) => {
-                        last = Some(error);
-                        pause(wait, cancel).await?;
-                    }
-                    None => return Err(EngineError::from_job(&error)),
-                },
-            }
+                End::Broken => {
+                    let failure = EngineError::failed("the job did not finish after several tries.");
+                    (Next::Count(Duration::ZERO), failure)
+                }
+                End::Failed(status) => (next_step(&status), EngineError::from_status(&status)),
+            };
+            let wait = match step {
+                Next::Wait(wait) => {
+                    waited += wait;
+                    (waited <= PATIENCE).then_some(wait)
+                }
+                Next::Count(wait) => {
+                    lost += 1;
+                    (lost < TRIES).then_some(wait)
+                }
+                Next::Stop => None,
+            };
+            pause(wait.ok_or(failure)?, cancel).await?;
         }
-        Err(last.map_or_else(
-            || EngineError::failed("the job did not finish after several tries."),
-            |error| EngineError::from_job(&error),
-        ))
     }
 
     /// How a job stands, without starting it. One the engine does not know, or that still runs, is [`End::Broken`].

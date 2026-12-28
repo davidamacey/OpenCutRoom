@@ -367,7 +367,7 @@ engine_image() {
 }
 
 own_engine() {
-    local image models data card
+    local image models data card downloaded
     image="$(engine_image)" || die "an engine of our own needs its image on this computer: set ENGINE_IMAGE to one \
 you built or loaded (docker images lists them)"
     log_info "The engine needs its image, about 10 GB of disk for its models, and a graphics card with 8 GB of memory or"
@@ -378,6 +378,11 @@ you built or loaded (docker images lists them)"
     [[ "$models" == /* ]] || models="$PWD/${models#./}"
     [[ "$(realpath -m "$models")/" != "$(realpath -m "$data")/"* ]] \
         || die "keep the models outside the data folder ($data): a restore replaces everything in it"
+    downloaded="$(get_env_value CUTROOM_ENGINE_DOWNLOADED_DIR)"
+    [[ -n "$downloaded" ]] || downloaded="$(prompt_user \
+        "Folder of models already downloaded, a Hugging Face cache, to copy from (Enter for none): " "")"
+    [[ -z "$downloaded" || "$downloaded" == /* ]] || downloaded="$PWD/${downloaded#./}"
+    [[ -z "$downloaded" || -d "$downloaded" ]] || die "there is no folder $downloaded (CUTROOM_ENGINE_DOWNLOADED_DIR)"
     card="$(engine_card)" || exit 1
     own_folder "$models" || true
     share_folder > /dev/null
@@ -394,6 +399,7 @@ you built or loaded (docker images lists them)"
     fi
     write_setting ENGINE_IMAGE "$image"
     write_setting CUTROOM_ENGINE_MODELS_DIR "$models"
+    [[ -z "$downloaded" ]] || write_setting CUTROOM_ENGINE_DOWNLOADED_DIR "$downloaded"
     write_setting CUTROOM_TRANSCRIBE_URL "$ENGINE_URL"
     set_env_value CUTROOM_TRANSCRIBE_KEY_FILE /data/secrets/engine_secret
     set_env_value CUTROOM_AUDIO_ENGINE_SHARE_DIR /scratch/opencutroom

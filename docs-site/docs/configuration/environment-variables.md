@@ -69,6 +69,7 @@ For our own engine (`docker-compose.engine.yml`):
 | --- | --- | --- |
 | `ENGINE_IMAGE` | none, required by the file | the engine image on this computer; it is never pulled |
 | `CUTROOM_ENGINE_MODELS_DIR` | none, required by the file | its models on the host, outside the data folder |
+| `CUTROOM_ENGINE_DOWNLOADED_DIR` | none | models already on the host, as a Hugging Face cache: `engine-models` copies from there before it downloads; only read |
 | `CUTROOM_ENGINE_PROFILE` | `cpu`; `auto` with the GPU file | the engine's GPU profile |
 | `CUTROOM_ENGINE_GPU` | none, required by `docker-compose.engine-gpu.yml` | the number of the one card it may use |
 | `OT_ENGINE__GPU__VRAM_BUDGET_MB` | none: what is free | the most memory of that card the engine may use, in MiB |

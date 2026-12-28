@@ -45,17 +45,25 @@
 //
 //   - A call that fails before it produces an event (any unary RPC, or Submit refused at
 //     admission) ends with a gRPC status. The engine's error type maps one to one onto the
-//     status codes: RESOURCE_EXHAUSTED (refused by admission; retry
-//     later), UNAVAILABLE (draining, CUDA fault: requeue on infrastructure), INVALID_ARGUMENT
+//     status codes: RESOURCE_EXHAUSTED (no room, in the queue, on the disk or on the card),
+//     UNAVAILABLE (starting, draining, a fault of the device or of the source), INVALID_ARGUMENT
 //     (bad request, undecodable media), FAILED_PRECONDITION (contract major, unknown required
-//     feature, model revision, a model the VRAM budget can never hold: not retryable),
-//     DEADLINE_EXCEEDED, CANCELLED, INTERNAL; and NOT_FOUND from Get
+//     feature, model revision, a model the VRAM budget can never hold), DEADLINE_EXCEEDED,
+//     CANCELLED, INTERNAL, UNAUTHENTICATED and PERMISSION_DENIED; and NOT_FOUND from Get
 //     for an unknown job (Cancel never fails on an unknown job: its reply says `found = false`).
 //     The status uses gRPC's richer error model
-//     (https://grpc.io/docs/guides/error/): google.rpc.ErrorInfo with domain "ot-engine.v1" and
-//     `reason` set to an ErrorReason name, and google.rpc.RetryInfo when a retry delay applies.
+//     (https://grpc.io/docs/guides/error/): google.rpc.ErrorInfo with domain "ot-engine.v1",
+//     `reason` set to an ErrorReason name and `metadata["action"]` to an ErrorAction name, and
+//     google.rpc.RetryInfo when a retry delay applies.
 //   - A job that fails after its Accepted event ends its stream with a JobError event that
-//     carries the same code, reason and retry delay as fields.
+//     carries the same code, reason, action and retry delay as fields.
+//   - The status code does not say whether to ask again: RESOURCE_EXHAUSTED is a full queue
+//     (WAIT), memory the device refused in the middle of the work (COUNTED_RETRY) and a job that
+//     had its whole wait (FINAL). ErrorAction says it, for every error the engine returns, since
+//     contract 1.23. A status without ErrorInfo is not the engine's: the transport made it (a
+//     broken connection, a message over the limit, a method this build does not have).
+//   - A call that streams can fail before its first message, as the status of the call, or after
+//     it, as the status the stream ends with. Both carry the same details.
 //
 // Times are seconds on the player's timeline (`TIMES_CLOCK_PLAYER`), as doubles, in requests and
 // replies, unless the message says otherwise. In audio handed over as raw samples second 0 is
@@ -71,10 +79,12 @@ service JobsService {
   // call is idempotent on `job_id`). The stream ends after one terminal event: `result` (or the
   // ResultChunk with `last` set), `error` or `cancelled`. The job keeps running when the stream
   // is dropped; re-submitting reattaches to it. A job that finished with a retryable `error`
-  // (`JobError.retryable`) is run again by the next Submit of its `job_id`, not replayed.
+  // (`JobError.retryable`), or with ERROR_REASON_SOURCE_REFUSED, is run again by the next Submit of
+  // its `job_id`, not replayed.
   rpc Submit(SubmitRequest) returns (stream SubmitResponse);
   // Cancels a job. Idempotent; cancelling a finished job is not an error, and neither is an
-  // unknown job: the reply carries `found = false` (there is no NOT_FOUND status).
+  // unknown job: the reply carries `found = false` (there is no NOT_FOUND status). It also ends a
+  // hold (`SubmitRequest.hold_until_collected`): a caller that wants no result needs no Collect.
   rpc Cancel(CancelRequest) returns (CancelResponse);
   // The events of a known job without starting one: the latest progress while it runs, or its
   // terminal event (chunked like Submit's) while it is kept (`server.result_ttl_s`). NOT_FOUND
@@ -140,9 +150,22 @@ service MediaService {
   // work: refused with `RESOURCE_EXHAUSTED` and a retry delay while the engine has no place for it.
   rpc Loudness(LoudnessRequest) returns (LoudnessResponse);
   // Splits the recording into the sound the prompt describes and the rest. Feature
-  // `media.separate`. Runs for minutes; cancelling the call stops it.
+  // `media.separate`. Runs for minutes; cancelling the call stops it. A search that finds the sound
+  // nowhere is no refusal: the separation goes by the words alone.
+  // A request that cannot run, a full queue, a full disk and a model this card never holds are
+  // refused before the stream opens. For the card's room an accepted call waits inside its stream.
+  // After its first message it can still end with any of these: MEDIA_UNREADABLE, SPAN_OUTSIDE,
+  // DURATION_LIMIT, AUDIO_TOO_SHORT, PROMPT_TOO_LONG (in tokens) and SPAN_SEARCH_LIMIT, which only the
+  // decoded recording shows; SOURCE_REFUSED, DEVICE_BYTES, DEVICE_MEMORY_REFUSED, AUDIO_BUDGET, DRAINING,
+  // GPU_FAULT, UNAVAILABLE, DEADLINE_OVER, INTERNAL. `ErrorAction` says what to do, as before the stream.
   rpc Separate(SeparateRequest) returns (stream SeparateResponse);
   // Removes noise from the recording's speech. Feature `media.denoise`.
+  // The card's room is taken before the stream opens (since contract 1.23), so a full card refuses
+  // the call and not the stream. After its first message the stream can still end with
+  // MEDIA_UNREADABLE, SPAN_OUTSIDE or DURATION_LIMIT, which only the decoded recording shows; with
+  // SOURCE_REFUSED, DEVICE_MEMORY_REFUSED, AUDIO_BUDGET, DRAINING, GPU_FAULT, UNAVAILABLE,
+  // DEADLINE_OVER or INTERNAL; and with DEVICE_BYTES when a live session took the card meanwhile.
+  // `ErrorAction` says what to do, as before the stream.
   rpc Denoise(DenoiseRequest) returns (stream DenoiseResponse);
 }
 
@@ -284,8 +307,10 @@ message SubmitRequest {
   AsrOptions asr = 6;
   // Speaker diarization.
   DiarizationOptions diarization = 7;
-  // A transcript from a cloud or BYO provider, used when `asr.family` is EXTERNAL.
-  ExternalTranscript external_transcript = 8;
+  // `external_transcript`, a transcript made elsewhere: no engine ever offered it, so it was taken
+  // out in contract 1.23.
+  reserved 8;
+  reserved "external_transcript";
   // How the result is assembled.
   AssemblyOptions assembly = 9;
   // Admission class.
@@ -418,9 +443,8 @@ enum AsrFamily {
   ASR_FAMILY_PARAKEET = 2;
   // Whisper (CTranslate2 bridge, later native).
   ASR_FAMILY_WHISPER = 3;
-  // No recognition: the words come from `external_transcript`. With an empty transcript this
-  // is a diarization-only job, which needs only `jobs.diarize`; every other family needs
-  // `jobs.asr`.
+  // No recognition: the job finds speakers, or analyses the sound, and returns no words. It needs
+  // `jobs.diarize` or the features of its analysis; every other family needs `jobs.asr`.
   ASR_FAMILY_EXTERNAL = 4;
 }
 
@@ -522,14 +546,6 @@ message DiarizationOptions {
   bool detect_overlap = 7;
   // Shortest overlap region returned, in seconds; unset: the engine's default.
   optional double overlap_min_duration_s = 8;
-}
-
-// A transcript produced outside the engine.
-message ExternalTranscript {
-  // Language of the transcript.
-  string language = 1;
-  // Segments with their words.
-  repeated Segment segments = 2;
 }
 
 // How the result is put together.
@@ -725,23 +741,38 @@ enum ErrorCode {
   ERROR_CODE_UNSPECIFIED = 0;
   // Bad request or undecodable media: the file is marked ERROR.
   ERROR_CODE_INVALID_ARGUMENT = 3;
-  // The job ran past its deadline: retryable once.
+  // The job ran past its deadline.
   ERROR_CODE_DEADLINE_EXCEEDED = 4;
-  // Refused for capacity: retry after `retry_after_ms`, not a stage failure.
+  // No room, in the queue, on the disk or on the card. Whether to come back is `action`'s to say:
+  // a job that had its whole wait (ROOM_WAIT_OVER) may not.
   ERROR_CODE_RESOURCE_EXHAUSTED = 8;
-  // Contract, feature or model revision mismatch: retry on another engine; never marks the file.
+  // This engine cannot do it as it is: a contract, feature or model revision mismatch, a model it
+  // does not have or cannot hold. Another engine may.
   ERROR_CODE_FAILED_PRECONDITION = 9;
-  // A bug: counted against the task's retry budget.
+  // A bug. A Submit of the same `job_id` gets this answer again.
   ERROR_CODE_INTERNAL = 13;
-  // Draining or a device fault: requeue on infrastructure.
+  // Starting, draining, or a fault of the device or of the source.
   ERROR_CODE_UNAVAILABLE = 14;
+}
+
+// What the caller does with a refusal. One table in the engine gives it from the ErrorReason, for
+// every error. Since contract 1.23; a caller of an older engine decides from the reason.
+enum ErrorAction {
+  // Not sent since contract 1.23.
+  ERROR_ACTION_UNSPECIFIED = 0;
+  // Come back later, after the retry delay when there is one, and count nothing: it passes.
+  ERROR_ACTION_WAIT = 1;
+  // Try again, and count it: the work was begun or tried, and nothing says that it passes.
+  ERROR_ACTION_COUNTED_RETRY = 2;
+  // The same request gets the same answer. No retry delay is sent.
+  ERROR_ACTION_FINAL = 3;
 }
 
 // Machine-readable reason of a failure. The names are also the `reason` of the
 // google.rpc.ErrorInfo attached to a failed call's status. The Python side keys user-facing
 // messages and retry policy off this value, never off `message`.
 enum ErrorReason {
-  // No finer reason.
+  // Not sent since contract 1.23.
   ERROR_REASON_UNSPECIFIED = 0;
   // Admission: the class queue is full.
   ERROR_REASON_QUEUE_FULL = 1;
@@ -799,12 +830,12 @@ enum ErrorReason {
   // the word audible. No retry helps; a new transcript does.
   ERROR_REASON_UNDECLARED_CLOCK = 23;
   // RESOURCE_EXHAUSTED: the job waited in the engine for room for its model as long as a job may
-  // (admission.job_wait_s). Not retryable: it has had its wait, and a Submit of the same `job_id`
-  // gets this answer again.
+  // (admission.job_wait_s). Final: it has had its wait, and a Submit of the same `job_id` gets this
+  // answer again. A new job starts a new wait.
   ERROR_REASON_ROOM_WAIT_OVER = 24;
   // UNAVAILABLE: the store refused the source's URL: it expired while the job waited, or its
-  // signature is not valid any more. The same request fails again; one with a new URL may not.
-  // A Submit of the same `job_id` runs the job again.
+  // signature is not valid any more. Final for the request as it was sent; one with a new URL may
+  // pass, and a Submit of the same `job_id` runs the job again.
   ERROR_REASON_SOURCE_REFUSED = 25;
   // INVALID_ARGUMENT: the stored file is not there (any more). No retry helps.
   ERROR_REASON_SOURCE_MISSING = 26;
@@ -819,13 +850,65 @@ enum ErrorReason {
   // this one passes: a caller that tries again counts its tries. An engine before contract 1.22 says
   // DEVICE_BYTES for both.
   ERROR_REASON_DEVICE_MEMORY_REFUSED = 29;
+  // The reasons from here are since contract 1.23.
+  //
+  // INVALID_ARGUMENT: a field is missing, malformed or out of its bounds.
+  ERROR_REASON_INVALID_REQUEST = 30;
+  // FAILED_PRECONDITION: this engine, as it is installed and set up, cannot do it.
+  ERROR_REASON_ENGINE_SETUP = 31;
+  // UNAVAILABLE: something the call needs did not answer: the source's store, or a model that did
+  // not load. The engine itself goes on.
+  ERROR_REASON_UNAVAILABLE = 32;
+  // UNAVAILABLE: this call's work on the device failed; the engine goes on.
+  ERROR_REASON_DEVICE_FAULT = 33;
+  // DEADLINE_EXCEEDED: the call or the job ran past its deadline.
+  ERROR_REASON_DEADLINE_OVER = 34;
+  // CANCELLED: the caller stopped it, or an operator.
+  ERROR_REASON_CANCELLED = 35;
+  // INTERNAL: a fault of the engine.
+  ERROR_REASON_INTERNAL = 36;
+  // RESOURCE_EXHAUSTED: the engine's scratch disk has no room now.
+  ERROR_REASON_SCRATCH_FULL = 37;
+  // INVALID_ARGUMENT: the prompt has more characters or more tokens than the model takes.
+  ERROR_REASON_PROMPT_TOO_LONG = 38;
+  // FAILED_PRECONDITION: FIND_SPANS_ON, and this engine has no model that finds a sound's spans.
+  // Name them, or leave it on AUTO.
+  ERROR_REASON_NO_SPAN_MODEL = 39;
+  // INVALID_ARGUMENT: a span starts after the recording ends or holds no audio, or no sound span
+  // lies in the part asked for.
+  ERROR_REASON_SPAN_OUTSIDE = 40;
+  // INVALID_ARGUMENT: the audio is shorter than the least the model takes.
+  ERROR_REASON_AUDIO_TOO_SHORT = 41;
+  // INVALID_ARGUMENT: the track has more channels than the call takes.
+  ERROR_REASON_TOO_MANY_CHANNELS = 42;
+  // INVALID_ARGUMENT: the recording does not state how long it is. Ask with a span.
+  ERROR_REASON_LENGTH_UNKNOWN = 43;
+  // INVALID_ARGUMENT: nothing here reads the format.
+  ERROR_REASON_FORMAT_UNSUPPORTED = 44;
+  // INVALID_ARGUMENT: the media is encrypted or protected.
+  ERROR_REASON_MEDIA_PROTECTED = 45;
+  // INVALID_ARGUMENT: the audio is longer than what a sound's spans are looked for in. The call may
+  // pass with the spans named, or with FIND_SPANS_OFF.
+  ERROR_REASON_SPAN_SEARCH_LIMIT = 46;
+  // INVALID_ARGUMENT: the media has no video stream to copy.
+  ERROR_REASON_NO_VIDEO_TRACK = 47;
+  // The request holds more than the engine takes in one call.
+  ERROR_REASON_REQUEST_TOO_LARGE = 48;
+  // NOT_FOUND: the engine does not know the job.
+  ERROR_REASON_JOB_UNKNOWN = 49;
+  // UNAUTHENTICATED or PERMISSION_DENIED: the caller may not make this call.
+  ERROR_REASON_NOT_ALLOWED = 50;
+  // INVALID_ARGUMENT: the decode of this file failed, and nothing says that the file is damaged.
+  ERROR_REASON_DECODE_FAILED = 51;
+  // INVALID_ARGUMENT: `Align` could not place the text in the audio of the span.
+  ERROR_REASON_TEXT_DOES_NOT_FIT = 52;
 }
 
 // Why a job failed after it was accepted.
 message JobError {
   // The status code.
   ErrorCode code = 1;
-  // Whether the same request may succeed later.
+  // Whether the same request may succeed later: true unless `action` is FINAL.
   bool retryable = 2;
   // Human-readable detail for logs. Never shown to users as is.
   string message = 3;
@@ -833,6 +916,8 @@ message JobError {
   uint64 retry_after_ms = 4;
   // The machine-readable reason.
   ErrorReason reason = 5;
+  // What to do with it. Since contract 1.23.
+  ErrorAction action = 6;
 }
 
 // The job was cancelled.
@@ -885,8 +970,9 @@ message CapabilitySkip {
   string capability = 1;
   // Why, as the codes of `AnalysisSlotReport.reason`. Never offered to the job: `paused`,
   // `not_installed`, `not_in_stack` or `not_offered`. Tried, and it did not run to its end: `no_room`
-  // (none in all the time a job waits for it), `does_not_fit` (the card's budget is too small for the
-  // model), `load_failed`, `internal`, or `no_audio_pages`, which no slot reports.
+  // (none in all the time a job waits for it), `busy` (the device refused it memory that the engine had
+  // given), `does_not_fit` (the card's budget is too small for the model), `load_failed`, `internal`, or
+  // `no_audio_pages`, which no slot reports.
   string reason = 2;
   // For people; never parsed.
   string message = 3;
@@ -976,7 +1062,8 @@ message AnalysisSlotReport {
   // How it ended.
   AnalysisSlotState state = 2;
   // A stable code when not DONE, one of this closed list: `deadline`, `does_not_fit`, `no_room`, `paused`, `live_open`, `not_in_stack`,
-  // `not_installed`, `not_offered`, `licence`, `busy`, `load_failed`, `no_turns`, `needs_original` (see `Source.reduced_to_hz`),
+  // `not_installed`, `not_offered`, `no_job` (it is here, but no job runs it yet; since contract 1.23), `licence`,
+  // `busy`, `load_failed`, `no_turns`, `needs_original` (see `Source.reduced_to_hz`),
   // `hits_truncated`, `result_too_large`, `internal`.
   string reason = 3;
   // For people; never parsed.
@@ -1015,7 +1102,7 @@ message AnalysisModel {
   // The pinned revision.
   string revision = 3;
   // The licence id.
-  string license = 4;
+  string licence = 4;
   // What the licence allows: `any`, `custom-terms`, `non-commercial`.
   string licence_use = 5;
   // `cuda` or `cpu`.

@@ -69,6 +69,23 @@ git, and npm's own bundled packages were most of the image's Node findings. Scar
 built with the Go of the Dockerfile's `go` stage (`SCARLET_GO`), not the older Go Scarlet's build script pins; bump that
 stage's tag and digest when Go ships a security release. A new `.env` from `./setup-opencutroom.sh` uses the published image.
 
+### No model weights
+
+No image or package may hold an AI model: users download models themselves. OpenTranscribe has the check, which knows
+its engine's models by size and checksum and refuses any large model file. Run it from a checkout of OpenTranscribe
+that has `scripts/guards/check_image_model_weights.py` (at the time of writing its `next/audio-engine` branch), on the
+image before pushing it and on every desktop package, unpacked:
+
+```bash
+check=<OpenTranscribe>/scripts/guards/check_image_model_weights.py
+python3 "$check" davidamacey/opencutroom:X.Y.Z
+dpkg-deb -x OpenCutRoom_X.Y.Z_amd64.deb deb && python3 "$check" deb
+./OpenCutRoom_X.Y.Z_amd64.AppImage --appimage-extract && python3 "$check" squashfs-root
+```
+
+Exit code 0 is clean, 1 names the weight it found, and 2 means it could not check, which also stops the release. For a
+dmg, mount it and pass its folder.
+
 ### Desktop packages
 
 Build the packages from the tag, one system at a time:

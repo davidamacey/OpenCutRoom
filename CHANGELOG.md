@@ -5,6 +5,21 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Setup can take the audio engine's models from a folder already on your computer instead of downloading them again
+  (`CUTROOM_ENGINE_DOWNLOADED_DIR`).
+
+### Changed
+
+- OpenTranscribe audio engine contract 1.23; older engines still work. Work the engine asks to come back for waits without
+  using up its tries, work that failed is tried five times at most, and anything final stops at once.
+- When the audio engine refuses something, the message says why in plain words, such as a protected file or a full disk.
+
+### Fixed
+
+- Installing a sound separation model also installs the encoder it cannot work without.
+
 ## [0.2.1] - 2026-12-27
 
 ### Added
