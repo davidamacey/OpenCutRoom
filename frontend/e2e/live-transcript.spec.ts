@@ -4,6 +4,7 @@
  *
  * fixtures/talk.mp4 is the sound of fixtures/talk.m4a (made speech, see live-engine.spec.ts) over a plain picture.
  */
+import type { Page } from '@playwright/test';
 import { clipDuration, type MediaClip } from '@scarlet/timeline';
 import { append, openEditor, saved } from './support/editor';
 import { expect, test } from './support/test';
@@ -14,6 +15,15 @@ const RENDER_MS = 5 * 60_000;
 
 const length = (clips: MediaClip[]) => clips.reduce((sum, clip) => sum + clipDuration(clip), 0);
 
+interface Transcript {
+  segments: { speaker?: string }[];
+}
+
+async function taskState(page: Page, id: string): Promise<string> {
+  const read = await page.request.get(`/engine/api/tasks/${id}?events=none`);
+  return ((await read.json()) as { task: { state: string } }).task.state;
+}
+
 test('a new install transcribes, cuts by a word and exports', async ({ page, project }) => {
   test.setTimeout(2 * WORDS_MS + RENDER_MS);
   const read = await page.request.get('/engine/api/settings');
@@ -23,13 +33,23 @@ test('a new install transcribes, cuts by a word and exports', async ({ page, pro
   const [talk] = await project.media();
   await openEditor(page, project);
   await append(page, project, 'talk.mp4');
-  await expect(
-    await page.request.post(`/engine/api/media/${talk.id}/transcribe`, { data: {} })
-  ).toBeOK();
+  const started = await page.request.post(`/engine/api/media/${talk.id}/transcribe`, { data: {} });
+  await expect(started).toBeOK();
+  const { task } = (await started.json()) as { task: { id: string } };
 
   await page.getByRole('tab', { name: 'Transcript', exact: true }).click();
   const words = page.getByRole('textbox', { name: 'Transcript words' });
   await expect(words).toContainText(/wooden bridge/i, { timeout: WORDS_MS });
+
+  // The words come first; speakers and word times follow in the same task.
+  await expect
+    .poll(async () => taskState(page, task.id), { timeout: WORDS_MS })
+    .not.toMatch(/queued|claimed|running/);
+  expect(await taskState(page, task.id)).toBe('done');
+  const url = `/engine/api/projects/${project.id}/media/${talk.id}/transcript?granularity=word`;
+  const { segments } = (await (await page.request.get(url)).json()) as Transcript;
+  // Two voices read the recording in turn.
+  expect(new Set(segments.map((s) => s.speaker).filter(Boolean)).size).toBeGreaterThan(1);
 
   // The same file again: the engine reads it anew and links a new transcript.
   const view = page.getByRole('combobox', { name: 'Words of' });
