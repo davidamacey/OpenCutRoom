@@ -63,7 +63,10 @@ pub(super) async fn of_two_takes_of_one_file_the_used_one_is_chosen(store: Store
 }
 
 pub(super) async fn takes_list_per_clip_and_record_use(store: Store) {
-    let (_, job) = store.insert_job("gen_video".into(), Some("p".into()), serde_json::Value::Null).await.unwrap();
+    let (_, job) = store
+        .insert_job(uuid::Uuid::new_v4(), "gen_video".into(), Some("p".into()), serde_json::Value::Null)
+        .await
+        .unwrap();
     let new = |clip: Option<&str>, media: &str| NewTake {
         project: "p".into(),
         clip: clip.map(str::to_owned),

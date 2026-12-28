@@ -124,13 +124,15 @@ pub struct JobOutcome {
 }
 
 impl Store {
-    /// Adds a queued job and returns its internal key and its wire form. In the same transaction it removes finished
+    /// Adds a queued job under the public id `id` and returns its internal key and its wire form. In the same transaction it removes finished
     /// jobs older than [`JOB_RETENTION_MS`]; a take made by one of them stays, without its job.
     ///
     /// # Errors
-    /// [`Error::Db`] on a failed insert.
+    /// [`Error::Db`] on a failed insert. [`Error::Busy`] may also mean that it was added and only the answer was lost:
+    /// see [`Store::discard_job`].
     pub async fn insert_job(
         &self,
+        id: Uuid,
         kind: String,
         project: Option<String>,
         input: serde_json::Value,
@@ -138,7 +140,16 @@ impl Store {
         check_ids(project.iter().chain([&kind]))?;
         let input = serde_json::to_string(&input)?;
         let now = now_ms();
-        on_backend!(self, db => db.insert_job(Uuid::new_v4(), kind, project, input, now, now - JOB_RETENTION_MS))
+        on_backend!(self, db => db.insert_job(id, kind, project, input, now, now - JOB_RETENTION_MS))
+    }
+
+    /// Removes a job whose [`Store::insert_job`] failed, if it was added all the same. An insert the database is still
+    /// at is waited for, so that afterwards the job is gone for good.
+    ///
+    /// # Errors
+    /// [`Error::Db`].
+    pub async fn discard_job(&self, id: Uuid) -> Result<()> {
+        on_backend!(self, db => db.discard_job(id))
     }
 
     /// A job by public id, with its internal key.

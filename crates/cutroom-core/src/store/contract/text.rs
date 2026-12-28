@@ -45,7 +45,7 @@ pub(super) async fn a_zero_character_is_left_out_of_text(store: Store) {
     let made = store.insert_take(take("m")).await.unwrap();
     assert_eq!((made.provider.as_str(), made.model.as_deref(), made.prompt.as_str()), ("hearth", Some("m"), "a boat"));
 
-    let (key, _) = store.insert_job("k".into(), None, json!("in\0put")).await.unwrap();
+    let (key, _) = store.insert_job(uuid::Uuid::new_v4(), "k".into(), None, json!("in\0put")).await.unwrap();
     store.set_job_running(key).await.unwrap();
     store.set_job_progress(key, 0.5, Some("half\0way".into()), None).await.unwrap();
     let failed = JobOutcome { state: JobState::Failed, result: Some(json!("a\0b")), error: Some("no\0 disk".into()) };
@@ -53,7 +53,7 @@ pub(super) async fn a_zero_character_is_left_out_of_text(store: Store) {
     assert_eq!((job.message.as_deref(), job.error.as_deref()), (Some("halfway"), Some("no disk")));
     // JSON writes it as an escape, which every database keeps.
     assert_eq!(job.result, Some(json!("a\0b")));
-    store.insert_job("k".into(), None, json!(null)).await.unwrap();
+    store.insert_job(uuid::Uuid::new_v4(), "k".into(), None, json!(null)).await.unwrap();
     store.fail_unfinished_jobs("re\0started").await.unwrap();
     let newest = store.list_jobs(JobFilter::default(), PageRequest::first()).await.unwrap().items.remove(0);
     assert_eq!(newest.error.as_deref(), Some("restarted"));
@@ -92,7 +92,7 @@ pub(super) async fn an_id_with_a_zero_character_is_refused(store: Store) {
     let ids = [bad()];
     let first = PageRequest::first;
 
-    refused("a job", &store.insert_job("k".into(), Some(bad()), json!(null)).await);
+    refused("a job", &store.insert_job(uuid::Uuid::new_v4(), "k".into(), Some(bad()), json!(null)).await);
     refused("recent jobs", &store.recent_jobs_of_kinds(&["k"], Some(bad()), 1).await);
     refused("unfinished jobs", &store.unfinished_jobs(bad(), 1).await);
     refused("jobs", &store.list_jobs(JobFilter { project: Some(bad()) }, first()).await);
