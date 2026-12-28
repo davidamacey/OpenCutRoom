@@ -1,6 +1,7 @@
 #!/bin/bash
 # A fresh install as a new user makes it, beside any running instance: the one-line installer (setup-opencutroom.sh fed
-# on stdin, files from file://), first start, health, the web page, sign-in, backup and restore, purge. Once with the
+# on stdin, files from file://), first start, health, the web page, sign-in, backup and restore (on PostgreSQL, with a
+# setting changed in between), purge, which keeps the database's volume. Once with the
 # GPU overlay, once without (a failing nvidia-smi first on PATH). Each instance is also updated by the one-liner from
 # inside its folder, and started with a plain docker compose. It runs the image of the VERSION file already on this
 # machine (scripts/build-push.sh --no-push builds it), or of FRESH_IMAGE_TAG: the installer then fetches a VERSION file
@@ -63,7 +64,11 @@ cleanup() {
     if [[ -n "$current" && -f "$current/.env" && -x "$current/opencutroom.sh" ]]; then
         (cd "$current" && ASSUME_YES=true ./opencutroom.sh purge) || true
     fi
-    [[ -z "$current" ]] || rm -rf "$current"
+    if [[ -n "$current" ]]; then
+        # purge keeps the database's volume; a throwaway instance's goes with it.
+        docker volume rm "$(database_volume)" > /dev/null 2>&1 || true
+        rm -rf "$current"
+    fi
 }
 trap cleanup EXIT
 
@@ -170,18 +175,29 @@ sign_in() {
     expect_status 200 "/api/status signed in" -b "$jar" "$URL/api/status"
 }
 
-# A file and the session, both saved by a backup, are gone and then back after its restore.
+# set_setting JAR VALUE, has_setting JAR VALUE: the transcription model's name, a setting that takes any text.
+set_setting() {
+    expect_status 200 "changing a setting" -b "$1" -X PATCH -H 'Content-Type: application/json' \
+        -d "{\"transcribe_model\":\"$2\"}" "$URL/api/settings"
+}
+has_setting() { [[ "$(curl -s --max-time 30 -b "$1" "$URL/api/settings")" == *"\"transcribe_model\":\"$2\""* ]]; }
+
+# A file, a setting and the session, all saved by a backup, are gone or changed and then back after its restore.
 backup_and_restore() {
     local jar="$1" marker="$PWD/data/fresh-marker" archives
     echo kept > "$marker"
+    set_setting "$jar" fresh-saved
     ./opencutroom.sh backup
+    archives=(backups/opencutroom_*.tar.gz)
+    grep -qxF ./database.dump <<< "$(tar -tzf "${archives[0]}")" || fail "the backup holds no database"
     rm "$marker"
+    set_setting "$jar" fresh-changed
     expect_status 204 "sign-out" -X POST -b "$jar" "$URL/auth/logout"
     expect_status 401 "/api/status signed out" -b "$jar" "$URL/api/status"
-    archives=(backups/opencutroom_*.tar.gz)
     ASSUME_YES=true ./opencutroom.sh restore "${archives[0]}"
     [[ "$(cat "$marker" 2> /dev/null)" == kept ]] || fail "the restore did not bring the data file back"
     expect_status 200 "/api/status with the restored session" -b "$jar" "$URL/api/status"
+    has_setting "$jar" fresh-saved || fail "the restore did not bring the setting back"
 }
 
 # What is left of this instance after purge.
@@ -211,6 +227,8 @@ run_mode() {
     cd "$dir"
     files=":$(get_env_value COMPOSE_FILE):"
     [[ "$files" == *:docker-compose.prod.yml:* ]] || fail "a new .env does not use the published image"
+    [[ "$files" == *:docker-compose.postgres.yml:* && -s secrets/db_password ]] \
+        || fail "a new install is not on PostgreSQL with a password of its own"
     if [[ "$mode" == gpu ]]; then
         [[ "$files" == *:docker-compose.gpu.yml:* ]] || fail "the GPU overlay was not added"
     else
@@ -247,6 +265,7 @@ run_mode() {
 
     step "$mode: purge"
     ASSUME_YES=true ./opencutroom.sh purge
+    docker volume rm "$(database_volume)" > /dev/null || fail "purge did not keep the database's volume"
     left="$(left_over)"
     [[ -z "$left" ]] || fail "purge left containers, volumes or networks of $COMPOSE_PROJECT_NAME"
     cd "$REPO"
