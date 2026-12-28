@@ -16,7 +16,6 @@ use tonic::transport::server::TcpIncoming;
 use tonic::{Code, Request, Response, Status};
 use tonic_types::{ErrorDetails, StatusExt};
 
-use super::facts::TRANSCRIPT;
 use super::proto::admin_service_server::{AdminService, AdminServiceServer};
 use super::proto::jobs_service_server::{JobsService, JobsServiceServer};
 use super::proto::media_service_server::{MediaService, MediaServiceServer};
@@ -31,17 +30,43 @@ use super::{EngineConfig, Share};
 /// Where the engine says the shared folder is.
 const SCRATCH: &str = "/scratch/cutroom";
 
+/// A refusal with its details, as an engine gives it.
+#[derive(Clone, Debug)]
+pub struct Refusal {
+    /// Its status code.
+    pub code: Code,
+    /// The name of its reason in the contract.
+    pub reason: String,
+    /// The name of what to do with it; `None` from an engine before contract 1.23.
+    pub action: Option<String>,
+    /// The wait it names; zero names none.
+    pub wait: Duration,
+}
+
+impl Refusal {
+    fn status(self) -> Status {
+        let action = self.action.map(|action| ("action".to_owned(), action));
+        let mut details = ErrorDetails::with_error_info(self.reason, "ot-engine.v1", HashMap::from_iter(action));
+        if !self.wait.is_zero() {
+            details.set_retry_info(Some(self.wait));
+        }
+        Status::with_error_details(self.code, "refused", details)
+    }
+}
+
 /// How the fake answers its next `Submit`, `Denoise` or `Separate`.
 #[derive(Clone, Debug)]
 pub enum Reply {
     /// Busy, for this long.
     Busy(Duration),
-    /// A file begun, some progress, and then busy for this long.
-    Interrupted(Duration),
+    /// A file begun, some progress, and then this refusal.
+    Interrupted(Refusal),
+    /// These events of a job, and then this refusal as the end of the stream.
+    Ended(Vec<job_event::Kind>, Refusal),
     /// Refused with this code and message.
     Refused(Code, String),
-    /// Refused with this code, reason by its name in the contract, and wait.
-    Reason(Code, String, Duration),
+    /// Refused with these details, before the stream.
+    Reason(Refusal),
     /// These events of a job, and then the end of the stream.
     Events(Vec<job_event::Kind>),
     /// These bytes as the finished file.
@@ -246,11 +271,7 @@ impl Service {
         match reply.ok_or_else(|| Status::internal("the test gave no answer"))? {
             Reply::Busy(wait) => Err(busy(wait)),
             Reply::Refused(code, message) => Err(Status::new(code, message)),
-            Reply::Reason(code, reason, wait) => {
-                let mut details = ErrorDetails::with_error_info(reason, "ot-engine.v1", HashMap::new());
-                details.set_retry_info(Some(wait));
-                Err(Status::with_error_details(code, "refused", details))
-            }
+            Reply::Reason(refusal) => Err(refusal.status()),
             reply => Ok(reply),
         }
     }
@@ -262,10 +283,10 @@ impl Service {
     ) -> Result<BoxStream<T>, Status> {
         let bytes = match self.reply()? {
             Reply::File(bytes) => bytes,
-            Reply::Interrupted(wait) => {
+            Reply::Interrupted(refusal) => {
                 let begun = part(Some(0.1), Vec::new(), false, 0, String::new());
                 let half = part(None, b"half".to_vec(), false, 0, String::new());
-                return Ok(stream::iter([Ok(begun), Ok(half), Err(busy(wait))]).boxed());
+                return Ok(stream::iter([Ok(begun), Ok(half), Err(refusal.status())]).boxed());
             }
             _ => return Ok(stream::pending().boxed()),
         };
@@ -295,7 +316,7 @@ impl AdminService for Service {
         }
         let off = script.off.iter().cloned();
         Ok(Response::new(CapacityResponse {
-            contract_version: Some(ContractVersion { major: script.major, minor: 22 }),
+            contract_version: Some(ContractVersion { major: script.major, minor: 23 }),
             features: script.features.clone(),
             engine_version: "0.8.0".into(),
             capabilities: off
@@ -331,13 +352,12 @@ impl JobsService for Service {
         let (job_id, priority) = (job.job_id.clone(), job.priority);
         let call = Call { method: "Submit", job_id, priority, submit: Some(job), ..Call::default() };
         self.take(&request, call, source.as_ref())?;
-        // As the engine does, for the whole job.
-        let words = request.get_ref().external_transcript.as_ref().is_some_and(|t| !t.segments.is_empty());
-        if words && !lock(&self.0.script).features.iter().any(|f| f == TRANSCRIPT) {
-            return Err(Status::failed_precondition(format!("an external transcript needs the feature {TRANSCRIPT}")));
-        }
         Ok(Response::new(match self.reply()? {
             Reply::Events(kinds) => events(kinds, |event| SubmitResponse { event: Some(event) }),
+            Reply::Ended(kinds, refusal) => {
+                let told = events(kinds, |event| SubmitResponse { event: Some(event) });
+                told.chain(stream::iter([Err(refusal.status())])).boxed()
+            }
             _ => stream::pending().boxed(),
         }))
     }

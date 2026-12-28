@@ -1,8 +1,9 @@
 //! A connection to the engine: who this app is to it, what it offers, and calls that wait their turn.
 //!
 //! On connecting it reads `AdminService.Capacity`, as rule 4 of the contract asks, and no call is made for a feature
-//! the engine does not list. A busy answer waits as long as the engine says (`google.rpc.RetryInfo`,
-//! <https://grpc.io/docs/guides/error/>), within [`PATIENCE`].
+//! the engine does not list. What to do after a refusal is the engine's to say (`google.rpc.ErrorInfo`
+//! and `RetryInfo`, <https://grpc.io/docs/guides/error/>): wait, within [`PATIENCE`]; try again, [`TRIES`] times at most;
+//! or stop.
 //! tonic: <https://docs.rs/tonic/0.14.11/tonic/transport/struct.Endpoint.html> and `service::Interceptor`.
 
 use std::time::Duration;
@@ -17,7 +18,7 @@ use tonic::{Code, Request, Response, Status, Streaming};
 
 use super::abilities::{Ability, Offers, reason_words};
 use super::config::Share;
-use super::error::{device_refused, retry_after};
+use super::error::{Next, next_step};
 use super::proto::admin_service_client::AdminServiceClient;
 use super::proto::jobs_service_client::JobsServiceClient;
 use super::proto::media_service_client::MediaServiceClient;
@@ -40,7 +41,7 @@ const IDLE: Duration = Duration::from_secs(600);
 pub(super) const PATIENCE: Duration = Duration::from_secs(1800);
 /// The same for one that is away: starting, stopping or gone.
 const AWAY: Duration = Duration::from_secs(120);
-/// How often work is begun that is lost when it fails: a job, or a call the card refused memory to.
+/// How often work is begun that the engine may fail again: each failure it does not say passes is counted.
 pub(super) const TRIES: u32 = 5;
 
 /// Puts the secret on every call.
@@ -209,8 +210,8 @@ impl Engine {
         let answer = admin.list_model_sets(request).await.map_err(|status| EngineError::from_status(&status))?;
         let installed = answer.into_inner().sets.into_iter().filter(|set| set.state() == ModelSetState::Installed);
         let named = |set: ModelSetStatus| match (set.off_reason.as_str(), reason_words(&set.off_reason)) {
-            // The other reasons are its operator's choices, not faults.
-            ("load_failed" | "does_not_fit", Some(why)) => format!("{} ({why})", set.name),
+            // The other reasons are its operator's choices.
+            ("load_failed" | "does_not_fit" | "no_job", Some(why)) => format!("{} ({why})", set.name),
             _ => set.name,
         };
         Ok(installed.map(named).collect())
@@ -258,27 +259,33 @@ pub(super) async fn pause(time: Duration, cancel: &CancellationToken) -> Result<
     }
 }
 
-/// How long one piece of work has waited for the engine, and how often it was lost.
+/// Since when one piece of work has been refused, and how often it was lost.
 pub(super) struct Patience {
-    start: Instant,
+    since: Option<Instant>,
     lost: u32,
 }
 
 impl Patience {
     pub(super) fn new() -> Self {
-        Self { start: Instant::now(), lost: 0 }
+        Self { since: None, lost: 0 }
     }
 
     /// Waits as `status` says before the work is asked for again, or gives the failure when it is final. A wait the
     /// limit does not allow is not begun.
     pub(super) async fn wait(&mut self, status: &Status, cancel: &CancellationToken) -> Result<(), EngineError> {
-        let limit = if status.code() == Code::ResourceExhausted { PATIENCE } else { AWAY };
-        // Nothing says that this passes, so it is counted and not waited out.
-        self.lost += u32::from(device_refused(status));
-        match retry_after(status).filter(|_| self.lost < TRIES) {
-            Some(wait) if self.start.elapsed() + wait <= limit => pause(wait, cancel).await,
-            _ => Err(EngineError::from_status(status)),
+        let (wait, limit) = match next_step(status) {
+            Next::Wait(wait) if status.code() == Code::ResourceExhausted => (wait, PATIENCE),
+            Next::Wait(wait) => (wait, AWAY),
+            Next::Count(wait) => {
+                self.lost += 1;
+                (wait, if self.lost < TRIES { PATIENCE } else { Duration::ZERO })
+            }
+            Next::Stop => return Err(EngineError::from_status(status)),
+        };
+        if self.since.get_or_insert_with(Instant::now).elapsed() + wait > limit {
+            return Err(EngineError::from_status(status));
         }
+        pause(wait, cancel).await
     }
 
     /// Makes `call` until the engine takes it.

@@ -58,7 +58,8 @@ impl Engine {
             let (mut media, request) = (media.clone(), timed(message.clone()));
             async move { media.denoise(request).await }
         };
-        // The engine can take the call and only then find its card full, so the whole file is asked for again.
+        // An engine before contract 1.23 takes the call and only then finds its card full, and any engine can lose the
+        // card in the middle of the work, so the whole file is asked for again.
         let mut patience = Patience::new();
         'file: loop {
             let mut stream = patience.call(cancel, call).await?;

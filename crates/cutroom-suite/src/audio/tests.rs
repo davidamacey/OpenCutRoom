@@ -12,10 +12,10 @@ use tonic::Code;
 use wiremock::matchers::{body_string_contains, header, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use super::fixtures::{FakeEngine, Reply, turns};
+use super::fixtures::{FakeEngine, Refusal, Reply, turns};
 use super::proto::{
-    AsrFamily, Cancelled, DiarizeRecord, ErrorCode, ErrorReason, JobError, JobResult, Priority, ResultChunk,
-    job_event::Kind,
+    AsrFamily, Cancelled, DiarizeRecord, ErrorAction, ErrorCode, ErrorReason, JobError, JobResult, Priority,
+    ResultChunk, job_event::Kind,
 };
 use super::*;
 use crate::voice::extract::Heard;
@@ -74,7 +74,34 @@ fn reason(state: &ServiceState, name: &str) -> Option<String> {
 
 fn job_error(retryable: bool, retry_after_ms: u64, reason: ErrorReason) -> Kind {
     let code = ErrorCode::ResourceExhausted.into();
-    Kind::Error(JobError { code, retryable, message: "no".into(), retry_after_ms, reason: reason.into() })
+    Kind::Error(JobError { code, retryable, message: "no".into(), retry_after_ms, reason: reason.into(), action: 0 })
+}
+
+/// As an engine of contract 1.23 ends a job.
+fn job_refusal(code: ErrorCode, reason: ErrorReason, action: ErrorAction, retry_after_ms: u64) -> Kind {
+    Kind::Error(JobError {
+        code: code.into(),
+        retryable: action != ErrorAction::Final,
+        message: "internal detail".into(),
+        retry_after_ms,
+        reason: reason.into(),
+        action: action.into(),
+    })
+}
+
+/// As an engine of contract 1.23 refuses a call.
+fn refusal(code: Code, reason: ErrorReason, action: ErrorAction, wait: Duration) -> Refusal {
+    Refusal { action: Some(action.as_str_name().into()), ..old_refusal(code, reason, wait) }
+}
+
+/// The same from an engine that does not name an action.
+fn old_refusal(code: Code, reason: ErrorReason, wait: Duration) -> Refusal {
+    Refusal { code, reason: reason.as_str_name().into(), action: None, wait }
+}
+
+/// The card is full for this long.
+fn full(wait: Duration) -> Refusal {
+    old_refusal(Code::ResourceExhausted, ErrorReason::DeviceBytes, wait)
 }
 
 /// Cancels once the fake has taken a call of `method`.
@@ -189,16 +216,16 @@ async fn a_busy_answer_is_asked_again_after_the_time_it_names() {
     assert_eq!(call.priority, i32::from(Priority::Interactive));
 }
 
-/// Noise removal begins its answer before it has the memory for its model.
+/// Before contract 1.23, noise removal began its answer before it had the memory for its model.
 #[tokio::test]
 async fn a_file_that_is_interrupted_by_a_busy_engine_is_made_again_from_the_start() {
     let fake = FakeEngine::start(&["media.denoise"]).unwrap();
     let wait = Duration::from_millis(50);
-    fake.answer([Reply::Interrupted(wait), Reply::Interrupted(wait), Reply::File(b"cleaned".to_vec())]);
+    fake.answer([Reply::Interrupted(full(wait)), Reply::Interrupted(full(wait)), Reply::File(b"cleaned".to_vec())]);
     assert_eq!(Tape::new().denoise(&fake, &never()).await.unwrap(), b"cleaned");
     assert_eq!(fake.methods(), ["Denoise"; 3]);
 
-    fake.answer([Reply::Interrupted(Duration::from_secs(7200))]);
+    fake.answer([Reply::Interrupted(full(Duration::from_secs(7200)))]);
     let asked = tokio::time::timeout(Duration::from_secs(5), async { Tape::new().denoise(&fake, &never()).await });
     assert!(matches!(asked.await, Ok(Err(EngineError::Busy))));
 }
@@ -322,8 +349,8 @@ async fn memory_the_card_refused_is_tried_a_few_times_and_then_named() {
     assert_eq!(fake.methods(), ["Submit", "Submit", "Submit", "Submit", "Submit", "Cancel"]);
 
     let fake = FakeEngine::start(&["media.denoise"]).unwrap();
-    let refused = ErrorReason::DeviceMemoryRefused.as_str_name().to_owned();
-    fake.answer([Reply::Reason(Code::ResourceExhausted, refused, Duration::from_millis(5))]);
+    let wait = Duration::from_millis(5);
+    fake.answer([Reply::Reason(old_refusal(Code::ResourceExhausted, ErrorReason::DeviceMemoryRefused, wait))]);
     let cleaned = tokio::time::timeout(limit, tape.denoise(&fake, &never())).await.expect("it ends");
     named(cleaned.unwrap_err());
     assert_eq!(fake.methods(), ["Denoise"; 5]);
@@ -331,29 +358,134 @@ async fn memory_the_card_refused_is_tried_a_few_times_and_then_named() {
 }
 
 #[tokio::test]
-async fn an_answer_from_a_newer_contract_is_a_failure_with_a_reason() {
+async fn a_reason_or_action_of_a_newer_contract_is_a_failure_with_its_name_and_no_other_try() {
     let tape = Tape::new();
     let fake = FakeEngine::start(&SPEAKERS).unwrap();
-    let unknown = |code, retryable| {
-        Kind::Error(JobError { code, retryable, message: String::new(), retry_after_ms: 5, reason: 4242 })
+    let error = |reason, action| {
+        Kind::Error(JobError {
+            code: 4242,
+            retryable: true,
+            message: "internal detail".into(),
+            retry_after_ms: 5,
+            reason,
+            action,
+        })
     };
-    for (code, retryable) in [(4242, false), (13, false), (4242, true)] {
-        fake.answer([Reply::Events(vec![unknown(code, retryable)])]);
+    let (known, wait) = (ErrorReason::GpuFault.into(), ErrorAction::Wait.into());
+    for (reason, action, name) in [(4242, wait, "reason: 4242"), (4242, 0, "reason: 4242"), (known, 77, "action: 77")] {
+        fake.answer([Reply::Events(vec![error(reason, action)])]);
+        let before = fake.methods().len();
         let heard = tape.speakers(&fake.config(), &never()).await.unwrap_err().to_string();
-        assert_eq!(heard, "The audio engine: it gave no reason.", "{code}");
+        assert!(heard.ends_with(&format!("{name}.")), "{heard}");
+        assert_eq!(fake.methods()[before..], ["Submit", "Cancel"], "{name}");
     }
     let fake = FakeEngine::start(&["media.denoise"]).unwrap();
-    let new = Reply::Reason(Code::InvalidArgument, "ERROR_REASON_OF_TOMORROW".into(), Duration::ZERO);
-    fake.answer([new]);
-    let cleaned = tape.denoise(&fake, &never()).await.unwrap_err().to_string();
-    assert_eq!(cleaned, "The audio engine: refused");
+    let known = refusal(Code::Unavailable, ErrorReason::Unavailable, ErrorAction::Wait, Duration::from_millis(5));
+    let reason = Refusal { reason: "ERROR_REASON_OF_TOMORROW".into(), ..known.clone() };
+    let action = Refusal { action: Some("ERROR_ACTION_OF_TOMORROW".into()), ..known };
+    for (refusal, name) in [(reason, "reason: ERROR_REASON_OF_TOMORROW"), (action, "action: ERROR_ACTION_OF_TOMORROW")]
+    {
+        for reply in [Reply::Reason(refusal.clone()), Reply::Interrupted(refusal.clone())] {
+            fake.answer([reply]);
+            let before = fake.methods().len();
+            let cleaned = tape.denoise(&fake, &never()).await.unwrap_err();
+            assert!(matches!(&cleaned, EngineError::Failed(why) if why.ends_with(&format!("{name}."))), "{cleaned:?}");
+            assert_eq!(fake.methods().len(), before + 1, "{name}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_job_told_to_wait_spends_no_try() {
+    let fake = FakeEngine::start(&SPEAKERS).unwrap();
+    // Longer than the tries of lost work.
+    let wait = job_refusal(ErrorCode::ResourceExhausted, ErrorReason::DeviceBytes, ErrorAction::Wait, 5);
+    let mut replies = vec![Reply::Events(vec![wait]); 7];
+    replies.push(Reply::Events(vec![turns(&[])]));
+    fake.answer(replies);
+    assert_eq!(Tape::new().speakers(&fake.config(), &never()).await.unwrap(), []);
+    let calls = fake.calls();
+    assert_eq!(calls.iter().filter(|call| call.method == "Submit").count(), 8);
+    assert!(calls.iter().all(|call| call.job_id == calls[0].job_id));
+
+    let hours = job_refusal(ErrorCode::ResourceExhausted, ErrorReason::DeviceBytes, ErrorAction::Wait, 7_200_000);
+    fake.answer([Reply::Events(vec![hours])]);
+    let tape = Tape::new();
+    let config = fake.config();
+    let asked = tokio::time::timeout(Duration::from_secs(5), tape.speakers(&config, &never())).await;
+    assert!(matches!(asked, Ok(Err(EngineError::Busy))), "{asked:?}");
+}
+
+#[tokio::test]
+async fn the_action_decides_over_the_code_of_a_call() {
+    let tape = Tape::new();
+    let fake = FakeEngine::start(&["media.denoise"]).unwrap();
+    let short = Duration::from_millis(5);
+    let done = Reply::File(b"cleaned".to_vec());
+
+    // The card's room is taken before the stream, so a full card refuses the call.
+    let wait = refusal(Code::ResourceExhausted, ErrorReason::DeviceBytes, ErrorAction::Wait, short);
+    let mut replies = vec![Reply::Reason(wait.clone()); 6];
+    replies.extend([Reply::Interrupted(wait), done.clone()]);
+    fake.answer(replies);
+    assert_eq!(tape.denoise(&fake, &never()).await.unwrap(), b"cleaned");
+    assert_eq!(fake.methods().len(), 8);
+
+    // Codes that an older engine only sends for a final refusal.
+    let late = refusal(Code::DeadlineExceeded, ErrorReason::DeadlineOver, ErrorAction::CountedRetry, short);
+    fake.answer([Reply::Interrupted(late.clone()), Reply::Reason(late.clone()), done]);
+    assert_eq!(tape.denoise(&fake, &never()).await.unwrap(), b"cleaned");
+    for reply in [Reply::Reason(late.clone()), Reply::Interrupted(late)] {
+        fake.answer([reply]);
+        let before = fake.methods().len();
+        let failed = tape.denoise(&fake, &never()).await.unwrap_err();
+        assert!(failed.to_string().contains("took too long"), "{failed:?}");
+        assert_eq!(fake.methods().len(), before + 5);
+    }
+
+    // A code that is otherwise waited for.
+    let gone = refusal(Code::Unavailable, ErrorReason::SourceRefused, ErrorAction::Final, Duration::ZERO);
+    for reply in [Reply::Reason(gone.clone()), Reply::Interrupted(gone)] {
+        fake.answer([reply]);
+        let before = fake.methods().len();
+        assert!(tape.denoise(&fake, &never()).await.is_err());
+        assert_eq!(fake.methods().len(), before + 1);
+    }
+    assert_eq!(fake.shared_files().unwrap(), 0);
+}
+
+#[tokio::test]
+async fn a_job_stream_that_ends_with_the_engines_own_refusal_is_no_lost_connection() {
+    let fake = FakeEngine::start(&SPEAKERS).unwrap();
+    let fault = refusal(Code::Internal, ErrorReason::Internal, ErrorAction::Final, Duration::ZERO);
+    fake.answer([Reply::Ended(Vec::new(), fault)]);
+    let tape = Tape::new();
+    assert!(tape.speakers(&fake.config(), &never()).await.is_err());
+    assert_eq!(fake.methods(), ["Submit", "Cancel"]);
+}
+
+#[tokio::test]
+async fn a_refusal_is_told_by_its_reason_and_not_by_the_engines_text() {
+    let tape = Tape::new();
+    let fake = FakeEngine::start(&["media.denoise"]).unwrap();
+    for (code, reason, said) in [
+        (Code::InvalidArgument, ErrorReason::MediaUnreadable, "it could not read the sound of this file."),
+        (Code::InvalidArgument, ErrorReason::MediaProtected, "the file is protected against copying."),
+        (Code::InvalidArgument, ErrorReason::SourceMissing, "it did not find the file in the shared folder."),
+        (Code::InvalidArgument, ErrorReason::PromptTooLong, "the description of the sound is too long."),
+        (Code::Internal, ErrorReason::Internal, "it failed. Its log says why."),
+    ] {
+        fake.answer([Reply::Reason(refusal(code, reason, ErrorAction::Final, Duration::ZERO))]);
+        let failed = tape.denoise(&fake, &never()).await.unwrap_err();
+        assert_eq!(failed.to_string(), format!("The audio engine: {said}"));
+    }
 }
 
 #[tokio::test]
 async fn a_model_that_never_fits_the_card_is_final_and_says_so() {
     let fake = FakeEngine::start(&["media.denoise"]).unwrap();
-    let never_fits = ErrorReason::ExceedsVramBudget.as_str_name().to_owned();
-    fake.answer([Reply::Reason(Code::FailedPrecondition, never_fits, Duration::ZERO)]);
+    let never_fits = old_refusal(Code::FailedPrecondition, ErrorReason::ExceedsVramBudget, Duration::ZERO);
+    fake.answer([Reply::Reason(never_fits)]);
     let refused = Tape::new().denoise(&fake, &never()).await.unwrap_err();
     assert!(matches!(&refused, EngineError::Missing(why) if why.contains("does not fit")), "{refused:?}");
     assert_eq!(fake.methods(), ["Denoise"]);
@@ -368,16 +500,21 @@ async fn a_model_the_engine_could_not_load_is_not_offered_although_its_feature_i
         // One model waits for a restart; another serves the feature now.
         ("transcription".into(), "on after restart".into(), String::new()),
     ];
-    fake.script().installed = vec!["dpdfnet".into(), "diar".into()];
-    fake.script().unserved = vec![("dpdfnet".into(), "load_failed".into())];
+    fake.script().off.push(("sound_spans".into(), "off".into(), "no_job".into()));
+    fake.script().installed = vec!["dpdfnet".into(), "diar".into(), "spans".into()];
+    fake.script().unserved = vec![("dpdfnet".into(), "load_failed".into()), ("spans".into(), "no_job".into())];
     let state = check(Some(&fake.config())).await;
     let clean = "This audio engine does not offer noise removal: its model could not be loaded.";
     assert_eq!(reason(&state, "clean").as_deref(), Some(clean));
     let new = "This audio engine does not offer loudness measurement: it says \"reason of tomorrow\".";
     assert_eq!(reason(&state, "loudness").as_deref(), Some(new));
     assert_eq!(reason(&state, "words"), None);
+    let unused = "its model is installed, but this engine does not use it yet";
+    let spans = format!("This audio engine does not offer finding a described sound: {unused}.");
+    assert_eq!(reason(&state, "sound_spans"), Some(spans));
     let engine = Engine::connect(&fake.config()).await.unwrap();
-    assert_eq!(engine.installed_models().await.unwrap(), ["dpdfnet (its model could not be loaded)", "diar"]);
+    let models = ["dpdfnet (its model could not be loaded)".to_owned(), "diar".into(), format!("spans ({unused})")];
+    assert_eq!(engine.installed_models().await.unwrap(), models);
 }
 
 #[tokio::test]

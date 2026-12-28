@@ -36,8 +36,9 @@ The owner's app (release 0.2.1, port 5673) has used an engine of its own with th
 16 GB. On it `live-engine`, `live-separation`, `live-narration` and `live-library` pass. With the engine stopped, the
 app stays up and says that the engine does not answer.
 
-The values of contract 1.22 (`DEVICE_MEMORY_REFUSED`, `does_not_fit`, `load_failed`) are tested against our fake engine
-only.
+The values of contracts 1.22 (`DEVICE_MEMORY_REFUSED`, `does_not_fit`, `load_failed`) and 1.23 (3.1) are tested against
+our fake engine only. The client copies contract 1.23 and still speaks to this 1.21 engine; the live specs have not been
+run again since that change.
 
 ## 3. What is pending, in order
 
@@ -45,21 +46,21 @@ Every item starts with a test seen to fail, and ends with the live run of sectio
 
 ### 3.1 Contract 1.23
 
-- **Unblocked by:** a note from `opentranscribe` over relay that 1.23 is merged into its `next/audio-engine`.
-- **What it brings:** a reason on every refusal of a sound call; one field that says what to do with a refusal (wait,
-  counted retry, final); `SOURCE_REFUSED` becomes final; one spelling of "licence" in `AnalysisModel`; `Denoise`
-  refuses before the stream; `sound_spans` gives a true reason when it is off.
-- **Files:**
-  1. `crates/cutroom-suite/proto/ot_engine/v1/{engine.proto,event-vectors.json}`: copy from that commit. Put the
-     commit and both checksums in `engine.pin`, then run `proto/check.sh`.
-  2. `crates/cutroom-suite/src/audio/error.rs` (`retry_after`, `job_retry_after`, `device_refused`): decide by the new
-     field when it is set, and by today's codes when it is not, so that an older engine still works. An unknown value is
-     a failure with its reason, never a retry.
-  3. `crates/cutroom-suite/src/audio/client.rs` (`Patience::wait`): count only what the field calls a counted retry.
-  4. `crates/cutroom-suite/src/audio/fixtures.rs` and `tests.rs`: the fake answers with each value.
-  5. The renamed `AnalysisModel` field: nothing here reads it today, so the build should not change. Check with
-     `rg license crates/cutroom-suite/src/audio`.
-- **Check:** `cargo test -p cutroom-suite`; each value of the field has a red-then-green test; then section 4.
+Built on 2026-12-27 from OpenTranscribe's `2e35cbef93` and tested against our fake engine only. How it works now:
+
+- **What to do after a refusal** is decided in one place, `next_step` in `crates/cutroom-suite/src/audio/error.rs`, by the
+  engine's action and never by its text. Wait: ask again and spend no try, for 30 minutes at most (2 minutes while the
+  engine starts or stops). Counted retry: five tries in all. Final: stop.
+- **An unknown reason or action** stops the work, and the message names it. This holds also for an unknown reason that
+  comes with an action we know.
+- **An engine before 1.23** names no action. Its calls are decided by code and reason, and its jobs by `retryable`, each
+  counted as a try, as before.
+- **A reason is told in our own words** (`from_reason`), because the contract keeps the engine's text for logs.
+- **Noise removal** can be refused before its stream or in it; both take the same path.
+- `external_transcript` is gone: pace and pauses come from our own words. `no_job` has its sentence. Nothing here reads
+  the renamed `licence` field.
+
+**Left:** the first real run, which is 3.2.
 
 ### 3.2 The release-candidate image
 

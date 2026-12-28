@@ -6,13 +6,19 @@ use std::time::Duration;
 use tonic::{Code, Status};
 use tonic_types::{ErrorDetails, StatusExt};
 
-use super::proto::{ErrorReason, JobError};
+use super::proto::{ErrorAction, ErrorReason, JobError};
 use crate::voice::VoiceError;
 
 /// The name errors use for the engine.
 pub(super) const SERVICE: &str = "The audio engine";
 /// The longest message kept from the engine.
 const MESSAGE_CHARS: usize = 300;
+/// The longest name kept of a value this app does not know.
+const NAME_CHARS: usize = 64;
+/// `ErrorInfo.domain` of the engine's own errors.
+const DOMAIN: &str = "ot-engine.v1";
+/// The key of the [`ErrorAction`] in `ErrorInfo.metadata`.
+const ACTION: &str = "action";
 /// The wait after a busy answer that names none.
 const RETRY_WAIT: Duration = Duration::from_secs(2);
 
@@ -59,21 +65,20 @@ impl EngineError {
         Self::Unreachable(Box::new(source))
     }
 
-    /// The meaning of a call that ended with `status`.
+    /// The meaning of a call or a job that ended with `status`. The contract keeps the engine's own text for logs, so a
+    /// reason this app knows is told in its own words.
     pub(super) fn from_status(status: &Status) -> Self {
-        match reason(status) {
-            Some(ErrorReason::DeviceMemoryRefused) => {
-                return Self::failed(
-                    "the graphics card had no memory left for this work. Stop other work on the card, or try later.",
-                );
+        tracing::debug!(code = ?status.code(), message = status.message(), "the audio engine refused");
+        let details = Details::of(status);
+        match (&details.reason, &details.action) {
+            (Some(Named::Unknown(name)), _) => return Self::failed(&format!("it gave an unknown reason: {name}.")),
+            (_, Some(Named::Unknown(name))) => return Self::failed(&format!("it named an unknown action: {name}.")),
+            (Some(Named::Known(reason)), _) => {
+                if let Some(meaning) = Self::from_reason(*reason) {
+                    return meaning;
+                }
             }
-            Some(ErrorReason::ExceedsVramBudget) => {
-                return Self::Missing(
-                    "The audio engine cannot do this: its model does not fit on the graphics card.".into(),
-                );
-            }
-            // Any other, also one of a newer contract, is told by its code and message.
-            _ => {}
+            (None, _) => {}
         }
         match status.code() {
             Code::Unauthenticated | Code::PermissionDenied => Self::KeyRefused,
@@ -86,11 +91,36 @@ impl EngineError {
         }
     }
 
-    /// The meaning of a job's own error event.
-    pub(super) fn from_job(error: &JobError) -> Self {
-        let reason = error.reason().as_str_name();
-        let details = ErrorDetails::with_error_info(reason, "ot-engine.v1", HashMap::new());
-        Self::from_status(&Status::with_error_details(Code::from_i32(error.code), error.message.clone(), details))
+    /// The reasons this app's calls can meet; `None` for one that its code and message tell well enough.
+    fn from_reason(reason: ErrorReason) -> Option<Self> {
+        let missing = |why| Some(Self::Missing(format!("The audio engine cannot do this: {why}.")));
+        let said = match reason {
+            ErrorReason::ExceedsVramBudget => return missing("its model does not fit on the graphics card"),
+            ErrorReason::LicenceNotAccepted => return missing("the licence of its model is not accepted yet"),
+            ErrorReason::ModelNotInstalled => return missing("its model is not installed"),
+            ErrorReason::DeviceMemoryRefused => {
+                "the graphics card had no memory left for this work. Stop other work on the card, or try later."
+            }
+            ErrorReason::GpuFault | ErrorReason::DeviceFault => "the graphics card failed during this work.",
+            ErrorReason::NotReady => "it is still starting. Try again soon.",
+            ErrorReason::Draining => "it is shutting down. Try again when it is back.",
+            ErrorReason::ScratchFull => "its disk is full. Make room there, or try later.",
+            ErrorReason::DeadlineOver => "the work took too long.",
+            ErrorReason::Internal => "it failed. Its log says why.",
+            ErrorReason::MediaUnreadable | ErrorReason::DecodeFailed => "it could not read the sound of this file.",
+            ErrorReason::DecodeLimit => "this file takes too much work to read. Try a shorter part.",
+            ErrorReason::FormatUnsupported => "it cannot read this file's format.",
+            ErrorReason::MediaProtected => "the file is protected against copying.",
+            ErrorReason::NoAudioTrack => "the file has no sound.",
+            ErrorReason::SourceMissing => "it did not find the file in the shared folder.",
+            ErrorReason::DurationLimit | ErrorReason::SpanSearchLimit => {
+                "the recording is too long for this. Try a shorter part."
+            }
+            ErrorReason::AudioTooShort => "the recording is too short for this.",
+            ErrorReason::PromptTooLong => "the description of the sound is too long.",
+            _ => return None,
+        };
+        Some(Self::failed(said))
     }
 }
 
@@ -119,33 +149,96 @@ impl From<EngineError> for VoiceError {
     }
 }
 
-/// The contract's reason of a refusal; `None` for one that names none, or one this app does not know.
-fn reason(status: &Status) -> Option<ErrorReason> {
-    ErrorReason::from_str_name(&status.get_details_error_info()?.reason)
+/// A value of the contract by its name, also one this app does not know.
+#[derive(Debug, PartialEq, Eq)]
+enum Named<T> {
+    Known(T),
+    Unknown(String),
 }
 
-/// Whether the card refused memory to work that had begun. Another try may do, so its callers count them.
-pub(super) fn device_refused(status: &Status) -> bool {
-    reason(status) == Some(ErrorReason::DeviceMemoryRefused)
+impl<T> Named<T> {
+    fn read(name: &str, known: fn(&str) -> Option<T>) -> Self {
+        known(name).map_or_else(|| Self::Unknown(crate::net::remote_text(name, NAME_CHARS)), Self::Known)
+    }
 }
 
-/// How long to wait before the same call may work, when `status` says it may: the time the engine names, or a short
-/// one. A job that has had its whole wait for memory gets the same answer again, so it is not asked again.
-pub(super) fn retry_after(status: &Status) -> Option<Duration> {
-    if !matches!(status.code(), Code::ResourceExhausted | Code::Unavailable) {
-        return None;
+/// What a refusal says of itself in `google.rpc.ErrorInfo`.
+#[derive(Debug, Default)]
+struct Details {
+    /// `None` when the status is not the engine's own: the connection made it.
+    reason: Option<Named<ErrorReason>>,
+    /// `None` also for an engine before contract 1.23.
+    action: Option<Named<ErrorAction>>,
+}
+
+impl Details {
+    fn of(status: &Status) -> Self {
+        let Some(info) = status.get_details_error_info().filter(|info| info.domain == DOMAIN) else {
+            return Self::default();
+        };
+        let action = info.metadata.get(ACTION).map(|name| Named::read(name, ErrorAction::from_str_name));
+        Self {
+            reason: Some(Named::read(&info.reason, ErrorReason::from_str_name)),
+            action: action.filter(|action| *action != Named::Known(ErrorAction::Unspecified)),
+        }
     }
-    if reason(status) == Some(ErrorReason::RoomWaitOver) {
-        return None;
-    }
+}
+
+/// Whether the engine itself ended the call, as against a lost connection.
+pub(super) fn is_answer(status: &Status) -> bool {
+    Details::of(status).reason.is_some()
+}
+
+/// What to do after a refusal.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Next {
+    /// Ask again after this time. It passes, so no try is spent.
+    Wait(Duration),
+    /// Ask again after this time, and count it: nothing says that it passes.
+    Count(Duration),
+    /// The same request gets the same answer.
+    Stop,
+}
+
+/// What to do after the refusal `status`: what the engine says, or for one before contract 1.23 what its code and
+/// reason mean. A reason or an action this app does not know is final.
+pub(super) fn next_step(status: &Status) -> Next {
+    let details = Details::of(status);
     let named = status.get_details_retry_info().and_then(|info| info.retry_delay);
-    Some(named.filter(|wait| !wait.is_zero()).unwrap_or(RETRY_WAIT))
+    let wait = named.filter(|wait| !wait.is_zero()).unwrap_or(RETRY_WAIT);
+    let reason = match details.reason {
+        Some(Named::Unknown(_)) => return Next::Stop,
+        Some(Named::Known(reason)) => Some(reason),
+        None => None,
+    };
+    match details.action {
+        Some(Named::Known(ErrorAction::Wait)) => Next::Wait(wait),
+        Some(Named::Known(ErrorAction::CountedRetry)) => Next::Count(wait),
+        Some(_) => Next::Stop,
+        None => match (status.code(), reason) {
+            // It has had its whole wait for memory.
+            (_, Some(ErrorReason::RoomWaitOver)) => Next::Stop,
+            (_, Some(ErrorReason::DeviceMemoryRefused)) => Next::Count(wait),
+            (Code::ResourceExhausted | Code::Unavailable, _) => Next::Wait(wait),
+            _ => Next::Stop,
+        },
+    }
 }
 
-/// The same for a job's own error event.
-pub(super) fn job_retry_after(error: &JobError) -> Option<Duration> {
-    let named = Duration::from_millis(error.retry_after_ms);
-    error.retryable.then_some(if named.is_zero() { RETRY_WAIT } else { named })
+/// A job's own error event as the status a call would have ended with.
+pub(super) fn job_status(error: &JobError) -> Status {
+    let reason = ErrorReason::try_from(error.reason)
+        .map_or_else(|_| error.reason.to_string(), |reason| reason.as_str_name().to_owned());
+    let action = match ErrorAction::try_from(error.action) {
+        // An engine before contract 1.23 says only whether another try may do. It is counted: the job may have begun.
+        Ok(ErrorAction::Unspecified) if error.retryable => ErrorAction::CountedRetry.as_str_name().to_owned(),
+        Ok(ErrorAction::Unspecified) => ErrorAction::Final.as_str_name().to_owned(),
+        Ok(action) => action.as_str_name().to_owned(),
+        Err(_) => error.action.to_string(),
+    };
+    let mut details = ErrorDetails::with_error_info(reason, DOMAIN, HashMap::from([(ACTION.to_owned(), action)]));
+    details.set_retry_info(Some(Duration::from_millis(error.retry_after_ms)));
+    Status::with_error_details(Code::from_i32(error.code), error.message.clone(), details)
 }
 
 #[cfg(test)]

@@ -137,6 +137,7 @@ pub(super) fn reason_words(code: &str) -> Option<&'static str> {
         "not_installed" => "its model is not installed",
         "not_in_stack" => "it was set up without it",
         "not_offered" => "it has nothing that may be used for it",
+        "no_job" => "its model is installed, but this engine does not use it yet",
         "licence" => "the licence of its model is not accepted yet",
         "paused" => "it is switched off there",
         "live_open" => "a live session is using the graphics card",

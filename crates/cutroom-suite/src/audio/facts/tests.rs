@@ -19,8 +19,7 @@ use crate::audio::proto::{
 };
 use crate::voice::extract::Heard;
 
-const ALL: [&str; 8] = [
-    "jobs.external_transcript",
+const ALL: [&str; 7] = [
     "jobs.diarize",
     "jobs.collect",
     "jobs.analysis.events",
@@ -152,24 +151,16 @@ async fn one_job_hears_the_speakers_and_the_sound_and_a_skipped_part_keeps_its_r
     let request = calls.iter().find_map(|call| call.submit.clone()).unwrap();
     let asked = request.analysis.clone().unwrap();
     assert_eq!((asked.events.as_str(), asked.affect.as_str(), asked.noise, asked.delivery), ("auto", "", true, true));
-    let features = [
-        "jobs.diarize",
-        "jobs.external_transcript",
-        "jobs.analysis.events",
-        "jobs.analysis.noise",
-        "jobs.analysis.delivery",
-    ];
+    let features = ["jobs.diarize", "jobs.analysis.events", "jobs.analysis.noise", "jobs.analysis.delivery"];
     assert!(features.iter().all(|f| request.required_features.iter().any(|r| r == f)), "{request:?}");
     assert!(request.diarization.unwrap().enabled);
-    assert_eq!(request.external_transcript.unwrap().segments[0].words.len(), 3);
     assert_eq!(request.source.unwrap().reduced_to_hz, 0, "the analysis hears the whole band");
     assert_eq!(fake.shared_files().unwrap(), 0);
 }
 
 #[tokio::test]
-async fn an_engine_that_takes_no_transcript_still_listens_and_the_pace_is_read_from_our_words() {
-    let without: Vec<&str> = ALL.into_iter().filter(|f| *f != "jobs.external_transcript").collect();
-    let (tape, fake) = (Tape::new(), fake(&without));
+async fn the_pace_is_read_from_our_words_when_the_engine_names_none() {
+    let (tape, fake) = (Tape::new(), fake(&ALL));
     // Four turns of four seconds by one speaker, whose delivery comes without a pace; the last is spoken twice as fast.
     let turns = [0.0, 10.0, 20.0, 30.0].map(|start| {
         let mut turn = turn(start, 0.0, 0.0, "neutral");
@@ -185,8 +176,6 @@ async fn an_engine_that_takes_no_transcript_still_listens_and_the_pace_is_read_f
     };
     let words = [said(0.0, 0.5, 8), said(10.0, 0.5, 8), said(20.0, 0.5, 8), said(30.0, 0.25, 16)];
     let analysed = tape.listen(&fake, Ask { words: &words, emotion: false }).await.analysed.unwrap();
-    let request = fake.calls().iter().find_map(|call| call.submit.clone()).unwrap();
-    assert!(request.external_transcript.is_none());
     let fast: Vec<f64> = analysed.moments.iter().filter(|m| m.kind == "faster").map(|m| m.start_s).collect();
     assert_eq!(fast, [30.0]);
     assert!(analysed.facts.words && analysed.facts.skipped.is_empty(), "{:?}", analysed.facts);
@@ -199,6 +188,7 @@ async fn how_a_slot_ended_is_told_in_words_also_for_a_code_or_state_of_a_newer_e
         report("events", AnalysisSlotState::Skipped, "does_not_fit"),
         report("noise", AnalysisSlotState::Failed, "load_failed"),
         report("delivery", AnalysisSlotState::Partial, "code_of_tomorrow"),
+        report("sound_spans", AnalysisSlotState::Skipped, "no_job"),
         AnalysisSlotReport { slot: "affect".into(), state: 4242, ..Default::default() },
     ];
     let result = JobResult { analysis: Some(Analysis { slots, ..Analysis::default() }), ..JobResult::default() };
@@ -211,6 +201,7 @@ async fn how_a_slot_ended_is_told_in_words_also_for_a_code_or_state_of_a_newer_e
             ("events", "its model does not fit on the graphics card"),
             ("noise", "its model could not be loaded"),
             ("delivery", "only in part: code of tomorrow"),
+            ("sound_spans", "its model is installed, but this engine does not use it yet"),
             ("affect", "the engine gave no reason"),
         ]
     );
@@ -223,7 +214,6 @@ async fn only_what_the_engine_lists_is_asked_for() {
     let request = fake.calls().iter().find_map(|call| call.submit.clone()).unwrap();
     let asked = request.analysis.unwrap();
     assert_eq!((asked.events.as_str(), asked.affect.as_str(), asked.noise, asked.delivery), ("", "", true, false));
-    assert!(request.external_transcript.is_none());
     assert!(!fake.methods().contains(&"Loudness"));
     let parts: Vec<&str> = analysed.facts.skipped.iter().map(|s| s.part.as_str()).collect();
     for part in ["events", "delivery", "loudness", "emotion", "pauses"] {

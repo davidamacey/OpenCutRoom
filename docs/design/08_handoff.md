@@ -21,7 +21,7 @@ Lane cards are in [`07_upstream_and_ai_media_plan.md`](07_upstream_and_ai_media_
 
 State on 2026-12-27: proven against engine 0.8.0 (contract 1.21), including sound separation with `sam-audio-small`, on
 a running install with its own engine. Waiting on OpenTranscribe: checksums for the converted SAM Audio models (setup
-cannot convert them for a user until then), contract 1.23, a release-candidate image and the shared-engine client.
+cannot convert them for a user until then), a release-candidate image with contract 1.23 (our side is built) and the shared-engine client.
 
 ## 1. Known limits
 
@@ -116,7 +116,7 @@ All audio engine work is planned in [`10_audio_engine_plan.md`](10_audio_engine_
 
 | Item | What | Where |
 | --- | --- | --- |
-| Audio engine contract 1.23 | a reason on every refusal of a sound call, a what-to-do field (wait, counted retry, final), `SOURCE_REFUSED` final, a licence rename in `AnalysisModel`; then rerun `live-engine.spec.ts` on a 1.22+ image (the 1.22 values are proven only against the fake) | `crates/cutroom-suite/proto`; `opentranscribe` sends a note when it is merged |
+| Audio engine contract 1.23 | built on `next/audio-engine`; rerun `live-engine.spec.ts` and `live-separation.spec.ts` on a 1.23 image (the 1.22 and 1.23 values are proven only against the fake) | plan 10 §3.1 and §3.2; `opentranscribe` sends the image tag |
 | Shared audio engine | `--audio-engine shared` is ready on our side | blocked until OpenTranscribe adds the client `opencutroom` |
 | OpenSpeakers sign-in | built on `lane/speech` in `open_speakers`, merges cleanly, integration tests not run. Order: (1) Hearth's `hearth_conversation.py` and `hearth_switchboard.py` must send the speech token, not Hearth's key, or its voice tools get 401; (2) merge and test the lane; (3) the owner puts one token in Hearth's `.env`, OpenCutRoom's Settings and OpenSpeakers' `.env`, in that order; (4) restart OpenSpeakers | narration works without it; until then its API is open on the home network |
 | Licence labels elsewhere | OpenSpeakers' `configs/models.yaml` labels F5 Spanish CC0 (publisher: CC BY-NC 4.0, so no warning shows), and Russian and Japanese CC BY-NC (publisher: BY-NC-SA). Hearth marks FLUX home use only, stricter than the publisher on outputs, and marks LTX not home use only | those repos |
