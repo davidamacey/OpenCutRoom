@@ -4,8 +4,9 @@
 # sets, their pinned files and their licences; the steps follow OpenAudio's scripts/engine-models.sh. A licensed or
 # use-restricted set is installed only when it is named.
 
-# What a video editor needs first.
-DEFAULT_CAPABILITIES=(transcription speakers)
+# What a video editor needs: words with their times (editing by transcript), who speaks, and the small models behind
+# sound events and noise removal. A set with a licence to accept or a restricted use is never among the defaults.
+DEFAULT_CAPABILITIES=(transcription word_align speakers events noise_removal)
 
 # Only the engine's answer is on stdout.
 models_command() {

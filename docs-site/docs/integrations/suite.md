@@ -122,7 +122,7 @@ It needs the image, about 10 GB of disk for its models, and a graphics card with
 | Command | Does |
 | --- | --- |
 | `engine-models --list` | every model set with its size, what it does, its licence and whether it is installed |
-| `engine-models` | installs what transcripts and speakers need, after asking |
+| `engine-models` | installs what transcripts with word times, speakers, sound events and noise removal need, after asking |
 | `engine-models <set or capability>...` | installs what is named, for example `noise_removal` |
 | `--yes` | downloads without asking; it accepts no licence |
 | `--accept-licence <token>` | accepts exactly that licence, as `--list` prints it; the engine records who accepted it |
