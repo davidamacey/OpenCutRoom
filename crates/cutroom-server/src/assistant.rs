@@ -36,10 +36,13 @@ pub(crate) fn private_files(config: &Config) -> Vec<PathBuf> {
         data.join("ai/providers.json"),
         data.join("ai/claude/.credentials.json"),
         data.join("ai/claude/.claude.json"),
+        // In the data folder while `opencutroom.sh` packs or unpacks a backup.
+        data.join("database.dump"),
     ];
+    // Its log, and what `cutroom database move` leaves of it.
     for database in [config.database_path(), config.tool_keys_path()] {
         let name = database.into_os_string();
-        files.extend(["", "-wal", "-shm"].map(|suffix| {
+        files.extend(["", "-wal", "-shm", ".moved"].map(|suffix| {
             let mut file = name.clone();
             file.push(suffix);
             PathBuf::from(file)
@@ -127,6 +130,9 @@ mod tests {
         for path in [
             config.database_path(),
             data.join("tool_keys.sqlite-wal"),
+            data.join("cutroom.sqlite.moved"),
+            data.join("tool_keys.sqlite.moved"),
+            data.join("database.dump"),
             data.join("ai/providers.json"),
             data.join("secrets"),
             config.agent_home.join("agent.json"),
