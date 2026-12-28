@@ -19,4 +19,7 @@ setup('sign in once for every test', async ({ page }) => {
   if (!stack.engine) {
     console.log('not run: live-engine.spec.ts needs the OpenTranscribe engine (E2E_ENGINE=1)');
   }
+  if (!stack.separation) {
+    console.log('not run: live-separation.spec.ts needs its separation model (E2E_SEPARATION=1)');
+  }
 });

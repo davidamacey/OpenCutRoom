@@ -13,6 +13,8 @@ export const stack = {
   speakers: process.env.E2E_SPEAKERS === '1',
   /** The OpenTranscribe engine is set up, with its models. */
   engine: process.env.E2E_ENGINE === '1',
+  /** That engine has a separation model, whose licence was accepted. */
+  separation: process.env.E2E_SEPARATION === '1',
 };
 
 /** The signed-in browser state every test starts from (auth.setup.ts writes it). */
