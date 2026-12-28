@@ -612,7 +612,7 @@ mod tests {
     #[tokio::test]
     async fn an_end_the_database_refuses_at_first_is_recorded_once_it_can_be() {
         let (jobs, _dir) = jobs(8).await;
-        let sql = |sql: &'static str| jobs.inner.store.run(move |c| Ok(c.execute_batch(sql)?));
+        let sql = |sql: &'static str| jobs.inner.store.execute(sql);
         sql("CREATE TRIGGER refuse BEFORE UPDATE ON jobs WHEN NEW.state = 'succeeded' \
              BEGIN SELECT RAISE(ABORT, 'disk full'); END")
         .await
