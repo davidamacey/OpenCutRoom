@@ -15,7 +15,7 @@ const RENDER_MS = 5 * 60_000;
 const length = (clips: MediaClip[]) => clips.reduce((sum, clip) => sum + clipDuration(clip), 0);
 
 test('a new install transcribes, cuts by a word and exports', async ({ page, project }) => {
-  test.setTimeout(WORDS_MS + RENDER_MS);
+  test.setTimeout(2 * WORDS_MS + RENDER_MS);
   const read = await page.request.get('/engine/api/settings');
   const { transcriptionAvailable } = (await read.json()) as { transcriptionAvailable?: boolean };
   expect(transcriptionAvailable, 'the engine has a transcriber').toBe(true);
@@ -30,6 +30,19 @@ test('a new install transcribes, cuts by a word and exports', async ({ page, pro
   await page.getByRole('tab', { name: 'Transcript', exact: true }).click();
   const words = page.getByRole('textbox', { name: 'Transcript words' });
   await expect(words).toContainText(/wooden bridge/i, { timeout: WORDS_MS });
+
+  // The same file again: the engine reads it anew and links a new transcript.
+  const view = page.getByRole('combobox', { name: 'Words of' });
+  await view.selectOption({ label: 'talk.mp4' });
+  const again = page.getByRole('button', { name: 'Transcribe again' });
+  await expect(again).toBeVisible({ timeout: WORDS_MS });
+  const first = (await project.media())[0].transcriptId;
+  await again.click();
+  await expect
+    .poll(async () => (await project.media())[0].transcriptId, { timeout: WORDS_MS })
+    .not.toBe(first);
+  await expect(words).toContainText(/wooden bridge/i);
+  await view.selectOption({ label: 'The video' });
 
   const before = length(await project.clips('V1'));
   await words.locator('[data-w="10"]').click();

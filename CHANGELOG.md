@@ -12,6 +12,8 @@ All notable changes to this project are documented here. The format follows
   instead.
 - Setup can take the audio engine's models from a folder already on your computer instead of downloading them again
   (`CUTROOM_ENGINE_DOWNLOADED_DIR`).
+- **Transcribe again** in the Transcript panel redoes the words of a file that already has a transcript, for example
+  after turning on the OpenTranscribe engine. Cuts stay as they are.
 
 ### Changed
 
