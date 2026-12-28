@@ -81,7 +81,9 @@ once while effects render.
 
 - **Today:** everything goes through Scarlet's cut stream, in 4-second sections.
 - **Background:** `.claude/work/review/editor-pass.md`, item 2 of the professional-editor list (a local file).
-- **First step:** write a plan in this folder before any code.
+- **Closed 2026-12-28, not built:** [14](14_direct_play_plan.md) §1 has the timings. Direct play needs a preview copy,
+  which only servers with a GPU had. Now servers without one make them too (engine patch 0018), which helps every
+  stretch, not only untouched clips.
 
 ### 7. Engine follow-ups
 

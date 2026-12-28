@@ -52,6 +52,8 @@ services:
       CUTROOM_OPENSPEAKERS_KEY_FILE:
       CUTROOM_MASKS_URL: ${CUTROOM_MASKS_URL:-}
       CUTROOM_AUDIO_GRPC_URL: ${CUTROOM_AUDIO_GRPC_URL:-}
+      # Without a GPU the engine makes preview copies in software, one at a time at the lowest priority; 0 turns that off.
+      SCARLET_SOFTWARE_PROXIES: ${SCARLET_SOFTWARE_PROXIES:-1}
       RUST_LOG: ${RUST_LOG:-info}
     volumes:
       # A missing folder is an error at `up`, not a root-owned folder the app cannot write. Make it once on the host:

@@ -6,7 +6,7 @@
 
 ## Does it need a GPU?
 
-No. Without one, renders use the CPU. With an NVIDIA GPU and `docker-compose.gpu.yml`, they use NVENC. Generation runs on whatever serves your models through Hearth, not in OpenCutRoom.
+No. Without one, renders use the CPU, and large videos get [smaller preview copies](user-guide/timeline-and-transcript.md#preview-copies) in the background so they play better. With an NVIDIA GPU and `docker-compose.gpu.yml`, they use NVENC. Generation runs on whatever serves your models through Hearth, not in OpenCutRoom.
 
 ## Does it need an AI model?
 

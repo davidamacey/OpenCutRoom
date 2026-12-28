@@ -5,6 +5,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- On a server without a GPU, the engine makes small preview copies of videos taller than the preview in the background,
+  so large footage previews faster there. One at a time, at the lowest priority; `SCARLET_SOFTWARE_PROXIES=0` in `.env`
+  turns it off.
+
 ## [0.3.0] - 2026-12-28
 
 ### Added

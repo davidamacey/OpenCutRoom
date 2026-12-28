@@ -97,7 +97,7 @@ Each needs its own plan file in `docs/design/` before code.
 
 | Item | What | Where and how |
 | --- | --- | --- |
-| Direct play | play a stretch that is one untouched clip from its file, not from a preview render | plan 07 card `direct-play`; `frontend/src/lib/player/`, `frontend/e2e/playback.spec.ts`; finding in `06_next_steps.md` §6 |
+| Direct play | **closed 2026-12-28, not built** | why, and the preview copies built instead (engine patch 0018): `14_direct_play_plan.md` §1 |
 | Adjustment clips | a clip whose colour and effects apply to everything under it | plan 07 wave 6; engine timeline model and render (patches), inspector |
 | Compound clips | a nested timeline used as one clip | plan 07 wave 7; engine model first, the largest engine change |
 | Smaller desktop package | the Linux package ships tools it could fetch or share | plan 07 card `desktop-slim`; `scripts/build_desktop.sh`, `apps/desktop/` |
