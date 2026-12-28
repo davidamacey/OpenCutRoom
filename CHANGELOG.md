@@ -25,8 +25,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
-- `engine-models` with no name now installs the word-timing model too. Without it the audio engine gave words with no
-  times, so editing by transcript did not work on a new install. It also installs sound events and noise removal.
+- `engine-models` with no name now installs what a new install was missing: the word-timing model (word times measured
+  on the sound, not only the recogniser's own), sound events and noise removal.
 - Installing a sound separation model also installs the encoder it cannot work without.
 
 ## [0.2.1] - 2026-12-27
