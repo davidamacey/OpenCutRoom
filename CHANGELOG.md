@@ -27,7 +27,11 @@ All notable changes to this project are documented here. The format follows
   SQLite, and an install that updates stays on SQLite. `docker-compose.suite-db.yml` uses the suite's shared server
   instead.
 - `./opencutroom.sh database move` moves an install from SQLite to PostgreSQL, and `database undo-move` goes back.
-  `backup` and `restore` take the database with the data folder.
+  `backup` and `restore` take the database with the data folder. A database that already holds data is refused before
+  the app is stopped, a move that was killed is finished (and the app started) by running it again, and while a killed
+  command's container still works, the script says so instead of working beside it. `health` also asks the database.
+- Backups leave out the downloaded models (about 1 GB), so the app is stopped for much less time; a restore keeps the
+  ones the install has. Ctrl-C during a backup or restore now ends the container that does the work.
 
 ### Fixed
 

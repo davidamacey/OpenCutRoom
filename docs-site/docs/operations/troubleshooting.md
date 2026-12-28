@@ -16,6 +16,8 @@ When `start` fails it prints the app's last 30 log lines; `./opencutroom.sh logs
 - **"no secrets/db_password here":** run `./setup-opencutroom.sh`. If the database already exists, see [a lost password file](database.md#a-lost-password-file).
 - **The logs name `./opencutroom.sh database move`:** `COMPOSE_FILE` names PostgreSQL but the data folder still holds a SQLite store. Run that command.
 - **"the database did not start":** read `./opencutroom.sh logs postgres`.
+- **"an earlier command is still working on this install":** a backup, restore or move was killed and its container goes on. Wait until it has ended (`docker logs -f` with the name it prints follows it), then run your command again.
+- **"the database already holds data":** see [a database that is not empty](database.md#a-database-that-is-not-empty).
 - **"set it in .env":** `CUTROOM_DATA_DIR` or `CUTROOM_MEDIA_DIR` is missing, or an optional compose file is in use without the settings [it needs](../configuration/compose-files.md#optional-additions).
 - **"set CUTROOM_PASSWORD" in the logs:** no password is set, in `CUTROOM_PASSWORD` or `CUTROOM_PASSWORD_FILE`.
 - **A `_FILE` "could not be read":** the path is inside the container and must name a small file there. Comment the variable out if you do not use it.
