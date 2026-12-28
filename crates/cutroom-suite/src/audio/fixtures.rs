@@ -90,7 +90,12 @@ pub struct Call {
     pub submit: Option<SubmitRequest>,
     /// The priority it asked for.
     pub priority: i32,
+    /// The request of a `Separate`.
+    pub separate: Option<SeparateRequest>,
 }
+
+/// The seed it says it drew for a separation that named none.
+pub const DRAWN_SEED: u64 = 4242;
 
 /// What the fake says of itself, and its answers to come.
 #[derive(Debug)]
@@ -406,10 +411,15 @@ impl MediaService for Service {
         request: Request<SeparateRequest>,
     ) -> Result<Response<BoxStream<SeparateResponse>>, Status> {
         let (source, priority) = (request.get_ref().source.clone(), request.get_ref().priority);
-        self.take(&request, Call { method: "Separate", priority, ..Call::default() }, source.as_ref())?;
-        let part = |fraction, data, last, bytes, sha256| {
+        let asked = request.get_ref().clone();
+        let seed = asked.seed.unwrap_or(DRAWN_SEED);
+        let call = Call { method: "Separate", priority, separate: Some(asked), ..Call::default() };
+        self.take(&request, call, source.as_ref())?;
+        let part = move |fraction, data, last: bool, bytes, sha256| {
             let part = AudioPart::Target.into();
-            SeparateResponse { fraction, part, data, last, bytes, sha256, ..SeparateResponse::default() }
+            // The contract sends the seed with the last chunk only.
+            let seed = if last { seed } else { 0 };
+            SeparateResponse { fraction, part, data, last, bytes, sha256, seed, ..SeparateResponse::default() }
         };
         self.file(part).map(Response::new)
     }

@@ -355,6 +355,7 @@ export type {
   SeparateBody,
   SeparateData,
   SeparateErrors,
+  SeparatePreset,
   SeparateResponse,
   SeparateResponses,
   ServiceStatus,

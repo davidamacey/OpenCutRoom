@@ -7,7 +7,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::VoiceError;
 use super::provider::{Capability, Progress};
-use crate::audio::{Ability, Engine, EngineConfig};
+use crate::audio::{Ability, Engine, EngineConfig, Separation};
 
 /// The engine the settings name.
 #[derive(Debug)]
@@ -50,19 +50,19 @@ impl EngineAudio {
         Ok(Engine::connect(&self.0).await?.denoise(input, strength, out, progress, cancel).await?)
     }
 
-    /// Separates the sound `prompt` describes from `input`.
+    /// Separates the sound `what` describes from `input`; returns the seed that ran.
     ///
     /// # Errors
     /// [`VoiceError`] when the engine cannot or does not answer.
     pub async fn separate(
         &self,
         input: &Path,
-        prompt: &str,
+        what: &Separation<'_>,
         sound: &Path,
         rest: Option<&Path>,
         progress: Progress<'_>,
         cancel: &CancellationToken,
-    ) -> Result<(), VoiceError> {
-        Ok(Engine::connect(&self.0).await?.separate(input, prompt, sound, rest, progress, cancel).await?)
+    ) -> Result<u64, VoiceError> {
+        Ok(Engine::connect(&self.0).await?.separate(input, what, sound, rest, progress, cancel).await?)
     }
 }

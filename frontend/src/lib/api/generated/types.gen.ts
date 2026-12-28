@@ -2432,11 +2432,22 @@ export type SeparateBody = {
    * Which part replaces the clip's sound.
    */
   keep?: Keep;
+  preset?: SeparatePreset | null;
   /**
    * The sound, in English.
    */
   prompt: string;
+  /**
+   * The `seed` of an earlier separation's result, to repeat that run; a new one is drawn when absent. Text, as a
+   * 64-bit number.
+   */
+  seed?: string | null;
 };
+
+/**
+ * How much work the engine puts into a separation.
+ */
+export type SeparatePreset = 'fast' | 'balanced' | 'best';
 
 /**
  * One suite service as a check found it.
