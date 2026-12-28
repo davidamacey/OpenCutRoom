@@ -11,6 +11,12 @@ All notable changes to this project are documented here. The format follows
   so large footage previews faster there. One at a time, at the lowest priority; `SCARLET_SOFTWARE_PROXIES=0` in `.env`
   turns it off.
 
+### Fixed
+
+- Tool keys: after the newest key was revoked, the next key made could be given an answer kept for the old one, if it
+  repeated a request id. Revoking a key now removes its answers, and no key takes the place of an older one.
+- Text with a zero character (some captions and error messages have one) is kept without it; an id with one is refused.
+
 ## [0.3.0] - 2026-12-28
 
 ### Added

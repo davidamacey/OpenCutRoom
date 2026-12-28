@@ -83,7 +83,7 @@ Same Svelte build, same Rust crates, same Scarlet engine. Only the shell and the
  │ login · static Svelte app · /engine/* proxy (adds the engine token) · WS proxy │
  │ supervisor: starts and watches the Scarlet engine and assistant host           │
  │ /api/*: generation, suite pull, library ingest, Final Cut handoff, settings    │
- │ SQLite: jobs, takes, settings, suite links (never a copy of engine data)       │
+ │ Own store: jobs, takes, settings, suite links (never a copy of engine data)    │
  │ `cutroom transcribe`: Scarlet's transcriber adapter → OpenTranscribe engine    │
  └───────┬──────────────────────────────────────┬─────────────────────────────────┘
          │ loopback                             │ HTTP, keys stay on the server
@@ -105,7 +105,7 @@ Same Svelte build, same Rust crates, same Scarlet engine. Only the shell and the
 
 | Crate | Concern |
 | --- | --- |
-| `cutroom-core` | config, typed errors, SQLite store (keys inside, UUIDs outside, keyset paging, query-plan tests), durable jobs with bounded lanes |
+| `cutroom-core` | config, typed errors, the app's own store: SQLite, and PostgreSQL for the server build ([plan 15](15_postgresql_plan.md)) (keys inside, UUIDs outside, keyset paging, query-plan tests), durable jobs with bounded lanes |
 | `cutroom-engine` | supervises the Scarlet engine and assistant host (start, health, restart, graceful stop); a small typed client for the engine routes we call (import media, list projects, project info); the `transcribe` adapter |
 | `cutroom-suite` | OpenProcessor (album, moments, people pull; library ingest), OpenTranscribe engine (words), later OpenAudio and OpenSpeakers |
 | `cutroom-gen` | `GenerationProvider` with declared capabilities (`t2v`, `i2v`, `image`, `image_edit`, later `keyframes`, `retake`, `extend`); the Hearth provider; result copy-in and import into the project as a new take |
@@ -258,8 +258,8 @@ call them from the pinned Scarlet tree; we don't copy them.
 | Standard | Applies as | Checked by |
 | --- | --- | --- |
 | Rust rules (`claude-setup/rules/rust.md`) | fmt, clippy `-D warnings`, docs with `missing_docs`, `cargo test --locked`, `cargo deny`; no `unwrap`/`expect` outside tests; `thiserror`; `forbid(unsafe_code)`; bounded tasks and channels; timeouts on every call; child processes on the blocking pool; graceful shutdown tested; exact versions; per-lane `CARGO_TARGET_DIR` outside the repo, cleaned after merge | pre-commit hooks and CI |
-| Database rules, on SQLite | keys inside, UUIDs outside; SQL only in `cutroom-core`; keyset paging; an index and a query-plan test per query; bounded pool; migration tests. Engine data (projects, timelines) is never copied into our store | `db` test tier |
-| Exception to "SQL only in `cutroom-core`" | `cutroom-tools` keeps its own database (`tool_keys.sqlite`), migrations and SQL in `crates/cutroom-tools/src/store.rs`: it is a separate key store (key hashes only) that the tool server crate owns whole, apart from the app's `cutroom.sqlite` | the same database rules: `db` tests and a query-plan test per lookup |
+| Database rules, on SQLite and PostgreSQL | one `Store`, its SQL in a module per database, one contract suite run on each; keys inside, UUIDs outside; SQL only in `cutroom-core`; keyset paging; an index and a query-plan test per query; bounded pool; migration tests. Engine data (projects, timelines) is never copied into our store | `db` test tier |
+| Exception to "SQL only in `cutroom-core`" | `cutroom-tools` keeps its own database (`tool_keys.sqlite`), migrations and SQL in `crates/cutroom-tools/src/store/`: it is a separate key store (key hashes only) that the tool server crate owns whole, apart from the app's `cutroom.sqlite` | the same database rules: `db` tests and a query-plan test per lookup |
 | API rules | thin handlers; long work as jobs (generation, ingest, handoff); bounds on lists and uploads; contract generated from code | `api-types-current` hook; review |
 | Svelte rules | runes, aliases, generated types, design-rule scan | svelte-check, eslint, prettier, knip, Vitest, Playwright at desktop and 430 px, and a real look in the browser |
 | Hooks, test integrity, generated artifacts, docs vs code (02–05) | OpenAudio's hook set plus the Rust gates; Scarlet's source is third-party and excluded from our linters, covered instead by the engine contract tests | `repo-bootstrap`; both hook stages `--all-files` in CI |
