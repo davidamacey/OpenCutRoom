@@ -1,6 +1,7 @@
 #!/bin/bash
 # Tests docker/entrypoint.sh on a temporary data folder: it makes HOME, TMPDIR and the video folder, keeps the key
-# store 0600, runs the command, and on an unusable data folder explains and waits instead of exiting.
+# store 0600 (and makes none with a database host), runs the command, and on an unusable data folder explains and waits
+# instead of exiting.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -8,6 +9,7 @@ entry="$here/entrypoint.sh"
 work="$(mktemp -d)"
 trap 'chmod -R u+rwx "$work"; rm -rf "$work"' EXIT
 failures=0
+unset CUTROOM_DB_HOST
 
 fail() {
     echo "FAIL: $*" >&2
@@ -51,7 +53,24 @@ for file in cutroom.sqlite cutroom.sqlite-wal cutroom.sqlite-shm; do
 done
 [[ ! -e "$work/elsewhere" ]] || fail "a HOME outside the data folder was made"
 
-# 3. An unusable data folder: a clear message, and the entrypoint waits rather than exits (no restart loop).
+# 3. With a database host the store is in PostgreSQL: no SQLite file is made, and one that is there stays private.
+data="$work/postgres"
+mkdir -p "$data"
+CUTROOM_DB_HOST=postgres run "$data" true || fail "the entrypoint failed with a database host"
+[[ ! -e "$data/cutroom.sqlite" ]] || fail "a store file was made although a database host is set"
+printf 'x' > "$data/cutroom.sqlite"
+chmod 644 "$data/cutroom.sqlite"
+CUTROOM_DB_HOST=postgres run "$data" true || fail "the entrypoint failed with a database host and an unmoved store"
+[[ "$(mode "$data/cutroom.sqlite")" == "600" ]] || fail "an unmoved store stayed $(mode "$data/cutroom.sqlite")"
+# Empty, or only spaces, means SQLite to cutroom, so the private file is made.
+for host in "" "  "; do
+    rm -f "$data/cutroom.sqlite"
+    CUTROOM_DB_HOST="$host" run "$data" true || fail "the entrypoint failed with the host [$host]"
+    [[ -f "$data/cutroom.sqlite" && "$(mode "$data/cutroom.sqlite")" == "600" ]] \
+        || fail "no private store was made with the host [$host]"
+done
+
+# 4. An unusable data folder: a clear message, and the entrypoint waits rather than exits (no restart loop).
 data="$work/readonly"
 mkdir -p "$data"
 chmod 500 "$data"
