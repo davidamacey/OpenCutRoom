@@ -1,7 +1,6 @@
 //! The right to be the one server of an install. Unfinished jobs are marked failed at a start, which would end the
 //! running jobs of another server on the same database.
 
-use std::future::Future;
 #[cfg(feature = "postgres")]
 use std::time::Duration;
 
@@ -42,14 +41,9 @@ impl Instance {
         }
     }
 
-    /// Ends when another server has taken the install, after this one lost its connection. It must stop then.
-    pub fn lost(&self) -> impl Future<Output = ()> + Send + 'static {
-        self.lost.clone().cancelled_owned()
-    }
-
-    /// Whether another server has taken the install.
+    /// Cancelled when another server has taken the install, after this one lost its connection. It must stop then.
     #[must_use]
-    pub fn is_lost(&self) -> bool {
-        self.lost.is_cancelled()
+    pub fn lost(&self) -> CancellationToken {
+        self.lost.clone()
     }
 }
