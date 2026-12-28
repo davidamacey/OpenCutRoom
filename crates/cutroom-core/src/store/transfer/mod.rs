@@ -89,8 +89,8 @@ pub enum TransferError {
     },
     /// The database holds something else already.
     #[error(
-        "the database is not empty: its table {0} holds rows that are not the ones to be moved. Name an empty database, \
-         or save what is in this one and run DROP SCHEMA cutroom CASCADE in it"
+        "the database is not empty: its table {0} holds rows that are not the ones to be moved. A move needs an empty \
+         database"
     )]
     NotEmpty(&'static str),
     /// What the database holds after the copy is not what was read.
