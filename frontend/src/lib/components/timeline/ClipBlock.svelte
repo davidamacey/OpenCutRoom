@@ -1,14 +1,9 @@
 <!-- One clip: its picture or sound, its name, its link and lock, and the two trim handles. -->
 <script lang="ts">
-  import {
-    clipDuration,
-    EFFECT_NAMES,
-    isCompoundClip,
-    type Clip,
-    type TrackKind,
-  } from '@scarlet/timeline';
+  import { clipDuration, isCompoundClip, type Clip, type TrackKind } from '@scarlet/timeline';
   import Icon from '#lib/components/ui/Icon.svelte';
   import { plural } from '#lib/format.js';
+  import { pictureEffectName } from '#lib/inspector/effects.js';
   import { DRAG_SLOP_PX, type TimelineController } from '#lib/timeline/controller.svelte.js';
   import { pictureInside } from '#lib/timeline/compound.js';
   import type { Zone } from '#lib/timeline/drag.js';
@@ -54,9 +49,7 @@
   const look = $derived(
     clip.kind === 'adjustment'
       ? [
-          ...new Set(
-            clip.effects.filter((e) => e.enabled).map((e) => EFFECT_NAMES[e.type] ?? e.type)
-          ),
+          ...new Set(clip.effects.filter((e) => e.enabled).map((e) => pictureEffectName(e.type))),
         ].join(', ') || 'no effects yet'
       : null
   );

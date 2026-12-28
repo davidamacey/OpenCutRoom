@@ -3,7 +3,7 @@
 // F7). Bounds and starting values are the renderer's own. The engine serves no list of them; one it does not know is saved and left out of the render.
 // LUTs and loudness have their own controls. An effect not listed here, such as a grade, is kept and can only be
 // removed.
-import type { Effect } from '@scarlet/timeline';
+import { EFFECT_NAMES, type Effect } from '@scarlet/timeline';
 import { clamp, type NumberSpec } from './numbers';
 
 export interface EffectParam extends NumberSpec {
@@ -209,6 +209,12 @@ export const PICTURE_DEFS: EffectDef[] = [
     note: 'Takes out about a fifth of the shake and mirrors the edges: scale the clip up a little to hide them.',
   },
 ];
+
+/** What an effect is called where it is set, else the engine's own name for it. */
+export const pictureEffectName = (type: string): string =>
+  PICTURE_DEFS.find((def) => def.type === type)?.label ??
+  EFFECT_NAMES[type]?.replace('Color', 'Colour') ??
+  type;
 
 export const findEffect = (effects: readonly Effect[], type: string): Effect | undefined =>
   effects.find((e) => e.type === type && e.enabled);
