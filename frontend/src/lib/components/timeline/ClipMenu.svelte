@@ -26,7 +26,13 @@
     run: () => void;
   }
 
+  const MARGIN = 8;
   let root = $state<HTMLDivElement>();
+  let width = $state(0);
+  let height = $state(0);
+  /** As near the pointer as leaves the whole menu in the window. */
+  const within = (at: number, size: number, room: number) =>
+    Math.max(MARGIN, Math.min(at, room - size - MARGIN));
   const menu = $derived(controller.menu);
   const selected = $derived(controller.session.selectedClipIds);
   const base = $derived(controller.base);
@@ -203,12 +209,14 @@
 {#if menu && items.length}
   <div
     bind:this={root}
+    bind:offsetWidth={width}
+    bind:offsetHeight={height}
     role="menu"
     tabindex="-1"
     aria-label="Clip"
-    class="fixed z-40 w-64 rounded-card border border-line bg-surface-3 py-1 shadow-e3"
-    style:left="{Math.min(menu.x, window.innerWidth - 264)}px"
-    style:top="{Math.min(menu.y, window.innerHeight - 40 * items.length - 16)}px"
+    class="fixed z-40 max-h-[calc(100dvh-1rem)] w-80 max-w-[calc(100vw-1rem)] overflow-y-auto rounded-card border border-line bg-surface-3 py-1 shadow-e3"
+    style:left="{within(menu.x, width, window.innerWidth)}px"
+    style:top="{within(menu.y, height, window.innerHeight)}px"
     {onkeydown}
     {@attach focusFirst}
   >
