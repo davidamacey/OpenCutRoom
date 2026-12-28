@@ -104,6 +104,15 @@ struct LastTranscription {
 }
 
 impl Media {
+    /// Its file is there, and its id can go into a path.
+    pub(crate) fn is_there(&self) -> bool {
+        !self.missing && safe_segment(&self.id)
+    }
+
+    pub(crate) fn is_video(&self) -> bool {
+        self.kind.as_deref() == Some("video")
+    }
+
     /// A file that is there and can be heard: not a picture.
     pub(crate) fn has_sound(&self) -> bool {
         !self.missing && self.kind.as_deref() != Some("image") && safe_segment(&self.id)

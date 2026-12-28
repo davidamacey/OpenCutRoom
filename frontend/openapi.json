@@ -1783,11 +1783,15 @@
             }
           },
           "400": {},
+          "404": {},
           "409": {
             "description": "AI masks are off; the message says why"
           },
           "429": {
             "description": "The mask service is busy; see Retry-After"
+          },
+          "502": {
+            "description": "The mask service did not answer, or not as agreed"
           }
         }
       }
@@ -1831,10 +1835,13 @@
           },
           "400": {},
           "409": {
-            "description": "AI masks are off; the message says why"
+            "description": "AI masks are off, or the service cannot do this; the message says why"
           },
           "429": {
             "description": "The job queue is full; see Retry-After"
+          },
+          "502": {
+            "description": "The mask service did not answer, or not as agreed"
           }
         }
       }
@@ -4811,13 +4818,13 @@
             "items": {
               "$ref": "#/components/schemas/FollowedSubject"
             },
-            "description": "The subjects to follow, 1 to 4, each with all its prompts. One mask covers them all.",
+            "description": "The subjects to follow, 1 to 4, each with all its prompts in time order. One mask covers them all. Prompts on one\nframe of the file are taken together.",
             "maxItems": 4,
             "minItems": 1
           },
           "use": {
             "$ref": "#/components/schemas/MaskUse",
-            "description": "What the mask is for; to cut the subject out when absent."
+            "description": "What the mask is for; to cut the subject out when absent. A mask the clip has keeps how its edge was set."
           }
         },
         "additionalProperties": false
@@ -6046,7 +6053,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/MaskAbilities",
-                "description": "What the mask service can do, when it is ready."
+                "description": "What the mask service can do, when it answers."
               },
               {
                 "type": "null"

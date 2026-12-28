@@ -30,4 +30,5 @@ pub fn register_jobs(jobs: &cutroom_core::Jobs) {
     smooth::register(jobs);
     sound::register(jobs);
     crate::speakers::register(jobs);
+    masks::register(jobs);
 }

@@ -50,7 +50,7 @@ All optional. They reach the app with any compose files; `./setup-opencutroom.sh
 | `CUTROOM_OPENSPEAKERS_URL`, `CUTROOM_OPENSPEAKERS_KEY` | voices and narration |
 | `CUTROOM_OPENSPEAKERS_KEY_FILE` | the key from a file |
 | `CUTROOM_OPENSPEAKERS_NETWORK` | the Docker network `docker-compose.openspeakers.yml` joins |
-| `CUTROOM_MASKS_URL` | the service that finds and follows a subject in a clip (AI masks, not finished: nothing uses it yet); it has no key |
+| `CUTROOM_MASKS_URL` | the service that finds and follows a subject in a clip (AI masks); you run it, none ships with OpenCutRoom, and it has no key |
 
 ## Sound clean-up and separation
 

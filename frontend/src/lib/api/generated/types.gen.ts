@@ -822,11 +822,12 @@ export type FollowMask = {
    */
   start_us?: number | null;
   /**
-   * The subjects to follow, 1 to 4, each with all its prompts. One mask covers them all.
+   * The subjects to follow, 1 to 4, each with all its prompts in time order. One mask covers them all. Prompts on one
+   * frame of the file are taken together.
    */
   subjects: Array<FollowedSubject>;
   /**
-   * What the mask is for; to cut the subject out when absent.
+   * What the mask is for; to cut the subject out when absent. A mask the clip has keeps how its edge was set.
    */
   use?: MaskUse;
 };
@@ -4721,6 +4722,7 @@ export type FindMaskData = {
 
 export type FindMaskErrors = {
   400: unknown;
+  404: unknown;
   /**
    * AI masks are off; the message says why
    */
@@ -4729,6 +4731,10 @@ export type FindMaskErrors = {
    * The mask service is busy; see Retry-After
    */
   429: unknown;
+  /**
+   * The mask service did not answer, or not as agreed
+   */
+  502: unknown;
 };
 
 export type FindMaskResponses = {
@@ -4749,13 +4755,17 @@ export type FollowMaskData = {
 export type FollowMaskErrors = {
   400: unknown;
   /**
-   * AI masks are off; the message says why
+   * AI masks are off, or the service cannot do this; the message says why
    */
   409: unknown;
   /**
    * The job queue is full; see Retry-After
    */
   429: unknown;
+  /**
+   * The mask service did not answer, or not as agreed
+   */
+  502: unknown;
 };
 
 export type FollowMaskResponses = {
