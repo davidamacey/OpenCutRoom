@@ -36,6 +36,16 @@ The values of contracts 1.22 (`DEVICE_MEMORY_REFUSED`, `does_not_fit`, `load_fai
 our fake engine only. The client copies contract 1.23 and still speaks to this 1.21 engine; the live specs have not been
 run again since that change.
 
+## News since the plan was written (2026-12-28)
+
+- **SAM Audio checksums are merged** in the engine at `e13e1a6485` for all six sets (small, base, large and their `-tv`
+  variants). They are compiled into the engine, so they need an image built from that commit or later, not `otfresh-run7`.
+  Setup steps for a set already downloaded: `models convert`, then `models verify`.
+- **Separation varies between runs** (engine 0.8.0, `sam-audio-small`). `live-separation.spec.ts` passed 2 of 3 repeats:
+  once the kept voices gave 37 words (over 40 expected), once 20 words stayed in the file without them (under 14.6
+  expected). The contract has no seed or candidate setting. Do not loosen the limits before OpenTranscribe says
+  whether this is expected.
+
 ## 3. What is pending, in order
 
 Every item starts with a test seen to fail, and ends with the live run of section 4 where it says so.

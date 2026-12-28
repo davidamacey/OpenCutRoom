@@ -19,9 +19,9 @@ Lane cards are in [`07_upstream_and_ai_media_plan.md`](07_upstream_and_ai_media_
 **Audio engine:** the work is on `main`, not yet in a release. Its plan, `docs/design/10_audio_engine_plan.md`,
 replaces the audio engine rows in section 4.
 
-State on 2026-12-27: proven against engine 0.8.0 (contract 1.21), including sound separation with `sam-audio-small`, on
-a running install with its own engine. Waiting on OpenTranscribe: checksums for the converted SAM Audio models (setup
-cannot convert them for a user until then), a release-candidate image with contract 1.23 (our side is built) and the shared-engine client.
+State on 2026-12-28: proven against engine 0.8.0 (contract 1.21) on a running install with its own engine; sound
+separation works but its quality varies between runs (plan 10). Waiting on OpenTranscribe: a release-candidate image
+with contract 1.23 and the SAM Audio checksums (our side is built), and the shared-engine client.
 
 ## 1. Known limits
 
