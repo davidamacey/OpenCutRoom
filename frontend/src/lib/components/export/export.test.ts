@@ -3,7 +3,7 @@ import { flushSync } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mountUi } from '#lib/test/mountUi.js';
 import { Timeline } from '@scarlet/timeline';
-import { caption, media, timeline, track } from '#lib/timeline/testFixtures.js';
+import { adjustment, caption, media, timeline, track } from '#lib/timeline/testFixtures.js';
 import { startHandoff, type Job } from './api.js';
 import CaptionLinks from './CaptionLinks.svelte';
 import CustomExport from './CustomExport.svelte';
@@ -391,8 +391,29 @@ describe('StillExport', () => {
 });
 
 describe('Interchange', () => {
+  const open = (...looks: ReturnType<typeof adjustment>[]) =>
+    mountUi(Interchange, {
+      projectId: 'p1',
+      version: 'v7',
+      mix: '9:16',
+      timeline: timeline([
+        track('v1', 'video', [media('a', 0, 0, 20)]),
+        track('v2', 'video', looks),
+      ]),
+    });
+
+  it('says which adjustment clips the files leave out, and nothing for one that shows nothing', () => {
+    const said = (...looks: ReturnType<typeof adjustment>[]) =>
+      open(...looks).textContent!.replace(/\s+/g, ' ');
+    expect(said(adjustment('x', 0, 4), adjustment('y', 6, 9))).toContain(
+      'Left out of both, and of the Final Cut folder: 2 adjustment clips.'
+    );
+    expect(said(adjustment('x', 0, 4, { effects: [] }))).not.toContain('Left out');
+    expect(said()).not.toContain('Left out');
+  });
+
   it('links the edit decision list and the OTIO file of the shown version', () => {
-    const el = mountUi(Interchange, { projectId: 'p1', version: 'v7', mix: '9:16' });
+    const el = open();
     const hrefs = [...el.querySelectorAll<HTMLAnchorElement>('a[download]')].map((a) =>
       a.getAttribute('href')
     );

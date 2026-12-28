@@ -1,6 +1,6 @@
 <!-- One clip: its picture or sound, its name, its link and lock, and the two trim handles. -->
 <script lang="ts">
-  import { clipDuration, type Clip, type TrackKind } from '@scarlet/timeline';
+  import { clipDuration, EFFECT_NAMES, type Clip, type TrackKind } from '@scarlet/timeline';
   import Icon from '#lib/components/ui/Icon.svelte';
   import { plural } from '#lib/format.js';
   import { DRAG_SLOP_PX, type TimelineController } from '#lib/timeline/controller.svelte.js';
@@ -32,7 +32,19 @@
   const asset = $derived(clip.kind === 'media' ? controller.media.get(clip.mediaId) : undefined);
   const selected = $derived(controller.session.selectedClipIds.includes(clip.id));
   const name = $derived(
-    clip.kind === 'caption' ? clip.text : (clip.label ?? asset?.name ?? 'Colour')
+    clip.kind === 'caption'
+      ? clip.text
+      : (clip.label ?? asset?.name ?? (clip.kind === 'adjustment' ? 'Adjustment' : 'Colour'))
+  );
+  /** What an adjustment clip does to the pictures under it, since it has none of its own to show. */
+  const look = $derived(
+    clip.kind === 'adjustment'
+      ? [
+          ...new Set(
+            clip.effects.filter((e) => e.enabled).map((e) => EFFECT_NAMES[e.type] ?? e.type)
+          ),
+        ].join(', ') || 'no effects yet'
+      : null
   );
   // Keys a trim left outside the clip still shape it, but have no place on it.
   const onClip = (time: number) => time >= 0 && time <= clipDuration(clip);
@@ -41,7 +53,7 @@
   );
   // One mark per moment, however many settings are keyed there.
   const effectKeyTimes = $derived(
-    clip.kind !== 'media'
+    clip.kind !== 'media' && clip.kind !== 'adjustment'
       ? []
       : [
           ...new Set(
@@ -59,7 +71,9 @@
       ? 'border-success-line bg-success-soft'
       : kind === 'caption'
         ? 'border-warn-line bg-warn-soft'
-        : 'border-accent-line bg-accent-soft'
+        : clip.kind === 'adjustment'
+          ? 'border-dashed border-accent bg-surface-3'
+          : 'border-accent-line bg-accent-soft'
   );
 
   /** Where the body was pressed: a release there without a drag moves the playhead to it, as Final Cut does. */
@@ -108,12 +122,12 @@
   type="button"
   data-clip={clip.id}
   aria-pressed={selected}
-  aria-label="{name}, {clipDuration(clip).toFixed(2)} seconds{clip.link ? ', linked' : ''}{locked
-    ? ', locked'
-    : ''}{opacityKeys.length
+  aria-label="{name}{look ? `: ${look}` : ''}, {clipDuration(clip).toFixed(2)} seconds{clip.link
+    ? ', linked'
+    : ''}{locked ? ', locked' : ''}{opacityKeys.length
     ? `, ${plural(opacityKeys.length, 'opacity key')}`
     : ''}{effectKeyTimes.length ? `, ${plural(effectKeyTimes.length, 'effect key')}` : ''}"
-  title={name}
+  title={look ? `${name}: ${look}` : name}
   class={[
     'absolute inset-y-0.5 touch-none overflow-hidden rounded-chip border text-left',
     tone,
@@ -166,6 +180,7 @@
       </span>{/if}
     {#if locked}<Lock size={12} class="shrink-0" />{/if}
     <span class="truncate">{name}</span>
+    {#if look}<span class="truncate text-fg-2">{look}</span>{/if}
     {#if speed}<span class="text-fg-2">{speed}</span>{/if}
   </span>
   {#each opacityKeys as key (key.time)}

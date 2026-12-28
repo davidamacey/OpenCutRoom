@@ -22,6 +22,7 @@ import {
   setTriple,
   stopTracking,
   tripleToWheel,
+  untracked,
   WHEELS,
   wheelToTriple,
   withGradeLayer,
@@ -280,5 +281,21 @@ describe('window', () => {
       feather: 0.1,
       invert: true,
     });
+  });
+});
+
+describe('untracked', () => {
+  it('leaves a tracked window where it begins, for a clip that follows no recording', () => {
+    const tracked = effect('grade', FULL);
+    const [still] = untracked([tracked]);
+    const { mask, ...rest } = still!.params as Grade;
+    const { mask: was, ...same } = FULL;
+    expect(was!.keyframes!.length).toBeGreaterThan(1);
+    expect(mask!.keyframes).toBeUndefined();
+    const start = gradeMaskBox(was!, was!.keyframes![0]!.time);
+    mask!.box!.forEach((edge, i) => expect(edge).toBeCloseTo(start[i]!, 3));
+    expect(rest).toEqual(same);
+    const plain = effect('grade', { exposure: 0.2 }, false);
+    expect(untracked([plain])).toEqual([plain]);
   });
 });

@@ -66,7 +66,7 @@ export function trimFrames(
   if (!onEdge && tool !== 'slip' && tool !== 'slide') return null;
   if (onEdge === (zone === 'body')) return null;
   const spot = pictured(base, clipId);
-  if (!spot) return null;
+  if (!spot || spot.clip.kind === 'adjustment') return null;
 
   const now = (clip: Clip | null) => (clip ? findClipLocation(shown, clip.id)?.clip : null);
   const first = (clip: Clip | null, label: string): TrimSide => {

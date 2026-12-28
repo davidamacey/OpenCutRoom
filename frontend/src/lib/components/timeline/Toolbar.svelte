@@ -1,7 +1,8 @@
-<!-- Tools, edit commands, zoom, captions in and out, and narration at the playhead. -->
+<!-- Tools, edit commands, zoom, adjustment clips, captions in and out, and narration at the playhead. -->
 <script lang="ts">
   import Icon from '#lib/components/ui/Icon.svelte';
   import Segmented from '#lib/components/ui/Segmented.svelte';
+  import AdjustClip from './AdjustClip.svelte';
   import CaptionImportDialog from './CaptionImportDialog.svelte';
   import MarkersDialog from './MarkersDialog.svelte';
   import NarrationDialog from '#lib/components/voice/NarrationDialog.svelte';
@@ -150,6 +151,7 @@
   >
     <Icon name="audio-lines" /> Sound apart
   </button>
+  <AdjustClip {controller} />
   <span class="ml-auto"></span>
   <button
     type="button"

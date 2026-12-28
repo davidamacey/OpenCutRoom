@@ -7,6 +7,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Adjustment clips: a clip with colour and effects but no picture, drawn over every track under it for as long as it
+  lasts, with a strength that can be keyed. **Adjustment** in the timeline's toolbar adds one over the marked range, the
+  selected clips or the next few seconds, and the assistant can add them too. The preview shows it. Final Cut, Premiere,
+  OTIO and EDL files can't hold one: they leave it out and say so, and an import lays it back.
 - On a server without a GPU, the engine makes small preview copies of videos taller than the preview in the background,
   so large footage previews faster there. One at a time, at the lowest priority; `SCARLET_SOFTWARE_PROXIES=0` in `.env`
   turns it off.
@@ -17,6 +21,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- A colour clip whose opacity moves over it could show the wrong strength in part of the video, because the engine reused
+  one rendered stretch for another.
 - Tool keys: after the newest key was revoked, the next key made could be given an answer kept for the old one, if it
   repeated a request id. Revoking a key now removes its answers, and no key takes the place of an older one.
 - Text with a zero character (some captions and error messages have one) is kept without it; an id with one is refused.

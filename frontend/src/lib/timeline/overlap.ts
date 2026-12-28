@@ -19,7 +19,8 @@ export const EPSILON = 1e-6;
  * Tracks a ripple over `range` may move: those holding one of the `own` clips, and those with no other clip playing
  * across it. A track with a clip across it (a music bed, a title above, the A-roll under B-roll) is left alone, since
  * closing or opening time there would cut a hole in that clip or stretch it, and so is a locked track, which the
- * engine keeps as it is. A point (`start === end`) is a gap opened there.
+ * engine keeps as it is. An adjustment clip across it plays nothing: the engine keeps it over the same footage. A
+ * point (`start === end`) is a gap opened there.
  */
 export function rippleTrackIds(
   tracks: readonly Track[],
@@ -32,7 +33,10 @@ export function rippleTrackIds(
         !t.locked &&
         (t.clips.some((c) => own.has(c.id)) ||
           !t.clips.some(
-            (c) => c.timelineIn < range.end - EPSILON && clipEnd(c) > range.start + EPSILON
+            (c) =>
+              c.kind !== 'adjustment' &&
+              c.timelineIn < range.end - EPSILON &&
+              clipEnd(c) > range.start + EPSILON
           ))
     )
     .map((t) => t.id);

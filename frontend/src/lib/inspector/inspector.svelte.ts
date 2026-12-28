@@ -15,7 +15,15 @@ import type { SaveResult } from '#lib/timeline/save.js';
 import { askColorMatch } from './colorMatch';
 import { clamp, RANGES } from './numbers';
 import { muteOps, volumeOps } from './ops';
-import { mediaClip, selectedMedia, targetClip, type Section } from './targets';
+import {
+  lookClip,
+  mediaClip,
+  selectedLooks,
+  targetClip,
+  type LookClip,
+  type Placed,
+  type Section,
+} from './targets';
 
 export type InspectorEngine = ControllerEngine &
   Pick<ScarletClient, 'luts' | 'importLut' | 'transitions' | 'hosts' | 'createTask'>;
@@ -42,16 +50,19 @@ export class Inspector {
   }
 
   selected = $derived.by(() =>
-    this.timeline.base ? selectedMedia(this.timeline.base, this.session.selectedClipIds) : []
+    this.timeline.base ? selectedLooks(this.timeline.base, this.session.selectedClipIds) : []
   );
 
-  target(section: Section) {
+  /** Only a picture's settings can be an adjustment clip's. */
+  target(section: 'picture'): Placed<LookClip> | null;
+  target(section: 'sound' | 'transition'): Placed | null;
+  target(section: Section): Placed<LookClip> | null {
     return targetClip(this.selected, section, this.timeline.media, this.picked);
   }
 
   /** The playhead in a clip's own seconds, or null while it is elsewhere. */
   localTime(clipId: string): number | null {
-    const found = this.timeline.base && mediaClip(this.timeline.base, clipId);
+    const found = this.timeline.base && lookClip(this.timeline.base, clipId);
     if (!found) return null;
     const { clip } = found;
     const time = this.session.playhead - clip.timelineIn;

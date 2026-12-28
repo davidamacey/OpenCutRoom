@@ -3,17 +3,12 @@
   before and after, and every key with its curve. While it has keys, a change of the value is a key at the playhead.
 -->
 <script lang="ts">
-  import {
-    clipDuration,
-    EASE_PRESETS,
-    type Effect,
-    type KeyframeEase,
-    type MediaClip,
-  } from '@scarlet/timeline';
+  import { clipDuration, EASE_PRESETS, type Effect, type KeyframeEase } from '@scarlet/timeline';
   import Icon from '#lib/components/ui/Icon.svelte';
   import type { EffectDef, EffectParam } from '#lib/inspector/effects.js';
   import type { Inspector } from '#lib/inspector/inspector.svelte.js';
   import { effectKeyOps, keyAt, moveEffectKeyOps, settingAt } from '#lib/inspector/ops.js';
+  import type { LookClip } from '#lib/inspector/targets.js';
   import KeyList from './KeyList.svelte';
   import NumberField from './NumberField.svelte';
 
@@ -26,7 +21,7 @@
     onset,
   }: {
     inspector: Inspector;
-    clip: MediaClip;
+    clip: LookClip;
     def: EffectDef;
     effect: Effect;
     param: EffectParam;

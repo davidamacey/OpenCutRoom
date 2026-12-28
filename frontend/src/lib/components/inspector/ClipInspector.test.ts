@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PICTURE_DEFS } from '#lib/inspector/effects.js';
 import { mountUi } from '#lib/test/mountUi.js';
 import { TimelineController } from '#lib/timeline/controller.svelte.js';
-import { asset, caption, media, timeline, track } from '#lib/timeline/testFixtures.js';
+import { adjustment, asset, caption, media, timeline, track } from '#lib/timeline/testFixtures.js';
 import { HAND_EDIT } from '#lib/timeline/handEdit.js';
 import ClipInspector from './ClipInspector.svelte';
 
@@ -105,6 +105,48 @@ function tab(el: HTMLElement, name: string) {
 }
 
 const saved = (call = 0) => fake.engine.proposeChangeSummary.mock.calls[call]![1];
+
+describe('an adjustment clip in the inspector', () => {
+  const graded = TimelineSchema.parse(
+    timeline([
+      track('v1', 'video', [media('a', 0, 0, 4), media('b', 4, 10, 14)]),
+      track('v2', 'video', [adjustment('look', 0, 8, { effects: [] })]),
+    ])
+  );
+
+  it('sets its effects and strength, and offers only what it can carry', async () => {
+    const el = open(['look'], graded);
+    const offered = [...el.querySelectorAll('[data-effect]')].map((e) =>
+      e.getAttribute('data-effect')
+    );
+    expect(offered).toContain('vignette');
+    expect(offered).not.toContain('chromaKey');
+    expect(offered).not.toContain('stabilize');
+    for (const footage of ['Blend', 'Picture fade in (s)', 'Speed', 'Match the colour of'])
+      expect(field(el, footage)).toBeUndefined();
+
+    change(el.querySelector('[data-effect="vignette"] input')!, true);
+    change(field(el, 'Strength (%)'), '40');
+    await vi.waitFor(() => expect(fake.engine.proposeChangeSummary).toHaveBeenCalledTimes(2));
+    expect(saved().ops).toEqual([
+      {
+        op: 'updateClip',
+        clipId: 'look',
+        patch: { effects: [{ type: 'vignette', params: { amount: 0.5 }, enabled: true }] },
+      },
+    ]);
+    expect(saved(1)).toMatchObject({ autoApprove: true, reason: HAND_EDIT });
+    expect(saved(1).ops[0].patch).toEqual({ opacity: 0.4 });
+  });
+
+  it('says it has no sound or transition of its own', () => {
+    const el = open(['look'], graded);
+    tab(el, 'Transition');
+    expect(el.textContent).toContain('Select');
+    tab(el, 'Sound');
+    expect(field(el, 'Volume (dB)')).toBeUndefined();
+  });
+});
 
 describe('ClipInspector', () => {
   it("saves through the timeline's own controller, so the timeline shows the edit and one save runs at a time", async () => {
