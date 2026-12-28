@@ -35,6 +35,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- The clip menu could run off the bottom of the window. It now stays inside it.
 - A colour clip whose opacity moves over it could show the wrong strength in part of the video, because the engine reused
   one rendered stretch for another.
 - Tool keys: after the newest key was revoked, the next key made could be given an answer kept for the old one, if it

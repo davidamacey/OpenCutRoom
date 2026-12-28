@@ -2,14 +2,13 @@
  * The camera viewer on a timeline laid out as the multicam sync lays it (the sync itself is the assistant's): a number
  * and a click cut the picture and leave the sound alone.
  */
-import type { Page } from '@playwright/test';
 import { buildMulticamTimeline, clipDuration } from '@scarlet/timeline';
 import { openEditor, saved, seek } from './support/editor';
 import type { Project } from './support/project';
 import { expect, test } from './support/test';
 
 /** Two copies of the clip as two cameras that started together. */
-async function syncedCameras(page: Page, project: Project): Promise<string[]> {
+async function syncedCameras(project: Project): Promise<string[]> {
   await project.upload('bars.mp4');
   await project.upload('bars.mp4');
   const cameras = (await project.media()).map((m) => ({
@@ -23,11 +22,7 @@ async function syncedCameras(page: Page, project: Project): Promise<string[]> {
       ? track.clips.map((clip) => ({ op: 'addClip', trackId: track.id, clip }))
       : [{ op: 'addTrack', track }]
   );
-  await expect(
-    await page.request.post(`/engine/api/projects/${project.id}/changes?summary=true`, {
-      data: { fromVersion: before.version, ops, description: 'Synced', autoApprove: true },
-    })
-  ).toBeOK();
+  await project.change(ops, 'Synced');
   return cameras.map((c) => c.mediaId);
 }
 
@@ -40,7 +35,7 @@ const program = async (project: Project) =>
   ]);
 
 test('cuts between synced cameras by number and by click', async ({ page, project }) => {
-  const [first, second] = await syncedCameras(page, project);
+  const [first, second] = await syncedCameras(project);
   const length = Math.round((await project.media())[0]!.duration!);
   const sound = await project.clips('A1');
   await openEditor(page, project);

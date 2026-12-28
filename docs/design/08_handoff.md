@@ -13,7 +13,7 @@ Lane cards are in [`07_upstream_and_ai_media_plan.md`](07_upstream_and_ai_media_
 - Waves 0 to 4 of plan 07 and every small and medium item of plan 09: music and sound effects (generate, and search
   free libraries), fit music to the cut, level meters and loudness, two-up trim view, keyframe curves, changeable
   shortcuts, FCPXML import, smooth slow motion, the Styles page, a longer limit for a long film's last join.
-- Engine: Scarlet v0.1.1666 with patches `0001` to `0021` (`opencutroom/fixes-v0.1.1666` in the Scarlet checkout).
+- Engine: Scarlet v0.1.1666 with patches `0001` to `0022` (`opencutroom/fixes-v0.1.1666` in the Scarlet checkout).
 - A new engine migrates the library's database. Back up before updating an install: `./opencutroom.sh backup`.
 
 **Audio engine:** the work is on `main`, not yet in a release. Its plan, `docs/design/10_audio_engine_plan.md`,
@@ -55,7 +55,7 @@ Nothing below blocks normal use. Anything taken up starts with a test seen to fa
 | Meters | off at first on touch screens; the desktop app routes sound through Web Audio (try Safari) |
 | Trim view | only while dragging with Ripple, Roll, Slip or Slide |
 | Adjustment clips | engine patch 0020. No chroma key, steadying, moving window, transform or blend; a track's own effects do not reach it. The GPU preview helper refuses a stretch with one, so FFmpeg draws it. Sharpen, grain and noise reduction look stronger in the small preview |
-| Compound clips | engine patch 0021. Not driven in a browser yet. Three deep; no captions inside. Changed as a whole (graded, masked, retimed, faded), its part is drawn again for every section that shows it, so long ones preview slower; in HDR it is drawn in standard range. AI masks, takes, smooth slow motion, sound clean-up and replace are not offered on one, nor on clips inside while it is open. Other editors get the clips inside |
+| Compound clips | engine patches 0021 and 0022. Driven in a browser by `frontend/e2e/compound.spec.ts` (exports, preview playback, open, undo, take apart) on 8 s of 360p footage; long ones and real footage are untried. Three deep; no captions inside. Changed as a whole (graded, masked, retimed, faded), its part is drawn again for every section that shows it, so long ones preview slower; in HDR it is drawn in standard range. AI masks, takes, smooth slow motion, sound clean-up and replace are not offered on one, nor on clips inside while it is open. Other editors get the clips inside |
 | Keyframe curves | no curve choice for speed or sound keys; the Resolve preset keeps Q, W and Y |
 | FCPXML import | never read a file written by Final Cut itself; titles, effects and colour are listed as left out |
 | Fit music | one join per song; refused when the bars are unclear or the song is retimed |

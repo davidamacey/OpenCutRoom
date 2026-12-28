@@ -484,6 +484,13 @@ describe('Timeline', () => {
             ],
           }),
           adjustment('bare', 5, 6, { effects: [] }),
+          adjustment('graded', 7, 8, {
+            effects: ['color', 'grade', 'videoDenoise'].map((type) => ({
+              type,
+              params: {},
+              enabled: true,
+            })),
+          }),
         ]),
       ],
     });
@@ -492,6 +499,10 @@ describe('Timeline', () => {
       el.querySelector(`[data-clip="${id}"]`)!.getAttribute('aria-label');
     expect(named('look')).toBe('Adjustment: Vignette, 4.00 seconds, 1 effect key');
     expect(named('bare')).toBe('Adjustment: no effects yet, 1.00 seconds');
+    // By the names the inspector sets them under.
+    expect(named('graded')).toMatch(
+      /^Adjustment: Colour correction, Colour grade, Reduce picture noise,/
+    );
   });
 
   it('flags the markers on the ruler and goes to one', () => {

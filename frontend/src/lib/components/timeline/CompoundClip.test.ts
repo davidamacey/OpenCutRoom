@@ -2,7 +2,7 @@
 // Compound clips from the timeline's own controls: the toolbar, the clip menu, a double-click and the way back out.
 import { applyOps, type Timeline as TimelineDoc } from '@scarlet/timeline';
 import { flushSync } from 'svelte';
-import { beforeAll, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, onTestFinished, vi, type Mock } from 'vitest';
 import { engine as client } from '#lib/engine/client.js';
 import { mountUi } from '#lib/test/mountUi.js';
 import { openEditor, type OpenEditor } from '#lib/test/openEditor.js';
@@ -175,5 +175,22 @@ describe('compound clips in the timeline', () => {
     expect(one).toMatch(/Open the compound clip/);
     expect(one).toMatch(/Take the compound clip apart/);
     expect(one).not.toMatch(/Split at shot changes|Replace|Make a compound clip/);
+  });
+
+  it('keeps the clip menu inside the window, however tall its wrapped lines make it', async () => {
+    const page = await open(withOne);
+    const tall = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(400);
+    onTestFinished(() => tall.mockRestore());
+    page.clip(ONE)!.dispatchEvent(
+      new MouseEvent('contextmenu', {
+        bubbles: true,
+        cancelable: true,
+        clientX: 5,
+        clientY: window.innerHeight - 20,
+      })
+    );
+    flushSync();
+    const menu = document.querySelector<HTMLElement>('[role="menu"][aria-label="Clip"]')!;
+    expect(parseFloat(menu.style.top) + 400).toBeLessThanOrEqual(window.innerHeight);
   });
 });

@@ -3,8 +3,8 @@
  * draws a box that selects clips, the ruler scrubs, skimming follows the mouse, and a click on a clip selects it and
  * moves the playhead to the point clicked; dragging a clip does not.
  */
-import type { Locator, Page } from '@playwright/test';
-import { clipBlock, lane, panel, releaseFocus, saved, snapOff } from './support/editor';
+import type { Locator } from '@playwright/test';
+import { clipBlock, lane, panel, playhead, releaseFocus, saved, snapOff } from './support/editor';
 import { expect, test } from './support/test';
 
 /** Screen x of a time on the timeline, from the 8-second clip that starts at zero. */
@@ -13,8 +13,6 @@ async function xAt(clip: Locator, seconds: number): Promise<number> {
   if (!box) throw new Error('the clip is not on screen');
   return box.x + (box.width / 8) * seconds;
 }
-
-const playhead = (page: Page) => panel(page, 'Player').locator('p.font-mono span').first();
 
 test('a click on an empty track moves the playhead there and clears the selection', async ({
   page,
