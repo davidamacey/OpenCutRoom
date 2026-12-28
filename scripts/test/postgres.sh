@@ -3,8 +3,6 @@
 # migrations and the instance lock. It starts a throwaway server on a free loopback port with its data in memory, runs
 # them and removes it. They sit behind the Cargo feature `postgres-tests`, so a plain `cargo test` leaves them out.
 #
-# Status: pending its first wave run.
-#
 # usage: scripts/test/postgres.sh [TEST_FILTER]   (default: postgres, which is in the path of each of them)
 set -euo pipefail
 

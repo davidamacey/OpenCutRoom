@@ -1,5 +1,6 @@
 //! `sound_analyses` and `sound_moments` in `PostgreSQL`.
 
+use tokio_postgres::types::ToSql;
 use uuid::Uuid;
 
 use super::Db;
@@ -30,11 +31,24 @@ const MOMENTS_OF_ANALYSIS: &str =
     "SELECT kind, label, start_s, end_s, score FROM sound_moments WHERE analysis_id = $1 ORDER BY id";
 const CURSOR: &str = "SELECT score, id FROM sound_moments WHERE public_id = $1 AND project = $2";
 /// Keyset over `(score, id)`, the order of the index; the filters are checked on the way along it.
-const PAGE: &str = "SELECT kind, label, start_s, end_s, score, public_id, media_id FROM sound_moments \
-     WHERE project = $1 AND (score, id) < ($2, $3) \
-       AND ($4::text[] IS NULL OR media_id = ANY($4)) \
-       AND ($5::text IS NULL OR kind = $5) AND ($6 OR kind <> 'emotion') \
-     ORDER BY score DESC, id DESC LIMIT $7";
+/// The page's statement, with a condition only for each filter that is given. A condition such as
+/// `$5 IS NULL OR kind = $5` hides from the planner how many rows are left, and a plan made without the values then
+/// sorts the moments instead of reading them in order.
+fn page_sql(media: bool, kind: bool) -> String {
+    let mut sql = String::from(
+        "SELECT kind, label, start_s, end_s, score, public_id, media_id FROM sound_moments \
+         WHERE project = $1 AND (score, id) < ($2, $3) AND ($4 OR kind <> 'emotion')",
+    );
+    if media {
+        sql.push_str(" AND media_id = ANY($6)");
+    }
+    // The values follow in this order, so the kind's place depends on whether files were chosen.
+    if kind {
+        sql.push_str(if media { " AND kind = $7" } else { " AND kind = $6" });
+    }
+    sql.push_str(" ORDER BY score DESC, id DESC LIMIT $5");
+    sql
+}
 
 /// The first five columns of an analysis.
 fn analysis(row: &Row) -> Result<StoredAnalysis> {
@@ -167,7 +181,15 @@ impl Db {
         };
         let MomentFilter { media_ids, kind, emotion } = filter;
         let media = (!media_ids.is_empty()).then_some(media_ids);
-        let page = rows(&client, PAGE, &[&project, &score, &id, &media, &kind, &emotion, &fetch]).await?;
+        let sql = page_sql(media.is_some(), kind.is_some());
+        let mut values: Vec<&(dyn ToSql + Sync)> = vec![&project, &score, &id, &emotion, &fetch];
+        if let Some(media) = &media {
+            values.push(media);
+        }
+        if let Some(kind) = &kind {
+            values.push(kind);
+        }
+        let page = rows(&client, &sql, &values).await?;
         page.iter().map(listed).collect::<Result<_>>().map(Some)
     }
 }
@@ -191,6 +213,10 @@ mod tests {
         ] {
             plan(sql).await.uses(&[index]);
         }
-        plan(PAGE).await.uses_unsorted(&["sound_moments_project"]);
+        for kind in [false, true] {
+            plan(&page_sql(false, kind)).await.uses_unsorted(&["sound_moments_project"]);
+            // Chosen files leave few moments: reading them by the index and sorting them costs about the same.
+            plan(&page_sql(true, kind)).await.uses(&["sound_moments_project"]);
+        }
     }
 }

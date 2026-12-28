@@ -884,6 +884,7 @@ dependencies = [
  "cutroom-core",
  "fs4",
  "futures-util",
+ "png",
  "prost",
  "protox",
  "reqwest",

@@ -1,7 +1,7 @@
 # Plan: PostgreSQL for the server build
 
-State on 2026-12-28: approved (decisions in §9). Steps 1 and 2 are built. The tests of step 2 that need a server have
-not run yet; they first run in the wave. Steps 3 and 4 are not started. It ships in the release after 0.3.0. It details §7.1 of the suite's shared platform plan
+State on 2026-12-28: approved (decisions in §9). Steps 1 and 2 are built, and the tests of step 2 that need a server pass
+on PostgreSQL 18. Steps 3 and 4 are not started. It ships in the release after 0.3.0. It details §7.1 of the suite's shared platform plan
 (`open-suite/docs/plans/shared_platform_plan.md`), which the owner approved, and corrects it where §9 says so.
 
 ## 1. Outcome
