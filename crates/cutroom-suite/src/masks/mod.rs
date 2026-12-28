@@ -3,8 +3,14 @@
 //! such a service implements. Coordinates are of the picture as displayed, times are whole microseconds from the
 //! file's start.
 
+mod clip;
 mod error;
+mod follow;
+mod keep;
 mod mask;
+mod matte;
+mod service;
+mod source;
 
 use std::path::Path;
 
@@ -13,8 +19,11 @@ use futures_util::stream::BoxStream;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
+pub use clip::FollowedClip;
 pub use error::MaskError;
+pub use follow::{Matte, MatteJob, find_in_file, make_matte};
 pub use mask::Mask;
+pub use service::MaskService;
 
 /// Most subjects one call follows.
 pub const MAX_OBJECTS: usize = 4;
@@ -318,6 +327,42 @@ pub trait MaskProvider: Send + Sync {
     ) -> BoxFuture<'a, Result<MaskFrames, MaskError>>;
 }
 
+impl MaskAbilities {
+    /// Whether it can follow this many subjects with these prompts at this quality.
+    ///
+    /// # Errors
+    /// [`MaskError::Unavailable`] that says what it cannot do.
+    pub fn allows<'a>(
+        &self,
+        subjects: usize,
+        prompts: impl Iterator<Item = &'a MaskPrompt>,
+        quality: MaskQuality,
+    ) -> Result<(), MaskError> {
+        let cannot = |what: String| Err(MaskError::Unavailable(format!("This mask service {what}")));
+        if !self.follow {
+            return cannot("cannot follow a subject through a video.".into());
+        }
+        if subjects > self.max_objects as usize {
+            return cannot(format!("follows at most {} subjects at once.", self.max_objects));
+        }
+        if !self.qualities.contains(&quality) {
+            return cannot("does not offer that quality.".into());
+        }
+        for prompt in prompts {
+            for (used, kind, name) in [
+                (!prompt.points.is_empty(), PromptKind::Points, "clicks"),
+                (prompt.area.is_some(), PromptKind::Box, "a box"),
+                (prompt.text.is_some(), PromptKind::Text, "words"),
+            ] {
+                if used && !self.prompts.contains(&kind) {
+                    return cannot(format!("cannot be told with {name}."));
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
 impl FollowRequest {
     /// Checks the range, the subjects and that every prompt is inside the range.
     ///
@@ -385,17 +430,31 @@ pub fn check_subjects(subjects: &[MaskSubject]) -> Result<(), MaskError> {
     subjects.iter().try_for_each(|s| s.prompt.check())
 }
 
-/// Checks the subjects of a follow.
+/// Checks the subjects of a follow as a service takes them: one prompt a frame, the earliest first.
 ///
 /// # Errors
 /// [`MaskError::BadRequest`] that says what is wrong.
 pub fn check_followed(subjects: &[FollowedSubject]) -> Result<(), MaskError> {
+    check_marks(subjects)?;
+    if subjects.iter().all(|s| s.prompts.is_sorted_by(|a, b| a.time_us < b.time_us)) {
+        Ok(())
+    } else {
+        Err(bad("Give one prompt a frame, the earliest first."))
+    }
+}
+
+/// Checks the subjects of a follow as the page sends them: like [`check_followed`], but two marks may be of one time,
+/// for they are merged by the file's frames before a service sees them.
+///
+/// # Errors
+/// [`MaskError::BadRequest`] that says what is wrong.
+pub fn check_marks(subjects: &[FollowedSubject]) -> Result<(), MaskError> {
     check_numbers(&subjects.iter().map(|s| s.object).collect::<Vec<_>>())?;
     for subject in subjects {
         if subject.prompts.is_empty() || subject.prompts.len() > MAX_PROMPTS {
             return Err(bad(format!("Mark each subject on 1 to {MAX_PROMPTS} frames.")));
         }
-        if !subject.prompts.is_sorted_by(|a, b| a.time_us < b.time_us) {
+        if !subject.prompts.is_sorted_by_key(|p| p.time_us) {
             return Err(bad("Give one prompt a frame, the earliest first."));
         }
         subject.prompts.iter().try_for_each(|p| p.prompt.check())?;
