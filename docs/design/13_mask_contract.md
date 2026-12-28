@@ -106,7 +106,7 @@ answers `ready: false` and the others 409 with the same sentence.
 | Field | What |
 | --- | --- |
 | `mediaId` | the mask video, an item of the project's media: grey, white inside, at the displayed picture's size |
-| `sourceStart` | the second of the clip's file at which the mask video's first frame sits |
+| `sourceStart` | the second of the clip's file at which the mask video's first frame sits; below 0 when the file is a copy of a later part, as smooth motion makes |
 | `use` | `cutout` (default) shows the subject alone; `effects` limits the clip's picture effects to it |
 | `invert` | everything but the subject instead; false by default |
 | `feather` | soft edge, 0 to 0.1 of the picture's shorter side; 0 by default |

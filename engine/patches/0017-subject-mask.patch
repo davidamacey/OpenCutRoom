@@ -1,6 +1,6 @@
-Scarlet fixes from lane subject-mask, merged into opencutroom/fixes-v0.1.1666 at c4a184332.
+Scarlet fixes from lane subject-mask, merged into opencutroom/fixes-v0.1.1666 at 3d3409ff0.
 Commits:
-  4fea75f1e feat(timeline): let a clip wear a moving mask of its subject
+  bfec58c73 feat(timeline): let a clip wear a moving mask of its subject
 ---
 diff --git a/packages/timeline/src/mergeItems.ts b/packages/timeline/src/mergeItems.ts
 index f49d67af6..4bbc8b11d 100644
@@ -39,10 +39,10 @@ index 297ef0220..bbb69b480 100644
        if (next.speedKeyframes === null) delete next.speedKeyframes;
 diff --git a/packages/timeline/src/subjectMask.test.ts b/packages/timeline/src/subjectMask.test.ts
 new file mode 100644
-index 000000000..868e174e6
+index 000000000..fd13f7442
 --- /dev/null
 +++ b/packages/timeline/src/subjectMask.test.ts
-@@ -0,0 +1,58 @@
+@@ -0,0 +1,61 @@
 +import { describe, expect, it } from "vitest";
 +import { ZodError } from "zod/v3";
 +import {
@@ -69,7 +69,7 @@ index 000000000..868e174e6
 +  });
 +
 +  it.each([
-+    { mediaId: "" }, { sourceStart: -1 }, { use: "blur" }, { feather: -0.01 }, { feather: 0.2 }, { grow: 0.1 }, { grow: -0.1 },
++    { mediaId: "" }, { sourceStart: Number.NaN }, { use: "blur" }, { feather: -0.01 }, { feather: 0.2 }, { grow: 0.1 }, { grow: -0.1 },
 +    { grow: Number.NaN },
 +  ])("refuses %j", wrong => {
 +    expect(SubjectMask.safeParse({ ...mask, ...wrong }).success).toBe(false);
@@ -91,6 +91,9 @@ index 000000000..868e174e6
 +    expect(worn(patched(masked(), { mediaId: "cam", volume: 0.5 }))).toEqual(mask);
 +    const own = { ...mask, mediaId: "mask-2", sourceStart: 1 };
 +    expect(worn(patched(masked(), { mediaId: "take-2", subjectMask: own }))).toEqual(own);
++    // A copy of a later part of the file: the mask starts before the copy does.
++    const later = { ...mask, sourceStart: -1.5 };
++    expect(worn(patched(masked(), { mediaId: "copy", sourceIn: 0, sourceOut: 10, subjectMask: later }))).toEqual(later);
 +  });
 +
 +  it("is not put on by one edit while another swaps the file", () => {
@@ -102,7 +105,7 @@ index 000000000..868e174e6
 +  });
 +});
 diff --git a/packages/timeline/src/timelineSchema.ts b/packages/timeline/src/timelineSchema.ts
-index 3955f6703..2496ac9ac 100644
+index 3955f6703..382c331c4 100644
 --- a/packages/timeline/src/timelineSchema.ts
 +++ b/packages/timeline/src/timelineSchema.ts
 @@ -90,6 +90,28 @@ export type ClipMask = z.infer<typeof ClipMask>;
@@ -118,8 +121,8 @@ index 3955f6703..2496ac9ac 100644
 +export const SubjectMask = z.object({
 +  /** The mask video, an item of the project's media. */
 +  mediaId: Id,
-+  /** The second of the clip's file that the mask's first frame sits at. */
-+  sourceStart: Seconds,
++  /** The second of the clip's file that the mask's first frame sits at. Below 0 when the file is a copy of a later part of the one the mask was made from. */
++  sourceStart: z.number().finite(),
 +  /** `cutout` shows the subject alone; `effects` keeps the whole picture and limits the clip's picture effects to the subject. */
 +  use: z.enum(["cutout", "effects"]).default("cutout"),
 +  /** Everything but the subject instead. */
