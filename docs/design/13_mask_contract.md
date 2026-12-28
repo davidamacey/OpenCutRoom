@@ -95,9 +95,13 @@ The page uses these routes of `cutroom`, with the same prompts, objects and mask
 | `POST /api/projects/{pid}/masks/find` | a media item, a time, subjects; answers the masks with the frame's own time |
 | `POST /api/projects/{pid}/masks/follow` | a clip, subjects, direction, quality, use; starts a job |
 
+The page may give a subject several marks on one frame of the file (in slow motion two frames of the timeline show one):
+`cutroom` sends the service one prompt a frame, with the clicks of all of them. Of two clicks at the same spot, and of
+two boxes or two descriptions, the later one counts.
+
 The follow job's `result` is `{"media_id", "change_id", "start_us", "frames"}`: the mask video, the change proposed for
-review, the time of its first frame and how many it has. Without an address, or while no adapter exists, the first
-answers `ready: false` and the others 409 with the same sentence.
+review, the time of its first frame and how many it has. Without an address the first answers `ready: false` and the
+others 409 with the same sentence.
 
 ## 4. On the clip
 

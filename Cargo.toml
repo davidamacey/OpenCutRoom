@@ -42,6 +42,8 @@ tonic = { version = "=0.14.11", default-features = false }
 tower = { version = "=0.5.3", features = ["util"] }
 wiremock = "=0.6.5"
 base64 = { version = "=0.23.1", default-features = false, features = ["std"] }
+# Writes the pictures of a mask video (docs.rs/png/0.18.1, `Encoder`).
+png = "=0.18.1"
 cutroom-core = { path = "crates/cutroom-core" }
 cutroom-engine = { path = "crates/cutroom-engine" }
 cutroom-suite = { path = "crates/cutroom-suite" }

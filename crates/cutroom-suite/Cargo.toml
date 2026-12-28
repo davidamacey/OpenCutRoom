@@ -17,6 +17,7 @@ base64.workspace = true
 cutroom-core.workspace = true
 fs4 = "=1.1.1"
 futures-util.workspace = true
+png.workspace = true
 prost = "=0.14.6"
 reqwest.workspace = true
 serde.workspace = true

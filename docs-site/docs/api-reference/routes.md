@@ -99,13 +99,15 @@ Each route that starts work answers `202` with the job. See [narration and sound
 
 ## AI masks
 
-Not finished: no mask service can be used yet. Until then `GET /api/masks` answers `ready: false` with the reason, and the other two answer `409` with the same sentence.
+These need a mask service of your own, at the address set in Settings or `CUTROOM_MASKS_URL` (see [environment variables](../configuration/environment-variables.md)); none ships with OpenCutRoom. Without an address `GET /api/masks` answers `ready: false` with the reason, and the other two answer `409` with the same sentence. A service that does not answer gives `502`.
+
+Times are whole microseconds from the start of the video file, and a time means the frame shown then.
 
 | Route | What |
 | --- | --- |
 | `GET /api/masks` | Whether AI masks can be made now, why not, and what the mask service can do. |
-| `POST /api/projects/{pid}/masks/find` | Finds up to four subjects in one frame of a video from clicks, a box or words, and answers their masks at once. Changes nothing. |
-| `POST /api/projects/{pid}/masks/follow` | Follows the subjects through a clip, at most 60 seconds of its file, and proposes the mask on it; starts a job. |
+| `POST /api/projects/{pid}/masks/find` | Finds up to four subjects in one frame of a video from clicks, a box or words, and answers their masks at once, with that frame's own time. Changes nothing. A busy service gives `429` with `Retry-After`. |
+| `POST /api/projects/{pid}/masks/follow` | Follows the subjects through a clip, at most 60 seconds of its file (the clip as it plays, with what its transitions show, unless `start_us` and `end_us` are given), and proposes the mask on it; starts a job. The mask video goes to a **Masks** folder in the media bin, and how the clip's mask edge was set (`invert`, `feather`, `grow`) stays. Two marks on one frame of the file count as one with the clicks of both. |
 
 ## Library (OpenProcessor)
 

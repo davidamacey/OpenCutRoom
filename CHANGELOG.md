@@ -10,6 +10,10 @@ All notable changes to this project are documented here. The format follows
 - On a server without a GPU, the engine makes small preview copies of videos taller than the preview in the background,
   so large footage previews faster there. One at a time, at the lowest priority; `SCARLET_SOFTWARE_PROXIES=0` in `.env`
   turns it off.
+- AI masks: click a subject in a video clip, have it followed through the clip, and show the subject alone or limit the
+  clip's picture effects to it. The mask comes as a change to review, with its video in a **Masks** folder of the media
+  bin. Finding and following need a separate mask service, set by its address (Settings, or `CUTROOM_MASKS_URL`); none
+  ships yet, so without one the feature is off and says so.
 
 ### Fixed
 

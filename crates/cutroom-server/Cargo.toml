@@ -47,6 +47,8 @@ cutroom-suite = { workspace = true, features = ["test-support"] }
 tokio = { workspace = true, features = ["test-util"] }
 tonic = { workspace = true }
 tower = { workspace = true }
+# The stand-in mask service of the tests.
+wiremock = { workspace = true }
 
 [lints]
 workspace = true

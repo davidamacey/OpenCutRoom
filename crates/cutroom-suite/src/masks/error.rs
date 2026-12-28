@@ -28,6 +28,27 @@ pub enum MaskError {
     /// The service's answer does not hold to the contract; this says how.
     #[error("The mask service sent an answer that could not be used: {0}.")]
     BadAnswer(String),
+    /// The video, or the project's file, is not there.
+    #[error("{0}")]
+    NotFound(String),
+    /// The editing engine did not do what was asked of it.
+    #[error("{0}")]
+    Engine(String),
+    /// `ffmpeg` or `ffprobe` could not do its part.
+    #[error("{0}")]
+    Video(String),
+    /// A file could not be read or written.
+    #[error("A file could not be read or written.")]
+    Io(#[from] std::io::Error),
+    /// The job was stopped.
+    #[error("Cancelled.")]
+    Cancelled,
+    /// Something of cutroom's own went wrong.
+    #[error("{0}")]
+    Internal(String),
+    /// The job queue is full.
+    #[error("Busy: {0}. Try again shortly.")]
+    QueueFull(String),
     /// Following stopped before the end of the range.
     #[error("The subject was followed only up to {:.2} seconds into the file: {reason}", seconds(*at_us))]
     CutShort {
@@ -51,15 +72,24 @@ impl MaskError {
             Self::NotConfigured => (StatusCode::CONFLICT, "masks_not_configured"),
             Self::Unavailable(_) => (StatusCode::CONFLICT, "masks_unavailable"),
             Self::BadRequest(_) => (StatusCode::BAD_REQUEST, "bad_request"),
-            Self::Busy { .. } => (StatusCode::TOO_MANY_REQUESTS, "busy"),
+            Self::Busy { .. } | Self::QueueFull(_) => (StatusCode::TOO_MANY_REQUESTS, "busy"),
             Self::Transport(_) => (StatusCode::BAD_GATEWAY, "masks_unreachable"),
             Self::BadAnswer(_) | Self::CutShort { .. } => (StatusCode::BAD_GATEWAY, "masks_bad_answer"),
+            Self::NotFound(_) => (StatusCode::NOT_FOUND, "not_found"),
+            Self::Engine(_) => (StatusCode::BAD_GATEWAY, "upstream"),
+            Self::Video(_) => (StatusCode::INTERNAL_SERVER_ERROR, "video"),
+            Self::Io(_) => (StatusCode::INTERNAL_SERVER_ERROR, "io"),
+            Self::Internal(_) => (StatusCode::INTERNAL_SERVER_ERROR, "internal"),
+            Self::Cancelled => (StatusCode::CONFLICT, "cancelled"),
         }
     }
 }
 
 impl IntoResponse for MaskError {
     fn into_response(self) -> Response {
+        if matches!(self, Self::QueueFull(_)) {
+            return crate::error::busy_response(&self.to_string());
+        }
         let (status, code) = self.status_and_code();
         if status.is_server_error() {
             tracing::warn!(error = ?self, "mask request failed");

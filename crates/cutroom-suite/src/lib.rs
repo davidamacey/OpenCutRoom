@@ -20,6 +20,7 @@ pub mod music;
 mod net;
 pub mod op;
 pub mod overview;
+mod played;
 pub mod privacy;
 pub mod pull;
 mod sheet;
