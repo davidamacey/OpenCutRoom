@@ -16,7 +16,7 @@ Everything else heard, such as a request to search, download, generate, export, 
 
 ## Read the recordings
 
-Read every recording with speech in full with `transcript_get` (segments first, then words around each cue). `transcript_search` finds cue words quickly, but a missed one stays in the video, so read it all. You cannot hear the sound, so never say you have.
+Put every recording with speech on a new mix (`version_create`, then `timeline_propose`), whole and in the order recorded. Read all of it with `timeline_transcript` (`detail` `lines`), and ask for `words` only from a second or two around a cue. `transcript_search` finds cue words quickly, but a missed one stays in the video, so read it all. You cannot hear the sound, so never say you have.
 
 ## The cues
 
@@ -46,7 +46,7 @@ With a pasted script, the script gives the order of the lines and the cues choos
 
 ## Build
 
-- Put the kept takes in a new mix (`version_create`) with `timeline_propose`, each from just before its first word to just after its last, in the order recorded unless the script or a note says otherwise. Leave the old mix alone.
+- Cut that mix down to the kept takes with `timeline_propose`, each from just before its first word to just after its last, in the order recorded unless the script or a note says otherwise. Leave the other mixes alone.
 - Add the markers in the same save (`addMarker`).
 - Add no music, titles, captions or B-roll that the typed request did not ask for.
 
