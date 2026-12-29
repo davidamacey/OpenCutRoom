@@ -15,7 +15,7 @@ Lane cards are in [`07_upstream_and_ai_media_plan.md`](07_upstream_and_ai_media_
 - **On `main`, not released:** a PostgreSQL install whose app is also on a network with another `postgres` (the suite, a
   photo library) could not sign in to its own database. **0.4.0 has this fault**, so the next release should not wait
   long. Also the faster release round: an `install` step, and end-to-end tests four at a time.
-- **Engine:** Scarlet v0.1.1666 with the patches of `engine/patches/` (`0001` to `0025`;
+- **Engine:** Scarlet v0.1.1666 with the patches of `engine/patches/` (`0001` to `0026`;
   `opencutroom/fixes-v0.1.1666` in the Scarlet checkout).
 - **Updates:** a new engine migrates the library's database. Back up before updating an install:
   `./opencutroom.sh backup`. An update leaves an install on SQLite; only `./opencutroom.sh database move` moves it.
