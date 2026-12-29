@@ -11,12 +11,14 @@
 # Test tiers of tiers.toml and the round tiers that run them:
 #   unit   precommit (cargo test, vitest and the shell tests, among the hooks of both stages) and frontend (vitest
 #          again, on a fresh npm ci)
+#   postgres  postgres (after precommit, whose build it reuses)
 #   e2e    e2e
 #   release  this script and fresh_install.sh (the fresh tier)
 # docs, images, stack and desktop are build and run steps with no test files of their own.
 #
 # The stack tier starts its own throwaway instance (port ROUND_STACK_PORT, default 5694) from the image the images tier
-# built. e2e starts another from that image (port E2E_PORT, default 5674); fresh installs beside both. ROUND_DESKTOP=1 adds the desktop tier (on Linux: the deb and the AppImage).
+# built, on SQLite, so that an install updated from an older release stays proven; e2e and fresh run on PostgreSQL, as
+# new installs do. e2e starts another from that image (port E2E_PORT, default 5674); fresh installs beside both. ROUND_DESKTOP=1 adds the desktop tier (on Linux: the deb and the AppImage).
 # The images tier tags the image with the commit and with nothing else: :VERSION and :latest, which a live instance's
 # .env runs, stay where they are (scripts/build-push.sh or the release's last build moves them). A tier that runs the image (stack, e2e, fresh) is `blocked`, not run,
 # unless the image was built from this commit; a red image check alone does not block it. A red tier is never retried
@@ -28,6 +30,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")/../.." || exit 2
 # Tier name -> command.
 declare -A TIER_CMD=(
     [precommit]='export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/.claude/tmp/cargo-target/release}" && .venv/bin/pre-commit run --all-files && .venv/bin/pre-commit run --all-files --hook-stage pre-push'
+    [postgres]='CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/.claude/tmp/cargo-target/release}" scripts/test/postgres.sh'
     [frontend]="(cd frontend && npm ci && npm run check && npm test && npm run build) && (cd cutroom-mcp && npm ci && npm run check && npm test && npm run build)"
     [docs]="cd docs-site && npm ci && npm run typecheck && npm run build"
     [images]="build_images"
@@ -36,7 +39,7 @@ declare -A TIER_CMD=(
     [fresh]='FRESH_IMAGE_TAG="$ROUND_TAG" scripts/test/fresh_install.sh'
     [desktop]="scripts/build_desktop.sh"
 )
-ORDER=(precommit frontend docs images stack e2e fresh)
+ORDER=(precommit postgres frontend docs images stack e2e fresh)
 OFF=()
 if [[ "${ROUND_DESKTOP:-0}" == 1 ]]; then ORDER+=(desktop); else OFF+=(desktop); fi
 NEEDS_IMAGES=(stack e2e fresh)
@@ -119,6 +122,9 @@ build_images() {
         fi
     fi
     scripts/release/trivy_gate.sh config . || rc=1
+    # The database image new installs pull beside ours.
+    scripts/release/trivy_gate.sh --allowlist scripts/release/trivy-allowlist-postgres.txt image \
+        "$(sed -n 's/^ *image: \(postgres:.*\)$/\1/p' docker-compose.postgres.yml)" || rc=1
     return "$rc"
 }
 export -f build_images stack_tier

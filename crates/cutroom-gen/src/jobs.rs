@@ -41,7 +41,7 @@ pub(crate) const DAY: f64 = 86_400.0;
 /// How far a clip's length may be from its gap's and still meet the next shot.
 const LENGTH_SLACK: f64 = 0.05;
 /// How long the engine may take to read an imported file.
-const INGEST: Duration = Duration::from_secs(5 * 60);
+const INGEST: Duration = Duration::from_mins(5);
 
 /// Where the first frame of an image-to-video clip comes from.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
@@ -391,7 +391,7 @@ async fn place<T: TakesStore>(
     if let Some(clip_id) = &params.clip_id {
         let head = deps.engine.header(project, mix).await?.head;
         let timeline = deps.engine.timeline(project, &head).await?;
-        let clip = timeline.clip(clip_id).filter(|c| c.media_id.is_some());
+        let clip = timeline.clip(clip_id).filter(|c| c.recording().is_some());
         let clip = clip.ok_or_else(|| GenError::NotFound("That clip is not on the timeline.".into()))?;
         return Ok(Placement::Take { clip: clip.clone() });
     }

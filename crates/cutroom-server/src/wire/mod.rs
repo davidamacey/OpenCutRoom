@@ -6,6 +6,7 @@ pub mod cues;
 mod edit_room;
 pub mod exports;
 pub mod generation;
+pub mod masks;
 pub mod music;
 pub mod music_fit;
 pub mod op_write;
@@ -29,4 +30,5 @@ pub fn register_jobs(jobs: &cutroom_core::Jobs) {
     smooth::register(jobs);
     sound::register(jobs);
     crate::speakers::register(jobs);
+    masks::register(jobs);
 }

@@ -72,6 +72,17 @@ Each caption track downloads as SRT or VTT. With **From** or **To** set under [D
 
 OTIO carries reversed clips, a speed ramp at its average speed, and opacity keys (in its metadata: OpenCutRoom reads them back, other apps play the clip at one opacity).
 
+Neither format can say an [adjustment clip](timeline-and-transcript.md#adjustment-clips), so both leave it out and the
+pictures under it play without its look. The page says how many are left out, the EDL notes it at its top, and the Final
+Cut handoff lists each one with its effects in the folder's read-me. When you import an OTIO file or a Final Cut XML, the
+adjustment clips of the open mix are laid over the same pictures again.
+
+No file for another editor holds a [compound clip](timeline-and-transcript.md#compound-clips) as one. EDL, OTIO and the
+Final Cut handoff hold the clips inside it, where they play, without what you set on the compound clip itself. One that
+plays backwards, holds a frame or has a speed ramp is left out whole. This page lists each with what it loses, and so do
+the EDL's notes and the handoff's read-me. Video, audio and stills show it as you see it. In an HDR export, a compound
+clip whose picture you changed is drawn in standard range.
+
 ### Import Final Cut XML
 
 **Import Final Cut XML** (in the same two places) reads a cut back from Final Cut Pro, or from another app that writes FCPXML. In Final Cut, select the project and choose **File**, **Export XML**. Newer versions save a package ending in `.fcpxmld`: on the Mac, right-click it, choose **Show Package Contents** and pick `Info.fcpxml` inside.
@@ -86,7 +97,7 @@ The cut arrives as a change under **Needs review**, against the open mix. The fo
 | Level, fades and level keyframes; split edits, with the sound on a track of its own | Easing between keys becomes ease in, ease out or both | Pan, muted stretches and separate levels for one clip's channels |
 | Captions (their text), markers, chapters and to-dos | Cuts move to the nearest frame when the frame rates differ | Keywords, ratings and roles |
 
-After an import that left out titles, effects or adjustments, the page lists them. Where a clip plays the same part of the same footage as one in the open mix, it keeps that clip's effects, mask and caption style, so a trip to Final Cut and back does not lose them.
+After an import that left out titles, effects or adjustments, the page lists them. Where a clip plays the same part of the same footage as one in the open mix, it keeps that clip's effects, mask and caption style, and adjustment clips stay over the pictures they covered, so a trip to Final Cut and back does not lose them.
 
 The older Final Cut Pro 7 XML, which Premiere writes, can't be imported. A file that declares XML entities of its own is refused without being read.
 

@@ -15,6 +15,10 @@ export type Command =
   | 'rippleTrimHead'
   | 'rippleTrimTail'
   | 'toggleLink'
+  | 'makeCompound'
+  | 'openCompound'
+  | 'closeCompound'
+  | 'breakCompound'
   | 'markIn'
   | 'markOut'
   | 'markClip'
@@ -129,6 +133,30 @@ const BINDINGS: Binding[] = [
     keys: ['ctrl+l'],
     command: 'toggleLink',
     label: 'Link or unlink the selected clips',
+    group: 'Edit',
+  },
+  {
+    keys: ['alt+g'],
+    command: 'makeCompound',
+    label: 'Make a compound clip of the selected clips',
+    group: 'Edit',
+  },
+  {
+    keys: ['ctrl+shift+g'],
+    command: 'breakCompound',
+    label: 'Take the selected compound clip apart',
+    group: 'Edit',
+  },
+  {
+    keys: ['alt+arrowdown'],
+    command: 'openCompound',
+    label: 'Open the selected compound clip',
+    group: 'Edit',
+  },
+  {
+    keys: ['alt+arrowup'],
+    command: 'closeCompound',
+    label: 'Go back out of a compound clip',
     group: 'Edit',
   },
   { keys: ['ctrl+z'], shift: false, command: 'undo', label: 'Undo', group: 'Edit' },

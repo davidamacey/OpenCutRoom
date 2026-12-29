@@ -1,6 +1,6 @@
 // The keyboard's commands that move the playhead or start from what is under it: edit points, typed timecode, the
 // clip's range and match frame.
-import { clipEnd, sourceAt, type Clip } from '@scarlet/timeline';
+import { clipEnd, isCompoundClip, sourceAt, type Clip } from '@scarlet/timeline';
 import { sourceHasKeys } from '#lib/editor/source.svelte.js';
 import { timecodeTarget } from '#lib/player/timecode.js';
 import { toast } from '#lib/stores/toast.svelte.js';
@@ -10,6 +10,10 @@ import { clipAtPlayhead, editPoints, timeBeside } from './navigate';
 /** Move the playhead, bringing it into view. */
 export function goTo(controller: TimelineController, time: number): void {
   controller.session.seek(time);
+  showTime(controller, time);
+}
+
+export function showTime(controller: TimelineController, time: number): void {
   const x = time * controller.pps;
   if (x < controller.scrollLeft || x > controller.scrollLeft + controller.viewWidth) {
     controller.scrollLeft = Math.max(0, x - controller.viewWidth / 2);
@@ -58,7 +62,7 @@ export function markClip(controller: TimelineController): void {
 /** Open the file of the clip under the playhead in the source monitor, at the frame the clip shows there. */
 export function matchFrame(controller: TimelineController): void {
   const { session } = controller;
-  const clip = underPlayhead(controller, (c) => c.kind === 'media');
+  const clip = underPlayhead(controller, (c) => c.kind === 'media' && !isCompoundClip(c));
   if (clip?.kind !== 'media') {
     toast.info('No clip with a source file under the playhead.');
     return;

@@ -40,7 +40,7 @@ pub enum ToolError {
     /// The server's job runner refused or failed.
     #[error("{0}")]
     Host(#[from] HostError),
-    /// The key database is momentarily full.
+    /// The key database is momentarily full or cannot be reached.
     #[error("OpenCutRoom is busy. Try again in a moment.")]
     Busy,
     /// The key database failed; the reason is logged, not answered.
@@ -77,6 +77,19 @@ impl ToolError {
 impl From<rusqlite::Error> for ToolError {
     fn from(error: rusqlite::Error) -> Self {
         Self::store(&error)
+    }
+}
+
+impl From<cutroom_core::Error> for ToolError {
+    fn from(error: cutroom_core::Error) -> Self {
+        if matches!(error, cutroom_core::Error::Busy(_)) { Self::Busy } else { Self::store(&error) }
+    }
+}
+
+#[cfg(feature = "postgres")]
+impl From<cutroom_core::postgres::DriverError> for ToolError {
+    fn from(error: cutroom_core::postgres::DriverError) -> Self {
+        cutroom_core::Error::from(error).into()
     }
 }
 

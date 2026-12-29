@@ -1,6 +1,7 @@
 // The inspector's edits against the timeline's queue: built on what is shown, and in the order they were made.
 import { applyOps, type MediaClip, type Project, type Timeline } from '@scarlet/timeline';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { withPlace } from '#lib/test/editorPlace.js';
 import type { EditorSession } from '#lib/editor/session.svelte.js';
 import { toast } from '#lib/stores/toast.svelte.js';
 import { TimelineController } from '#lib/timeline/controller.svelte.js';
@@ -48,7 +49,7 @@ function setup(first: Timeline = start) {
     }),
   };
   const api = engine as unknown as InspectorEngine;
-  const controller = new TimelineController(session as unknown as EditorSession, api);
+  const controller = new TimelineController(withPlace(session) as unknown as EditorSession, api);
   const inspector = new Inspector(session as unknown as EditorSession, controller, api);
   const clip = () => head.tracks[0]!.clips[0] as MediaClip;
   return { inspector, controller, engine, log, clip };

@@ -7,13 +7,14 @@ use std::fmt::Write as _;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use cutroom_core::Config;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::error::ToolError;
-use crate::store::{Db, KeyRow};
+use crate::store::{Db, Kept, KeyRow};
 
 /// What every tool key starts with, so a leaked one is recognisable.
 pub const KEY_PREFIX: &str = "cutk_";
@@ -125,6 +126,14 @@ impl std::fmt::Debug for KeyStore {
 }
 
 impl KeyStore {
+    /// Opens the key database `config` names: a file in the data folder, or the app's `PostgreSQL` database.
+    ///
+    /// # Errors
+    /// [`ToolError::Store`] when it cannot be opened or brought up to date, [`ToolError::Busy`] when it cannot be reached.
+    pub async fn connect(config: &Config) -> Result<Self, ToolError> {
+        Ok(Self { db: Db::connect(config).await? })
+    }
+
     /// Opens (or creates) the key database at `path`.
     ///
     /// # Errors
@@ -181,7 +190,7 @@ impl KeyStore {
         Ok(ToolKeyPage { items: rows.into_iter().map(ToolKey::from).collect(), next_cursor })
     }
 
-    /// Removes a key; it stops working at once.
+    /// Removes a key and the answers kept for it; it stops working at once.
     ///
     /// # Errors
     /// [`ToolError::NotFound`] for an unknown id.
@@ -190,7 +199,7 @@ impl KeyStore {
     }
 
     /// The answer kept for a request id, with the hash of what was asked then.
-    pub(crate) async fn recall(&self, key: i64, request: &str) -> Result<Option<([u8; 32], String)>, ToolError> {
+    pub(crate) async fn recall(&self, key: i64, request: &str) -> Result<Option<Kept>, ToolError> {
         self.db.recall(key, request.to_owned()).await
     }
 
@@ -203,7 +212,7 @@ impl KeyStore {
         answer: String,
     ) -> Result<(), ToolError> {
         let now = now_ms();
-        self.db.remember(key, request.to_owned(), args, answer, now, now - REMEMBERED_MS).await
+        self.db.remember(key, request.to_owned(), (args, answer), now, now - REMEMBERED_MS).await
     }
 
     /// Which key this is, if it is one.
@@ -236,85 +245,4 @@ fn now_ms() -> i64 {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    async fn store() -> (KeyStore, tempfile::TempDir) {
-        let dir = tempfile::tempdir().unwrap();
-        (KeyStore::open(&dir.path().join("keys.sqlite")).await.unwrap(), dir)
-    }
-
-    #[tokio::test]
-    async fn a_key_is_shown_once_and_stored_hashed() {
-        let (keys, dir) = store().await;
-        let made = keys.create(" Open WebUI ", Scope::ReadRun).await.unwrap();
-        assert!(well_formed(&made.key));
-        assert_eq!(made.item.name, "Open WebUI");
-        assert!(made.key.ends_with(&made.item.hint));
-        assert!(!format!("{made:?}").contains(&made.key));
-        for entry in std::fs::read_dir(dir.path()).unwrap() {
-            let bytes = std::fs::read(entry.unwrap().path()).unwrap();
-            let secret = &made.key.as_bytes()[KEY_PREFIX.len()..];
-            assert!(!bytes.windows(secret.len()).any(|w| w == secret), "the key is in the database files");
-        }
-        let listed = serde_json::to_string(&keys.list(None, None).await.unwrap()).unwrap();
-        assert!(!listed.contains(&made.key));
-    }
-
-    #[tokio::test]
-    async fn only_the_right_key_gets_in_and_revoking_ends_it() {
-        let (keys, _dir) = store().await;
-        let made = keys.create("a", Scope::Read).await.unwrap();
-        let caller = keys.verify(&made.key).await.unwrap().unwrap();
-        assert_eq!(caller.scope, Scope::Read);
-        let other = format!("{KEY_PREFIX}{}", "0".repeat(64));
-        assert_eq!(keys.verify(&other).await.unwrap(), None);
-        assert_eq!(keys.verify("cutk_short").await.unwrap(), None);
-        assert!(keys.list(None, None).await.unwrap().items[0].last_used_at.is_some());
-        keys.revoke(&made.item.id).await.unwrap();
-        assert_eq!(keys.verify(&made.key).await.unwrap(), None);
-        assert!(matches!(keys.revoke(&made.item.id).await, Err(ToolError::NotFound(_))));
-    }
-
-    /// A full or read-only disk: reading works, writing does not.
-    #[tokio::test]
-    async fn a_key_still_works_when_its_use_cannot_be_noted() {
-        let (keys, dir) = store().await;
-        let made = keys.create("a", Scope::Read).await.unwrap();
-        let refuse = "CREATE TRIGGER full BEFORE UPDATE ON tool_keys BEGIN SELECT RAISE(FAIL, 'disk full'); END";
-        rusqlite::Connection::open(dir.path().join("keys.sqlite")).unwrap().execute_batch(refuse).unwrap();
-        let caller = keys.verify(&made.key).await.unwrap().expect("the key is valid");
-        assert_eq!(caller.scope, Scope::Read);
-    }
-
-    /// Other people on this computer cannot read the keys, those of an install from before this rule included.
-    #[cfg(unix)]
-    #[tokio::test]
-    async fn the_key_database_is_the_owners_alone() {
-        use std::os::unix::fs::PermissionsExt;
-        let (_keys, dir) = store().await;
-        let file = dir.path().join("keys.sqlite");
-        let mode = |file: &Path| std::fs::metadata(file).unwrap().permissions().mode() & 0o777;
-        assert_eq!(mode(&file), 0o600);
-        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).unwrap();
-        let _again = KeyStore::open(&file).await.unwrap();
-        assert_eq!(mode(&file), 0o600);
-    }
-
-    #[tokio::test]
-    async fn keys_page_by_cursor_and_are_bounded() {
-        let (keys, _dir) = store().await;
-        for n in 0..MAX_KEYS {
-            keys.create(&format!("key {n}"), Scope::Read).await.unwrap();
-        }
-        assert!(matches!(keys.create("one more", Scope::Read).await, Err(ToolError::Invalid(_))));
-        let first = keys.list(None, Some(30)).await.unwrap();
-        assert_eq!(first.items.len(), 30);
-        assert_eq!(first.items[0].name, "key 49");
-        let rest = keys.list(first.next_cursor, Some(30)).await.unwrap();
-        assert_eq!(rest.items.len(), 20);
-        assert_eq!(rest.next_cursor, None);
-        assert!(matches!(keys.list(Some("nope".into()), None).await, Err(ToolError::Invalid(_))));
-        assert!(matches!(keys.list(None, Some(201)).await, Err(ToolError::Invalid(_))));
-    }
-}
+mod contract;

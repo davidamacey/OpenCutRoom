@@ -16,11 +16,12 @@
     clipOps,
     effectOps,
     fadeOps,
+    lookOps,
     moveOpacityKeyOps,
     opacityKeyAt,
     opacityKeyOps,
   } from '#lib/inspector/ops.js';
-  import { fits, type Placed } from '#lib/inspector/targets.js';
+  import { carries, fits, type LookClip, type Placed } from '#lib/inspector/targets.js';
   import { formatTimestamp } from '#lib/format.js';
   import EffectList from './EffectList.svelte';
   import GradePanel from './grade/GradePanel.svelte';
@@ -28,11 +29,14 @@
   import KeyList from './KeyList.svelte';
   import NumberField from './NumberField.svelte';
 
-  let { inspector, placed }: { inspector: Inspector; placed: Placed } = $props();
+  let { inspector, placed }: { inspector: Inspector; placed: Placed<LookClip> } = $props();
 
   let reference = $state('');
 
   const clip = $derived(placed.clip);
+  const adjusts = $derived(clip.kind === 'adjustment');
+  /** An adjustment clip's opacity is how much of its look shows. */
+  const amount = $derived(adjusts ? 'strength' : 'opacity');
   const time = $derived(inspector.localTime(clip.id));
   const lut = $derived(findEffect(clip.effects, 'lut'));
   const others = $derived(
@@ -66,18 +70,24 @@
   }
 </script>
 
-<Group title="Opacity, blend and fades">
+<Group title={adjusts ? 'Strength' : 'Opacity, blend and fades'}>
   <NumberField
-    label="Opacity (%)"
+    label={adjusts ? 'Strength (%)' : 'Opacity (%)'}
     range={RANGES.percent}
     value={toPercent(clip.opacity)}
-    onchange={(percent) => set(() => ({ opacity: fromPercent(percent) }), 'Set opacity')}
+    onchange={(percent) =>
+      void inspector.apply(
+        (t) => lookOps(t, clip.id, () => ({ opacity: fromPercent(percent) })),
+        adjusts ? 'Set strength' : 'Set opacity'
+      )}
   />
   {#if time === null}
-    <p class="text-meta text-fg-2">Move the playhead over the clip to key its opacity there.</p>
+    <p class="text-meta text-fg-2">Move the playhead over the clip to key its {amount} there.</p>
   {:else}
     <NumberField
-      label="Opacity key at the playhead (% of the opacity)"
+      label={adjusts
+        ? 'Strength key at the playhead (% of the strength)'
+        : 'Opacity key at the playhead (% of the opacity)'}
       range={RANGES.percent}
       slider={false}
       value={toPercent(opacityKeyAt(clip, time))}
@@ -89,11 +99,11 @@
       class="btn-sm self-start"
       onclick={() => setKey(time, opacityKeyAt(clip, time), 'Add an opacity key')}
     >
-      Add an opacity key here
+      Add {adjusts ? 'a strength' : 'an opacity'} key here
     </button>
   {/if}
   <KeyList
-    label="Opacity keys"
+    label={adjusts ? 'Strength keys' : 'Opacity keys'}
     keys={(clip.opacityKeyframes ?? []).map((k) => ({
       time: k.time,
       ease: k.ease,
@@ -120,42 +130,44 @@
       onclick={() =>
         void inspector.apply((t) => clearOpacityKeyOps(t, clip.id), 'Remove opacity keys')}
     >
-      Remove all opacity keys
+      Remove all {amount} keys
     </button>
   {/if}
-  <label>
-    <span class="label">Blend</span>
-    <select
-      class="select"
-      value={clip.blendMode ?? 'normal'}
-      onchange={(e) => {
-        const mode = BlendMode.parse(e.currentTarget.value);
-        set(() => ({ blendMode: mode === 'normal' ? undefined : mode }), 'Set the blend');
-      }}
-    >
-      {#each BlendMode.options as mode (mode)}
-        <option value={mode}>{readableName(mode)}</option>
-      {/each}
-    </select>
-  </label>
-  <div class="grid grid-cols-2 gap-2">
-    <NumberField
-      label="Picture fade in (s)"
-      range={RANGES.fade}
-      slider={false}
-      value={clip.videoFadeIn}
-      onchange={(s) =>
-        void inspector.apply((t) => fadeOps(t, clip.id, 'videoFadeIn', s), 'Fade picture in')}
-    />
-    <NumberField
-      label="Picture fade out (s)"
-      range={RANGES.fade}
-      slider={false}
-      value={clip.videoFadeOut}
-      onchange={(s) =>
-        void inspector.apply((t) => fadeOps(t, clip.id, 'videoFadeOut', s), 'Fade picture out')}
-    />
-  </div>
+  {#if clip.kind === 'media'}
+    <label>
+      <span class="label">Blend</span>
+      <select
+        class="select"
+        value={clip.blendMode ?? 'normal'}
+        onchange={(e) => {
+          const mode = BlendMode.parse(e.currentTarget.value);
+          set(() => ({ blendMode: mode === 'normal' ? undefined : mode }), 'Set the blend');
+        }}
+      >
+        {#each BlendMode.options as mode (mode)}
+          <option value={mode}>{readableName(mode)}</option>
+        {/each}
+      </select>
+    </label>
+    <div class="grid grid-cols-2 gap-2">
+      <NumberField
+        label="Picture fade in (s)"
+        range={RANGES.fade}
+        slider={false}
+        value={clip.videoFadeIn}
+        onchange={(s) =>
+          void inspector.apply((t) => fadeOps(t, clip.id, 'videoFadeIn', s), 'Fade picture in')}
+      />
+      <NumberField
+        label="Picture fade out (s)"
+        range={RANGES.fade}
+        slider={false}
+        value={clip.videoFadeOut}
+        onchange={(s) =>
+          void inspector.apply((t) => fadeOps(t, clip.id, 'videoFadeOut', s), 'Fade picture out')}
+      />
+    </div>
+  {/if}
 </Group>
 
 <Group title="Colour and picture effects">
@@ -183,34 +195,36 @@
 
   <EffectList
     effects={clip.effects}
-    defs={PICTURE_DEFS}
+    defs={PICTURE_DEFS.filter((def) => carries(clip, def.type))}
     sound={false}
     setElsewhere={['lut', 'grade']}
     onset={setEffect}
     keying={{ inspector, clip }}
   />
 
-  <label>
-    <span class="label">Match the colour of</span>
-    <select class="select" bind:value={reference}>
-      <option value="">Choose a clip</option>
-      {#each others as other (other.id)}
-        <option value={other.id}>
-          {inspector.timeline.media.get(other.mediaId)?.name ?? other.id}, {formatTimestamp(
-            other.timelineIn
-          )} to {formatTimestamp(clipEnd(other))}
-        </option>
-      {/each}
-    </select>
-  </label>
-  <button
-    type="button"
-    class="btn-sm self-start"
-    disabled={!chosen}
-    onclick={() => chosen && void inspector.matchColor(clip.id, chosen.id)}
-  >
-    Ask the assistant to match
-  </button>
+  {#if !adjusts}
+    <label>
+      <span class="label">Match the colour of</span>
+      <select class="select" bind:value={reference}>
+        <option value="">Choose a clip</option>
+        {#each others as other (other.id)}
+          <option value={other.id}>
+            {inspector.timeline.media.get(other.mediaId)?.name ?? other.id}, {formatTimestamp(
+              other.timelineIn
+            )} to {formatTimestamp(clipEnd(other))}
+          </option>
+        {/each}
+      </select>
+    </label>
+    <button
+      type="button"
+      class="btn-sm self-start"
+      disabled={!chosen}
+      onclick={() => chosen && void inspector.matchColor(clip.id, chosen.id)}
+    >
+      Ask the assistant to match
+    </button>
+  {/if}
 </Group>
 
 <GradePanel {inspector} {placed} />

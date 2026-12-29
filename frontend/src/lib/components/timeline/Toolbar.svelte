@@ -1,7 +1,9 @@
-<!-- Tools, edit commands, zoom, captions in and out, and narration at the playhead. -->
+<!-- Tools, edit commands, zoom, adjustment and compound clips, captions in and out, and narration at the playhead. -->
 <script lang="ts">
   import Icon from '#lib/components/ui/Icon.svelte';
   import Segmented from '#lib/components/ui/Segmented.svelte';
+  import AdjustClip from './AdjustClip.svelte';
+  import CompoundClip from './CompoundClip.svelte';
   import CaptionImportDialog from './CaptionImportDialog.svelte';
   import MarkersDialog from './MarkersDialog.svelte';
   import NarrationDialog from '#lib/components/voice/NarrationDialog.svelte';
@@ -150,6 +152,8 @@
   >
     <Icon name="audio-lines" /> Sound apart
   </button>
+  <AdjustClip {controller} />
+  <CompoundClip {controller} />
   <span class="ml-auto"></span>
   <button
     type="button"
@@ -160,20 +164,22 @@
   >
     <Icon name="keyboard" />
   </button>
-  <label class="btn-sm file-target">
-    <Icon name="upload" /> Import SRT
-    <input
-      type="file"
-      accept=".srt"
-      class="sr-only"
-      onchange={(e) => {
-        const input = e.currentTarget;
-        const file = input.files?.[0];
-        // Cleared so the same file can be picked again.
-        if (file) void controller.importSrt(file).finally(() => (input.value = ''));
-      }}
-    />
-  </label>
+  {#if !controller.session.opened.length}
+    <label class="btn-sm file-target">
+      <Icon name="upload" /> Import SRT
+      <input
+        type="file"
+        accept=".srt"
+        class="sr-only"
+        onchange={(e) => {
+          const input = e.currentTarget;
+          const file = input.files?.[0];
+          // Cleared so the same file can be picked again.
+          if (file) void controller.importSrt(file).finally(() => (input.value = ''));
+        }}
+      />
+    </label>
+  {/if}
   {#if srtUrl}
     <a class="btn-sm" href={srtUrl} download><Icon name="download" /> SRT</a>
   {/if}

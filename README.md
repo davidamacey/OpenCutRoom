@@ -102,8 +102,9 @@ git pull
 
 ## Backup and restore
 
-Everything OpenCutRoom writes is under `CUTROOM_DATA_DIR`. This stops the app, writes the data folder to
-`backups/opencutroom_<time>.tar.gz` with a copy of `.env` beside it, and starts it again:
+OpenCutRoom writes to `CUTROOM_DATA_DIR` and, in a new install, to a PostgreSQL database. This stops the app, writes the
+data folder and the database to `backups/opencutroom_<time>.tar.gz` with a copy of `.env` beside it, and starts it
+again:
 
 ```bash
 ./opencutroom.sh backup

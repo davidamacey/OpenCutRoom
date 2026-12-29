@@ -1,0 +1,64 @@
+# Keeps OpenCutRoom's own data (settings, keys, sessions, jobs and takes) in PostgreSQL 18 instead of SQLite files in
+# the data folder. Projects, timelines and media stay in the data folder either way. Setup adds this file to
+# COMPOSE_FILE for a new install; an existing one moves with ./opencutroom.sh database move.
+# The server is on an internal network of the two containers, with no host port and no TLS. Its password is in
+# ./secrets/db_password, beside .env and outside the data folder: PostgreSQL stores it when it first starts, and a
+# restore of the data folder must not put back another one. A new major version of PostgreSQL is a backup, a new volume
+# and a restore, never a changed tag here alone.
+services:
+  app:
+    networks: [default, db]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      CUTROOM_DB_HOST: postgres
+      CUTROOM_DB_PORT: "5432"
+      CUTROOM_DB_NAME: opencutroom
+      CUTROOM_DB_USER: opencutroom
+      CUTROOM_DB_PASSWORD_FILE: /run/secrets/db_password
+    secrets: [db_password]
+  postgres:
+    image: postgres:18.7-trixie@sha256:6ffe8a1f493d046f17c6ba72238347d9b9c63bf90d1dd385ecee394942eaf8bc
+    container_name: ${COMPOSE_PROJECT_NAME:-opencutroom}-postgres
+    restart: unless-stopped
+    networks: [db]
+    read_only: true
+    # /tmp holds a restore's script while it is loaded; the other is the server's socket.
+    tmpfs: ["/tmp:size=256m,mode=1777", /var/run/postgresql]
+    cap_drop: [ALL]
+    # The image's entrypoint starts as root to own the data folder and read the password, then runs the server as
+    # `postgres`.
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 1g
+    shm_size: 128mb
+    stop_grace_period: 60s
+    environment:
+      POSTGRES_USER: opencutroom
+      POSTGRES_DB: opencutroom
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+      # For `docker compose exec postgres pg_dump` and psql (over the server's socket, which asks no password).
+      PGUSER: opencutroom
+      PGDATABASE: opencutroom
+    secrets: [db_password]
+    volumes:
+      # Since 18 the image keeps each major version's data in a folder of its own under this mount.
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      # Over TCP: the server that only initialises a new volume listens on the socket alone.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "opencutroom", "-d", "opencutroom"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 120s
+      start_interval: 2s
+    logging: { driver: json-file, options: { max-size: 10m, max-file: "3" } }
+secrets:
+  db_password:
+    file: ./secrets/db_password
+networks:
+  db:
+    internal: true
+volumes:
+  pgdata:

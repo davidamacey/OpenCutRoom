@@ -296,7 +296,7 @@ async fn over_http(
     let http = cutroom_core::net::client_builder(&config.url)
         .connect_timeout(Duration::from_secs(10))
         // The engine's own deadline for a job is 6 h (contracts/suite.md §3).
-        .timeout(Duration::from_secs(6 * 3600))
+        .timeout(Duration::from_hours(6))
         .build()?;
     let file = reqwest::multipart::Part::file(&args.input)
         .await

@@ -2,12 +2,19 @@
 
 [tier.unit]
 description = "Pure unit tests: Rust #[test] in crates, Vitest in frontend and cutroom-mcp. No engine, no network."
-runs = "cargo test --workspace --locked; cd frontend && npx vitest run; cd cutroom-mcp && npx vitest run; engine/prepare_test.sh; docker/entrypoint_test.sh; tests/shell/test_*.sh (each; test_version.sh, test_bump_version.sh and test_build_push.sh also have their own hook)"
+runs = "cargo test --workspace --features cutroom-server/postgres --locked; cd frontend && npx vitest run; cd cutroom-mcp && npx vitest run; engine/prepare_test.sh; docker/entrypoint_test.sh; tests/shell/test_*.sh (each; test_version.sh, test_bump_version.sh and test_build_push.sh also have their own hook)"
 needs = []
 paths = ["frontend/src/**/*.test.ts", "frontend/src/lib/test/**", "crates/*/tests/**", "cutroom-mcp/src/**/*.test.ts", "engine/prepare_test.sh", "docker/entrypoint_test.sh", "tests/shell/**"]
 markers = []
 # The desktop crate (apps/desktop/src-tauri, its own workspace)
 # keeps its tests inline in src/; the desktop-cargo-test hook runs them with --manifest-path.
+
+[tier.postgres]
+description = "The store and the tool keys on a real PostgreSQL server: the contract suite (store/contract, keys/contract.rs), query plans on filled tables, migrations, the instance lock, the move from SQLite (database_move/tests/postgres.rs). Behind the Cargo feature postgres-tests. Pending its first wave run."
+runs = "scripts/test/postgres.sh"
+needs = ["docker"]
+paths = ["scripts/test/postgres.sh", "crates/*/src/**/postgres/tests.rs", "crates/cutroom-server/src/database_move/tests/postgres.rs"]
+markers = []
 
 [tier.e2e]
 description = "Playwright against a throwaway stack: every user journey, failing on console errors and failed requests. The live-* specs run only with E2E_ASSISTANT=1, E2E_HEARTH=1, E2E_LIBRARY=1, E2E_SPEAKERS=1, E2E_ENGINE=1 or E2E_SEPARATION=1."

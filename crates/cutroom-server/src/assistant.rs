@@ -36,15 +36,19 @@ pub(crate) fn private_files(config: &Config) -> Vec<PathBuf> {
         data.join("ai/providers.json"),
         data.join("ai/claude/.credentials.json"),
         data.join("ai/claude/.claude.json"),
+        // In the data folder while `opencutroom.sh` packs or unpacks a backup.
+        data.join("database.dump"),
     ];
-    for database in [config.database_path(), data.join("tool_keys.sqlite")] {
+    // Its log, and what `cutroom database move` leaves of it.
+    for database in [config.database_path(), config.tool_keys_path()] {
         let name = database.into_os_string();
-        files.extend(["", "-wal", "-shm"].map(|suffix| {
+        files.extend(["", "-wal", "-shm", ".moved"].map(|suffix| {
             let mut file = name.clone();
             file.push(suffix);
             PathBuf::from(file)
         }));
     }
+    files.extend(config.database.iter().map(|database| database.password_file.clone()));
     files
 }
 
@@ -126,6 +130,9 @@ mod tests {
         for path in [
             config.database_path(),
             data.join("tool_keys.sqlite-wal"),
+            data.join("cutroom.sqlite.moved"),
+            data.join("tool_keys.sqlite.moved"),
+            data.join("database.dump"),
             data.join("ai/providers.json"),
             data.join("secrets"),
             config.agent_home.join("agent.json"),
@@ -141,5 +148,20 @@ mod tests {
         assert!(!paths.iter().any(|path| Path::new(&tasks).starts_with(path)), "{paths:?}");
 
         assert_eq!(closed(&agent_env(&harness(false).await.state)), None);
+    }
+
+    #[test]
+    fn the_database_password_is_a_private_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let password = dir.path().join("db");
+        std::fs::write(&password, "a password").unwrap();
+        let config = Config::from_lookup(|key| match key {
+            "CUTROOM_ACCESS_TOKEN" => Some("t".into()),
+            "CUTROOM_DB_HOST" => Some("postgres".into()),
+            "CUTROOM_DB_PASSWORD_FILE" => Some(password.display().to_string()),
+            _ => None,
+        })
+        .unwrap();
+        assert!(private_files(&config).contains(&password));
     }
 }

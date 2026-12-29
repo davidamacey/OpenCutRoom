@@ -699,6 +699,24 @@ export type FilmMix = {
 };
 
 /**
+ * A frame of a video and what to find in it.
+ */
+export type FindMask = {
+  /**
+   * The video, an item of the project's media.
+   */
+  media_id: string;
+  /**
+   * The subjects to find, 1 to 4.
+   */
+  subjects: Array<MaskSubject>;
+  /**
+   * The time in the file; the frame shown then is used, and the answer has that frame's own time.
+   */
+  time_us: number;
+};
+
+/**
  * One thing a check found.
  */
 export type Finding = {
@@ -758,6 +776,74 @@ export type FitMusic = {
    * How long the song is to play, in seconds; to the end of the picture when absent.
    */
   target_s?: number | null;
+};
+
+/**
+ * The answer of a route that starts a job.
+ */
+export type FollowAccepted = {
+  /**
+   * The queued job, as `GET /api/jobs/{id}` shows it.
+   */
+  job: unknown;
+};
+
+/**
+ * Which way to follow a subject from the frames it was prompted on.
+ */
+export type FollowDirection = 'forward' | 'back' | 'both';
+
+/**
+ * A clip and the subjects to follow through it.
+ */
+export type FollowMask = {
+  /**
+   * The mix to change; the one open in the editor when absent.
+   */
+  branch?: string | null;
+  /**
+   * A video clip. Its file is followed, and the change gives it the mask.
+   */
+  clip_id: string;
+  /**
+   * Which way to follow; both when absent.
+   */
+  direction?: FollowDirection;
+  /**
+   * Where in the file to end, at most 60 seconds later; where the clip does when absent.
+   */
+  end_us?: number | null;
+  /**
+   * Quick or careful; careful when absent.
+   */
+  quality?: MaskQuality;
+  /**
+   * Where in the file to start; where the clip does, with what its transitions show, when absent.
+   */
+  start_us?: number | null;
+  /**
+   * The subjects to follow, 1 to 4, each with all its prompts in time order. One mask covers them all. Prompts on one
+   * frame of the file are taken together.
+   */
+  subjects: Array<FollowedSubject>;
+  /**
+   * What the mask is for; to cut the subject out when absent. A mask the clip has keeps how its edge was set.
+   */
+  use?: MaskUse;
+};
+
+/**
+ * A subject to follow. A correction sends all its prompts again, the new one among them.
+ */
+export type FollowedSubject = {
+  /**
+   * Its number, chosen by the caller, from 1; every frame names it by this.
+   */
+  object: number;
+  /**
+   * Its prompts, one a frame, earliest first.
+   */
+  prompts: Array<TimedPrompt>;
 };
 
 /**
@@ -1309,6 +1395,173 @@ export type Marks = {
    * 1 to 5; 0 takes the rating away.
    */
   rating: number;
+};
+
+/**
+ * One bit a pixel as run lengths, in the form COCO calls uncompressed: the pixels are taken **column by column**, each
+ * from top to bottom, the columns from left to right; `counts` are the lengths of the runs, the first **outside** the
+ * subject (0 when the first pixel is in it), then inside, outside and so on, as plain numbers. They add up to
+ * `height * width`, the size of the picture as displayed. No run but the first is 0.
+ *
+ * A [`Mask`] always holds to this: one that does not cannot be made or read.
+ */
+export type Mask = {
+  counts: Array<number>;
+  height: number;
+  width: number;
+};
+
+/**
+ * What a mask service can do now.
+ */
+export type MaskAbilities = {
+  /**
+   * It finds a subject in one frame.
+   */
+  find: boolean;
+  /**
+   * It follows a subject through a range.
+   */
+  follow: boolean;
+  /**
+   * Most subjects a call takes.
+   */
+  max_objects: number;
+  /**
+   * The longest range of a call, in microseconds.
+   */
+  max_range_us: number;
+  /**
+   * The model it runs, as it names it.
+   */
+  model: string;
+  /**
+   * The prompts its model takes.
+   */
+  prompts: Array<PromptKind>;
+  /**
+   * The qualities it offers.
+   */
+  qualities: Array<MaskQuality>;
+};
+
+/**
+ * A rectangle on the picture: its left, top, right and bottom edges, each 0 to 1.
+ */
+export type MaskBox = {
+  /**
+   * Left edge.
+   */
+  x1: number;
+  /**
+   * Right edge.
+   */
+  x2: number;
+  /**
+   * Top edge.
+   */
+  y1: number;
+  /**
+   * Bottom edge.
+   */
+  y2: number;
+};
+
+/**
+ * The masks of one frame of a file.
+ */
+export type MaskFrame = {
+  /**
+   * Every subject asked for, in the order of the request.
+   */
+  objects: Array<MaskedObject>;
+  /**
+   * The frame's own time in the file.
+   */
+  time_us: number;
+};
+
+/**
+ * A click on the picture: 0 to 1 from the left and from the top.
+ */
+export type MaskPoint = {
+  /**
+   * Whether what is here belongs to the subject (`true`) or is to be left out.
+   */
+  keep: boolean;
+  /**
+   * From the left edge.
+   */
+  x: number;
+  /**
+   * From the top edge.
+   */
+  y: number;
+};
+
+/**
+ * What says which subject is meant, on one frame: clicks, a box or words, at least one of them.
+ */
+export type MaskPrompt = {
+  box?: MaskBox | null;
+  /**
+   * Clicks on it and beside it.
+   */
+  points?: Array<MaskPoint>;
+  /**
+   * What it is, in words.
+   */
+  text?: string | null;
+};
+
+/**
+ * Quick or careful.
+ */
+export type MaskQuality = 'fast' | 'better';
+
+/**
+ * Whether AI masks can be made now.
+ */
+export type MaskStatus = {
+  abilities?: MaskAbilities | null;
+  /**
+   * They can.
+   */
+  ready: boolean;
+  /**
+   * Why not, in a sentence.
+   */
+  reason?: string | null;
+};
+
+/**
+ * A subject to find in one frame.
+ */
+export type MaskSubject = {
+  /**
+   * Its number, chosen by the caller, from 1; the answer names it by this.
+   */
+  object: number;
+  /**
+   * What says which one it is.
+   */
+  prompt: MaskPrompt;
+};
+
+/**
+ * How a followed mask is used on its clip.
+ */
+export type MaskUse = 'cutout' | 'effects';
+
+/**
+ * One asked subject in one frame.
+ */
+export type MaskedObject = {
+  /**
+   * Its number in the request.
+   */
+  object: number;
+  seen: SeenObject | null;
 };
 
 /**
@@ -2306,6 +2559,11 @@ export type PlacedSound = {
 };
 
 /**
+ * A kind of prompt.
+ */
+export type PromptKind = 'points' | 'box' | 'text';
+
+/**
  * What a test of one provider found.
  */
 export type ProviderCheck = {
@@ -2404,6 +2662,24 @@ export type ReelReport = {
  * What a key may do.
  */
 export type Scope = 'read' | 'read+run';
+
+/**
+ * A subject as seen in one frame.
+ */
+export type SeenObject = {
+  /**
+   * The box around its mask.
+   */
+  box: MaskBox;
+  /**
+   * The pixels it covers.
+   */
+  mask: Mask;
+  /**
+   * How sure the model is, 0 to 1.
+   */
+  score: number;
+};
 
 /**
  * The body of `POST /api/projects/{pid}/library/send`.
@@ -2559,6 +2835,10 @@ export type SettingsPatch = {
    */
   hearth_url?: string | null;
   /**
+   * The mask service's base URL (AI masks).
+   */
+  masks_url?: string | null;
+  /**
    * The films folder as `OpenProcessor` sees it (absolute).
    */
   op_films_dir?: string | null;
@@ -2652,6 +2932,10 @@ export type SettingsView = {
    * Hearth base URL.
    */
   hearth_url?: string | null;
+  /**
+   * The mask service's base URL (AI masks).
+   */
+  masks_url?: string | null;
   /**
    * The films folder as `OpenProcessor` sees it.
    */
@@ -3334,6 +3618,20 @@ export type TempoRange = {
 };
 
 /**
+ * A prompt and the frame it was made on.
+ */
+export type TimedPrompt = {
+  /**
+   * What says which subject it is.
+   */
+  prompt: MaskPrompt;
+  /**
+   * The time of that frame in the file.
+   */
+  time_us: number;
+};
+
+/**
  * A key as it is listed: never the key itself.
  */
 export type ToolKey = {
@@ -3759,6 +4057,19 @@ export type CancelResponses = {
 };
 
 export type CancelResponse = CancelResponses[keyof CancelResponses];
+
+export type MaskStatusData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: '/api/masks';
+};
+
+export type MaskStatusResponses = {
+  200: MaskStatus;
+};
+
+export type MaskStatusResponse = MaskStatusResponses[keyof MaskStatusResponses];
 
 export type LinksData = {
   body?: never;
@@ -4399,6 +4710,69 @@ export type SendResponses = {
 };
 
 export type SendResponse = SendResponses[keyof SendResponses];
+
+export type FindMaskData = {
+  body: FindMask;
+  path: {
+    pid: string;
+  };
+  query?: never;
+  url: '/api/projects/{pid}/masks/find';
+};
+
+export type FindMaskErrors = {
+  400: unknown;
+  404: unknown;
+  /**
+   * AI masks are off; the message says why
+   */
+  409: unknown;
+  /**
+   * The mask service is busy; see Retry-After
+   */
+  429: unknown;
+  /**
+   * The mask service did not answer, or not as agreed
+   */
+  502: unknown;
+};
+
+export type FindMaskResponses = {
+  200: MaskFrame;
+};
+
+export type FindMaskResponse = FindMaskResponses[keyof FindMaskResponses];
+
+export type FollowMaskData = {
+  body: FollowMask;
+  path: {
+    pid: string;
+  };
+  query?: never;
+  url: '/api/projects/{pid}/masks/follow';
+};
+
+export type FollowMaskErrors = {
+  400: unknown;
+  /**
+   * AI masks are off, or the service cannot do this; the message says why
+   */
+  409: unknown;
+  /**
+   * The job queue is full; see Retry-After
+   */
+  429: unknown;
+  /**
+   * The mask service did not answer, or not as agreed
+   */
+  502: unknown;
+};
+
+export type FollowMaskResponses = {
+  202: FollowAccepted;
+};
+
+export type FollowMaskResponse = FollowMaskResponses[keyof FollowMaskResponses];
 
 export type List4Data = {
   body?: never;

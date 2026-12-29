@@ -17,19 +17,19 @@ use super::{ExportError, JobControl, Keep, cancellable, check_output_dir};
 
 /// A render is stopped when it stalls, not because it is long (as render managers do): this long at work without its
 /// progress advancing. Time waiting behind the engine's other renders does not count.
-pub(super) const RENDER_STALL: Duration = Duration::from_secs(30 * 60);
+pub(super) const RENDER_STALL: Duration = Duration::from_mins(30);
 /// The engine's progress once every section is drawn (its own ceiling, less float rounding). It then reports nothing
 /// until the film is written, while it finishes the sound mix and joins the sections.
 const ASSEMBLING: f64 = 0.9699;
 /// The stall window for that silent last step, which grows with the film's length and the disk's speed.
-pub(super) const ASSEMBLY_STALL: Duration = Duration::from_secs(2 * 60 * 60);
+pub(super) const ASSEMBLY_STALL: Duration = Duration::from_hours(2);
 /// A safety net for a render that creeps or never leaves the queue, far past an honest feature on a CPU. The film
 /// lane's timeout sits above it, so that there is time left to fetch the file.
-pub const RENDER_CEILING: Duration = Duration::from_secs(48 * 60 * 60);
+pub const RENDER_CEILING: Duration = Duration::from_hours(48);
 /// A part untouched this long belongs to no running export: a download writes all the time.
-const STALE_PART: Duration = Duration::from_secs(60 * 60);
+const STALE_PART: Duration = Duration::from_hours(1);
 /// Longest the job waits for the engine to measure a finished film; the film is kept either way.
-pub const REPORT_LIMIT: Duration = Duration::from_secs(30 * 60);
+pub const REPORT_LIMIT: Duration = Duration::from_mins(30);
 /// How long one wait call holds on.
 const RENDER_WAIT: Duration = Duration::from_secs(20);
 /// Least time between two wait calls, for an engine that answers at once.

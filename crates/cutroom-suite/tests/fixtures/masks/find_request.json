@@ -1,0 +1,15 @@
+{
+  "subjects": [
+    {
+      "object": 1,
+      "prompt": {
+        "points": [
+          { "x": 0.375, "y": 0.5, "keep": true },
+          { "x": 0.8, "y": 0.5, "keep": false }
+        ]
+      }
+    },
+    { "object": 2, "prompt": { "box": { "x1": 0.0, "y1": 0.0, "x2": 0.15, "y2": 1.0 } } },
+    { "object": 3, "prompt": { "text": "the dog" } }
+  ]
+}

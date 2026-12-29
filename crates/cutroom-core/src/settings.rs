@@ -55,6 +55,8 @@ pub struct Settings {
     pub openspeakers_url: Option<String>,
     /// `OpenSpeakers` key.
     pub openspeakers_key: Option<Secret>,
+    /// The mask service's base URL (AI masks); without it they are off.
+    pub masks_url: Option<String>,
     /// The audio engine's gRPC address; `None` means the transcribe host on port 8711.
     pub audio_grpc_url: Option<String>,
     /// A folder shared with the audio engine, as cutroom sees it.
@@ -109,6 +111,8 @@ pub struct SettingsView {
     pub openspeakers_url: Option<String>,
     /// Whether an `OpenSpeakers` key is saved.
     pub openspeakers_key_set: bool,
+    /// The mask service's base URL (AI masks).
+    pub masks_url: Option<String>,
     /// The audio engine's gRPC address.
     pub audio_grpc_url: Option<String>,
     /// The folder shared with the audio engine, as cutroom sees it.
@@ -189,6 +193,10 @@ pub struct SettingsPatch {
     #[serde(deserialize_with = "some")]
     #[schema(value_type = Option<String>)]
     pub openspeakers_key: Option<Option<String>>,
+    /// The mask service's base URL (AI masks).
+    #[serde(deserialize_with = "some")]
+    #[schema(value_type = Option<String>)]
+    pub masks_url: Option<Option<String>>,
     /// The audio engine's gRPC address.
     #[serde(deserialize_with = "some")]
     #[schema(value_type = Option<String>)]
@@ -297,6 +305,7 @@ impl Settings {
             op_films_dir: seed.op_films_dir.clone(),
             openspeakers_url: seed.openspeakers_url.clone(),
             openspeakers_key: seed.openspeakers_key.clone(),
+            masks_url: seed.masks_url.clone(),
             audio_grpc_url: seed.audio_grpc_url.clone(),
             audio_share_dir: seed.audio_share_dir.clone(),
             audio_engine_share_dir: seed.audio_engine_share_dir.clone(),
@@ -327,7 +336,8 @@ impl Settings {
     }
 
     /// Checks and saves a change, then returns the settings in effect. An address that changes without its key takes
-    /// the key in effect with it, the environment's included.
+    /// the key in effect with it, the environment's included. It reads, then writes: the caller makes one change at a
+    /// time, or a key could stay beside an address another change saves meanwhile.
     ///
     /// # Errors
     /// [`Error::Invalid`] for a bad URL or path; [`Error::Db`].
@@ -405,6 +415,7 @@ impl Settings {
             op_films_dir: self.op_films_dir.clone(),
             openspeakers_url: self.openspeakers_url.clone(),
             openspeakers_key_set: self.openspeakers_key.is_some(),
+            masks_url: self.masks_url.clone(),
             audio_grpc_url: self.audio_grpc_url.clone(),
             audio_share_dir: self.audio_share_dir.clone(),
             audio_engine_share_dir: self.audio_engine_share_dir.clone(),
@@ -418,7 +429,7 @@ impl Settings {
 
 impl SettingsPatch {
     fn into_changes(self) -> Result<Vec<(String, serde_json::Value)>> {
-        let fields: [Field; 20] = [
+        let fields: [Field; 21] = [
             ("openprocessor_url", self.openprocessor_url, Some(check_url)),
             ("openprocessor_key", self.openprocessor_key, None),
             ("openprocessor_write_key", self.openprocessor_write_key, None),
@@ -434,6 +445,7 @@ impl SettingsPatch {
             ("op_films_dir", self.op_films_dir, Some(check_absolute)),
             ("openspeakers_url", self.openspeakers_url, Some(check_url)),
             ("openspeakers_key", self.openspeakers_key, None),
+            ("masks_url", self.masks_url, Some(check_url)),
             ("audio_grpc_url", self.audio_grpc_url, Some(check_url)),
             ("audio_share_dir", self.audio_share_dir, Some(check_absolute)),
             ("audio_engine_share_dir", self.audio_engine_share_dir, Some(check_absolute)),
@@ -660,6 +672,27 @@ mod tests {
         let patch = serde_json::from_value(serde_json::json!({ "openprocessor_url": "http://elsewhere:1" })).unwrap();
         let after = Settings::apply(&store, &config, patch).await.unwrap();
         assert_eq!(after.openprocessor_write_key, None);
+    }
+
+    #[tokio::test]
+    async fn the_mask_services_address_comes_from_the_environment_and_can_be_changed() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("s.sqlite")).await.unwrap();
+        let config = Config::from_lookup(|key| match key {
+            "CUTROOM_ACCESS_TOKEN" => Some("t".into()),
+            "CUTROOM_MASKS_URL" => Some("http://masks:8000".into()),
+            _ => None,
+        })
+        .unwrap();
+        let change =
+            |value: serde_json::Value| serde_json::from_value(serde_json::json!({ "masks_url": value })).unwrap();
+        let first = Settings::load(&store, &config).await.unwrap().view(&config);
+        assert_eq!(first.masks_url.as_deref(), Some("http://masks:8000"));
+        assert!(Settings::apply(&store, &config, change("masks".into())).await.is_err());
+        let moved = Settings::apply(&store, &config, change("http://elsewhere:1".into())).await.unwrap();
+        assert_eq!(moved.masks_url.as_deref(), Some("http://elsewhere:1"));
+        let off = Settings::apply(&store, &config, change(serde_json::Value::Null)).await.unwrap();
+        assert_eq!(off.masks_url, None);
     }
 
     #[tokio::test]

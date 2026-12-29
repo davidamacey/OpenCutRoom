@@ -14,7 +14,11 @@ cat > "$tmp/bin/docker" << 'FAKE'
 #!/bin/bash
 echo "$*" >> "$DOCKER_LOG"
 case "$*" in
-    "compose "*" up "*) cp .claude/tmp/e2e/stack.env .claude/tmp/e2e/override.yml "$SEEN/" ;;
+    "compose "*" up "*)
+        cp .claude/tmp/e2e/stack.env .claude/tmp/e2e/override.yml "$SEEN/"
+        stat -c %a .claude/tmp/e2e/db_password > "$SEEN/db_password.mode" 2> /dev/null || true
+        cp .claude/tmp/e2e/db_password "$SEEN/" 2> /dev/null || true
+        ;;
     "run "*)
         printf '%s' "${E2E_PASSWORD:-}" > "$SEEN/password"
         exit "${BROWSER_STATUS:-0}"
@@ -68,6 +72,27 @@ password="$(cat "$SEEN/password" 2> /dev/null || true)"
 check "the browser gets the stack's password" "CUTROOM_PASSWORD=$password" \
     "$(grep '^CUTROOM_PASSWORD=' "$SEEN/stack.env" 2> /dev/null || true)"
 check "and it is on no command line" "no" "$([[ -n "$password" && "$calls" != *"$password"* ]] && echo no || echo yes)"
+
+# New installs get PostgreSQL, so the browser suite runs on it, with a password and a volume of its own.
+up="$(grep ' up -d ' <<< "$calls")"
+check_contains "the stack is on PostgreSQL" "-f $lane/docker-compose.postgres.yml " "$up"
+db_password="$(cat "$SEEN/db_password" 2> /dev/null || true)"
+check "with a password of its own, private" "yes 600" \
+    "$([[ -n "$db_password" && "$db_password" != "$password" ]] && echo yes) $(cat "$SEEN/db_password.mode")"
+check_contains "which the stack reads instead of the checkout's" \
+    "db_password:"$'\n'"    file: $lane/.claude/tmp/e2e/db_password" "$(cat "$SEEN/override.yml")"
+check "and is on no command line" no "$([[ -n "$db_password" && "$calls" != *"$db_password"* ]] && echo no || echo yes)"
+check "a volume left by an earlier run is removed first" 1 \
+    "$(grep -n -m1 ' down --remove-orphans --volumes' <<< "$calls" | cut -d: -f1 \
+        | awk -v up="$(grep -n -m1 ' up -d ' <<< "$calls" | cut -d: -f1)" '{ print ($1 < up) }')"
+check "and this run's is removed after it" 2 "$(grep -c ' down --remove-orphans --volumes' <<< "$calls")"
+check "no password file stays" no "$([[ -e "$lane/.claude/tmp/e2e/db_password" ]] && echo yes || echo no)"
+
+E2E_DATABASE=sqlite e2e
+check "E2E_DATABASE=sqlite runs it on SQLite" "0 " "$status $(grep -F docker-compose.postgres.yml <<< "$calls" || true)"
+check "with no database password" "" "$(grep -F db_password "$SEEN/override.yml" || true)"
+E2E_DATABASE=mysql e2e
+check "another database is refused" 1 "$status"
 
 E2E_TRANSCRIPT=1 e2e live-transcript
 check "the transcript run keeps the built-in transcriber" "" \

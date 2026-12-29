@@ -172,6 +172,13 @@ async fn the_vectorscope_and_histogram_are_pictures() {
 }
 
 #[tokio::test]
+async fn draws_the_inside_of_a_compound_clip() {
+    let room = Room::new(ramp([true; 3])).await;
+    let (status, _, body) = room.get("version=v7~compound_a&t=2.5&kind=waveform").await;
+    assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+}
+
+#[tokio::test]
 async fn refuses_what_it_cannot_draw() {
     let room = Room::new(ramp([true; 3])).await;
     let code = |body: &[u8]| serde_json::from_slice::<Value>(body).unwrap()["error"]["code"].clone();
@@ -182,6 +189,7 @@ async fn refuses_what_it_cannot_draw() {
         ("version=v7&t=-1&kind=waveform", StatusCode::BAD_REQUEST, "invalid"),
         ("version=v7&t=NaN&kind=waveform", StatusCode::BAD_REQUEST, "invalid"),
         ("version=a%2Fb&t=1&kind=waveform", StatusCode::BAD_REQUEST, "invalid"),
+        ("version=v7~v8&t=1&kind=waveform", StatusCode::BAD_REQUEST, "invalid"),
         ("t=1&kind=waveform", StatusCode::BAD_REQUEST, "invalid"),
         ("version=v7&t=30&kind=waveform", StatusCode::BAD_REQUEST, "outside_timeline"),
     ] {

@@ -23,6 +23,7 @@ import type { Command } from './keyboard';
 import type { PlaceMode } from './placement';
 import { drop, hoverDrop, placeSource } from './placeSource';
 import { beatsOn, type BeatReading } from './beats';
+import { compoundAssets, compoundOn, lostApart, makeOps, openedIn } from './compound';
 import { apartFrom, detachSoundOps, linkGroup, toggleLinkOps } from './linked';
 import { clipsInBox } from './marquee';
 import { goTo, goToEdit, goToTimecode, markClip, matchFrame } from './playheadCommands';
@@ -134,7 +135,7 @@ export class TimelineController {
   constructor(session: EditorSession, engine: ControllerEngine) {
     this.session = session;
     this.#engine = engine;
-    this.#saves = new SaveQueue(session, engine, () => this.base);
+    this.#saves = new SaveQueue(session, engine);
   }
 
   /** A save or another queued change is on its way. */
@@ -143,19 +144,31 @@ export class TimelineController {
   }
 
   /**
-   * The timeline edits are made on: the saved one with every edit still on its way, so an edit made while another
-   * saves builds on it. A plain copy: Scarlet's helpers clone timelines, which a state proxy does not survive.
+   * The timeline edits are made on: the saved one (or the inside of the compound clip that is open) with every edit
+   * still on its way, so an edit made while another saves builds on it. A plain copy: Scarlet's helpers clone timelines, which a state proxy does not survive.
    */
-  base = $derived.by(
-    () =>
+  base = $derived.by(() =>
+    openedIn(
       this.#saves.optimistic ??
-      (($state.snapshot(this.session.timeline) ?? null) as Timeline | null)
+        (($state.snapshot(this.session.timeline) ?? null) as Timeline | null),
+      this.session.opened.at(-1)?.id
+    )
   );
   shown = $derived(this.preview ?? this.base);
   fps = $derived.by(() => this.session.project?.settings.fps ?? 30);
-  media = $derived.by(() => mediaById(this.session.project?.media ?? []));
+  #files = $derived.by(() => mediaById(this.session.project?.media ?? []));
+  /** What each media clip plays, by its `mediaId`: the project's files, and the compound clips as `compoundAssets`. */
+  media = $derived.by(() => {
+    const inside = compoundAssets(this.base, this.#files);
+    return inside.length ? mediaById([...this.#files.values(), ...inside]) : this.#files;
+  });
   beats = $derived(beatsOn(this.shown, this.beatReading));
-  lanes: Lane[] = $derived(this.shown ? lanes(this.shown) : []);
+  /** Captions belong to the whole video, so a compound clip has no lane for them. */
+  lanes: Lane[] = $derived(
+    this.shown
+      ? lanes(this.shown).filter((l) => !this.session.opened.length || l.kind !== 'caption')
+      : []
+  );
   duration = $derived(this.shown ? timelineDuration(this.shown) : 0);
   // Two numbers, so a scroll that leaves them as they were wakes nothing that reads `visible`.
   #windowStart = $derived(visibleWindow(this.scrollLeft, this.viewWidth).start);
@@ -334,6 +347,14 @@ export class TimelineController {
         return this.fit();
       case 'toggleLink':
         return this.toggleLink();
+      case 'makeCompound':
+        return this.#makeCompound();
+      case 'openCompound':
+        return this.openCompound(session.selectedClipIds);
+      case 'closeCompound':
+        return session.closeCompound();
+      case 'breakCompound':
+        return this.#breakCompound();
       case 'addMarker':
         if (base && markerAt(base.markers, session.playhead, this.fps)) this.markersOpen = true;
         else await this.addMarker('note', '');
@@ -582,7 +603,9 @@ export class TimelineController {
    */
   ensureTimeline(): Promise<Timeline | null> {
     if (this.session.timeline)
-      return Promise.resolve(this.#saves.optimistic ?? this.#saves.current());
+      return Promise.resolve(
+        openedIn(this.#saves.optimistic ?? this.#saves.current(), this.session.opened.at(-1)?.id)
+      );
     this.#starting ??= this.#startTimeline().finally(() => {
       this.#starting = null;
       this.starting = false;
@@ -667,6 +690,50 @@ export class TimelineController {
     }
     const linking = ops[0].op === 'updateClip' && ops[0].patch.link !== null;
     await this.commit(ops, linking ? 'Link clips' : 'Unlink clips');
+  }
+
+  async #makeCompound(): Promise<void> {
+    const { base, session } = this;
+    if (!base) return;
+    if (!session.selectedClipIds.length) {
+      toast.info('Select the clips to put in a compound clip.');
+      return;
+    }
+    const { ops, clipId } = makeOps(base, session.selectedClipIds);
+    const saved = this.edit(ops, 'Make a compound clip');
+    if (saved) this.select(clipId);
+    await saved;
+  }
+
+  /** The compound clip among `clipIds`; null, which is said, when there is none. */
+  #compoundAmong(clipIds: readonly string[]) {
+    const { base } = this;
+    const at = clipIds.map((id) => compoundOn(base, id)).find((c) => c !== null);
+    if (!at) toast.info('Select a compound clip.');
+    return at ?? null;
+  }
+
+  /** Show the inside of the first compound clip among `clipIds`, once it is saved: the engine draws what it has. */
+  async openCompound(clipIds: readonly string[]): Promise<void> {
+    const at = this.#compoundAmong(clipIds);
+    if (!at) return;
+    if (this.busy) await this.#saves.inTurn(async () => {});
+    this.session.openCompound(at.clip.id);
+  }
+
+  async #breakCompound(): Promise<void> {
+    const { base } = this;
+    const at = this.#compoundAmong(this.session.selectedClipIds);
+    if (!base || !at) return;
+    const lost = lostApart(base, at.clip.id);
+    const saved = this.edit(
+      [{ op: 'breakCompound', clipId: at.clip.id }],
+      'Take a compound clip apart'
+    );
+    if (!saved) return;
+    const after = this.base?.tracks.flatMap((t) => t.clips.map((c) => c.id)) ?? [];
+    this.session.selectedClipIds = after.filter((id) => !findClipLocation(base, id));
+    if ((await saved) && lost) toast.info(lost);
   }
 
   /** Put a picture's sound on an audio track of its own, linked to it. */

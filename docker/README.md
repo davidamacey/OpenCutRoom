@@ -4,7 +4,7 @@ Files the web app's image and compose files use.
 
 | File | What |
 | --- | --- |
-| `entrypoint.sh` | Runs before `cutroom serve`: checks the data folder, makes `HOME`, `TMPDIR` and Scarlet's video folder under it, keeps `cutroom.sqlite` at mode 0600 |
+| `entrypoint.sh` | Runs before `cutroom serve`: checks the data folder, makes `HOME`, `TMPDIR` and Scarlet's video folder under it, keeps `cutroom.sqlite` at mode 0600 (with `CUTROOM_DB_HOST` set it makes none) |
 | `entrypoint_test.sh` | Its test (unit tier) |
 | `seccomp.json` | Docker's default seccomp profile plus `clone`, `unshare` and `setns`, so Chrome's sandbox can make a user namespace |
 | `seccomp-sandbox.json` | That plus `mount`, `umount2` and `pivot_root` for bubblewrap; only `docker-compose.sandbox.yml` uses it |
@@ -44,7 +44,8 @@ To check in the running container that bubblewrap works: `docker compose exec ap
 
 Claude Code's sandbox closes the home and mount folders, not `/data`, `/run/secrets` or `/proc`. The image therefore has
 `claude-managed-settings.json` as `/etc/claude-code/managed-settings.json`, with deny rules for cutroom's databases
-(which hold the suite keys), its key files, the engine's access token, the Claude sign-in and `/proc/*/environ`. Scarlet
+(which hold the suite keys, as do the `*.moved` files and `database.dump` that `opencutroom.sh` leaves or packs), its key
+files, the engine's access token, the Claude sign-in and `/proc/*/environ`. Scarlet
 starts Claude Code with `--restricted`, which
 [loads only managed settings and `--settings`](https://code.claude.com/docs/en/cli-reference), so rules in its
 `settings.json` under `/data` would be ignored.

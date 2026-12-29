@@ -23,6 +23,7 @@ cat > "$tmp/bin/docker" << 'FAKE'
 #!/bin/bash
 case "$*" in
     "compose config --images app") echo "davidamacey/opencutroom:${VERSION:-dev}" ;;
+    "volume ls "*) printf '%s\n' ${DOCKER_VOLUMES:-} ;;
     "image inspect "*) [[ " ${DOCKER_IMAGES:-} " == *" $3 "* ]] ;;
     "compose build") echo "$*" >> "$DOCKER_LOG" && echo "${VERSION:-}" > "$DOCKER_LOG.version" ;;
     "compose pull app") echo "$*" >> "$DOCKER_LOG" && [[ -z "${DOCKER_PULL_FAIL:-}" ]] ;;
@@ -40,7 +41,7 @@ version="$(cat "$ROOT/VERSION")"
 # Nothing of the developer's own settings reaches the runs.
 unset COMPOSE_FILE COMPOSE_PROJECT_NAME CUTROOM_PASSWORD CUTROOM_PASSWORD_FILE CUTROOM_DATA_DIR CUTROOM_MEDIA_DIR \
     CUTROOM_SUITE_NETWORK CUTROOM_GPU NO_GPU DOCKER_NETWORKS MIN_FREE_GB DOCKER_IMAGES DOCKER_PULL_FAIL VERSION \
-    OPENCUTROOM_DIR OPENCUTROOM_RAW_BASE CUTROOM_PORT CUTROOM_BIND_ADDR RUST_LOG ANTHROPIC_API_KEY
+    OPENCUTROOM_DIR OPENCUTROOM_RAW_BASE CUTROOM_PORT CUTROOM_BIND_ADDR RUST_LOG ANTHROPIC_API_KEY DOCKER_VOLUMES
 
 # setup [VAR=VALUE...] -- [OPTIONS...]: a run with --yes; sets $status and $output (stdout and stderr).
 setup() {
@@ -71,7 +72,16 @@ check "the data folder defaults to ./data" "$project/data" "$(get_env_value CUTR
 check "the media folder defaults to ./media" "$project/media" "$(get_env_value CUTROOM_MEDIA_DIR "$env_file")"
 check "the data folder is made private" 700 "$(stat -c %a "$project/data")"
 check "the media folder is made" yes "$([[ -d "$project/media" ]] && echo yes)"
-check "a new .env uses the published image" docker-compose.yml:docker-compose.prod.yml "$(files)"
+check "a new .env uses the published image and PostgreSQL" \
+    docker-compose.yml:docker-compose.prod.yml:docker-compose.postgres.yml "$(files)"
+db_password="$(cat "$project/secrets/db_password" 2> /dev/null || true)"
+check "with a generated database password" yes "$([[ "$db_password" =~ ^[0-9a-f]{48}$ ]] && echo yes)"
+check "which is not the sign-in password" yes "$([[ "$db_password" != "$password" ]] && echo yes)"
+check "and is not printed" "" "$(grep -F "$db_password" <<< "$output" || true)"
+# The folder keeps other users out; the file is readable by the containers' users, who are not this one.
+check "in a private folder" 700 "$(stat -c %a "$project/secrets" 2> /dev/null)"
+check "that the containers' users can read" 644 "$(stat -c %a "$project/secrets/db_password" 2> /dev/null)"
+check "and it is not in .env" "" "$(grep -F "$db_password" "$env_file" || true)"
 check "--env-only needs no Docker" "" "$(cat "$DOCKER_LOG")"
 if [[ "$(id -u)" != 1000 && "$(id -u)" != 0 ]]; then
     check_contains "a folder not owned by user 1000 gets the fix" "install -d -o 1000" "$output"
@@ -86,6 +96,8 @@ check "its value is not printed" "" "$(grep -F old-value <<< "$output" || true)"
 setup NO_GPU=1 -- --env-only --new-password
 check "--new-password replaces it" yes \
     "$([[ "$(get_env_value CUTROOM_PASSWORD "$env_file")" != "$password" ]] && echo yes)"
+check "and leaves the database password, which PostgreSQL already stored" "$db_password" \
+    "$(cat "$project/secrets/db_password" 2> /dev/null)"
 
 # Settings from the environment, and a password from a file.
 rm -rf "$env_file" "$project/data"
@@ -160,7 +172,8 @@ check_contains "and those left out" "ANTHROPIC_API_KEY" "$skipped"
 check_contains "also one .env.example does not comment out" "COMPOSE_FILE" "$skipped"
 check "the key is not stored" "" "$(get_env_value ANTHROPIC_API_KEY "$env_file")"
 check "nor the log level" "" "$(get_env_value RUST_LOG "$env_file")"
-check "and COMPOSE_FILE is the default's" docker-compose.yml:docker-compose.prod.yml "$(files)"
+check "and COMPOSE_FILE is the default's" \
+    docker-compose.yml:docker-compose.prod.yml:docker-compose.postgres.yml "$(files)"
 check "without their values" "" "$(grep -E 'not-a-real-key|6001|other.yml' <<< "$output" || true)"
 # With a terminal they are named and asked for; Enter means no.
 asked() {
@@ -227,9 +240,11 @@ rm -f "$env_file"
 
 # The modes.
 setup NO_GPU=1 -- --env-only --dev
-check "--dev chooses the development overlay" docker-compose.yml:docker-compose.override.yml "$(files)"
+check "--dev chooses the development overlay" \
+    docker-compose.yml:docker-compose.override.yml:docker-compose.postgres.yml "$(files)"
 setup NO_GPU=1 -- --env-only
-check "a run without a mode keeps the chosen one" docker-compose.yml:docker-compose.override.yml "$(files)"
+check "a run without a mode keeps the chosen one" \
+    docker-compose.yml:docker-compose.override.yml:docker-compose.postgres.yml "$(files)"
 set_env_value COMPOSE_FILE docker-compose.yml:docker-compose.override.yml:docker-compose.gpu.yml "$env_file"
 setup NO_GPU=1 -- --env-only --prod
 check "--prod swaps the mode file and keeps the others" \
@@ -301,7 +316,7 @@ check "COMPOSE_FILE from the environment, when agreed to, is not replaced" \
     docker-compose.yml:docker-compose.gpu.yml "$typed_file"
 rm -f "$env_file"
 setup NO_GPU=1 -- --env-only --build
-check "a new .env with --build builds from the checkout" docker-compose.yml "$(files)"
+check "a new .env with --build builds from the checkout" docker-compose.yml:docker-compose.postgres.yml "$(files)"
 
 # The published image: one that is here is kept, one that cannot be pulled stops setup with the way out.
 rm -f "$env_file"
@@ -312,6 +327,100 @@ setup NO_GPU=1 DOCKER_PULL_FAIL=1 --
 check "a failed pull fails setup" 1 "$status"
 check_contains "and names the image" "davidamacey/opencutroom:$version" "$output"
 check_contains "and offers the build" "--build" "$output"
+
+# The database (docs/design/15_postgresql_plan.md §6): PostgreSQL for a new .env, never a change to an existing one.
+# fresh_project: no .env, no password file and an empty data folder.
+fresh_project() {
+    rm -rf "$env_file" "${project:?}/secrets" "${project:?}/data" "${project:?}/media"
+}
+made_password() { cat "$project/secrets/db_password" 2> /dev/null || true; }
+
+fresh_project
+setup NO_GPU=1 -- --env-only --database sqlite
+check "--database sqlite keeps a new install on SQLite" docker-compose.yml:docker-compose.prod.yml "$(files)"
+check "and makes no database password" no "$([[ -e "$project/secrets/db_password" ]] && echo yes || echo no)"
+# An install that is on SQLite stays there through an update: setup again changes nothing about it.
+echo rows > "$project/data/cutroom.sqlite"
+setup NO_GPU=1 -- --env-only
+check "an existing SQLite install stays one" "0 docker-compose.yml:docker-compose.prod.yml" "$status $(files)"
+check "with no database password" no "$([[ -e "$project/secrets/db_password" ]] && echo yes || echo no)"
+setup -- --prod
+check "also in a full run" docker-compose.yml:docker-compose.prod.yml:docker-compose.gpu.yml "$(files)"
+set_env_value COMPOSE_FILE docker-compose.yml:docker-compose.prod.yml "$env_file"
+# Asked to switch it, setup names the command that moves the data.
+setup NO_GPU=1 -- --env-only --database postgres
+check "--database postgres over a SQLite store is refused" 1 "$status"
+check_contains "and names the move" "./opencutroom.sh database move" "$output"
+check "and changes nothing" docker-compose.yml:docker-compose.prod.yml "$(files)"
+rm "$project/data/cutroom.sqlite"
+echo rows > "$project/data/tool_keys.sqlite"
+setup NO_GPU=1 -- --env-only --database postgres
+check "as it is over stored tool keys" 1 "$status"
+# Nothing to lose: the file the container makes before a first write is empty.
+rm "$project/data/tool_keys.sqlite"
+: > "$project/data/cutroom.sqlite"
+set_env_value COMPOSE_FILE docker-compose.yml:docker-compose.prod.yml:docker-compose.gate.yml "$env_file"
+setup NO_GPU=1 -- --env-only --database postgres
+check "--database postgres with no data adds it, the gate staying last" \
+    "0 docker-compose.yml:docker-compose.prod.yml:docker-compose.postgres.yml:docker-compose.gate.yml" \
+    "$status $(files)"
+check "with its password" yes "$([[ "$(made_password)" =~ ^[0-9a-f]{48}$ ]] && echo yes)"
+kept="$(made_password)"
+setup NO_GPU=1 -- --env-only --database postgres
+check "asking again changes nothing" \
+    "docker-compose.yml:docker-compose.prod.yml:docker-compose.postgres.yml:docker-compose.gate.yml $kept" \
+    "$(files) $(made_password)"
+setup NO_GPU=1 -- --env-only --database sqlite
+check "--database sqlite over a PostgreSQL install is refused" 1 "$status"
+check_contains "and names the way back" "./opencutroom.sh database undo-move" "$output"
+setup NO_GPU=1 -- --env-only --database mysql
+check "another database is refused" 1 "$status"
+setup -- --database
+check "--database needs a value" 1 "$status"
+
+# A new .env over a data folder that holds a SQLite store (a restored or moved install) stays on it.
+fresh_project
+mkdir -p "$project/data"
+echo rows > "$project/data/cutroom.sqlite"
+setup NO_GPU=1 -- --env-only
+check "a new .env over a SQLite store stays on SQLite" "0 docker-compose.yml:docker-compose.prod.yml" "$status $(files)"
+check_contains "and says how to move it" "./opencutroom.sh database move" "$output"
+fresh_project
+mkdir -p "$project/data"
+: > "$project/data/cutroom.sqlite"
+setup NO_GPU=1 -- --env-only
+check "an empty store holds nothing: PostgreSQL" \
+    docker-compose.yml:docker-compose.prod.yml:docker-compose.postgres.yml "$(files)"
+
+# A first run that stops later keeps the choice for the next one.
+fresh_project
+setup NO_GPU=1 CUTROOM_PASSWORD=short -- --env-only
+check "the run fails on the password" 1 "$status"
+setup NO_GPU=1 -- --env-only --new-password
+check "and the next one is still on PostgreSQL" \
+    docker-compose.yml:docker-compose.prod.yml:docker-compose.postgres.yml "$(files)"
+
+# A volume keeps the password it was made with: a new one would lock the app out.
+rm "$project/secrets/db_password"
+setup NO_GPU=1 DOCKER_VOLUMES=opencutroom_pgdata --
+check "a lost password of an existing database is not replaced" 1 "$status"
+check_contains "and the volume is named" opencutroom_pgdata "$output"
+check "and no file is made" no "$([[ -e "$project/secrets/db_password" ]] && echo yes || echo no)"
+setup NO_GPU=1 DOCKER_VOLUMES=other_pgdata --
+check "another instance's volume does not matter" "0 yes" \
+    "$status $([[ -s "$project/secrets/db_password" ]] && echo yes)"
+
+# The shared server's password is made by the suite's provision: setup never invents one for it.
+rm "$project/secrets/db_password"
+set_env_value COMPOSE_FILE docker-compose.yml:docker-compose.postgres.yml:docker-compose.suite-db.yml "$env_file"
+setup NO_GPU=1 -- --env-only
+check "without the suite's password setup stops" 1 "$status"
+check_contains "and says where it comes from" "suite-db.sh provision opencutroom" "$output"
+check "and makes none" no "$([[ -e "$project/secrets/db_password" ]] && echo yes || echo no)"
+echo from-the-suite > "$project/secrets/db_password"
+setup NO_GPU=1 -- --env-only
+check "with it setup goes on" "0 from-the-suite" "$status $(made_password)"
+fresh_project
 
 # The one-liner: the script arrives on stdin and fetches the files from OPENCUTROOM_RAW_BASE.
 standalone=()
@@ -369,14 +478,16 @@ done
 for path in $(sed -n 's/.*"seccomp:\([^"]*\)".*/\1/p' "$ROOT/docker-compose.yml"); do
     check "the profile $path is there" yes "$([[ -f "$tmp/install/$path" ]] && echo yes)"
 done
-for path in docker-compose.{,prod.,gpu.,suite.,audio.,openwebui.}yml .env.example VERSION; do
+for path in docker-compose.{,prod.,gpu.,suite.,audio.,openwebui.,postgres.,suite-db.}yml .env.example VERSION; do
     check "it fetches $path" yes "$([[ -f "$tmp/install/$path" ]] && echo yes)"
 done
 check "it fetches the management script" yes "$([[ -x "$tmp/install/opencutroom.sh" ]] && echo yes)"
 check "and the setup script, to change settings later" yes \
     "$([[ -x "$tmp/install/setup-opencutroom.sh" ]] && echo yes)"
-check "it uses the published image" docker-compose.yml:docker-compose.prod.yml \
+check "it uses the published image and PostgreSQL" \
+    docker-compose.yml:docker-compose.prod.yml:docker-compose.postgres.yml \
     "$(get_env_value COMPOSE_FILE "$tmp/install/.env")"
+check "with its database password beside .env" yes "$([[ -s "$tmp/install/secrets/db_password" ]] && echo yes)"
 
 installed_password="$(get_env_value CUTROOM_PASSWORD "$tmp/install/.env")"
 piped "$tmp/cwd" OPENCUTROOM_DIR="$tmp/install" -- --yes
@@ -388,7 +499,7 @@ check_contains "a failed pull without source says to clone" "git clone" "$output
 status=0
 output="$(bash "$tmp/install/setup-opencutroom.sh" --yes --env-only --build 2>&1 < /dev/null)" || status=$?
 check "the installed copy refuses --build too" 1 "$status"
-check "and leaves .env as it was" docker-compose.yml:docker-compose.prod.yml \
+check "and leaves .env as it was" docker-compose.yml:docker-compose.prod.yml:docker-compose.postgres.yml \
     "$(get_env_value COMPOSE_FILE "$tmp/install/.env")"
 
 piped "$tmp/cwd" -- --yes --env-only
@@ -445,8 +556,9 @@ check "the documented installer URLs name the tag" \
 
 # The process budget of one install (claude-setup standards/10): every external program setup may run is counted, and
 # one that is not named here is not found, so the run fails. A ceiling only goes down.
+# mkdir and openssl each grew by one with PostgreSQL: the second password, in its own folder.
 declare -A ceiling=(
-    [awk]=15 [chmod]=6 [comm]=1 [cp]=1 [df]=1 [grep]=1 [id]=1 [mkdir]=2 [mktemp]=4 [mv]=4 [openssl]=1 [paste]=1
+    [awk]=15 [chmod]=6 [comm]=1 [cp]=1 [df]=1 [grep]=1 [id]=1 [mkdir]=3 [mktemp]=4 [mv]=4 [openssl]=2 [paste]=1
     [sed]=3 [sort]=2 [stat]=1 [touch]=4 [tr]=1 [uname]=1
     # Root also gives the data folder to the app's user; without openssl, od makes the password.
     [chown]=1 [od]=0 [cat]=0 [dirname]=0

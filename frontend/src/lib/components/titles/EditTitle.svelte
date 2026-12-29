@@ -9,7 +9,7 @@
   const session = editorSession();
   let open = $state(false);
   const graphic = $derived.by(() => {
-    const clip = session.timeline && findClipLocation(session.timeline, clipId)?.clip;
+    const clip = session.shown && findClipLocation(session.shown, clipId)?.clip;
     if (clip?.kind !== 'media') return false;
     return session.project?.media.find((m) => m.id === clip.mediaId)?.kind === 'graphic';
   });

@@ -20,7 +20,7 @@ const CALL: Duration = Duration::from_secs(60);
 /// The engine may hold a render wait this long past the asked seconds before the call gives up.
 const WAIT_MARGIN: Duration = Duration::from_secs(30);
 /// Longest a render download may take.
-const DOWNLOAD: Duration = Duration::from_secs(2 * 60 * 60);
+const DOWNLOAD: Duration = Duration::from_hours(2);
 /// Longest the engine may take to plan a handoff folder.
 const HANDOFF: Duration = Duration::from_secs(600);
 

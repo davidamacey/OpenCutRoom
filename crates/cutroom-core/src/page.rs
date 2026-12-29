@@ -1,6 +1,8 @@
 //! Keyset paging: a list answer is `{items, next_cursor}`; the cursor is the public id of the last item, never an
 //! integer key or an offset.
 
+use uuid::Uuid;
+
 use crate::{Error, Result};
 
 /// Smallest and largest page size, and the default (plan §3).
@@ -36,6 +38,15 @@ impl PageRequest {
     #[must_use]
     pub fn first() -> Self {
         Self { cursor: None, limit: LIMIT_DEFAULT }
+    }
+
+    /// The public id in the cursor.
+    ///
+    /// # Errors
+    /// [`Error::Invalid`] with `unknown` for a cursor that is no public id.
+    pub(crate) fn after(&self, unknown: &'static str) -> Result<Option<Uuid>> {
+        let parse = |c: &String| Uuid::parse_str(c).map_err(|_| Error::Invalid(unknown.into()));
+        self.cursor.as_ref().map(parse).transpose()
     }
 
     /// The SQL `LIMIT`: one more than asked, to learn whether another page follows.

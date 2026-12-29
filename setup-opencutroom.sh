@@ -17,6 +17,7 @@ STANDALONE_FILES=(
     scripts/common.sh
     scripts/suite.sh
     scripts/engine-models.sh
+    scripts/database.sh
     docker-compose.yml
     docker-compose.prod.yml
     docker-compose.gpu.yml
@@ -30,6 +31,8 @@ STANDALONE_FILES=(
     docker-compose.openwebui.yml
     docker-compose.claude.yml
     docker-compose.gate.yml
+    docker-compose.postgres.yml
+    docker-compose.suite-db.yml
     docker/seccomp.json
     .env.example
     VERSION
@@ -46,7 +49,10 @@ PLACEHOLDER=/path/to/
 export ASSUME_YES=false
 ENV_ONLY=false
 NEW_PASSWORD=false
-MODE="" # empty (keep .env's; a new .env uses the published image), build, prod or dev
+MODE=""            # empty (keep .env's; a new .env uses the published image), build, prod or dev
+DATABASE_CHOICE="" # empty (keep .env's; a new .env uses PostgreSQL), postgres or sqlite
+USES_POSTGRES=false
+USES_SUITE_DATABASE=false
 OPENPROCESSOR_CHOICE=""
 OPENSPEAKERS_CHOICE=""
 ENGINE_CHOICE=""
@@ -60,6 +66,10 @@ Without a mode a new .env uses the published image of VERSION, and an existing .
   --build          build the image from this checkout (needs a clone)
   --prod           use the published image of VERSION
   --dev            development: debug logs, the page and skills served from this checkout (needs a clone)
+
+Where the app keeps its own data (settings, keys, sessions, jobs, takes). A new .env uses PostgreSQL, unless its data
+folder already holds a SQLite store; an existing .env keeps what it has (./opencutroom.sh database move changes it).
+  --database postgres|sqlite
 
   --yes            answer yes to every question (no prompts)
   --env-only       write .env and the folders, then stop (no Docker needed)
@@ -83,8 +93,8 @@ present folder when that is an install) and OPENCUTROOM_RAW_BASE (where the file
 release tag of this installer).
 MIN_FREE_GB (default 20) is the free space below which setup warns.
 
-.env is created once. Running setup again keeps it and only fills what is still missing. The password is never
-printed: it is CUTROOM_PASSWORD in .env.
+.env is created once. Running setup again keeps it and only fills what is still missing. No password is printed: the
+sign-in password is CUTROOM_PASSWORD in .env, the database's is in ./secrets/db_password.
 EOF
 }
 
@@ -111,6 +121,16 @@ parse_args() {
                     --openprocessor) OPENPROCESSOR_CHOICE="$1" ;;
                     --openspeakers) OPENSPEAKERS_CHOICE="$1" ;;
                     *) ENGINE_CHOICE="$1" ;;
+                esac
+                shift
+                ;;
+            --database)
+                case "${1:-}" in
+                    postgres | sqlite) DATABASE_CHOICE="$1" ;;
+                    *)
+                        echo "--database takes postgres or sqlite" >&2
+                        exit 1
+                        ;;
                 esac
                 shift
                 ;;
@@ -251,22 +271,86 @@ apply_environment() {
     fi
 }
 
-# The mode file follows the base file and replaces the other mode's; the optional files keep their order.
-apply_mode() {
-    local mode_file="" files
+# The mode's file follows the base file and replaces the other mode's; the optional files keep their order. The
+# database's file goes in with the same write, before anything is asked, so that a run cut off at a question does not
+# leave a new .env on SQLite: PostgreSQL for a new one, unless --database or a COMPOSE_FILE from the environment says
+# otherwise. An existing .env changes only when asked, and only where there is nothing to move.
+# apply_files NEW: also sets USES_POSTGRES and USES_SUITE_DATABASE.
+apply_files() {
+    local new="$1" want="$DATABASE_CHOICE" mode_file="" file files had=false added=false
+    local -a current list=()
+    mapfile -t current <<< "$(compose_files)"
+    [[ " ${current[*]} " != *" docker-compose.postgres.yml "* ]] || had=true
+    [[ -n "$want" || "$new" != true || -n "${COMPOSE_FILE:-}" ]] || want=postgres
+    if [[ "$want" == postgres && "$had" == false && "$new" != true ]]; then
+        ! has_sqlite_store "$(get_env_value CUTROOM_DATA_DIR)" \
+            || die "the data folder holds a SQLite store, which this would leave behind: move it with \
+./opencutroom.sh database move"
+    fi
+    if [[ "$want" == sqlite && "$had" == true && "$new" != true ]]; then
+        die "this install keeps its data in PostgreSQL, and setup does not switch it (after a move, \
+./opencutroom.sh database undo-move goes back)"
+    fi
     case "$MODE" in
-        build) ;;
         prod) mode_file=docker-compose.prod.yml ;;
         dev) mode_file=docker-compose.override.yml ;;
-        *) return 0 ;;
     esac
+    if [[ -n "$MODE" ]]; then
+        list=(docker-compose.yml ${mode_file:+"$mode_file"})
+        for file in "${current[@]}"; do
+            case "$file" in
+                docker-compose.yml | docker-compose.prod.yml | docker-compose.override.yml) ;;
+                *) list+=("$file") ;;
+            esac
+        done
+    else
+        list=("${current[@]}")
+    fi
+    current=("${list[@]}")
+    list=()
+    for file in "${current[@]}"; do
+        # The gate's file stays last.
+        if [[ "$file" == docker-compose.gate.yml && "$want" == postgres && "$had" == false ]]; then
+            list+=(docker-compose.postgres.yml)
+            added=true
+        fi
+        [[ "$want" == sqlite && "$file" == docker-compose.@(postgres|suite-db).yml ]] || list+=("$file")
+    done
+    [[ "$want" != postgres || "$had" == true || "$added" == true ]] || list+=(docker-compose.postgres.yml)
     files="$(
-        echo docker-compose.yml
-        [[ -z "$mode_file" ]] || echo "$mode_file"
-        compose_files | grep -vxE 'docker-compose\.(yml|prod\.yml|override\.yml)' || true
+        IFS=:
+        echo "${list[*]}"
     )"
-    set_env_value COMPOSE_FILE "$(paste -sd: - <<< "$files")"
-    log_success "COMPOSE_FILE=$(get_env_value COMPOSE_FILE)"
+    USES_POSTGRES=false
+    [[ ":$files:" != *:docker-compose.postgres.yml:* ]] || USES_POSTGRES=true
+    [[ ":$files:" != *:docker-compose.suite-db.yml:* ]] || USES_SUITE_DATABASE=true
+    [[ -n "$MODE" || -n "$want" ]] || return 0
+    set_env_value COMPOSE_FILE "$files"
+    log_success "COMPOSE_FILE=$files"
+}
+
+# has_sqlite_store DIR: DIR holds a store or tool keys in SQLite. An empty file, as the container makes it before the
+# first write, holds nothing.
+has_sqlite_store() {
+    [[ -s "$1/cutroom.sqlite" || -s "$1/tool_keys.sqlite" ]]
+}
+
+# prepare_database NEW: once the data folder is named. A new .env over a data folder with a SQLite store (a restored or
+# older install) stays on SQLite. With PostgreSQL the password file is made.
+prepare_database() {
+    local new="$1" look=true
+    [[ "$USES_POSTGRES" == true ]] || return 0
+    if [[ "$new" == true ]] && has_sqlite_store "$(get_env_value CUTROOM_DATA_DIR)"; then
+        [[ "$DATABASE_CHOICE" != postgres ]] \
+            || die "the data folder holds a SQLite store: take docker-compose.postgres.yml out of COMPOSE_FILE in \
+.env, then move it with ./opencutroom.sh database move"
+        remove_overlay docker-compose.postgres.yml
+        log_warn "The data folder holds a SQLite store: staying on SQLite (./opencutroom.sh database move changes that)"
+        return 0
+    fi
+    # --env-only needs no Docker.
+    [[ "$ENV_ONLY" != true ]] || look=false
+    make_db_password "$USES_SUITE_DATABASE" "$look"
 }
 
 fill_password() {
@@ -354,9 +438,10 @@ setup_env() {
     apply_environment
     # A new .env uses the published image, unless a mode or COMPOSE_FILE is given.
     [[ "$new" != true || -n "$MODE" || -n "${COMPOSE_FILE:-}" ]] || MODE=prod
-    apply_mode
+    apply_files "$new"
     fill_password
     ask_folder CUTROOM_DATA_DIR ./data "Data folder (projects, renders, films)"
+    prepare_database "$new"
     ask_folder CUTROOM_MEDIA_DIR ./media "Footage folder (read-only)"
     report_unused
 }

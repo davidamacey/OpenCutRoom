@@ -50,6 +50,7 @@ All optional. They reach the app with any compose files; `./setup-opencutroom.sh
 | `CUTROOM_OPENSPEAKERS_URL`, `CUTROOM_OPENSPEAKERS_KEY` | voices and narration |
 | `CUTROOM_OPENSPEAKERS_KEY_FILE` | the key from a file |
 | `CUTROOM_OPENSPEAKERS_NETWORK` | the Docker network `docker-compose.openspeakers.yml` joins |
+| `CUTROOM_MASKS_URL` | the service that finds and follows a subject in a clip (AI masks); you run it, none ships with OpenCutRoom, and it has no key |
 
 ## Sound clean-up and separation
 
@@ -115,11 +116,13 @@ Off by default. These apply when `docker-compose.gate.yml` is in `COMPOSE_FILE`;
 | --- | --- | --- |
 | `COMPOSE_PROJECT_NAME` | `opencutroom` | names the containers; use another for a second instance |
 | `CUTROOM_SUITE_NETWORK` | `open-suite` | existing Docker network `docker-compose.suite.yml` joins; setup offers it only when this is set |
+| `SUITE_DB_NETWORK` | `suite-db` | existing Docker network of the suite's database server, which `docker-compose.suite-db.yml` joins |
 | `CUTROOM_OPENWEBUI_NETWORK` | none, required by the file | Open WebUI's existing Docker network, which `docker-compose.openwebui.yml` joins |
 | `CUTROOM_AGENT` | `on` | `off` runs without the assistant |
 | `CUTROOM_ENGINE_PORT` | `4000` | the engine's loopback port in the container; `0` picks a free one, and another when that one is taken |
 | `CUTROOM_FFMPEG` | `ffmpeg` | the program for the sound jobs, a path inside the container |
 | `CUTROOM_CLAUDE` | `claude` | the Claude Code program the assistant runs, a path inside the container |
+| `SCARLET_SOFTWARE_PROXIES` | `1` | on a server without a GPU, make small preview copies of large videos in the background; `0` turns that off. See [preview copies](../user-guide/timeline-and-transcript.md#preview-copies) |
 | `RUST_LOG` | `info` | log level |
 
 ## Set for you
@@ -130,6 +133,10 @@ The image, the compose files or the desktop app set these. Writing them in `.env
 | --- | --- | --- |
 | `CUTROOM_BIND` | `0.0.0.0:5673` | listen address in the container |
 | `CUTROOM_DATA` | `/data` | the data folder in the container |
+| `CUTROOM_DB_HOST` | not set; `postgres` with `docker-compose.postgres.yml` | the PostgreSQL server. Not set, the data is in SQLite files in the data folder. The app does not start if it is set while the data folder still holds a SQLite store |
+| `CUTROOM_DB_PORT` | `5432` | its port |
+| `CUTROOM_DB_NAME`, `CUTROOM_DB_USER` | `opencutroom` | the database and the role |
+| `CUTROOM_DB_PASSWORD_FILE` | `/run/secrets/db_password` | the file with the password. There is no plain password variable |
 | `CUTROOM_STATIC` | `/app/static` | the built page |
 | `CUTROOM_SCARLET` | `/app/engine/.scarlet` | the built editing engine: each package's `package.json`, `dist` and production `node_modules`, with `skills/` and `samples/` (no source) |
 | `CUTROOM_ENGINE_BIN` | not set | the desktop app's engine program |

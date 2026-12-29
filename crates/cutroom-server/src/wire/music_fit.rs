@@ -23,13 +23,13 @@ use crate::state::AppState;
 
 const KIND: &str = "music_fit";
 /// The engine decodes the whole song, at most twenty minutes of it.
-const READING: Duration = Duration::from_secs(5 * 60);
+const READING: Duration = Duration::from_mins(5);
 /// The longest length or position, seconds.
 const DAY_S: f64 = 86_400.0;
 
 /// One song at a time.
 pub fn register(jobs: &Jobs) {
-    jobs.register(JobKind { name: KIND, concurrency: 1, timeout: Duration::from_secs(10 * 60) });
+    jobs.register(JobKind { name: KIND, concurrency: 1, timeout: Duration::from_mins(10) });
 }
 
 #[derive(OpenApi)]

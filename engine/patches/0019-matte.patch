@@ -1,0 +1,1575 @@
+Scarlet fixes from lane matte, merged into opencutroom/fixes-v0.1.1666 at a7283790b.
+Commits:
+  9d9c1e45b feat(server): fetch, key and check a subject mask's file with the pictures that show it
+  1b00d653e feat(mcp): tell the assistant what a subject mask does and which clips wear one
+  fd74706dd feat(render): draw a clip's subject mask, picture for picture with its recording
+  702d10011 feat(timeline): count a clip in a subject mask as see-through, and say what loses the mask
+---
+diff --git a/apps/server/src/render/scarletRender.test.ts b/apps/server/src/render/scarletRender.test.ts
+index 0b3a81df8..d534047ae 100644
+--- a/apps/server/src/render/scarletRender.test.ts
++++ b/apps/server/src/render/scarletRender.test.ts
+@@ -20,8 +20,10 @@ it("rechecks the inputs of a range export and keeps the other sources' metadata
+       { id: "picture", kind: "video", name: "Picture", path: "picture.mp4", duration: 4, hash: "unverified" },
+       { id: "sound", kind: "audio", name: "Sound", path: "sound.wav", hash: "outside" },
+       { id: "incoming", kind: "video", name: "Incoming", path: "incoming.mp4", duration: 4, hash: "unverified" },
++      { id: "mask", kind: "video", name: "Mask", path: "mask.mkv", duration: 4, hash: "unverified" },
+     );
+     const timeline = timelineFromKeepRanges(project.id, "picture", [{ start: 0, end: 1 }]);
++    (timeline.tracks[0]!.clips[0] as MediaClip).subjectMask = { mediaId: "mask", sourceStart: 0, use: "cutout", invert: false, feather: 0, grow: 0 };
+     // The incoming transition borrows picture from a clip whose ordinary start is after the excerpt.
+     timeline.tracks[0]!.clips.push(makeMediaClip("incoming", 1, 2, 1, { transitionIn: { type: "dissolve", duration: 1, direction: "left" } }));
+     timeline.tracks[1]!.clips.push(makeMediaClip("sound", 0, 1, 2));
+@@ -35,6 +37,8 @@ it("rechecks the inputs of a range export and keeps the other sources' metadata
+     expect(media[0]!.hash).not.toBe("unverified");
+     expect(media[1]).toEqual(project.media[1]);
+     expect(media[2]!.hash).not.toBe("unverified");
++    // The file that the picture's mask is read from.
++    expect(media[3]!.hash).not.toBe("unverified");
+   } finally { await rm(root, { recursive: true, force: true }); }
+ });
+ 
+diff --git a/apps/server/src/render/scarletRender.ts b/apps/server/src/render/scarletRender.ts
+index 52be33cab..78fe9e909 100644
+--- a/apps/server/src/render/scarletRender.ts
++++ b/apps/server/src/render/scarletRender.ts
+@@ -8,7 +8,7 @@ import { previewPictures, previewSound } from "../services/previewPictures.js";
+ import { copyFile, stat } from "node:fs/promises";
+ import * as R from "@scarlet/render";
+ import { originalPlaybackType } from "../files.js";
+-import { clipRange, rangesOverlap, sha256, timelineDuration, type Project, type Timeline, type TimeRange } from "@scarlet/timeline";
++import { clipRange, pictureMedia, rangesOverlap, sha256, timelineDuration, type Project, type Timeline, type TimeRange } from "@scarlet/timeline";
+ import type { ProbeResult, RenderAdapter, RenderOptions, WaveformCache, WaveformData } from "./adapter.js";
+ 
+ /** Where the renderer's own diagnostic lines go: the engine sets it to its log at startup. */
+@@ -29,7 +29,7 @@ function rangeSources(timeline: Timeline, range?: TimeRange): Set<string> {
+   const window = range && { start: range.start - reach, end: range.end + reach };
+   const used = new Set<string>();
+   for (const track of timeline.tracks) for (const clip of track.clips) {
+-    if (clip.kind === "media" && clip.enabled !== false && (!window || rangesOverlap(clipRange(clip), window))) used.add(clip.mediaId);
++    if (clip.kind === "media" && clip.enabled !== false && (!window || rangesOverlap(clipRange(clip), window))) for (const id of pictureMedia(clip)) used.add(id);
+   }
+   return used;
+ }
+diff --git a/apps/server/src/routes/mediaOrganization.test.ts b/apps/server/src/routes/mediaOrganization.test.ts
+index c026bed2d..e8e447a4c 100644
+--- a/apps/server/src/routes/mediaOrganization.test.ts
++++ b/apps/server/src/routes/mediaOrganization.test.ts
+@@ -80,6 +80,10 @@ it("refuses an edit that places a removed file until it is restored", async () =
+   expect(app.ctx.repos.projects.header(project)!.head).toBe(head);
+   // An id that was never a file here still reads as unknown.
+   expect(await (await save(place("nowhere", 4))).json()).toMatchObject({ error: { code: "unknown_media" } });
++  // Nor can a clip wear a mask that is gone.
++  const wearing = (id: string) => save({ op: "updateClip", clipId: "clip_talk", patch: { subjectMask: { mediaId: id, sourceStart: 0 } } });
++  expect(await (await wearing("nowhere")).json()).toMatchObject({ error: { code: "unknown_media" } });
++  expect(await (await wearing("extra")).json()).toMatchObject({ error: { code: "media_removed" } });
+   expect((await change("extra", "restore")).status).toBe(200);
+   expect((await save(place("extra", 4))).status).toBe(201);
+ });
+diff --git a/apps/server/src/routes/renders.test.ts b/apps/server/src/routes/renders.test.ts
+index 0b440990c..e5373548a 100644
+--- a/apps/server/src/routes/renders.test.ts
++++ b/apps/server/src/routes/renders.test.ts
+@@ -1083,6 +1083,39 @@ it("reuses a plain source frame after a ripple trim but keeps different frames a
+   expect((await frame(trimmed, 14, unverified.headers.get("ETag")!)).status).toBe(200);
+ });
+ 
++it("draws a frame again when its clip gets a mask, and when the mask's file changes", async () => {
++  const { ctx } = workspace;
++  const mediaDir = ctx.paths.media(project.id);
++  mkdirSync(mediaDir, { recursive: true });
++  makeSolidClip(join(mediaDir, "camera.mp4"), "red");
++  makeSolidClip(join(mediaDir, "mask.mp4"), "black");
++  ctx.repos.projects.update(project.id, { settings: { width: 160, height: 90, fps: 25 } });
++  const camera = { ...ctx.repos.projects.get(project.id)!.media[0]!, fps: 25, duration: 2, hasAlpha: false,
++    previewClock: { frameRate: "25/1", startPts: 0, videoStart: 0 } };
++  ctx.repos.projects.putMedia(project.id, camera, "ready");
++  ctx.repos.projects.putMedia(project.id, { ...camera, id: "mask", name: "Mask", path: "mask.mp4" }, "ready");
++  const shot = timelineFromKeepRanges(project.id, camera.id, [{ start: 0, end: 2 }]);
++  const plain = storeVersion(ctx, project.id, shot, { parent: null }).version;
++  const clip = shot.tracks[0]!.clips[0]!;
++  if (clip.kind !== "media") throw Error("Expected a camera shot");
++  clip.subjectMask = { mediaId: "mask", sourceStart: 0, use: "cutout", invert: false, feather: 0, grow: 0 };
++  const masked = storeVersion(ctx, project.id, shot, { parent: null }).version;
++  const still = async (version: string, tag?: string) => {
++    const res = await workspace.app.request(`/api/projects/${project.id}/versions/${version}/frame?frame=10&format=160x90@25&view=thumbnail`, {
++      headers: { Authorization: `Bearer ${accessToken(ctx)}`, ...(tag && { "If-None-Match": tag }) },
++    });
++    return { status: res.status, tag: res.headers.get("ETag")!, bytes: Buffer.from(await res.arrayBuffer()) };
++  };
++  const whole = await still(plain), cut = await still(masked, whole.tag);
++  expect([whole.status, cut.status]).toEqual([200, 200]);
++  expect(cut.bytes).not.toEqual(whole.bytes);
++  expect((await still(masked, cut.tag)).status).toBe(304);
++  makeSolidClip(join(mediaDir, "mask.mp4"), "white");
++  const other = await still(masked, cut.tag);
++  expect(other.status).toBe(200);
++  expect(other.bytes).not.toEqual(cut.bytes);
++});
++
+ it("keeps plain thumbnails and monitor frames across unrelated imports but refreshes the visible recording", async () => {
+   const { ctx } = workspace;
+   const mediaDir = ctx.paths.media(project.id);
+diff --git a/apps/server/src/routes/renders.ts b/apps/server/src/routes/renders.ts
+index 338da94f7..1da7f2647 100644
+--- a/apps/server/src/routes/renders.ts
++++ b/apps/server/src/routes/renders.ts
+@@ -2,7 +2,7 @@ import { resolve } from "node:path";
+ import { stat } from "node:fs/promises";
+ import { createHash, randomUUID } from "node:crypto";
+ import { TRANSITION_RENDER_REVISION, effectKind, extractFrame, extractFilmstrip, fileInDirectory, fileInDirectoryAsync, graphicFileStamp, isStillAsset, lutFileStamps, mediaFilePath, nativePictureKey, packFiles, parseRate, probeMedia, readsRangeInRgb, renderTimelineFrame, renderTimelineFrameFFmpeg, timelinePreviewDecoder, transitionPackStamps, webmAlpha, webmAlphaPacks, type CaptionFonts } from "@scarlet/render";
+-import { clipEnd, intervalCandidates, isPlaybackWindow, previewPixelHeight, FILMSTRIP_SEEK_BATCH, MAX_CUT_PLAYBACK_SECONDS, planTransitions, snapToFrame, timelineDuration, type MediaAsset, type Project, type Timeline, type TimeRange, type TransitionMotion } from "@scarlet/timeline";
++import { clipEnd, intervalCandidates, isPlaybackWindow, pictureMedia, previewPixelHeight, FILMSTRIP_SEEK_BATCH, MAX_CUT_PLAYBACK_SECONDS, planTransitions, snapToFrame, timelineDuration, type MediaAsset, type Project, type Timeline, type TimeRange, type TransitionMotion } from "@scarlet/timeline";
+ import { Hono } from "hono";
+ import { z } from "zod/v3";
+ import { fullRenderContext, RenderKind, RenderRequest, type Render, type WsEvent } from "@scarlet/shared";
+@@ -43,7 +43,7 @@ function plainSourceFrame(visible: Timeline["tracks"], range: TimeRange, project
+   const track = visible[0], clip = track?.clips[0];
+   if (visible.length !== 1 || track?.kind !== "video" || track.effects?.length || track.clips.length !== 1 ||
+       clip?.kind !== "media" || clip.speed !== 1 || clip.reverse || clip.freezeFrame ||
+-      clip.speedKeyframes?.length || clip.keyframes?.length || clip.effects.length || clip.transform || clip.mask ||
++      clip.speedKeyframes?.length || clip.keyframes?.length || clip.effects.length || clip.transform || clip.mask || clip.subjectMask ||
+       clip.opacity !== 1 || (clip.blendMode && clip.blendMode !== "normal") || clip.videoFadeIn || clip.videoFadeOut ||
+       clip.timelineIn > range.start || clipEnd(clip) < range.end) return;
+   const source = aligned.get(clip.mediaId);
+@@ -97,8 +97,10 @@ function frameSources(ctx: Ctx, project: Project, timeline: Timeline, paths: Map
+     const files = new Set<string>();
+     const visible = visibleIn(range);
+     for (const { clips } of visible) for (const clip of clips) {
+-      const file = clip.kind === "media" && paths.get(clip.mediaId);
+-      if (file) files.add(file);
++      for (const id of clip.kind === "media" ? pictureMedia(clip) : []) {
++        const file = paths.get(id);
++        if (file) files.add(file);
++      }
+     }
+     const frame = { ...timeline, tracks: visible };
+     const luts = lutFileStamps(frame, ctx.paths.media(project.id), ctx.paths.lutRoots);
+@@ -127,7 +129,7 @@ function frameSources(ctx: Ctx, project: Project, timeline: Timeline, paths: Map
+       for (const clip of track.clips) {
+         if (clip.kind === "media" && iphoneHdr.has(clip.mediaId)) {
+           hasIphone = true;
+-          if (clip.transform || clip.mask || clip.opacity !== 1 || clip.videoFadeIn || clip.videoFadeOut ||
++          if (clip.transform || clip.mask || clip.subjectMask || clip.opacity !== 1 || clip.videoFadeIn || clip.videoFadeOut ||
+               (clip.blendMode && clip.blendMode !== "normal") || clip.keyframes?.length) onlyIphone = false;
+         } else onlyIphone = false;
+       }
+diff --git a/apps/server/src/services/betweenVisuals.ts b/apps/server/src/services/betweenVisuals.ts
+index df47cf090..5a00c0724 100644
+--- a/apps/server/src/services/betweenVisuals.ts
++++ b/apps/server/src/services/betweenVisuals.ts
+@@ -73,7 +73,7 @@ function lastBaseMove(clips: MediaClip[], start: number, end: number, until: num
+ }
+ 
+ const placementFields = new Set(["mediaId", "timelineIn", "sourceIn", "sourceOut", "speed", "freezeFrame",
+-  "transform", "keyframes", "opacity", "mask", "enabled", "pictureLayer"]);
++  "transform", "keyframes", "opacity", "mask", "subjectMask", "enabled", "pictureLayer"]);
+ 
+ function supportingPictures(project: Project, head: Timeline, task: Task, changes: Change[], baseIds: Set<string>,
+   read: (version: string) => Timeline | undefined) {
+@@ -279,7 +279,7 @@ export function visualReviewContext(ctx: Ctx, project: Project, head: Timeline,
+   const wide = Transform.parse({});
+   const framing = (c: MediaClip) => {
+     const t = c.transform ?? wide;
+-    return [t.x, t.y, t.scale, t.rotation, t.cropLeft, t.cropRight, t.cropTop, t.cropBottom, !!t.flipX, !!t.flipY, c.mask];
++    return [t.x, t.y, t.scale, t.rotation, t.cropLeft, t.cropRight, t.cropTop, t.cropBottom, !!t.flipX, !!t.flipY, c.mask, c.subjectMask];
+   };
+   for (const c of base) {
+     const at = frame(c.timelineIn), prev = byEnd.get(at);
+diff --git a/apps/server/src/services/changes/framingReads.ts b/apps/server/src/services/changes/framingReads.ts
+index 6a8e7da88..ee7b482c8 100644
+--- a/apps/server/src/services/changes/framingReads.ts
++++ b/apps/server/src/services/changes/framingReads.ts
+@@ -17,6 +17,7 @@ function layoutOf(timeline: Timeline) {
+       const layer = { transform, mask, opacity, blendMode };
+       layers.push(clip.kind === "color" ? { ...layer, color: clip.color } : {
+         ...layer, mediaId: clip.mediaId, source: round3(sourceAt(clip, time)),
++        ...(clip.subjectMask && { subjectMask: clip.subjectMask }),
+         keys: clip.keyframes?.map(k => ({ ...k, time: round3(clip.timelineIn + k.time) })) ?? [],
+       });
+     }
+diff --git a/apps/server/src/services/changes/propose.ts b/apps/server/src/services/changes/propose.ts
+index fa7d838e9..69a517a21 100644
+--- a/apps/server/src/services/changes/propose.ts
++++ b/apps/server/src/services/changes/propose.ts
+@@ -18,6 +18,7 @@ import {
+   newId,
+   onFrame,
+   OpError,
++  pictureMedia,
+   pictureSyncOnly,
+   snapRangeToCutJoins,
+   stopAtCutJoins,
+@@ -123,14 +124,14 @@ function assertLutsExist(ctx: Ctx, projectId: string, next: Timeline, base: Time
+ function assertMediaExists(ctx: Ctx, timeline: Timeline, base: Timeline) {
+   const clips = new Map<string, string>();
+   for (const track of timeline.tracks) for (const clip of track.clips) {
+-    if (clip.kind === "media" && !clips.has(clip.mediaId)) clips.set(clip.mediaId, clip.id);
++    if (clip.kind === "media") for (const id of pictureMedia(clip)) if (!clips.has(id)) clips.set(id, clip.id);
+   }
+   if (!clips.size) return;
+   const gone = ctx.db.prepare(`SELECT src.value AS id, m.removed_at AS removed FROM json_each(?) src
+     LEFT JOIN media m ON m.id = src.value AND m.project_id = ? WHERE m.id IS NULL OR m.removed_at IS NOT NULL ORDER BY src.key`)
+     .all(JSON.stringify([...clips.keys()]), timeline.projectId) as { id: string; removed: string | null }[];
+   // A video that already plays a removed file can still be edited.
+-  const missing = gone.find(m => !m.removed || !base.tracks.some(t => t.clips.some(c => c.kind === "media" && c.mediaId === m.id)));
++  const missing = gone.find(m => !m.removed || !base.tracks.some(t => t.clips.some(c => c.kind === "media" && pictureMedia(c).includes(m.id))));
+   if (missing) {
+     const clipId = clips.get(missing.id)!;
+     if (missing.removed) throw badRequest("media_removed", "This file was removed. Restore it in Media to use it again.", { clipId, mediaId: missing.id });
+diff --git a/apps/server/src/services/inspectionPictures.ts b/apps/server/src/services/inspectionPictures.ts
+index 895eb7171..a28add09a 100644
+--- a/apps/server/src/services/inspectionPictures.ts
++++ b/apps/server/src/services/inspectionPictures.ts
+@@ -105,7 +105,7 @@ export function inspectionPictures(ctx: Ctx) {
+             if (clip.enabled === false || clip.timelineIn >= range.end || clipEnd(clip) <= range.start) continue;
+             if (track.kind === "video" && clip.kind === "media" && iphoneIds.has(clip.mediaId)) {
+               hasIphone = true;
+-              if (clip.transitionIn || clip.transform || clip.mask || clip.opacity !== 1 || clip.videoFadeIn || clip.videoFadeOut ||
++              if (clip.transitionIn || clip.transform || clip.mask || clip.subjectMask || clip.opacity !== 1 || clip.videoFadeIn || clip.videoFadeOut ||
+                   (clip.blendMode && clip.blendMode !== "normal") || clip.keyframes?.length) onlyIphone = false;
+             } else onlyIphone = false;
+           }
+diff --git a/apps/server/src/services/openingPictures.ts b/apps/server/src/services/openingPictures.ts
+index b054f10cd..c75e819e6 100644
+--- a/apps/server/src/services/openingPictures.ts
++++ b/apps/server/src/services/openingPictures.ts
+@@ -15,7 +15,7 @@ const changesSourcePicture = (effect: Effect) => effect.enabled || effect.type =
+  * Never expose what the editor removed, masked, covered or cropped in a preloaded picture. */
+ function plain(c: MediaClip) {
+   const t = c.transform;
+-  return (!c.blendMode || c.blendMode === "normal") && !c.freezeFrame && !c.mask && !c.keyframes?.length && !c.transitionIn && c.opacity === 1 &&
++  return (!c.blendMode || c.blendMode === "normal") && !c.freezeFrame && !c.mask && !c.subjectMask && !c.keyframes?.length && !c.transitionIn && c.opacity === 1 &&
+     !c.effects.some(changesSourcePicture) && (!t || (t.scale === 1 && !t.x && !t.y && !t.rotation &&
+       !t.cropTop && !t.cropLeft && !t.cropRight && !t.cropBottom && !t.cornerRadius && !t.flipX && !t.flipY));
+ }
+diff --git a/apps/server/src/services/playedLayers.ts b/apps/server/src/services/playedLayers.ts
+index 53a979157..626accb9a 100644
+--- a/apps/server/src/services/playedLayers.ts
++++ b/apps/server/src/services/playedLayers.ts
+@@ -70,7 +70,9 @@ function picture(clip: MediaClip | ColorClip, track: Track, near: (start: number
+     as: "picture", clip,
+     what: stableStringify({ of: media ? media.mediaId : (clip as ColorClip).color, held: media?.freezeFrame && Math.round(media.sourceIn * 1000),
+       corners: t?.cornerRadius || 0, flipX: !!t?.flipX, flipY: !!t?.flipY, border: t?.borderWidth ? [t.borderWidth, t.borderColor ?? ""] : 0, shadow: t?.shadow || 0,
+-      mask: mask ? [mask.shape, mask.invert] : 0, blend: clip.blendMode ?? "normal", effects: effectsOf(clip, track, false) }),
++      mask: mask ? [mask.shape, mask.invert] : 0, blend: clip.blendMode ?? "normal", effects: effectsOf(clip, track, false),
++      // It is tied to the recording, so a trim or a move leaves it as it is.
++      ...(media?.subjectMask && { subject: media.subjectMask }) }),
+     at(time) {
+       const local = time - start;
+       const values = (Object.keys(PLACED) as (keyof typeof PLACED)[]).map(prop => {
+diff --git a/apps/server/src/services/renderKeys.ts b/apps/server/src/services/renderKeys.ts
+index a75ca9630..cfefbfe0d 100644
+--- a/apps/server/src/services/renderKeys.ts
++++ b/apps/server/src/services/renderKeys.ts
+@@ -45,6 +45,7 @@ import {
+   intervalCandidates,
+   mediaSourceWindow,
+   planPlaybackSegments,
++  pictureMedia,
+   planSegments,
+   previewPixelHeight,
+   planTransitions,
+@@ -290,7 +291,7 @@ export function resolveRenderVersion(
+   let hasTransitions = false;
+   for (const track of timeline.tracks) for (const clip of track.clips) {
+     if (clip.kind !== "media" || clip.enabled === false) continue;
+-    sourceIds.add(clip.mediaId);
++    for (const id of pictureMedia(clip)) sourceIds.add(id);
+     if (clip.effects.some(effect => effect.enabled && effect.type === "lut")) hasLut = true;
+     if (track.kind === "video" && !track.hidden && clip.transitionIn) hasTransitions = true;
+   }
+@@ -388,7 +389,7 @@ export function windowRenderVersion(entry: RenderVersion, range: TimeRange, sett
+       if (clip.enabled === false) return false;
+       const visible = transitionClips.has(clip.id) || (clip.timelineIn < range.end && clipEnd(clip) > range.start);
+       if (!visible && !(audible(clip) && (wholeTrack || (clip.timelineIn < end && clipEnd(clip) > start)))) return false;
+-      if (clip.kind === "media") sourceIds.add(clip.mediaId);
++      if (clip.kind === "media") for (const id of pictureMedia(clip)) sourceIds.add(id);
+       return true;
+     });
+     return { ...track, clips };
+diff --git a/apps/server/src/services/subjectMask.test.ts b/apps/server/src/services/subjectMask.test.ts
+new file mode 100644
+index 000000000..777d819c1
+--- /dev/null
++++ b/apps/server/src/services/subjectMask.test.ts
+@@ -0,0 +1,56 @@
++import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
++import { tmpdir } from "node:os";
++import { dirname, join } from "node:path";
++import { afterEach, beforeEach, expect, it } from "vitest";
++import { COLOR_READ } from "@scarlet/render";
++import { createProject, makeMediaClip, type MediaClip, type Project, type Timeline } from "@scarlet/timeline";
++import { createApp, type ScarletApp } from "../app.js";
++import { scarletRenderAdapter } from "../render/scarletRender.js";
++import { readLayers } from "./playedLayers.js";
++import { computeRenderContentKey, resolveRenderVersion, windowRenderVersion } from "./renderKeys.js";
++import { storeVersion } from "./timeline.js";
++
++let app: ScarletApp, dir: string, project: Project;
++const subjectMask = { mediaId: "mask", sourceStart: 0, use: "cutout" as const, invert: false, feather: 0, grow: 0 };
++
++beforeEach(() => {
++  dir = mkdtempSync(join(tmpdir(), "scarlet-subject-mask-"));
++  app = createApp({ dataDir: dir, skillsSeedDir: join(dir, "empty-seed"), env: { SCARLET_CHROME: "" }, render: scarletRenderAdapter });
++  const { projects } = app.ctx.repos;
++  project = projects.insert(createProject("Masked"));
++  for (const id of ["cam", "mask"]) {
++    projects.putMedia(project.id, { id, kind: "video", name: id, path: `${id}.mp4`, duration: 10, hasAudio: false, color: { read: COLOR_READ } }, "ready");
++    write(id, "first");
++  }
++});
++afterEach(async () => { await app.ctx.close(); rmSync(dir, { recursive: true, force: true }); });
++
++function write(id: string, bytes: string) {
++  const file = join(app.ctx.paths.media(project.id), `${id}.mp4`);
++  mkdirSync(dirname(file), { recursive: true });
++  writeFileSync(file, bytes);
++}
++const timeline = (more: Partial<MediaClip>): Timeline => ({ version: "draft", parent: null, projectId: project.id, name: "Main", background: "#000000", markers: [],
++  tracks: [{ id: "v1", kind: "video", name: "Video", muted: false, hidden: false, clips: [makeMediaClip("cam", 0, 5, 0, { id: "clip", ...more })] }] });
++
++it("draws again what a mask's new file changes", () => {
++  const { ctx } = app;
++  const { version } = storeVersion(ctx, project.id, timeline({ subjectMask }), { parent: null });
++  const saved = ctx.repos.projects.get(project.id)!;
++  const entry = resolveRenderVersion(ctx, new Map(), saved, version);
++  expect([...entry.sourceIds]).toEqual(["cam", "mask"]);
++  expect([...windowRenderVersion(entry, { start: 1, end: 2 }, saved.settings).sourceIds]).toEqual(["cam", "mask"]);
++  const key = () => computeRenderContentKey(ctx, new Map(), saved, { projectId: project.id, version, kind: "export", quality: "delivery", range: null });
++  const before = key();
++  expect(before).toBeTruthy();
++  expect(key()).toBe(before);
++  write("mask", "another mask");
++  expect(key()).not.toBe(before);
++});
++
++it("plays another picture with a mask on, and the same one when the masked clip is only trimmed", () => {
++  const what = (more: Partial<MediaClip>) => readLayers(timeline(more)).layers(2).map(layer => layer.what);
++  expect(what({ subjectMask })).not.toEqual(what({}));
++  expect(what({ subjectMask: { ...subjectMask, feather: 0.05 } })).not.toEqual(what({ subjectMask }));
++  expect(what({ subjectMask, sourceIn: 1, timelineIn: 1 })).toEqual(what({ subjectMask }));
++});
+diff --git a/changelog/2026-12-28-subject-masks.md b/changelog/2026-12-28-subject-masks.md
+new file mode 100644
+index 000000000..95d43c27c
+--- /dev/null
++++ b/changelog/2026-12-28-subject-masks.md
+@@ -0,0 +1,3 @@
++## December 28, 2026
++
++- A clip can wear a moving mask of its subject: the subject is cut out over what is under it, or the clip's effects reach only the subject or only what is around it. The mask stays on the subject when you trim, speed up, freeze or reverse the clip.
+diff --git a/packages/mcp/src/analysis.ts b/packages/mcp/src/analysis.ts
+index f2475c091..54861a30b 100644
+--- a/packages/mcp/src/analysis.ts
++++ b/packages/mcp/src/analysis.ts
+@@ -303,11 +303,12 @@ function describeClip(clip: Clip, fps = 30): string {
+     // whose whole timeline was 59% of every tool result's characters in the editor's runs (2026-11-24).
+     const framed = describeTransform(clip.transform);
+     const masked = clip.mask ? ` mask ${clip.mask.shape}${clip.mask.shape === "linear" && clip.mask.angle ? ` ${round3(clip.mask.angle)}deg` : ""}` : "";
++    const subject = clip.subjectMask ? ` subject mask ${clip.subjectMask.use}${clip.subjectMask.invert ? " inverted" : ""}` : "";
+     const keys = clip.keyframes?.length ? ` moves ${clip.keyframes.length} keys` : "";
+     const others = (clip.effects ?? []).filter(e => e.type !== "voiceCleanup" && e.enabled !== false).map(e => e.type);
+     const effects = others.length ? ` effects ${others.join(",")}` : "";
+     const transition = clip.transitionIn ? ` ${clip.transitionIn.type} in ${round3(clip.transitionIn.duration)} s` : "";
+-    return `${clip.id}${label} ${range} <- ${clip.mediaId} ${clip.sourceIn.toFixed(2)}–${clip.sourceOut.toFixed(2)}${speed}${vol}${fades}${level}${voice}${framed}${masked}${keys}${effects}${transition}${off}`;
++    return `${clip.id}${label} ${range} <- ${clip.mediaId} ${clip.sourceIn.toFixed(2)}–${clip.sourceOut.toFixed(2)}${speed}${vol}${fades}${level}${voice}${framed}${masked}${subject}${keys}${effects}${transition}${off}`;
+   }
+   if (clip.kind === "caption") {
+     return `${clip.id} ${range} caption "${truncate(clip.text, 60)}"${off}`;
+diff --git a/packages/mcp/src/brief-pictures.ts b/packages/mcp/src/brief-pictures.ts
+index a9ac8513b..324ebc871 100644
+--- a/packages/mcp/src/brief-pictures.ts
++++ b/packages/mcp/src/brief-pictures.ts
+@@ -620,7 +620,7 @@ function movesBeforeSwitch({ changes, picture, filling, blended, assets }: Pictu
+     const shownFrom = visibleSince;
+     if (outgoing !== incoming) visibleSince = change.exactAt;
+     if (outgoing?.kind !== "media" || !outgoing.keyframes?.length || !incoming || clipIdentity(outgoing) === clipIdentity(incoming)) continue;
+-    if (outgoing.mask || incoming.mask || blended(change)) continue;
++    if (outgoing.mask || incoming.mask || outgoing.subjectMask || (incoming.kind === "media" && incoming.subjectMask) || blended(change)) continue;
+     if (near(incoming.timelineIn, change.exactAt, 0.002) && clipFadesIn(incoming, incoming.kind === "media" ? assets.get(incoming.mediaId) : undefined)) continue;
+     if (near(clipEnd(outgoing), change.exactAt, 0.002) && clipFadesOut(outgoing, assets.get(outgoing.mediaId))) continue;
+ 
+diff --git a/packages/mcp/src/clip-framing.ts b/packages/mcp/src/clip-framing.ts
+index 2449c27b5..63157fd80 100644
+--- a/packages/mcp/src/clip-framing.ts
++++ b/packages/mcp/src/clip-framing.ts
+@@ -1,4 +1,4 @@
+-import { clipEnd, timelineToSource, Transform as TransformSchema, type MediaAsset, type MediaClip, type Timeline, type Transform, type TransformKeyframe } from "@scarlet/timeline";
++import { clipEnd, cutsOut, timelineToSource, Transform as TransformSchema, type MediaAsset, type MediaClip, type Timeline, type Transform, type TransformKeyframe } from "@scarlet/timeline";
+ import { round2, round3 } from "./analysis.js";
+ import { isOpaqueAsset } from "./brief-pictures.js";
+ import { clipFramingKey, isClipFramed, pictureBox, type Box } from "./framing.js";
+@@ -402,7 +402,7 @@ export function pictureAlone(timeline: Timeline, media: readonly MediaAsset[], a
+       const asset = clip.kind === "media" ? assets.get(clip.mediaId) : undefined;
+       if (clip.kind === "media" && isOpaqueAsset(asset)) {
+         const [left, top, right, bottom] = pictureBox(clip, at - clip.timelineIn, { width: asset.width || canvas.width, height: asset.height || canvas.height }, canvas);
+-        const fills = Math.max(left, top, 1 - right, 1 - bottom) <= FILLS && clip.opacity >= 1 && !clip.mask && !clip.transform?.rotation;
++        const fills = Math.max(left, top, 1 - right, 1 - bottom) <= FILLS && clip.opacity >= 1 && !clip.mask && !cutsOut(clip) && !clip.transform?.rotation;
+         if (fills || !filled) { filled ||= fills; return true; }
+       }
+       laid = true;
+diff --git a/packages/mcp/src/show-area.ts b/packages/mcp/src/show-area.ts
+index c6b48c9f8..417fe9b27 100644
+--- a/packages/mcp/src/show-area.ts
++++ b/packages/mcp/src/show-area.ts
+@@ -1,5 +1,5 @@
+ import { AREA_SLACK, areaAt, type AreaBox, type AreaSide, type HeldArea } from "@scarlet/shared";
+-import { clipEnd, sameJson, sourceAt, Transform as TransformSchema, type MediaAsset, type MediaClip, type Timeline } from "@scarlet/timeline";
++import { clipEnd, cutsOut, sameJson, sourceAt, Transform as TransformSchema, type MediaAsset, type MediaClip, type Timeline } from "@scarlet/timeline";
+ import { pct1, round3 } from "./analysis.js";
+ import { clipFramingKey, isClipFramed, maskRectAt, mirrored, pictureBox, type Box } from "./framing.js";
+ 
+@@ -71,7 +71,7 @@ export function showAreaFindings(before: Timeline | null, after: Timeline, media
+   const size = (clip: MediaClip) => ({ width: assets.get(clip.mediaId)!.width || canvas.width, height: assets.get(clip.mediaId)!.height || canvas.height });
+   /** Whether a picture fills the video at `at`, with nothing of what is under it showing through. */
+   const hides = (c: MediaClip, at: number) => {
+-    if (c.opacity < 1 || (c.blendMode ?? "normal") !== "normal" || assets.get(c.mediaId)!.hasAlpha || c.mask || c.transform?.rotation) return false;
++    if (c.opacity < 1 || (c.blendMode ?? "normal") !== "normal" || assets.get(c.mediaId)!.hasAlpha || c.mask || cutsOut(c) || c.transform?.rotation) return false;
+     if (at < c.timelineIn + (c.videoFadeIn ?? 0) || at >= clipEnd(c) - (c.videoFadeOut ?? 0)) return false;
+     if (c.keyframes?.some(k => k.mask || k.transform?.rotation || k.transform?.cropLeft !== undefined || k.transform?.cropRight !== undefined || k.transform?.cropTop !== undefined || k.transform?.cropBottom !== undefined)) return false;
+     const [l, t, r, b] = pictureBox(c, at - c.timelineIn, size(c), canvas);
+diff --git a/packages/mcp/src/timeline-validation.ts b/packages/mcp/src/timeline-validation.ts
+index d265fca88..e0bcc6513 100644
+--- a/packages/mcp/src/timeline-validation.ts
++++ b/packages/mcp/src/timeline-validation.ts
+@@ -169,7 +169,7 @@ export function doubledSoundText(d: LouderDoubledSound, next: Timeline): string
+ export const OPS_DOC = `Op types (times in seconds; timeline times are positions in the edit, source times positions in the media file):
+ - addClip: {"op":"addClip","trackId":"v1","clip":{"id":"clip_x","kind":"media","mediaId":"m1","sourceIn":12.5,"sourceOut":20,"timelineIn":0}} — place a media clip (also kind "caption" {timelineOut,text,style?} on a kind:"caption" track, with style.fontWeight as normal | medium | semibold | bold | black, never a CSS number; or "color" {timelineOut,color} on a video track). Clip duration on the timeline = (sourceOut-sourceIn)/speed.
+ - removeClip: {"op":"removeClip","clipId":"clip_x"} — remove a clip, leaving a gap (rippleDelete closes gaps).
+-- updateClip: {"op":"updateClip","clipId":"clip_x","patch":{"audioFadeIn":0.066,"audioFadeOut":0.066}} — patch any clip fields (sourceIn/sourceOut, volume, speed, opacity, transform, mask, keyframes, label, enabled, effects, text/style; null clears transitionIn/splitEdit/mask/keyframes/opacityKeyframes).
++- updateClip: {"op":"updateClip","clipId":"clip_x","patch":{"audioFadeIn":0.066,"audioFadeOut":0.066}} — patch any clip fields (sourceIn/sourceOut, volume, speed, opacity, transform, mask, keyframes, label, enabled, effects, text/style; null clears transitionIn/splitEdit/mask/subjectMask/keyframes/opacityKeyframes).
+ - moveClip: {"op":"moveClip","clipId":"clip_x","timelineIn":42.0,"trackId":"v2"} — move to a timeline position (and optionally another track).
+ - atWord is a field of addClip and moveClip, not an op: {"op":"addClip","trackId":"v2","clip":{…},"atWord":{"mediaId":"m1","word":412,"offset":0}} — start the clip when that word of the recording that says it (#index in timeline_transcript) is heard, on the edit the ops before it leave, offset seconds later or, negative, earlier (0 if omitted; your skill says which). Still give timelineIn, where you expect it: a word heard more than once is taken nearest there. atWords returns each clip's time once saved. Only the clip moves: name it in timelineEdits with clipIds, and time any framing from atWords.
+ - splitClip: {"op":"splitClip","clipId":"clip_x","at":30.0,"newClipId":"clip_y"} — split at a timeline time into two clips.
+@@ -201,6 +201,7 @@ Clip fields:
+ - link: an id shared by clips that are one shot on several tracks (a picture and its detached sound). moveClip, removeClip, splitClip, slipClip, slideClip, rollEdit and rippleTrim do the same to its linked clips, and a ripple naming trackIds takes their tracks along; updateClip changes one clip only, and link:null unlinks it.
+ - transform: replaces whole transform. x/y canvas fractions from center, scale 1 fits cropped source, rotation deg CW, cropLeft/Right/Top/Bottom source fractions, cornerRadius 0–0.5, flipX/flipY mirror, borderWidth (0–40) + borderColor, shadow (true or {blur, offsetX, offsetY, opacity, color}). keyframes: [{time, transform?, mask?, ease}] animate x/y/scale/rotation/crops & mask (ease: linear | easeIn/Out/InOut | hold | cubicIn/Out/InOut | expoIn/Out/InOut | [x1,y1,x2,y2]). Animated crop trims edges in place; for full-frame zooms/pans use timeline_framing.
+ - mask: alpha mask across stacked video tracks (mask:null removes), keyed by \`shape\` (not \`type\`): {"shape":"linear", progress 0..1, angle deg}, {"shape":"circle", centerX, centerY, radius 0..2}, {"shape":"rect", x, y, width, height, cornerRadius 0..0.5}; plus feather 0..0.5, invert bool.
++- subjectMask: a moving mask of the recording's subject, a mask video of the project's media (null removes): {"mediaId", sourceStart: the recording's second it begins at, use "cutout" or "effects" (limits the clip's effects to it), invert, feather 0..0.1, grow -0.05..0.05}. Keep it as it is unless asked.
+ - effects: [{type, params, enabled}] (replaces array). Video: spotBlur {left, top, right, bottom (0–1, or x/y/width/height), sigma, mode?, blockSize?, cornerRadius?}, pixelate {blockSize, box?, cornerRadius?}, flip {horizontal?, vertical?}, vignette {amount}, grain {amount}, videoDenoise {amount}, stabilize {radius 16, 32, 48 or 64 source pixels (default 16)} (steadies a shaky take), color {exposure (-3..3), brightness (-1..1), contrast/saturation (0..3), gamma (0.1..10), warmth/tint/shadows/highlights/blacks/whites (-1..1), kelvin (1000..40000)}, whiteBalance {warmth, tint, kelvin}, shadowsHighlights {shadows, highlights, blacks, whites}, exposure {exposure, black}, colorBalance {rs/gs/bs/rm/gm/bm/rh/gh/bh or shadows/midtones/highlights [r,g,b], preserveLightness}, grade {see color_analyze}, lut {file (.cube/.3dl), interp, look:true for creative LUTs after Log conversion; see lut_create}, fromLog {curve (S-Log3, S-Log2, S-Log, Apple Log, V-Log, C-Log3, C-Log2, C-Log, N-Log, F-Log2, F-Log, LogC, LogC4, D-Log), gamut (S-Gamut3.Cine, S-Gamut3, V-Gamut, Cinema Gamut, Rec.2020, Rec.709, ARRI Wide Gamut 3/4, D-Gamut; default the curve's usual one)} (converts Log before other effects, automatic for named curves; add for untagged Log, or {enabled:false} to keep flat), blur {sigma}, sharpen {amount}, chromaKey {color (#RRGGBB of the screen, default #00B140), similarity (0.01–1, default 0.12), blend (edge softness 0–1, default 0.06), spill (0–1, default 1)} (makes a green or blue screen see-through, so put the background on an earlier video track). Audio: denoise {amount dB (default 12), noiseFloor dBFS (~6–10 dB above roomToneDbfs)}, deesser {intensity, max, frequency: each 0–1, never Hz}, declick {window, overlap, threshold}, pan {value -1..1}, reverb {mix, decay, delay ms}, expander {thresholdDb, rangeDb (default -12), ratio, attack ms, release ms}, eq {highpass, lowpass, bands [{frequency, gain, width}]}, compressor {thresholdDb, ratio, attack ms (default 20), release ms (default 250), makeupDb}, limiter {limitDb, attack ms, release ms}, loudnorm {i LUFS (default -14), tp dBTP (default -1), lra}, voiceCleanup {mix 0–1 (default 0.67)} (speech-model noise/room separation; put voiceCleanup on only when the editor asked for it, in their words or in a skill of theirs; never on your own initiative). Left out, a value takes its default; your skill says which.
+ - effect keyframes: a clip's effect takes keyframes {"<setting>": [{time, value, ease}]}, moving that setting over the clip, timed and held as opacityKeyframes; each replaces the setting's value. Only these move: ${Object.entries(KEYABLE_EFFECT_PARAMS).map(([type, params]) => `${type} ${params.join("/")}`).join(", ")}. A track's or the mix's effects hold one value.
+ - A later video track composites on top of an earlier one. A caption clip can carry a title or label.`;
+diff --git a/packages/render/src/consecutiveFrames.ts b/packages/render/src/consecutiveFrames.ts
+index ef65ce50e..e36fd30a1 100644
+--- a/packages/render/src/consecutiveFrames.ts
++++ b/packages/render/src/consecutiveFrames.ts
+@@ -21,7 +21,7 @@ function onlyClip(project: Project, timeline: Timeline, { start, end }: TimeRang
+   const shown = timeline.tracks.filter(track => track.kind !== "audio" && !track.hidden).flatMap(track =>
+     track.clips.filter(clip => clip.enabled !== false && clip.timelineIn < end - EDGE && clipEnd(clip) > start + EDGE));
+   const [clip] = shown;
+-  if (shown.length !== 1 || clip?.kind !== "media" || clip.reverse || clip.freezeFrame || clip.speedKeyframes?.length) return;
++  if (shown.length !== 1 || clip?.kind !== "media" || clip.reverse || clip.freezeFrame || clip.speedKeyframes?.length || clip.subjectMask) return;
+   return project.media.find(media => media.id === clip.mediaId)?.kind === "video" ? clip.id : undefined;
+ }
+ 
+diff --git a/packages/render/src/graph.ts b/packages/render/src/graph.ts
+index 5722dfdd4..529a805db 100644
+--- a/packages/render/src/graph.ts
++++ b/packages/render/src/graph.ts
+@@ -20,6 +20,7 @@ import os from "node:os";
+ import path from "node:path";
+ import {
+   asHeard,
++  cutsOut,
+   hasEffectKeys,
+   mediaSourceWindow,
+   pictureOrder,
+@@ -47,6 +48,7 @@ import { removeTemporary } from "./heldFile.js";
+ import { seekInput } from "./matroskaSeek.js";
+ import { NO_INDEX, OWN_CLOCK, PICTURE_EDGE, ROUNDED, beatOf, breaksRate, counted, declaredRate, earlyEnd, exactRate, fromMoment, hair, hasSteadyRate, heldFrames, isUneven, nearsEnd, onScreenSeek, opensWithin, pictureAt, pictureEnd, pictureFrom, pictureOn, promisesRate, showsUntil, standsStill, timedHolds } from "./pictureSeek.js";
+ import { packedGraphicPath, restoreGraphicFile } from "./graphicRestore.js";
++import { cutOut, limited, matteRead, matteShape, matteStream, pastMask, wornMask, type SubjectMask } from "./matte.js";
+ import { checkedGraphicFile } from "./graphicKey.js";
+ import { audioEffectDelay, effectFilters, effectKind, hasAlphaVaryingEffect, hasPixelSizedEffect, hasSdrGrade, logConversionFilters, onlyColors, playedEffects, staticOnStill } from "./effects.js";
+ import { convertTransfer, transferTag } from "./hdrConversion.js";
+@@ -280,6 +282,8 @@ interface MediaPicture {
+   sourceWindow?: SourceWindow;
+   /** Precomputed speed-ramp slices when `clip.speedKeyframes` is active. */
+   rampSlices?: SpeedRampSlice[];
++  /** The clip's subject mask, as `matteStream` pairs it with the pictures that are read. */
++  matte?: { worn: SubjectMask; picture: string; mask: string; width: number; height: number; pixFmt?: string; unpaired?: string };
+ }
+ 
+ // Only restored projects carry these files. A backup never installs its packs in the shared library.
+@@ -600,7 +604,7 @@ async function writeFilterGraph(
+     return Math.max(clip.sourceIn, end - (rate ? 1 / rate : 0));
+   };
+ 
+-  const videoForMedia = async (clip: MediaClip, idx: number, p: Placement, { copyOpaque, still, tiles, cudaScale, resizes, unpaired, sharedStart, opening, clock, held, heldStatic, short, filled, trimByEnd, lag = 0, repeats, sourceYuv, colors, toneMap, stillLook, shrinks, sourceHdr, tf, smooth, source, opaque, effects: clipEffects, pixelScale, sourceWindow, rampSlices }: MediaPicture) => {
++  const videoForMedia = async (clip: MediaClip, idx: number, p: Placement, { copyOpaque, still, tiles, cudaScale, resizes, unpaired, sharedStart, opening, clock, held, heldStatic, short, filled, trimByEnd, lag = 0, repeats, sourceYuv, colors, toneMap, stillLook, shrinks, sourceHdr, tf, smooth, source, opaque, effects: clipEffects, pixelScale, sourceWindow, rampSlices, matte }: MediaPicture) => {
+     const speed = clip.speed ?? 1;
+     const tenBit = !!hdrOutput && !!sourceHdr;
+     const freeze = Boolean(clip.freezeFrame) || Boolean(heldStatic);
+@@ -611,15 +615,35 @@ async function writeFilterGraph(
+     const taken = (length: number) => trimByEnd ? `trim=end=${fnum(length - lag)}` : `trim=duration=${fnum(Math.max(0.001, length - lag))}`;
+     const moves = motionsOf(clip.id);
+     const chain = [...opening];
++    // What moves the picture in time, before its mask is laid on it, does the same to the mask (`matte.ts`).
++    const times = [...opening];
++    const inTime = (...steps: string[]) => { chain.push(...steps); times.push(...steps); };
+     const div = speed !== 1 && !still ? `/${fnum(speed)}` : "";
+     const localStart = videoClockStart(clip, p.local0, clipEffects);
+-    const pictureFilters = effectFilters(clipEffects, "video", {
++    const effectContext = {
+       ...effectCtx, sourceYuv, still, tenBit: tenBit && !source?.hasAlpha, constantAlpha: opaque && !still && !freeze && staticOnStill(clipEffects), pixelScale,
+       gradeClock: {
+         localStart, sourceStart: reversed ? reverseFrameStart(clip, sourceWindow?.end ?? clip.sourceOut) : (sourceWindow?.start ?? clip.sourceIn),
+         speed: freeze || still || opts.singleFrame ? 0 : reversed ? -speed : speed, ramp: rampSlices,
+       },
+-    });
++    };
++    const worn = matte && { ...matte, mask: label("mz"), hdr: tenBit, name: () => `mt${labelN++}` };
++    let pictureFilters: string[], beforeMask = clipEffects;
++    if (!matte || !worn) pictureFilters = effectFilters(clipEffects, "video", effectContext);
++    else {
++      const steady = (e: Effect) => e.type === "stabilize" && e.enabled !== false;
++      const alpha = source?.hasAlpha !== false || hasAlphaVaryingEffect(clipEffects, false);
++      if (cutsOut(clip)) {
++        if (clipEffects.some(steady)) warn(`clip ${clip.id}: stabilize ignored, as the clip's mask can't follow what it moves`);
++        pictureFilters = effectFilters(clipEffects.filter(e => !steady(e)), "video", effectContext);
++        stillLook = [...stillLook, cutOut({ ...worn, alpha })];
++      } else {
++        // The mask limits what is set on the clip. Its track's effects are for everything on the track, and a picture is steadied as a whole.
++        const own = beforeMask = clipEffects.filter(e => clip.effects.includes(e) && !steady(e));
++        pictureFilters = [limited(effectFilters(own, "video", effectContext), own, { ...worn, alpha }),
++          ...effectFilters(clipEffects.filter(e => !own.includes(e)), "video", { ...effectContext, sourceYuv: false })];
++      }
++    }
+     const dress = [...toneMap, ...pictureFilters, ...stillLook];
+     // On a recording that is drawn small, they wait for the small picture. See `unpairedLayout` for the layout before it.
+     // One whose colours have the wrong name (`yuvInputFilters`) gets the right one first: FFmpeg 9 doesn't scale it without.
+@@ -674,9 +698,9 @@ async function writeFilterGraph(
+         nextName: () => `tf${labelN++}`,
+       });
+       const clipClock = [...repeatFirst, loopTrim, `setpts=(PTS-STARTPTS)${localStart > 0 ? offset(localStart) : ""}`];
+-      chain.push("trim=end_frame=1");
++      inTime("trim=end_frame=1");
+       chain.push(...colors, ...toneMap);
+-      if (keyed) chain.push(...clipClock);
++      if (keyed) inTime(...clipClock);
+       chain.push(...pictureFilters, ...stillLook);
+       // A still's pixel-aspect tag is ignored as image viewers do, so the fit and the cover check agree.
+       if (still) chain.push("setsar=1");
+@@ -700,35 +724,36 @@ async function writeFilterGraph(
+       });
+       if (cudaScale) chain.push(`scale_cuda=w=${W}:h=${H}:force_original_aspect_ratio=decrease:force_divisible_by=2:format=yuv420p:interp_algo=bicubic`, "hwdownload", "format=yuv420p");
+       if (opts.singleFrame && (reversed || ramped)) {
+-        chain.push("trim=end_frame=1", "setpts=PTS-STARTPTS");
++        inTime("trim=end_frame=1", "setpts=PTS-STARTPTS");
+       } else {
+-        chain.push(sharedStart === undefined ? taken(srcDur)
++        inTime(sharedStart === undefined ? taken(srcDur)
+           : `trim=start=${fnum(sharedStart)}:end=${fnum(sharedStart + p.vis)}`);
+-        if (reversed) chain.push("setpts=PTS-STARTPTS", "reverse", "setpts=PTS-STARTPTS");
+-        if (ramped && rampSlices) chain.push(`setpts='(${speedRampPtsExpr(rampSlices)})/TB'`);
+-        else chain.push(`setpts=(PTS-STARTPTS)${div}`);
++        if (reversed) inTime("setpts=PTS-STARTPTS", "reverse", "setpts=PTS-STARTPTS");
++        if (ramped && rampSlices) inTime(`setpts='(${speedRampPtsExpr(rampSlices)})/TB'`);
++        else inTime(`setpts=(PTS-STARTPTS)${div}`);
+         if (!opts.singleFrame) {
+           // A ramp keeps its pictures' own times. The first can come more than half a frame after the cut: fill up to it.
+-          chain.push(ramped ? `${onFrames}:start_time=0` : onFrames);
+-          if (ramped) chain.push(`trim=duration=${fnum(p.vis)}`);
++          inTime(ramped ? `${onFrames}:start_time=0` : onFrames);
++          if (ramped) inTime(`trim=duration=${fnum(p.vis)}`);
+           framed = true;
+         }
+       }
+-      if (localStart > 0) chain.push(`setpts=PTS${offset(localStart)}`);
++      if (localStart > 0) inTime(`setpts=PTS${offset(localStart)}`);
+       chain.push(...large);
+       chain.push(...stages.prepare);
+       chain.push(...stages.animate);
+     } else if (freeze) {
+       // Freeze frame without animated zoom: process frame 0 once, then repeat for the clip's visible duration.
+-      chain.push("trim=end_frame=1");
++      inTime("trim=end_frame=1");
+       chain.push(...colors, ...toneMap);
+       if (!keyed) chain.push(...pictureFilters, ...stillLook);
+       // As for a photo, fit the held frame once. Fades and transitions still run on the clip's clock below.
+       const fittedOnce = !keyed && (opaque || Boolean(heldStatic)) && !tf.base.shadow && !tf.base.borderWidth && !tf.mask && !isAnimatedTransform(tf);
+       const fit = transformChain(tf, W, H, { tenBit, opaque, singleFrame: opts.singleFrame || fittedOnce, name: () => `round${labelN++}`, old }, frameAspect);
+       if (fittedOnce) chain.push(...fit);
+-      if (!opts.singleFrame) chain.push(...repeatFirst, loopTrim);
+-      chain.push(`setpts=(PTS-STARTPTS)${localStart > 0 ? offset(localStart) : ""}`);
++      const clipClock = [...(opts.singleFrame ? [] : [...repeatFirst, loopTrim]), `setpts=(PTS-STARTPTS)${localStart > 0 ? offset(localStart) : ""}`];
++      if (keyed) inTime(...clipClock);
++      else chain.push(...clipClock);
+       if (keyed) chain.push(...pictureFilters, ...stillLook);
+       if (!fittedOnce) chain.push(...fit);
+     } else {
+@@ -738,24 +763,27 @@ async function writeFilterGraph(
+         !isAnimatedTransform(tf) && staticOnStill(clipEffects);
+       const repeat = repeatFirst;
+       // Repeat the first picture on the clock the image demuxer's loop gives a still: one tick a frame.
+-      if (held && !fittedOnce) chain.push(...colors, ...repeat);
++      if (held && !fittedOnce) {
++        chain.push(...colors);
++        inTime(...repeat);
++      }
+       // Download only the preview-sized picture for the CPU compositor.
+       if (cudaScale) chain.push(`scale_cuda=w=${W}:h=${H}:force_original_aspect_ratio=decrease:force_divisible_by=2:format=yuv420p:interp_algo=bicubic`, "hwdownload", "format=yuv420p");
+       // Source → clip-local time (speed applied, shifted so the first visible frame
+       // sits at local0, which keeps fades and keyframes in clip time).
+       const clipTime: string[] = [];
+       if (opts.singleFrame && (reversed || ramped)) {
+-        chain.push("trim=end_frame=1", `setpts=(PTS-STARTPTS)${localStart > 0 ? offset(localStart) : ""}`);
++        inTime("trim=end_frame=1", `setpts=(PTS-STARTPTS)${localStart > 0 ? offset(localStart) : ""}`);
+       } else if (reversed || ramped) {
+-        chain.push(taken(srcDur), "setpts=PTS-STARTPTS");
+-        if (reversed) chain.push("reverse", "setpts=PTS-STARTPTS");
++        inTime(taken(srcDur), "setpts=PTS-STARTPTS");
++        if (reversed) inTime("reverse", "setpts=PTS-STARTPTS");
+         if (ramped && rampSlices) {
+-          chain.push(`setpts='(${speedRampPtsExpr(rampSlices)})/TB'`, onFrames, `trim=duration=${fnum(p.vis)}`);
++          inTime(`setpts='(${speedRampPtsExpr(rampSlices)})/TB'`, onFrames, `trim=duration=${fnum(p.vis)}`);
+           framed = true;
+         } else {
+-          chain.push(`setpts=(PTS-STARTPTS)${div}`);
++          inTime(`setpts=(PTS-STARTPTS)${div}`);
+         }
+-        if (localStart > 0) chain.push(`setpts=PTS${offset(localStart)}`);
++        if (localStart > 0) inTime(`setpts=PTS${offset(localStart)}`);
+       } else if (clock && ("graphicOffset" in clock || "offset" in clock || "clipOffset" in clock)) {
+         // Bound the source before extending its final frame: a trim must never pull in the
+         // next picture (or a picture before `sourceIn`). One extra tick supplies the fps
+@@ -781,7 +809,7 @@ async function writeFilterGraph(
+           : `trim=start=${fnum(sharedStart)}:end=${fnum(sharedStart + p.vis)}`);
+         clipTime.push(`setpts=(PTS-STARTPTS)${div}${localStart > 0 ? offset(localStart) : ""}`);
+       }
+-      if (!fittedOnce) chain.push(...clipTime);
++      if (!fittedOnce) inTime(...clipTime);
+       // Standard outputs work in SDR. Original quality keeps the source's HDR signal through the transform, unless the
+       // clip has a grade (`sdrGraded` below).
+       chain.push(...(held && !fittedOnce ? dress : large));
+@@ -834,7 +862,14 @@ async function writeFilterGraph(
+     if (joined >= 0 && chain.some((step, i) => i > joined && /^(?:fps|tpad)=/.test(step))) chain.splice(joined, 0, "tpad=stop_mode=clone:stop=1");
+     pictures.set(clip.id, { file: inputs[idx]!, args: inputArgs[idx]!, steps: chain, forgets });
+     const timed = untimed ? timedHolds(chain, media.get(clip.mediaId)?.fps || fps) : chain;
+-    const srcPad = tiles === undefined ? `[${idx}:v]` : `[${idx}:g:${tiles}]`;
++    if (matte && worn) {
++      // Paired with the picture's, the mask's stream ends as its last picture begins, and a step that puts pictures on the
++      // video's frames dropped that one. Another of it keeps the time. Backwards, the last one is there after the turn.
++      if (!still && !freeze && !opts.singleFrame) times.splice(times.indexOf("reverse") + 1, 0, "tpad=stop_mode=clone:stop=1");
++      const steps = [...(untimed ? timedHolds(times, media.get(clip.mediaId)?.fps || fps) : times), ...matteShape(matte.worn, matte, beforeMask, () => `ms${labelN++}`)];
++      lines.push(`${matte.mask}${steps.join(",") || "null"}${worn.mask}`);
++    }
++    const srcPad = matte ? matte.picture : tiles === undefined ? `[${idx}:v]` : `[${idx}:g:${tiles}]`;
+     // A recording that fills the frame can have another shape by now, but that fits inside the frame as well.
+     const size = layerSize(tf, W, H, source, smooth, frameAspect), full = layerSize(tf, W, H, frameAspect ?? { width: W, height: H }, smooth, frameAspect);
+     const certain = !resizes || size?.width === full?.width && size?.height === full?.height;
+@@ -1218,6 +1253,11 @@ async function writeFilterGraph(
+       // and approved in, the SDR picture every preview and other export shows, and on HDR values they come out another
+       // colour. Such a clip is tone-mapped first, as there, and goes into the HDR output as an SDR clip does.
+       const sdrGraded = !!hdrOutput && !!hdr && hasSdrGrade(pictureEffects);
++      // What moves the whole picture is no effect that a mask could limit.
++      const subject = wantVideo ? wornMask(clip, pictureEffects.filter(e => clip.effects.includes(e) && e.enabled !== false &&
++        effectKind(e.type) === "video" && e.type !== "flip" && e.type !== "stabilize")) : undefined;
++      const maskAsset = subject && media.get(subject.mediaId);
++      if (subject && !maskAsset) warn(`clip ${clip.id}: its mask (media ${subject.mediaId}) is not in project; drawn without it`);
+       // A verified, zero-based PCM movie needs no scan of its opening pictures to mix sound.
+       // The required seek inspection below handles sample selection even if this optional probe fails.
+       const sound = wantAudio && opts.audioOnly && opts.indexedInputs &&
+@@ -1243,7 +1283,7 @@ async function writeFilterGraph(
+         const rampSlices = ramped ? speedRampSlices(clip, visible.local0, visible.vis) : undefined;
+         // A section lying completely inside a moving graphic's recorded static hold decodes one frame and repeats it.
+         const graphicHold = !opts.singleFrame && !still && !freeze && !reversed && !ramped && !shared &&
+-          asset.kind === "graphic" && asset.fps && firstPicture === 0 && visible.vis >= 4 / fps &&
++          !maskAsset && asset.kind === "graphic" && asset.fps && firstPicture === 0 && visible.vis >= 4 / fps &&
+           !pictureEffects.some(e => e.enabled !== false && effectKind(e.type) === "video")
+           ? asset.graphic?.holds?.find(h => {
+             const step = 1 / asset.fps!;
+@@ -1327,7 +1367,7 @@ async function writeFilterGraph(
+           (!opts.decoder.endsWith("-hevc") || hardwareCodec === "hvc1");
+         // The last test reads the file: these frames stay on the GPU, where a clip stored sideways is not turned. Colour
+         // effects follow on the small picture, as they do where the CPU shrinks a picture to half its size or less.
+-        const cudaScale = !!accelerate && opts.decoder === "cuda" && !frameAspect && asset.hasAlpha === false &&
++        const cudaScale = !!accelerate && opts.decoder === "cuda" && !maskAsset && !frameAspect && asset.hasAlpha === false &&
+           !!asset.width && !!asset.height && asset.height > H && asset.width * H === asset.height * W &&
+           !clip.transform && !clip.mask && !clip.keyframes?.length && !freeze && !heldStatic && !reversed && !ramped &&
+           (!clipEffects.length || (onlyColors(clipEffects) && 2 * W * H <= asset.width * asset.height)) &&
+@@ -1418,16 +1458,17 @@ async function writeFilterGraph(
+         const input = proxy?.file ?? file, inputSeek = Math.max(0, pictureSeek - (proxy?.start ?? 0));
+         const sharedFrom = !shared ? 0 : onBeat ? pictureAt(shared.start, rate, own, firstPicture) : shared.start / fps;
+         const early = !still && (loose || (asset.kind === "video" && NO_INDEX.test(input))) ? await onScreenSeek(input, inputSeek, opts) : undefined;
++        const from = shared ? sharedFrom : early?.from ?? inputSeek + lag;
+         const idx = tiles !== undefined ? addInput([...TILES_INPUT, "-t", fnum(p.vis)], file, undefined, false)
+           : held ? addInput(["-t", fnum(p.vis)], file)
+-          : shared ? await open(file, sharedFrom, (shared.end - shared.start) / fps)
+-          : await open(input, early?.from ?? inputSeek + lag, readDur + (coarse ? tick : 0), !!early);
++          : shared ? await open(file, from, (shared.end - shared.start) / fps)
++          : await open(input, from, readDur + (coarse ? tick : 0), !!early);
+         const unnamed = unnamedMatrix(read, asset);
+         const unpaired = old && asset.kind === "video" && !still && !proxy && !cudaScale ? unpairedLayout((await verifiedProbe(asset))?.pixFmt, !!accelerate) : undefined;
+         // What is read says how its pictures are stored: a preview copy isn't always in its recording's colours. One of an HDR
+         // recording is in the video's. A Log picture gets there with its curve, and needs only the name of its matrix.
+         // A preview copy is small already, and so is what `cudaScale` leaves. A palette has to be read before anything else is done.
+-        const shrinks = asset.kind === "video" && !still && !freeze && !heldStatic && !proxy && !cudaScale && read?.pixFmt !== "pal8" && onlyColors(pictureEffects)
++        const shrinks = asset.kind === "video" && !still && !freeze && !heldStatic && !proxy && !cudaScale && !maskAsset && read?.pixFmt !== "pal8" && onlyColors(pictureEffects)
+           ? shrinksPicture(tf, W, H, asset, smooth, frameAspect) : undefined;
+         const colors = hdr ? [] : [
+           // FFmpeg 8 takes a palette to BT.601 whatever it is asked for. From RGB it does as it is asked.
+@@ -1463,6 +1504,20 @@ async function writeFilterGraph(
+           (!old || (asset.fps ?? 0) * clip.speed >= fps) &&
+           !smooth && asset.width === W && asset.height === H && !motionsOf(clip.id).length && opaqueOriginal(clip, asset, track.effects)
+           ? opaqueCanvasWindow(tf.base, W, H) : undefined;
++        let matte: MediaPicture["matte"];
++        if (subject && maskAsset) {
++          const stored = still ? undefined : read ?? await probeRead();
++          const size = proxy ? stored : photo ?? (asset.width && asset.height ? asset : stored);
++          const { width = W, height = H } = size ?? {};
++          const maskFile = mediaPath(maskAsset), opened = matteRead(subject, maskAsset, still ? 0 : from + (proxy?.start ?? 0));
++          // Each clip reads its own, as a stream can be read once.
++          const maskIdx = addInput(opened.args, maskFile, opened.start > 0 ? await seekInput(maskFile, opened.start, opts) : undefined, false);
++          matte = { worn: subject, width, height, pixFmt: stored?.pixFmt, unpaired, ...matteStream({
++            picture: tiles === undefined ? `[${idx}:v]` : `[${idx}:g:${tiles}]`, matte: `[${maskIdx}:v]`, width, height, at: opened.at,
++            fps: maskAsset.fps, timeBase: stored?.videoTimeBase, label, lines }) };
++          const past = still ? undefined : pastMask(subject, maskAsset, freeze ? { start: clip.sourceIn, end: clip.sourceIn } : visWin, Math.min(rate, maskAsset.fps || rate));
++          if (past) warn(`clip ${clip.id}: ${past}`);
++        }
+         await videoForMedia(clip, idx, visible, {
+           copyOpaque: visibleCanvas && opaqueCanvasSource(await verifiedProbe(asset), W, H) ? visibleCanvas : undefined,
+           still,
+@@ -1500,11 +1555,12 @@ async function writeFilterGraph(
+           smooth,
+           source: { width: photo?.width ?? asset.width, height: photo?.height ?? asset.height, hasAlpha: asset.hasAlpha, sar: (smooth || motionsOf(clip.id).length) && !still ? sampleAspectRatio(await verifiedProbe(asset)) : 1 },
+           // A single frame has no frames to share a mask with. Audio, disabled, and opaque-preserving video effects keep alpha fixed.
+-          opaque: !opts.singleFrame && asset.hasAlpha === false && !hasAlphaVaryingEffect(pictureEffects, false),
++          opaque: !opts.singleFrame && !(maskAsset && cutsOut(clip)) && asset.hasAlpha === false && !hasAlphaVaryingEffect(pictureEffects, false),
+           effects: pictureEffects,
+           pixelScale,
+           sourceWindow: visWin,
+           rampSlices,
++          matte,
+         });
+         if (opts.directPicture && opts.pictureOnly && !opts.pictureFilter && !opts.singleFrame && firstLayer && !shared && !proxy && !still && !opening.length && !logConversion && unnamed !== "bt601" && !motionsOf(clip.id).length &&
+             directExportPicture(clip, visible, asset, await verifiedProbe(asset), W, H, fps, D, track.effects)) {
+diff --git a/packages/render/src/matte.test.ts b/packages/render/src/matte.test.ts
+new file mode 100644
+index 000000000..d1d3bb979
+--- /dev/null
++++ b/packages/render/src/matte.test.ts
+@@ -0,0 +1,321 @@
++import { mkdtemp, rm } from "node:fs/promises";
++import { tmpdir } from "node:os";
++import { join } from "node:path";
++import { createProject, makeMediaClip, type MediaAsset, type MediaClip, type Timeline } from "@scarlet/timeline";
++import { afterAll, beforeAll, describe, expect, it } from "vitest";
++import { buildFilterGraph, makeProxy, probeMedia, probeToAssetFields, renderFullCached, resolveFfmpeg, runCapture, segmentKey, type GraphOptions } from "./index.js";
++import { directExportPicture, opaqueOriginal } from "./graphOptimize.js";
++import { nativePlan } from "./nativePlan.js";
++
++const W = 320, H = 180, FPS = 30, SIDE = 60;
++let dir: string;
++
++/** A white square that moves four pixels a picture, on black. The camera shows it, and so does its mask: worn right, no black is left. */
++const square = (from = 0, seconds = 6, size = `${W}x${H}`, k = 1) =>
++  `color=c=black:s=${size}:r=${FPS}:d=${seconds},format=gray,geq=lum='255*between(X\\,${k}*(20+4*mod(N+${from}\\,50))\\,${k}*(20+4*mod(N+${from}\\,50)+${SIDE})-1)*between(Y\\,${k * 40}\\,${k * (40 + SIDE)}-1)'`;
++
++beforeAll(async () => {
++  dir = await mkdtemp(join(tmpdir(), "scarlet-matte-"));
++  const make = (source: string, ...args: string[]) => runCapture(resolveFfmpeg(), ["-v", "error", "-nostdin", "-f", "lavfi", "-i", source, ...args]);
++  // As a camera writes it, with a key picture every second and B-pictures.
++  const video = ["-vf", "scale=out_range=tv:out_color_matrix=bt709,format=yuv420p,setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709", "-c:v", "libx264", "-g", "30"];
++  await Promise.all([
++    make(square(), ...video, "-crf", "4", join(dir, "camera.mp4")),
++    make(square(0, 6, "640x360", 2), ...video, "-crf", "4", join(dir, "large.mp4")),
++    make(square(), ...video, "-crf", "4", join(dir, "mask.mp4")),
++    make(square(), "-c:v", "ffv1", join(dir, "mask-gray.mkv")),
++    // A mask of the camera's third and fourth second alone.
++    make(square(60, 2), ...video, "-crf", "4", join(dir, "part.mp4")),
++    make(`color=c=blue:s=${W}x${H}:r=${FPS}:d=8`, ...video, join(dir, "lower.mp4")),
++    make(`testsrc2=s=${W}x${H}:r=${FPS}:d=6`, ...video, "-crf", "4", join(dir, "busy.mp4")),
++    make(`color=c=#808080:s=${W}x${H}:r=${FPS}:d=1`, ...video, "-crf", "4", join(dir, "grey.mp4")),
++    make(`color=c=white:s=${W}x${H}:r=${FPS}:d=1`, ...video, "-crf", "4", join(dir, "white.mp4")),
++    // Pictures that come unevenly, times in whole milliseconds, a clock that starts late with no index, and another rate.
++    make(square(), "-vf", video[1] + ",select='gt(mod(n+2\\,7)\\,1)'", ...video.slice(2), "-fps_mode", "vfr", "-crf", "4", join(dir, "uneven.mkv")),
++    make(square(), ...video, "-crf", "4", join(dir, "rounded.mkv")),
++    make(square(), ...video, "-crf", "4", join(dir, "late.ts")),
++    make(square().replace("r=30", "r=24"), ...video, "-crf", "4", join(dir, "film.mp4")),
++    make(square().replace("r=30", "r=24"), "-c:v", "ffv1", join(dir, "film-mask.mkv")),
++    make(square(10, 1), "-frames:v", "1", join(dir, "photo.png")),
++  ]);
++  await makeProxy(join(dir, "large.mp4"), join(dir, "copy.mp4"), { height: H });
++}, 120_000);
++afterAll(() => rm(dir, { recursive: true, force: true }));
++
++const video = (id: string, more: Partial<MediaAsset> = {}): MediaAsset =>
++  ({ id, kind: "video", name: id, path: `${id}.mp4`, hash: id, duration: 6, fps: FPS, width: W, height: H, hasAudio: false, hasAlpha: false, ...more });
++const media = () => [video("camera"), video("large", { width: 640, height: 360 }), video("mask"), video("mask-gray", { path: "mask-gray.mkv" }), video("part", { duration: 2 }),
++  video("lower", { duration: 8 }), video("busy"), video("grey", { duration: 1 }), video("white", { duration: 1 }), video("photo", { kind: "image", path: "photo.png", duration: undefined, fps: undefined })];
++const project = () => ({ ...createProject("Masks", { width: W, height: H, fps: FPS, aspect: "custom" }), media: media() });
++const edit = (...tracks: MediaClip[][]): Timeline => ({ version: "draft", parent: null, projectId: "one", name: "Main", background: "#000000", markers: [],
++  tracks: tracks.map((clips, i) => ({ id: `v${i + 1}`, kind: "video" as const, name: `v${i + 1}`, muted: false, hidden: false, clips })) });
++const lower = () => [makeMediaClip("lower", 0, 8, 0, { id: "lower" })];
++const mask = (more = {}) => ({ mediaId: "mask", sourceStart: 0, ...more }) as NonNullable<MediaClip["subjectMask"]>;
++
++/** Every frame of a part of the edit, in RGB. */
++async function frames(timeline: Timeline, start: number, end: number, options: Partial<GraphOptions> = {}, more: MediaAsset[] = []) {
++  const graph = await buildFilterGraph({ ...project(), media: [...media(), ...more] }, timeline, { start, end }, { mediaRoot: dir, pictureOnly: true, ...options });
++  try {
++    const { stdout } = await runCapture(resolveFfmpeg(), ["-v", "error", "-nostdin", ...graph.args, ...(options.singleFrame ? ["-frames:v", "1"] : []), "-pix_fmt", "rgb24", "-f", "rawvideo", "-"], { maxStdout: 256 << 20 });
++    const size = W * H * 3;
++    return { graph, pictures: Array.from({ length: stdout.length / size }, (_, i) => stdout.subarray(i * size, (i + 1) * size)) };
++  } finally { await graph.cleanup(); }
++}
++type Kind = "white" | "black" | "blue" | "other";
++const kindOf = (rgb: Buffer, x: number, y: number): Kind => {
++  const [r, g, b] = rgb.subarray((y * W + x) * 3) as unknown as [number, number, number];
++  return r > 200 && g > 200 && b > 200 ? "white" : r < 50 && g < 50 && b < 50 ? "black" : r < 60 && g < 60 && b > 180 ? "blue" : "other";
++};
++function count(rgb: Buffer) {
++  const n = { white: 0, black: 0, blue: 0, other: 0 };
++  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) n[kindOf(rgb, x, y)]++;
++  return n;
++}
++/** Where the square begins, from the left. */
++const left = (rgb: Buffer) => { let x = 0; while (x < W && kindOf(rgb, x, 70) !== "white") x++; return x; };
++/** The square alone over the lower track, but for the pixel or two at its edge that the codec and the colours' half size take. */
++function expectCutOut(pictures: Buffer[], bare?: Buffer[]) {
++  pictures.forEach((rgb, i) => {
++    const seen = count(rgb), at = `picture ${i}: ${JSON.stringify(seen)}`;
++    expect(seen.black, at).toBeLessThan(30);
++    expect(seen.white, at).toBeGreaterThan(SIDE * SIDE - 6 * SIDE);
++    expect(seen.blue, at).toBeGreaterThan(W * H - SIDE * SIDE - 6 * SIDE);
++    if (bare) expect(Math.abs(left(rgb) - left(bare[i]!)), at).toBeLessThanOrEqual(2);
++  });
++}
++
++/** Ways to play the camera. Each clip starts a second into the edit. */
++const plays: [string, () => MediaClip][] = [
++  ["plain", () => makeMediaClip("camera", 0, 3, 1, { id: "top" })],
++  ["trimmed", () => makeMediaClip("camera", 1.37, 4, 1, { id: "top" })],
++  ["at double speed", () => makeMediaClip("camera", 0.5, 5.5, 1, { id: "top", speed: 2 })],
++  ["at a third of its speed", () => makeMediaClip("camera", 1, 2, 1, { id: "top", speed: 1 / 3 })],
++  ["reversed", () => makeMediaClip("camera", 1, 4, 1, { id: "top", reverse: true })],
++  ["reversed at double speed", () => makeMediaClip("camera", 1, 5, 1, { id: "top", reverse: true, speed: 2 })],
++  ["frozen", () => makeMediaClip("camera", 1.7, 4, 1, { id: "top", freezeFrame: true })],
++  ["with a changing speed", () => makeMediaClip("camera", 0.5, 5, 1, { id: "top", speedKeyframes: [{ time: 0, speed: 1 }, { time: 1.5, speed: 2 }] as never })],
++  ["zooming a little", () => makeMediaClip("camera", 1, 4, 1, { id: "top", keyframes: [{ time: 0, transform: { x: 0 }, ease: "linear" }, { time: 2, transform: { x: 0.0001 }, ease: "linear" }] })],
++];
++const worn = (clip: MediaClip, more = {}): MediaClip => ({ ...clip, subjectMask: mask(more) });
++
++describe.each(["mask", "mask-gray"])("cuts the subject out with %s", mediaId => {
++  it.each(plays)("%s", async (_, play) => {
++    const timeline = edit(lower(), [worn(play(), { mediaId })]), bare = edit(lower(), [play()]);
++    // One section from the clip's start, one that begins inside it, and frames drawn alone.
++    for (const [start, end] of [[1, 1.5], [1.7, 2.3]] as const) {
++      const { pictures, graph } = await frames(timeline, start, end);
++      expect(graph.warnings).toEqual([]);
++      expect(pictures).toHaveLength(Math.round((end - start) * FPS));
++      expectCutOut(pictures, (await frames(bare, start, end)).pictures);
++    }
++    for (const at of [1, 1.4, 2.1]) {
++      const alone = { singleFrame: true };
++      expectCutOut((await frames(timeline, at, at + 1 / FPS, alone)).pictures, (await frames(bare, at, at + 1 / FPS, alone)).pictures);
++    }
++  });
++});
++
++describe("cuts it out of a recording", () => {
++  const recordings = [["whose pictures come unevenly", "uneven.mkv"], ["with its times in whole milliseconds", "rounded.mkv"], ["whose clock starts late", "late.ts"],
++    ["at another rate than the video's", "film.mp4", "film-mask.mkv"]] as const;
++  it.each(recordings)("%s", async (_, path, own = "mask-gray.mkv") => {
++    const read = async (id: string, path: string) => ({ id, name: id, path, hash: id, ...probeToAssetFields(await probeMedia(join(dir, path))) }) as MediaAsset;
++    const more = [await read("other", path), await read("own", own)];
++    for (const play of [{}, { speed: 2 }, { reverse: true }, { freezeFrame: true }]) {
++      const clip = makeMediaClip("other", 0.7, 0.7 + 2 * (play.speed ?? 1), 1, { id: "top", ...play });
++      for (const [start, end, alone] of [[1, 1.6], [1.5, 2.1], [1.8, 1.8 + 1 / FPS, true]] as const) {
++        const { pictures, graph } = await frames(edit(lower(), [worn(clip, { mediaId: "own" })]), start, end, { singleFrame: !!alone }, more);
++        expect(graph.warnings).toEqual([]);
++        expectCutOut(pictures);
++      }
++    }
++  });
++});
++
++it("cuts the subject out of a preview copy", async () => {
++  const clip = (start: number) => makeMediaClip("large", start, start + 3, 1, { id: "top" });
++  let copies = 0;
++  const pictureSource: GraphOptions["pictureSource"] = async asset => asset.id === "large" ? (copies++, { file: join(dir, "copy.mp4"), start: 0 }) : undefined;
++  for (const start of [0, 1.4]) {
++    expectCutOut((await frames(edit(lower(), [worn(clip(start))]), 1.2, 1.8, { pictureSource })).pictures, (await frames(edit(lower(), [clip(start)]), 1.2, 1.8, { pictureSource })).pictures);
++    expectCutOut((await frames(edit(lower(), [worn(clip(start))]), 1.2, 1.8)).pictures);
++  }
++  expect(copies).toBeGreaterThan(0);
++});
++
++it("cuts it out of a recording that a graphics chip decoded", async ({ skip }) => {
++  const list = (await runCapture(resolveFfmpeg(), ["-v", "error", "-hwaccel", "cuda", "-i", join(dir, "camera.mp4"), "-frames:v", "1", "-f", "null", "-"]).catch(() => undefined));
++  if (!list) return skip("no NVIDIA decoder here");
++  const asset = { originalPlaybackType: 'video/mp4; codecs="avc1.640028"' };
++  const cut = { ...project(), media: media().map(m => m.id === "camera" ? { ...m, ...asset } : m) };
++  const graph = await buildFilterGraph(cut, edit(lower(), [worn(plays[1]![1]())]), { start: 1.2, end: 1.8 }, { mediaRoot: dir, pictureOnly: true, decoder: "cuda" });
++  try {
++    expect(graph.args).toContain("cuda");
++    const { stdout } = await runCapture(resolveFfmpeg(), ["-v", "error", ...graph.args, "-pix_fmt", "rgb24", "-f", "rawvideo", "-"], { maxStdout: 64 << 20 });
++    expectCutOut(Array.from({ length: 18 }, (_, i) => stdout.subarray(i * W * H * 3, (i + 1) * W * H * 3)));
++  } finally { await graph.cleanup(); }
++});
++
++it("cuts it out in an HDR export too", async () => {
++  for (const outputHdr of ["hlg", "pq"] as const) {
++    const { pictures } = await frames(edit(lower(), [worn(plays[1]![1]())]), 1.2, 1.5, { outputHdr });
++    for (const rgb of pictures) {
++      let bright = 0;
++      for (let i = 0; i < rgb.length; i += 3) if (Math.min(rgb[i]!, rgb[i + 1]!, rgb[i + 2]!) > 110) bright++;
++      expect(count(rgb).black).toBeLessThan(30);
++      expect(bright).toBeGreaterThan(SIDE * SIDE - 6 * SIDE);
++      expect(bright).toBeLessThan(SIDE * SIDE + 6 * SIDE);
++    }
++  }
++});
++
++it("reads a mask of a part of the recording from where that part begins, and holds its ends", async () => {
++  const at = (sourceIn: number, end: number) => edit(lower(), [worn(makeMediaClip("camera", sourceIn, end, 1, { id: "top" }), { mediaId: "part", sourceStart: 2 })]);
++  const inside = await frames(at(2.2, 3.8), 1, 2.2);
++  expect(inside.graph.warnings).toEqual([]);
++  expectCutOut(inside.pictures);
++  // Before it, the mask of its first picture. After it, that of its last. Never the whole picture.
++  const past = await frames(at(1.5, 4.5), 1, 4);
++  expect(past.graph.warnings).toEqual([expect.stringContaining("mask")]);
++  expectCutOut(past.pictures.slice(16, 74));
++  for (const rgb of [past.pictures[3]!, past.pictures[85]!]) expect(count(rgb).blue).toBeGreaterThan(W * H - SIDE * SIDE - 6 * SIDE);
++  // A mask can say that it begins before the recording does.
++  const before = edit(lower(), [worn(makeMediaClip("camera", 0, 1, 1, { id: "top" }), { sourceStart: -0.5 })]);
++  const ahead = (await frames(before, 1, 1.2)).pictures.map(rgb => count(rgb));
++  for (const seen of ahead) expect(seen.black + seen.white).toBeGreaterThan(SIDE * SIDE - 6 * SIDE);
++  expect(ahead[0]!.black).toBeGreaterThan(30 * SIDE);
++});
++
++it("cuts a photo out", async () => {
++  const clip = makeMediaClip("photo", 0, 2, 1, { id: "top", subjectMask: mask({ sourceStart: -10 / FPS }) });
++  expectCutOut((await frames(edit(lower(), [clip]), 1, 1.5)).pictures);
++  expectCutOut((await frames(edit(lower(), [clip]), 2, 2 + 1 / FPS, { singleFrame: true })).pictures);
++});
++
++it("cuts out everything but the subject", async () => {
++  const { pictures } = await frames(edit(lower(), [worn(plays[0]![1](), { invert: true })]), 1, 1.4);
++  for (const rgb of pictures) {
++    const seen = count(rgb);
++    expect(seen.white).toBeLessThan(30);
++    expect(seen.blue).toBeGreaterThan(SIDE * SIDE - 6 * SIDE);
++    expect(seen.black).toBeGreaterThan(W * H - SIDE * SIDE - 6 * SIDE);
++  }
++});
++
++it("grows, shrinks and softens the edge by parts of the shorter side", async () => {
++  const shown = async (more: object) => (await frames(edit(lower(), [worn(makeMediaClip("busy", 0, 2, 1, { id: "top" }), more)]), 1.4, 1.4 + 1 / FPS)).pictures[0]!;
++  /** How much of the row through the square's middle isn't the lower track. */
++  const wide = (rgb: Buffer) => Array.from({ length: W }, (_, x) => kindOf(rgb, x, 70)).filter(kind => kind !== "blue").length;
++  const plain = wide(await shown({}));
++  expect(Math.abs(wide(await shown({ grow: 0.05 })) - plain - 18)).toBeLessThanOrEqual(3);
++  expect(Math.abs(wide(await shown({ grow: -0.05 })) - plain + 18)).toBeLessThanOrEqual(3);
++  const camera = (more: object) => frames(edit(lower(), [worn(makeMediaClip("grey", 0, 1, 1, { id: "top" }), more)]), 1.1, 1.1 + 1 / FPS);
++  // How blue the picture is across the edge: at once without a feather, and slowly over a tenth of the side with one.
++  const ramp = (rgb: Buffer) => Array.from({ length: W }, (_, x) => rgb[(70 * W + x) * 3]!).slice(0, 80).filter(red => red > 12 && red < 116).length;
++  expect(ramp((await camera({})).pictures[0]!)).toBeLessThanOrEqual(4);
++  const soft = ramp((await camera({ feather: 0.1 })).pictures[0]!);
++  expect(soft).toBeGreaterThan(8);
++  expect(soft).toBeLessThan(26);
++  // The picture's own border isn't an edge of the subject: a mask that is white all over takes nothing off it.
++  for (const more of [{ feather: 0.1 }, { grow: -0.05 }]) expect(count((await camera({ mediaId: "white", ...more })).pictures[0]!).blue + ramp((await camera({ mediaId: "white", ...more })).pictures[0]!)).toBe(
++    ramp((await camera({ mediaId: "white" })).pictures[0]!));
++});
++
++const blur = { id: "fx", type: "blur", enabled: true, params: { sigma: 12 } } as MediaClip["effects"][number];
++describe("limits the clip's effects", () => {
++  const clip = (more: Partial<MediaClip> = {}) => makeMediaClip("busy", 0, 3, 1, { id: "top", ...more });
++  /** The largest and the mean difference of two pictures, inside the square and outside, away from its edge. */
++  const apart = (a: Buffer, b: Buffer, n: number) => {
++    const x0 = 20 + 4 * n, far = { inside: 0, outside: 0 }, sum = { inside: 0, outside: 0 };
++    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
++      const dx = Math.max(x0 - x, x - (x0 + SIDE - 1)), dy = Math.max(40 - y, y - (40 + SIDE - 1)), d = Math.max(dx, dy);
++      if (Math.abs(d) < 6) continue;
++      const side = d < 0 ? "inside" : "outside";
++      for (let c = 0; c < 3; c++) {
++        const by = Math.abs(a[(y * W + x) * 3 + c]! - b[(y * W + x) * 3 + c]!);
++        far[side] = Math.max(far[side], by);
++        sum[side] += by;
++      }
++    }
++    return { far, sum };
++  };
++
++  it.each([["the subject", false], ["what is around it", true]] as const)("to %s", async (_, invert) => {
++    const [plain, all, part] = await Promise.all([clip(), clip({ effects: [blur] }), clip({ effects: [blur], subjectMask: mask({ mediaId: "mask-gray", use: "effects", invert }) })]
++      .map(async c => (await frames(edit(lower(), [c]), 1, 1.5)).pictures));
++    for (const n of [0, 7, 14]) {
++      const kept = invert ? "inside" : "outside", changed = invert ? "outside" : "inside";
++      expect(apart(part![n]!, plain![n]!, n).far[kept]).toBe(0);
++      expect(apart(part![n]!, all![n]!, n).far[changed]).toBeLessThanOrEqual(2);
++      expect(apart(part![n]!, plain![n]!, n).sum[changed]).toBeGreaterThan(10_000);
++    }
++  });
++
++  it("turns the mask with the picture, which it flips whole", async () => {
++    const flip = { id: "flip", type: "flip", enabled: true, params: { horizontal: true } } as MediaClip["effects"][number];
++    const camera = makeMediaClip("camera", 0, 3, 1, { id: "top", effects: [flip] });
++    expectCutOut((await frames(edit(lower(), [worn(camera)]), 1, 1.4)).pictures, (await frames(edit(lower(), [camera]), 1, 1.4)).pictures);
++    const grade = { id: "dark", type: "brightness", enabled: true, params: { value: -1 } } as MediaClip["effects"][number];
++    const dark = await frames(edit(lower(), [worn({ ...camera, effects: [flip, grade] }, { use: "effects" })]), 1, 1.4);
++    for (const rgb of dark.pictures) expect(count(rgb).white).toBeLessThan(60);
++    // A flip of the whole track comes after the clip's own effects, and turns them with the picture.
++    const track = edit(lower(), [worn({ ...camera, effects: [grade] }, { use: "effects" })]);
++    track.tracks[1]!.effects = [flip];
++    for (const rgb of (await frames(track, 1, 1.4)).pictures) expect(count(rgb).white).toBeLessThan(60);
++  });
++
++  it("leaves a clip with no effects as it is", async () => {
++    const [bare, masked] = await Promise.all([clip(), clip({ subjectMask: mask({ use: "effects" }) })].map(c => frames(edit(lower(), [c]), 1, 1.2)));
++    expect(masked!.graph.graph).toBe(bare!.graph.graph);
++  });
++});
++
++it("shows what is under a cut-out that fills the frame, and never copies its recording into an export", () => {
++  const asset = video("camera", { originalPlaybackType: 'video/mp4; codecs="avc1.640028"' });
++  const clip = makeMediaClip("camera", 0, 2, 0, { id: "top" });
++  expect(opaqueOriginal(clip, asset)).toBe(true);
++  expect(opaqueOriginal(worn(clip), asset)).toBe(false);
++  expect(directExportPicture(worn(clip), { local0: 0, pos: 0, vis: 2, clipDur: 2 } as never, asset, undefined as never, W, H, FPS, 2)).toBe(false);
++});
++
++it("leaves a masked clip to FFmpeg, as the GPU helper draws none", async () => {
++  const reasons: string[] = [];
++  expect(await nativePlan(project(), edit(lower(), [worn(plays[0]![1]())]), { width: W, height: H, start: 1, count: 2, format: "bgra", mediaRoot: dir, onFallback: reason => reasons.push(reason) })).toBeUndefined();
++  expect(reasons).toEqual(["subject mask"]);
++});
++
++it("draws a mask that is gone from the project as none, and says so", async () => {
++  const { graph, pictures } = await frames(edit(lower(), [worn(plays[0]![1](), { mediaId: "gone" })]), 1, 1.1);
++  expect(graph.warnings).toEqual([expect.stringContaining("mask")]);
++  expect(count(pictures[0]!).blue).toBe(0);
++});
++
++it("exports the cut-out in sections, and draws only those that show it again for another mask", async () => {
++  const timeline = edit([makeMediaClip("lower", 0, 6, 0, { id: "lower" })], [worn(makeMediaClip("camera", 1, 3, 2, { id: "top" }))]), output = join(dir, "export.mp4");
++  const made = async (hash: string, more = {}) => {
++    const { rendered, reused } = await renderFullCached({ ...project(), media: media().map(m => m.id === "mask" ? { ...m, hash, ...more } : m) }, timeline, join(dir, "sections"), output,
++      { mediaRoot: dir, quality: "preview", height: H, hwaccel: "none", segmentSeconds: 1 });
++    const { stdout } = await runCapture(resolveFfmpeg(), ["-v", "error", "-i", output, "-vf", "trim=2:4,setpts=PTS-STARTPTS", "-pix_fmt", "rgb24", "-f", "rawvideo", "-"], { maxStdout: 64 << 20 });
++    return { rendered, reused, seen: Array.from({ length: stdout.length / (W * H * 3) }, (_, i) => count(stdout.subarray(i * W * H * 3, (i + 1) * W * H * 3))) };
++  };
++  const first = await made("one");
++  expect([first.rendered, first.seen.length]).toEqual([6, 60]);
++  for (const seen of first.seen) {
++    expect(seen.black).toBeLessThan(120);
++    expect(seen.white).toBeGreaterThan(SIDE * SIDE - 10 * SIDE);
++  }
++  expect(await made("one")).toMatchObject({ rendered: 0, reused: 6 });
++  const other = await made("two", { path: "white.mp4", duration: 1 });
++  expect([other.rendered, other.reused]).toEqual([2, 4]);
++  expect(other.seen[30]!.blue).toBe(0);
++});
++
++it("draws a section again when its mask's file changes, and keeps the names of sections without one", () => {
++  const key = (clip: MediaClip, hash = "mask", more = {}) => segmentKey({ ...project(), media: media().map(m => m.id === "mask" ? { ...m, hash } : m) },
++    edit(lower(), [clip]), { start: 0, end: 4 }, { quality: "preview", height: 540, encoder: "libx264", ...more });
++  const plain = plays[0]![1]();
++  expect(key(worn(plain))).not.toBe(key(plain));
++  expect(key(worn(plain), "other")).not.toBe(key(worn(plain)));
++  expect(key(worn(plain, { feather: 0.02 }))).not.toBe(key(worn(plain)));
++  expect(key(plain, "other")).toBe(key(plain));
++});
+diff --git a/packages/render/src/matte.ts b/packages/render/src/matte.ts
+new file mode 100644
+index 000000000..0104e8e16
+--- /dev/null
++++ b/packages/render/src/matte.ts
+@@ -0,0 +1,153 @@
++/**
++ * A clip's subject mask (`MediaClip.subjectMask`): a grey movie of the recording's own picture, white where the subject is.
++ *
++ * It belongs to the recording's pictures and not to moments of the edit. So each picture that is read gets the mask of its own
++ * second first, on a second branch, and that branch then goes through the same steps in time as the picture: a trim, another
++ * speed, a held frame and playing backwards leave the two together without a rule for each. They meet again after the picture's
++ * colours and effects, before it is cropped, moved and scaled.
++ */
++import { cutsOut, type Effect, type MediaAsset, type MediaClip, type SourceWindow } from "@scarlet/timeline";
++import { fnum } from "./exec.js";
++import { flippedBy } from "./effects.js";
++import { signed } from "./graphTransform.js";
++import { OWN_CLOCK } from "./pictureSeek.js";
++import { fromRgb } from "./videoColors.js";
++
++export type SubjectMask = NonNullable<MediaClip["subjectMask"]>;
++
++/** The mask a clip is drawn with. One that limits effects does nothing on a clip that has none of its own. */
++export const wornMask = (clip: MediaClip, ownEffects: readonly Effect[]): SubjectMask | undefined =>
++  cutsOut(clip) || ownEffects.length ? clip.subjectMask : undefined;
++
++/** A mask's picture shows from this much before its own moment: two files can round the same one differently, by a millisecond each. */
++const LEAD = 0.003;
++/** Seconds before any picture, where what has to be there from the start is put. */
++const LONG_BEFORE = 86_400;
++/** The shorter side of the largest picture a mask's edge is moved or softened in: at 4K the blur alone took as long as the rest of the clip, and a soft edge needs no more. */
++const SHAPED = 1080;
++
++/** What a mask's file is opened with, and where its second 0 is then on the clock of the recording's input, whose own second 0 is `readFrom`. */
++export function matteRead(mask: SubjectMask, asset: MediaAsset, readFrom: number): { args: string[]; start: number; at: number } {
++  const wanted = readFrom - mask.sourceStart - 0.1, last = (asset.duration ?? 0) - Math.max(0.1, 2 / (asset.fps || 25));
++  const start = asset.kind === "image" ? 0 : Math.max(0, Math.min(wanted, last));
++  // From the key picture before it, with the times the file has. The input isn't cut: past its end the last picture is held.
++  return { args: [...OWN_CLOCK, "-noaccurate_seek", ...(start > 0 ? ["-ss", fnum(start)] : [])], start, at: start + mask.sourceStart - readFrom };
++}
++
++/** What a clip plays of its recording that its mask doesn't cover, in words. Two files' last pictures can be one apart. */
++export function pastMask(mask: SubjectMask, asset: MediaAsset, plays: Pick<SourceWindow, "start" | "end">, fps: number): string | undefined {
++  if (asset.kind === "image" || !asset.duration) return;
++  const end = mask.sourceStart + asset.duration, slack = 1.5 / fps;
++  if (plays.start >= mask.sourceStart - slack && plays.end <= end + slack) return;
++  const seconds = (n: number) => fnum(n, 2);
++  return `it plays ${seconds(plays.start)} to ${seconds(plays.end)} s of its recording and its mask covers ${seconds(mask.sourceStart)} to ${seconds(end)} s; the mask's nearest picture is held for the rest`;
++}
++
++interface MatteStream {
++  /** The recording's pictures and the mask's file, as the graph names them. */
++  picture: string;
++  matte: string;
++  /** The size of the pictures that are read. */
++  width: number;
++  height: number;
++  /** See `matteRead`. */
++  at: number;
++  fps?: number;
++  /** The clock of the recording's file, so that both branches count in the same ticks. */
++  timeBase?: string;
++  label: (prefix: string) => string;
++  /** The graph's lines, which these are added to. */
++  lines: string[];
++}
++
++/** Split a recording's pictures in two: itself, and the mask of each of its pictures, at that picture's own time. */
++export function matteStream({ picture, matte, width, height, at, fps, timeBase, label, lines }: MatteStream): { picture: string; mask: string } {
++  const [shown, timed, times, grey, mask] = ["mp", "mt", "mc", "mg", "mk"].map(label) as [string, string, string, string, string];
++  const early = Math.min(LEAD, 0.25 / (fps || 25));
++  lines.push(
++    `${picture}split=2${shown}${timed}`,
++    // Only the times of this one count.
++    `${timed}scale=w=${width}:h=${height}:flags=neighbor,format=yuva420p${times}`,
++    // Held at both ends. A mask that ended first would end the picture, and a picture before its first would have none.
++    `${matte}scale=w=${width}:h=${height}:flags=bilinear:out_range=pc,format=gray,tpad=stop_mode=clone:stop=-1,settb=AVTB,` +
++      `setpts='if(eq(N,0),-${LONG_BEFORE}/TB,PTS${signed(at - early, "/TB")})'${grey}`,
++    `${times}${grey}alphamerge=shortest=1${timeBase ? `,settb=${timeBase}` : ""},alphaextract,format=gray${mask}`,
++  );
++  return { picture: shown, mask };
++}
++
++/** Grow or shrink the subject, soften its edge and turn it inside out. `flips`: the effects that the picture has had by then, which can mirror it. */
++export function matteShape(mask: SubjectMask, { width, height }: { width: number; height: number }, flips: readonly Effect[], name: () => string): string[] {
++  const short = Math.min(width, height), grow = (mask.grow ?? 0) * short;
++  const small = (Math.abs(grow) >= 0.5 || mask.feather) && short > SHAPED ? SHAPED / short : 1;
++  const radius = Math.round(Math.abs(grow) * small), steps: string[] = [];
++  if (small < 1) steps.push(`scale=w=${Math.round(width * small)}:h=${Math.round(height * small)}:flags=area`);
++  if (radius) {
++    // A round brush. Its one picture is on a clock of whole seconds, which leaves the mask's as it is.
++    const [brush, grey, size] = [`${name()}b`, `${name()}g`, 2 * radius + 1];
++    steps.push([
++      `null[${grey}]`,
++      `color=c=black:s=${size}x${size}:r=1:d=1,format=gray,geq=lum='255*lte(hypot(X-${radius},Y-${radius}),${radius}+0.25)',settb=1/1,setpts=-${LONG_BEFORE}[${brush}]`,
++      `[${grey}][${brush}]morpho=mode=${grow > 0 ? "dilate" : "erode"}:structure=first`,
++    ].join(";"));
++  }
++  // From clear to solid takes four times the sigma.
++  if (mask.feather) steps.push(`gblur=sigma=${fnum(mask.feather * short * small / 4)}:steps=2`);
++  if (small < 1) steps.push(`scale=w=${width}:h=${height}:flags=bilinear`);
++  if (mask.invert) steps.push("negate");
++  const [across, down] = flippedBy(flips);
++  return [...steps, ...(across ? ["hflip"] : []), ...(down ? ["vflip"] : [])];
++}
++
++interface Layer {
++  /** The mask, in grey and full range, picture for picture. */
++  mask: string;
++  width: number;
++  height: number;
++  /** How the recording stores its pictures. */
++  pixFmt?: string;
++  /** See `unpairedLayout`. */
++  unpaired?: string;
++  /** An HDR layer of an HDR export. */
++  hdr: boolean;
++  /** Its picture can be see-through before this. */
++  alpha: boolean;
++  name: () => string;
++}
++
++/** A layout that both halves are brought to: the recording's own colour detail, on video's matrix unless the video is HDR. */
++function layout({ pixFmt = "", unpaired, hdr, width, height }: Layer, alpha: boolean): string {
++  const half = /420|^nv(?:12|21)$|^p01/.test(pixFmt), deep = hdr || /1[0246](?:le|be)?$|^p\d1/.test(pixFmt);
++  const format = `yuv${alpha ? "a" : ""}${half ? "420" : "444"}p${deep ? "10le" : ""}`;
++  // A recording can change its size on the way. The mask doesn't.
++  return [...(unpaired ? [`format=${unpaired}`] : []), `scale=w=${width}:h=${height}:flags=bicubic`, ...(hdr ? [`format=${format}`] : fromRgb(format))].join(",");
++}
++
++/** Leave of a picture what its mask shows. What was see-through already stays so. */
++export function cutOut(layer: Layer): string {
++  const { mask, hdr, alpha, name } = layer, [picture, own, grey, both] = ["c", "a", "g", "m"].map(part => `[${name()}${part}]`);
++  if (hdr) {
++    // alphamerge knows eight bits, so the planes are joined instead (`repeatCoverageAlpha`).
++    const planes = ["y", "u", "v"].map(plane => `[${name()}${plane}]`).join("");
++    const ten = `${mask}format=gray16le,format=gray10le`;
++    return alpha ? [`${layout(layer, true)},extractplanes=y+u+v+a${planes}${own}`, `${ten}${grey}`, `${own}${grey}blend=all_mode=multiply${both}`, `${planes}${both}mergeplanes=0x00102030:yuva420p10le`].join(";")
++      : [`${layout(layer, false)},extractplanes=y+u+v${planes}`, `${ten}${both}`, `${planes}${both}mergeplanes=0x00102030:yuva420p10le`].join(";");
++  }
++  if (!alpha) return `${layout(layer, false)}${picture};${picture}${mask}alphamerge`;
++  return [`${layout(layer, true)},split=2${picture}${own}`, `${own}alphaextract,format=gray${grey}`,
++    `${grey}${mask}blend=all_mode=multiply${both}`, `${picture}${both}alphamerge`].join(";");
++}
++
++/** Draw `effects` where the mask is white. The rest keeps the picture as it was, to the bit. */
++export function limited(effects: string[], flips: readonly Effect[], layer: Layer): string {
++  const { mask, alpha, name } = layer, same = layout(layer, alpha), [kept, drawn, was, is, weight] = ["k", "d", "w", "i", "e"].map(part => `[${name()}${part}]`);
++  const [across, down] = flippedBy(flips), format = /format=(yuva?4\d\dp(?:10le)?)/.exec(same)![1]!;
++  return [
++    `split=2${kept}${drawn}`,
++    `${kept}${[...(across ? ["hflip"] : []), ...(down ? ["vflip"] : []), same].join(",")}${was}`,
++    `${drawn}${[...effects, same].join(",")}${is}`,
++    // The same weight for the colours as for the brightness, and named as the picture's are: a conversion would let some of the effects through.
++    `${mask}mergeplanes=map0p=0:map1p=0:map2p=0${alpha ? ":map3p=0" : ""}:format=yuv${alpha ? "a" : ""}444p,setparams=range=tv:colorspace=${layer.hdr ? "bt2020nc" : "bt709"},scale=iw:ih:flags=bilinear,format=${format}${weight}`,
++    `${was}${is}${weight}maskedmerge=planes=15`,
++  ].join(";");
++}
+diff --git a/packages/render/src/nativePlan.ts b/packages/render/src/nativePlan.ts
+index 4afe6400e..27e001049 100644
+--- a/packages/render/src/nativePlan.ts
++++ b/packages/render/src/nativePlan.ts
+@@ -404,7 +404,7 @@ export function gradedCameraCut(project: Project, timeline: Timeline, range: { s
+     for (const clip of track.clips) {
+       if (clip.enabled === false || !clipPlacement(clip, range, .5 / project.settings.sampleRate)) continue;
+       if (clip.kind !== "media" || plan.motions.get(clip.id)?.length || clip.transform || clip.keyframes?.length ||
+-          clip.mask || seeThrough(clip) || hasEffectKeys(clip.effects) || clip.videoFadeIn || clip.videoFadeOut || clip.reverse || clip.speedKeyframes?.length ||
++          clip.mask || clip.subjectMask || seeThrough(clip) || hasEffectKeys(clip.effects) || clip.videoFadeIn || clip.videoFadeOut || clip.reverse || clip.speedKeyframes?.length ||
+           (clip.blendMode && clip.blendMode !== "normal")) return false;
+       const asset = assets.get(clip.mediaId);
+       const effects = [...clip.effects, ...track.effects ?? []].filter(changesPicture);
+@@ -536,6 +536,7 @@ export async function nativePlan(project: Project, timeline: Timeline, opts: Nat
+       const asset = media.get(clip.mediaId);
+       if (!asset) return fallback("missing asset");
+       if (asset.kind === "audio" || clip.opacity === 0) continue;
++      if (clip.subjectMask) return fallback("subject mask");
+       const still = isStillAsset(asset), held = still || !!clip.freezeFrame;
+       const atCut = held && endsAtCut(clip, plan.timeline.tracks, fps);
+       if (!holdsFrame(p, fps, held && !atCut)) continue;
+diff --git a/packages/render/src/renderEta.ts b/packages/render/src/renderEta.ts
+index 534bbb6bf..90e02a26a 100644
+--- a/packages/render/src/renderEta.ts
++++ b/packages/render/src/renderEta.ts
+@@ -99,7 +99,7 @@ export function segmentComplexity(
+ 
+       if (clip.kind !== "caption") {
+         if (clip.blendMode && clip.blendMode !== "normal") hasAlphaOrBlend = true;
+-        if (clip.mask || (clip.transform?.cornerRadius ?? 0) > 0 || clip.transform?.shadow) {
++        if (clip.mask || (clip.kind === "media" && clip.subjectMask) || (clip.transform?.cornerRadius ?? 0) > 0 || clip.transform?.shadow) {
+           hasPerPixelAlpha = true;
+         }
+       }
+diff --git a/packages/render/src/segmentKey.ts b/packages/render/src/segmentKey.ts
+index 2dd6a9f89..a37d10424 100644
+--- a/packages/render/src/segmentKey.ts
++++ b/packages/render/src/segmentKey.ts
+@@ -270,6 +270,8 @@ function segmentClip(clip: Clip, range: TimeRange, media: Map<string, MediaAsset
+   // The transition into a clip is drawn from `motion`, where it shows; elsewhere it changes nothing.
+   delete (rest as Partial<typeof rest> & { transitionIn?: unknown }).transitionIn;
+   const asset = media.get(rest.mediaId);
++  // The mask itself is among the clip's own settings. This is the file it is read from.
++  const matte = rest.subjectMask ? { matte: mediaFingerprint(media.get(rest.subjectMask.mediaId), format) } : {};
+   const mergedEffects = track.effects?.length ? [...rest.effects, ...track.effects] : rest.effects;
+   // Footage off the project's frames is drawn filled to them. Saying so here sets its sections apart from the ones
+   // cached before it was, and leaves every other clip's part of the key as it has been.
+@@ -390,7 +392,7 @@ function segmentClip(clip: Clip, range: TimeRange, media: Map<string, MediaAsset
+   if (!renderSourceHash(asset) || mergedEffects.some(effect => effect.enabled && effect.type === "lut" && (beforeCounted || !format.luts?.some(([name]) => name === lutName(effect.params))))) {
+     // Pending/legacy sources retain the old placement-sensitive identity, and so do LUTs whose files aren't said beside
+     // it. With those said, a cut no longer redraws every later shot that has a look from a LUT.
+-    return { ...rest, timelineIn, range, media: mediaFingerprint(asset, format), pictureClock, fileClock, frameFill, lastFrame, endSlack, trimTail, heldEnd, heldStart, pastEnd, onScreen, graphicHold, lateTail, rampAudio, revisedSound, soundContext, sampleWindow, fullPicture, colorBalance, revisedRegion, frameClock, motion, smoothTransform, edgeRoom, fromLog, pictureFadeLead, ...clipSound };
++    return { ...rest, ...matte, timelineIn, range, media: mediaFingerprint(asset, format), pictureClock, fileClock, frameFill, lastFrame, endSlack, trimTail, heldEnd, heldStart, pastEnd, onScreen, graphicHold, lateTail, rampAudio, revisedSound, soundContext, sampleWindow, fullPicture, colorBalance, revisedRegion, frameClock, motion, smoothTransform, edgeRoom, fromLog, pictureFadeLead, ...clipSound };
+   }
+   const { sourceIn, sourceOut: _out, ...input } = rest;
+   const audioStart = rest.audioFadeIn || rest.audioFadeOut || rest.volumeKeyframes?.length ? p.local0 : 0;
+@@ -401,7 +403,7 @@ function segmentClip(clip: Clip, range: TimeRange, media: Map<string, MediaAsset
+     const start = Math.max(0, p.clipDur - duration);
+     return duration > 0 && start <= p.local0 + p.vis + 1 / settings.fps + (beforeCounted ? 0 : 1e-6) ? fnum(start) : undefined;
+   };
+-  return { ...input, ...(beforeCounted ? {} : keyedTimes(rest)), placement, media: mediaFingerprint(asset, format),
++  return { ...input, ...matte, ...(beforeCounted ? {} : keyedTimes(rest)), placement, media: mediaFingerprint(asset, format),
+     seek: fnum(freeze ? sourceIn : win!.start), sourceDuration: fnum(freeze ? p.vis : win!.duration),
+     videoStart: fnum(videoStart), audioStart: fnum(audioStart), rampStart, shift: fnum(p.pos - videoStart), delaySamples: format.pictureOnly ? undefined : Math.round(p.pos * settings.sampleRate),
+     pictureClock, fileClock, videoFadeStart: fadeStart(rest.videoFadeOut), audioFadeStart: fadeStart(rest.audioFadeOut), frameFill, lastFrame, endSlack, trimTail, heldEnd, heldStart, pastEnd, onScreen, graphicHold, lateTail, rampAudio, revisedSound, soundContext, sampleWindow, fullPicture, colorBalance, revisedRegion, frameClock, motion, smoothTransform, edgeRoom, fromLog, pictureFadeLead, ...clipSound };
+diff --git a/packages/shared/src/editKind.ts b/packages/shared/src/editKind.ts
+index ef3bcea1a..facb5044f 100644
+--- a/packages/shared/src/editKind.ts
++++ b/packages/shared/src/editKind.ts
+@@ -131,7 +131,7 @@ function framingFacet(patch: Record<string, unknown>, key: string): "zoom" | "re
+   return keyframes.some(k => scaledUp(k.transform?.scale)) ? "zoom" : "reframe";
+ }
+ const TEXT_KEYS = new Set(["text", "words", "style"]);
+-const OVERLAY_KEYS = new Set(["opacity", "videoFadeIn", "videoFadeOut", "color", "blendMode"]);
++const OVERLAY_KEYS = new Set(["opacity", "videoFadeIn", "videoFadeOut", "color", "blendMode", "subjectMask"]);
+ const SPEED_KEYS = new Set(["speed", "speedKeyframes", "reverse", "freezeFrame"]);
+ /** Trims and moves that follow a cut or a restore, and the label, say nothing on their own. */
+ const NEUTRAL_KEYS = new Set(["sourceIn", "sourceOut", "timelineIn", "timelineOut", "label", "shot", "enabled"]);
+@@ -818,6 +818,7 @@ function wholeSaveFacets(before: Timeline, after: Timeline, media: Clocks["media
+           const nonFramingChanged = clip.mediaId !== match.mediaId
+             || (clip.opacity ?? 1) !== (match.opacity ?? 1)
+             || (clip.blendMode ?? "normal") !== (match.blendMode ?? "normal")
++            || !sameJson(clip.subjectMask ?? null, match.subjectMask ?? null)
+             || !sameJson(clip.effects ?? [], match.effects ?? []);
+           if (!nonFramingChanged && !trChanged && !kfsChanged && !maskChanged) continue;
+           const over = laid(clip);
+@@ -866,6 +867,7 @@ function wholeSaveFacets(before: Timeline, after: Timeline, media: Clocks["media
+             placed.push({ facet: sound ? "audio" : "overlay", range: span, clipId: clip.id });
+           }
+         }
++        if (match && match.mediaId === clip.mediaId && !sameJson(clip.subjectMask ?? null, match.subjectMask ?? null)) placed.push({ facet: "overlay", range: span, clipId: clip.id });
+         continue;
+       }
+       if (track.kind === "audio") {
+@@ -992,7 +994,7 @@ export function classifyEdits(change: Change, ranges: TimeRange[], clocks: Clock
+         const prior = before(id)?.clip, clip = after(id)?.clip;
+         // Animated framing and masks can survive as separate parts of the edit.
+         if (prior?.kind !== "media" || clip?.kind !== "media" || clip.mediaId !== prior.mediaId
+-            || !equal(prior.keyframes, clip.keyframes) || !equal(prior.mask, clip.mask)) return;
++            || !equal(prior.keyframes, clip.keyframes) || !equal(prior.mask, clip.mask) || !equal(prior.subjectMask, clip.subjectMask)) return;
+         const was = normTransform(prior.transform), made = normTransform(clip.transform);
+         const fields = (Object.keys(made) as (keyof typeof made)[]).filter(key => !equal(was[key], made[key]));
+         if (fields.length) changes.push({ clip, fields });
+diff --git a/packages/shared/src/playsSame.ts b/packages/shared/src/playsSame.ts
+index ac7b8bb1d..074608d83 100644
+--- a/packages/shared/src/playsSame.ts
++++ b/packages/shared/src/playsSame.ts
+@@ -18,7 +18,7 @@ function playKey(clip: Clip, role: string) {
+     fields.sourceIn = Math.round((clip.sourceIn - timelineIn * (clip.speed ?? 1)) * 1000) / 1000;
+     delete fields.sourceOut;
+     for (const fade of ["audioFadeIn", "audioFadeOut"] as const) if ((clip[fade] ?? 0) <= SHORT_FADE) delete fields[fade];
+-    if (role === "sound") for (const key of ["transform", "keyframes", "mask", "opacity", "videoFadeIn", "videoFadeOut", "transitionIn"]) delete fields[key];
++    if (role === "sound") for (const key of ["transform", "keyframes", "mask", "subjectMask", "opacity", "videoFadeIn", "videoFadeOut", "transitionIn"]) delete fields[key];
+     else for (const key of ["volume", "volumeKeyframes", "audioFadeIn", "audioFadeOut", "audioTrack", "splitEdit"]) delete fields[key];
+   } else delete fields.timelineOut;
+   return `${role}|${stable(fields)}`;
+diff --git a/packages/timeline/src/handoff.ts b/packages/timeline/src/handoff.ts
+index 2400a2c2c..079270f03 100644
+--- a/packages/timeline/src/handoff.ts
++++ b/packages/timeline/src/handoff.ts
+@@ -6,6 +6,7 @@
+ import { plays } from "./audible.js";
+ import type { AudioTrackSelection, MediaAsset } from "./mediaSchema.js";
+ import type { CaptionClip, Clip, MediaClip, Timeline, Track, Transition } from "./timelineSchema.js";
++import { cutsOut } from "./subjectMask.js";
+ import type { Project } from "./projectSchema.js";
+ import { frames, q, seconds, wholeFrame, type Q } from "./rational.js";
+ import { captionExportHasCues } from "./captions.js";
+@@ -372,6 +373,10 @@ export function handoffLosses(project: Project, timeline: Timeline, sources?: Ma
+     }
+     if (clip.transform?.cornerRadius) losses.push({ at: clip.timelineIn, what: `Rounded corners on “${name}”` });
+     if (clip.mask) losses.push({ at: clip.timelineIn, what: `Mask on “${name}”` });
++    if (clip.subjectMask) {
++      losses.push({ at: clip.timelineIn, what: cutsOut(clip) ? `Subject mask on “${name}” (its whole picture shows, and covers what is under it)`
++        : `Subject mask on “${name}”, which limits its effects` });
++    }
+     if (clip.keyframes?.some(k => k.transform.cropLeft !== undefined || k.transform.cropRight !== undefined || k.transform.cropTop !== undefined || k.transform.cropBottom !== undefined)) {
+       losses.push({ at: clip.timelineIn, what: `Animated crop on “${name}”` });
+     }
+diff --git a/packages/timeline/src/index.ts b/packages/timeline/src/index.ts
+index a63216bcd..865c3379a 100644
+--- a/packages/timeline/src/index.ts
++++ b/packages/timeline/src/index.ts
+@@ -4,6 +4,7 @@ export * from "./easing.js";
+ export * from "./schemaBase.js";
+ export * from "./mediaSchema.js";
+ export * from "./timelineSchema.js";
++export { cutsOut, pictureMedia } from "./subjectMask.js";
+ export * from "./projectSchema.js";
+ export * from "./changeSchema.js";
+ export * from "./time.js";
+diff --git a/packages/timeline/src/keyedValues.ts b/packages/timeline/src/keyedValues.ts
+index dcbc39a66..31d359a66 100644
+--- a/packages/timeline/src/keyedValues.ts
++++ b/packages/timeline/src/keyedValues.ts
+@@ -1,6 +1,7 @@
+ import type { ColorClip, Effect, MediaClip } from "./timelineSchema.js";
+ import { eased, type KeyframeEase } from "./easing.js";
+ import { firstIndexBy } from "./intervals.js";
++import { cutsOut } from "./subjectMask.js";
+ import { lineTimes } from "./volume.js";
+ 
+ /**
+@@ -41,9 +42,9 @@ export function effectsFromStart(effects: readonly Effect[], moved: number): Eff
+   });
+ }
+ 
+-/** A clip that is less than fully opaque somewhere, by its opacity or its keyframes. */
+-export const seeThrough = (clip: Pick<MediaClip | ColorClip, "opacity" | "opacityKeyframes">) =>
+-  clip.opacity < 1 || !!clip.opacityKeyframes?.some(key => key.opacity < 1);
++/** A clip that is less than fully opaque somewhere, by its opacity, its keyframes or the subject cut out of it. */
++export const seeThrough = (clip: Pick<MediaClip | ColorClip, "opacity" | "opacityKeyframes"> & Partial<Pick<MediaClip, "subjectMask">>) =>
++  clip.opacity < 1 || cutsOut(clip) || !!clip.opacityKeyframes?.some(key => key.opacity < 1);
+ 
+ /**
+  * A picture's opacity from its start to `length` seconds as straight lines between points, for an app that draws a
+diff --git a/packages/timeline/src/multicam.test.ts b/packages/timeline/src/multicam.test.ts
+index 80216d5c6..b5d0af9b3 100644
+--- a/packages/timeline/src/multicam.test.ts
++++ b/packages/timeline/src/multicam.test.ts
+@@ -424,6 +424,13 @@ describe("switchCameraOps", () => {
+   it("names the framing a camera was shown without", () => {
+     const built = twoCameras();
+     expect(leftOff(built, ["cam_host", 10, 20]).has).toEqual([]);
++    // Cut out, a camera was made to sit over another picture. Alone it would stand on black.
++    for (const use of ["cutout", "effects"] as const) {
++      const subjectMask = { mediaId: "mask", sourceStart: 0, use, invert: false, feather: 0, grow: 0 };
++      const { next, framing } = leftOff(applyOps(built, [{ op: "updateClip", clipId: onTrack(built, "mc_2").id, patch: { subjectMask } }]), ["cam_host", 10, 20]);
++      expect(program(next)[1]!.subjectMask).toEqual(use === "cutout" ? undefined : subjectMask);
++      expect(framing).toEqual(use === "cutout" ? [{ mediaId: "cam_host", framing: { subjectMask }, at: [10] }] : undefined);
++    }
+     // In the camera's two clips on its angle, a corner picture, and a zoom that moves into a corner from 18 s to 22 s.
+     const cut = applyOps(built, [{ op: "splitClip", clipId: onTrack(built, "mc_2").id, at: 15, newClipId: "later" }]);
+     const corner = { scale: 0.25, x: 0.35, y: 0.35, cornerRadius: 0.05 }, zoom = { scale: 1.2 }, small = { scale: 0.3, x: 0.3 };
+diff --git a/packages/timeline/src/multicam.ts b/packages/timeline/src/multicam.ts
+index 2b8ba6b82..185d7976f 100644
+--- a/packages/timeline/src/multicam.ts
++++ b/packages/timeline/src/multicam.ts
+@@ -24,6 +24,7 @@ import { applyOps, splitClip, trimHead, trimTail, type TimelineOp } from "./ops.
+ import { plays } from "./audible.js";
+ import type { AudioTrackSelection, MediaAsset } from "./mediaSchema.js";
+ import type { TimeRange } from "./schemaBase.js";
++import { cutsOut } from "./subjectMask.js";
+ import { Timeline as TimelineSchema, Transform, type Clip, type Effect, type MediaClip, type Timeline, type Track } from "./timelineSchema.js";
+ import { carriesAudio, clipEnd, snapToFrame, sourceAt, timelineDuration, uniqueId } from "./time.js";
+ 
+@@ -54,7 +55,7 @@ const COLOR_EFFECTS: ReadonlySet<string> = new Set(["brightness", "contrast", "s
+ const colorOf = (clip: MediaClip) => clip.effects.filter(e => e.enabled !== false && COLOR_EFFECTS.has(e.type)).map(({ type, params }) => ({ type, params }));
+ 
+ /** How a clip's picture sits on the video. */
+-type Framing = Pick<MediaClip, "transform" | "keyframes" | "mask">;
++type Framing = Pick<MediaClip, "transform" | "keyframes" | "mask" | "subjectMask">;
+ 
+ /**
+  * A piece's framing over its own stretch. Cut from a longer clip it keeps all of that clip's keyframes. The ones it plays
+@@ -82,11 +83,11 @@ const fitted = (picture: number, video: number, turned: boolean) => {
+ 
+ /**
+  * Whether a camera's framing suits it alone on screen. Drawn smaller, moved to a side further than it reaches past the
+- * edges, cut down to half its picture or less, or cut to a shape, it was made to sit over another picture or beside
++ * edges, cut down to half its picture or less, cut to a shape or cut out, it was made to sit over another picture or beside
+  * one. `camera` and `video` are their shapes, width over height.
+  */
+-function framedAlone({ transform, keyframes = [], mask }: Framing, camera: number, video: number): boolean {
+-  if (mask || keyframes.some(k => k.mask)) return false;
++function framedAlone({ transform, keyframes = [], mask, subjectMask }: Framing, camera: number, video: number): boolean {
++  if (mask || cutsOut({ subjectMask }) || keyframes.some(k => k.mask)) return false;
+   const poses = keyframes.length ? keyframes.map(k => ({ ...transform, ...k.transform })) : [transform];
+   return poses.every(pose => {
+     const { x, y, scale, rotation, cropLeft, cropRight, cropTop, cropBottom } = Transform.parse(pose ?? {});
+@@ -115,15 +116,18 @@ function anglePiece(angle: MediaClip, from: number, to: number): MediaClip {
+ export type CameraFraming = Omit<Framing, "transform"> & { transform?: Partial<Transform> };
+ 
+ /** Show a camera's whole picture in place of its framing. One filmed on its side or upside down stays turned. */
+-function showWhole(piece: MediaClip, { transform, keyframes, mask }: Framing, camera: number, video: number): CameraFraming {
++function showWhole(piece: MediaClip, { transform, keyframes, mask, subjectMask }: Framing, camera: number, video: number): CameraFraming {
+   for (const key of ["transform", "keyframes", "mask"] as const) delete piece[key];
++  // One that limits the camera's effects shows the whole picture already.
++  const cut = cutsOut({ subjectMask });
++  if (cut) delete piece.subjectMask;
+   const rotation = keyframes?.[0]?.transform.rotation ?? transform?.rotation ?? 0;
+   if (rotation % 90 === 0 && rotation % 360 !== 0) {
+     const { across, down } = fitted(camera, video, quarterTurn(rotation));
+     piece.transform = Transform.parse({ rotation, scale: 1 / Math.max(across, down) });
+   }
+   const set = Object.entries(transform ?? {}).filter(([key, value]) => value && !(key === "scale" && value === 1));
+-  return { ...(set.length && { transform: Object.fromEntries(set) }), ...(keyframes?.length && { keyframes }), ...(mask && { mask }) };
++  return { ...(set.length && { transform: Object.fromEntries(set) }), ...(keyframes?.length && { keyframes }), ...(mask && { mask }), ...(cut && { subjectMask }) };
+ }
+ 
+ export interface SyncSegment {
+@@ -772,7 +776,7 @@ export function switchCameraOps(
+       const hi = Math.min(sw.to, cEnd);
+       if (hi - lo <= EPS) continue;
+       const piece = { ...anglePiece(c, lo, hi), id: nextClipId(newId("clip")), ...(sw.label && { label: sw.label }) };
+-      const framing = framingOver(piece);
++      const framing = { ...framingOver(piece), subjectMask: piece.subjectMask };
+       if (!framedAlone(framing, camera, video)) framingOff.set(piece.id, showWhole(piece, framing, camera, video));
+       sliced.push(piece);
+     }
+diff --git a/packages/timeline/src/otioImport.ts b/packages/timeline/src/otioImport.ts
+index 5c03c3725..2bac79238 100644
+--- a/packages/timeline/src/otioImport.ts
++++ b/packages/timeline/src/otioImport.ts
+@@ -401,6 +401,7 @@ function importOtioTracks(otioTracks: Json[], project: Project, base: Timeline)
+             label: match.label,
+             transform: match.transform,
+             ...(match.mask ? { mask: match.mask } : {}),
++            ...(match.subjectMask && match.mediaId === asset.id ? { subjectMask: match.subjectMask } : {}),
+             keyframes: retimedKeys(match.keyframes, match, sourceIn, speed),
+             volumeKeyframes: retimedKeys(match.volumeKeyframes, match, sourceIn, speed),
+             opacityKeyframes: retimedKeys(match.opacityKeyframes, match, sourceIn, speed),
+diff --git a/packages/timeline/src/stagedCutMapping.ts b/packages/timeline/src/stagedCutMapping.ts
+index f6217ed98..3a4d78e2b 100644
+--- a/packages/timeline/src/stagedCutMapping.ts
++++ b/packages/timeline/src/stagedCutMapping.ts
+@@ -86,7 +86,7 @@ function passageReader(timeline: Timeline) {
+         // How a clip is framed, still or moving, isn't what it plays: a pass that punched in on footage a staged cut waits on left the
+         // cut's footage where it was, and applying the editor's approval refused it as changed (2026-11-15). Nor is how loud it plays,
+         // unless that silences it: while a call waited, evening out the levels was refused as taking its footage away (2026-12-14).
+-        const part = shifted.kind === "media" ? (({ transform: _t, keyframes: _k, opacity: _o, effects: _e, mask: _m, volume: _v, volumeKeyframes: _l, ...rest }) => rest)(shifted) : shifted;
++        const part = shifted.kind === "media" ? (({ transform: _t, keyframes: _k, opacity: _o, effects: _e, mask: _m, subjectMask: _s, volume: _v, volumeKeyframes: _l, ...rest }) => rest)(shifted) : shifted;
+         if (part.kind !== "media" || c.kind !== "media") return part;
+         // A split elsewhere can reset a distant fade. Only its active part belongs to the passage.
+         for (const key of ["audioFadeIn", "videoFadeIn"] as const) if (start >= c.timelineIn + c[key] - EPS) part[key] = 0;
+diff --git a/packages/timeline/src/subjectMask.test.ts b/packages/timeline/src/subjectMask.test.ts
+index fd13f7442..8c3344d58 100644
+--- a/packages/timeline/src/subjectMask.test.ts
++++ b/packages/timeline/src/subjectMask.test.ts
+@@ -1,7 +1,7 @@
+ import { describe, expect, it } from "vitest";
+ import { ZodError } from "zod/v3";
+ import {
+-  applyOp, applyOps, emptyTimeline, findClip, makeMediaClip, SubjectMask, type MediaClip, type Timeline,
++  applyOp, applyOps, createProject, cutsOut, emptyTimeline, findClip, fromOtio, handoffLosses, makeMediaClip, pictureMedia, seeThrough, SubjectMask, toOtio, type MediaClip, type Timeline,
+ } from "./index.js";
+ import { HistoryConflict, mergeFields } from "./mergeItems.js";
+ 
+@@ -59,3 +59,27 @@ describe("a clip's subject mask", () => {
+     expect(mergeFields(base, followed, { ...base, volume: 0.5 }, "a")).toEqual({ ...followed, volume: 0.5 });
+   });
+ });
++
++describe("what a subject mask means to the rest of the edit", () => {
++  const clip = (use: "cutout" | "effects") => makeMediaClip("cam", 5, 15, 0, { id: "a", subjectMask: { ...mask, use } });
++
++  it("shows what is under a cut-out, and not what is under limited effects", () => {
++    expect([clip("cutout"), clip("effects"), makeMediaClip("cam", 5, 15, 0)].map(c => [cutsOut(c), seeThrough(c), pictureMedia(c)]))
++      .toEqual([[true, true, ["cam", "mask-1"]], [false, false, ["cam", "mask-1"]], [false, false, ["cam"]]]);
++  });
++
++  it("is named among what another app doesn't get", () => {
++    const project = { ...createProject("p"), media: [{ id: "cam", kind: "video" as const, name: "cam.mov", path: "cam.mov", duration: 20 }] };
++    for (const [use, said] of [["cutout", "covers what is under it"], ["effects", "limits its effects"]] as const) {
++      const tl = masked();
++      tl.tracks[0]!.clips = [clip(use)];
++      expect(handoffLosses(project, tl)).toEqual([{ at: 0, what: expect.stringMatching(new RegExp("Subject mask on “cam.mov”.*" + said)) }]);
++    }
++  });
++
++  it("comes back with a timeline that another app sent on", () => {
++    const project = { ...createProject("p"), media: [{ id: "cam", kind: "video" as const, name: "cam.mov", path: "cam.mov", duration: 20 }] };
++    const base = { ...masked(), projectId: project.id };
++    expect((fromOtio(toOtio(project, base), project, base).tracks[0]!.clips[0] as MediaClip).subjectMask).toEqual(mask);
++  });
++});
+diff --git a/packages/timeline/src/subjectMask.ts b/packages/timeline/src/subjectMask.ts
+new file mode 100644
+index 000000000..ff2579256
+--- /dev/null
++++ b/packages/timeline/src/subjectMask.ts
+@@ -0,0 +1,10 @@
++import type { MediaClip } from "./timelineSchema.js";
++
++type Masked = Partial<Pick<MediaClip, "subjectMask">>;
++
++/** Whether a clip shows only its subject, or all but it, so that what is under it shows. One that limits effects leaves the picture whole. */
++export const cutsOut = (clip: Masked) => !!clip.subjectMask && clip.subjectMask.use !== "effects";
++
++/** The media items a clip's picture is drawn from: its recording, and the mask it wears. Whatever changes, moves or removes one of them changes the clip. */
++export const pictureMedia = (clip: Pick<MediaClip, "mediaId"> & Masked): string[] =>
++  clip.subjectMask ? [clip.mediaId, clip.subjectMask.mediaId] : [clip.mediaId];

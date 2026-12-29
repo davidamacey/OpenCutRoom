@@ -23,7 +23,7 @@ export function timeBeside(
 
 /**
  * The clip showing the frame at `time`: a selected one, else the top visible picture, else the first sound. Captions
- * are not footage. `wanted` narrows which clips count.
+ * and unselected adjustment clips are not footage. `wanted` narrows which clips count.
  */
 export function clipAtPlayhead(
   timeline: Timeline,
@@ -45,5 +45,7 @@ export function clipAtPlayhead(
       );
   // The last video track is drawn on top.
   const playing = [...under('video').reverse(), ...under('audio')];
-  return playing.find((c) => selected.includes(c.id)) ?? playing[0];
+  return (
+    playing.find((c) => selected.includes(c.id)) ?? playing.find((c) => c.kind !== 'adjustment')
+  );
 }

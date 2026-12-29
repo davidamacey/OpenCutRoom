@@ -104,7 +104,8 @@ the web host does that we replace); `claude-setup/rules/{rust,api,database}.md`.
    SQLite store (rusqlite, bundled; WAL; a bounded pool; migrations with a maintained crate, chosen from docs.rs and
    cited; tables `settings`, `jobs`, `takes`, `suite_links`; integer keys, UUID public ids; keyset paging), `Jobs`
    (durable rows, a bounded semaphore per kind, cancel token, progress, restart marks running jobs failed). A
-   query-plan test per query (`EXPLAIN QUERY PLAN` uses the index).
+   query-plan test per query (`EXPLAIN QUERY PLAN` uses the index). Since 2026-12-28 the server build is to keep this
+   store in PostgreSQL, the desktop and standalone builds in SQLite: [`15_postgresql_plan.md`](15_postgresql_plan.md).
 2. `cutroom-engine`: supervisor (C4; ready line never logged; backoff; graceful stop: close stdin, SIGTERM, then kill;
    child I/O on tasks, bounded); `--import-dir` = media root, `--export-dir` = exports dir; env: `SCARLET_DATA`,
    `SCARLET_HOME`, `SCARLET_SAMPLE_DIR`, `SCARLET_SKILLS_SEED` (C8 merged copy), telemetry off. Assistant host:

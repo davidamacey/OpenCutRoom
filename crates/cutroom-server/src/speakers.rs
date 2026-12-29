@@ -29,7 +29,7 @@ use crate::wire::sound::{Hearing, Wanted, words};
 
 const KIND: &str = "speakers";
 /// The longest one recording may take, with its waits.
-const JOB_TIMEOUT: Duration = Duration::from_secs(3 * 3600);
+const JOB_TIMEOUT: Duration = Duration::from_hours(3);
 /// How often Scarlet is asked while a transcript may be on its way, and otherwise.
 const LOOK_ACTIVE: Duration = Duration::from_secs(10);
 const LOOK_IDLE: Duration = Duration::from_secs(30);
@@ -78,6 +78,8 @@ pub(crate) struct Media {
     #[serde(default)]
     missing: bool,
     #[serde(default)]
+    has_audio: Option<bool>,
+    #[serde(default)]
     storage: Option<String>,
     #[serde(default)]
     audio_track: Option<Value>,
@@ -104,9 +106,18 @@ struct LastTranscription {
 }
 
 impl Media {
-    /// A file that is there and can be heard: not a picture.
+    /// Its file is there, and its id can go into a path.
+    pub(crate) fn is_there(&self) -> bool {
+        !self.missing && safe_segment(&self.id)
+    }
+
+    pub(crate) fn is_video(&self) -> bool {
+        self.kind.as_deref() == Some("video")
+    }
+
+    /// A file that is there and can be heard: not a picture, nor a video with no sound track.
     pub(crate) fn has_sound(&self) -> bool {
-        !self.missing && self.kind.as_deref() != Some("image") && safe_segment(&self.id)
+        self.is_there() && self.kind.as_deref() != Some("image") && self.has_audio != Some(false)
     }
 
     /// The track Scarlet hears speakers on (`recordingSpeakers.ts`, `speakerAudio`).

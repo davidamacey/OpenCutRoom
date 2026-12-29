@@ -1,9 +1,9 @@
 //! The seam to the server: where the engine is, which model to fall back on, and the job runner.
 
-use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
+use cutroom_core::Config;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
@@ -215,16 +215,16 @@ pub(crate) struct Inner {
     pub public_url: Option<String>,
     pub http: reqwest::Client,
     /// Held while "is it already queued?" and "queue it" run, so a repeated call does not queue twice.
-    pub starting: tokio::sync::Mutex<()>,
+    pub starting: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl Tools {
-    /// Opens the key database in `data_dir` and builds the engine client. `public_url` is the address people reach
+    /// Opens the key database `config` names and builds the engine client. `public_url` is the address people reach
     /// `OpenCutRoom` on, used in links (see [`public_url_from_env`]).
     ///
     /// # Errors
     /// [`ToolError::Store`] when the key database or the HTTP client cannot be set up.
-    pub async fn open(data_dir: &Path, public_url: Option<String>) -> Result<Self, ToolError> {
+    pub async fn open(config: &Config, public_url: Option<String>) -> Result<Self, ToolError> {
         let http = reqwest::Client::builder()
             .connect_timeout(Duration::from_secs(3))
             .timeout(ENGINE_TIMEOUT)
@@ -234,11 +234,11 @@ impl Tools {
             .map_err(|e| ToolError::store(&e))?;
         Ok(Self {
             inner: Arc::new(Inner {
-                keys: KeyStore::open(&data_dir.join("tool_keys.sqlite")).await?,
+                keys: KeyStore::connect(config).await?,
                 limits: Limiter::default(),
                 public_url: public_url.map(|u| u.trim_end_matches('/').to_owned()).filter(|u| !u.is_empty()),
                 http,
-                starting: tokio::sync::Mutex::new(()),
+                starting: Arc::default(),
             }),
         })
     }

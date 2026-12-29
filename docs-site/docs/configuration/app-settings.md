@@ -28,6 +28,14 @@ A saved key stays with its address. Saving a new address without typing the key 
 
 What each service does is in [suite integrations](../integrations/suite.md). The library's films project and folder (`CUTROOM_OP_PROJECT`, `CUTROOM_OP_FILMS_DIR`) and the audio engine's folders (`CUTROOM_AUDIO_SHARE_DIR`, `CUTROOM_AUDIO_ENGINE_SHARE_DIR`, `CUTROOM_AUDIO_GRPC_URL`) are settings too; their first values come from [environment variables](environment-variables.md).
 
+## AI masks
+
+| Field | What it is |
+| --- | --- |
+| Mask service address | the service that finds and follows a subject in a clip (`masks_url`, first value `CUTROOM_MASKS_URL`); it has no key |
+
+Below the address the card says whether masks can be made now, and why not. An empty address turns them off. See [AI masks](../user-guide/masks.md).
+
 ## Editing cues
 
 Off by default. **Show editing cues**, the OpenTranscribe backend address and service token, and **Include emotion** (off by default). See [editing cues](../user-guide/editing-cues.md).

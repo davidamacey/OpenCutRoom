@@ -5,7 +5,8 @@
 # The stack gets its own password, data folder and media folder (frontend/e2e/fixtures) under .claude/tmp/e2e/, and
 # reads no .env. E2E_ASSISTANT=1 and E2E_HEARTH=1 add the model key or Hearth from an env file (E2E_ENV_FILE,
 # default .env), which Docker Compose reads; this script never does. E2E_TRANSCRIPT=1 adds the built-in transcriber's
-# spec, which downloads the Whisper model.
+# spec, which downloads the Whisper model. The stack keeps its data in PostgreSQL, as a new install does;
+# E2E_DATABASE=sqlite runs it on SQLite.
 #
 # E2E_ATTACH_APP=CONTAINER with E2E_PASSWORD runs only the browser, against an app that already runs (a fresh install):
 # no stack is started or removed.
@@ -22,6 +23,7 @@ assistant="${E2E_ASSISTANT:-0}"
 hearth="${E2E_HEARTH:-0}"
 transcript="${E2E_TRANSCRIPT:-0}"
 attach="${E2E_ATTACH_APP:-}"
+database="${E2E_DATABASE:-postgres}"
 app="${attach:-opencutroom-e2e-app}"
 browser=opencutroom-e2e-browser
 browser_image=
@@ -33,6 +35,7 @@ die() {
 }
 
 check_host() {
+    [[ "$database" == postgres || "$database" == sqlite ]] || die "E2E_DATABASE is postgres or sqlite"
     command -v docker > /dev/null || die "docker is not installed"
     docker compose version > /dev/null 2>&1 || die "the docker compose plugin is not installed"
     [[ -f "$root/frontend/node_modules/@playwright/test/package.json" ]] || die "run npm install in frontend/ first"
@@ -76,6 +79,7 @@ CUTROOM_TRANSCRIBE_URL=
 CUTROOM_TRANSCRIBE_KEY=
 CUTROOM_OPENSPEAKERS_URL=
 CUTROOM_OPENSPEAKERS_KEY=
+CUTROOM_MASKS_URL=
 CUTROOM_AUDIO_GRPC_URL=
 CUTROOM_OPENPROCESSOR_WRITE_KEY=
 CUTROOM_TRANSCRIBE_CLIENT=
@@ -104,11 +108,17 @@ END
     # With a transcriber every added file is transcribed, which first downloads about 1 GB of models. Only the
     # transcript run wants that: elsewhere the engine is pointed past its bundled whisper.cpp.
     [[ "$transcript" == 1 ]] || printf '      SCARLET_BIN_DIR: /nonexistent\n' >> "$work/override.yml"
+    # A database password of this run's own, never the checkout's.
+    if [[ "$database" == postgres ]]; then
+        head -c 48 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' > "$work/db_password"
+        printf 'secrets:\n  db_password:\n    file: %s\n' "$work/db_password" >> "$work/override.yml"
+    fi
 }
 
 compose_command() {
     compose=(docker compose --project-directory "$root")
     local files=(-f "$root/docker-compose.yml")
+    [[ "$database" != postgres ]] || files+=(-f "$root/docker-compose.postgres.yml")
     if [[ "$assistant" == 1 || "$hearth" == 1 ]]; then
         local overlay_env="${E2E_ENV_FILE:-$root/.env}"
         [[ -f "$overlay_env" ]] || die "no $overlay_env for the model key or Hearth; set E2E_ENV_FILE"
@@ -163,8 +173,8 @@ finish() {
     trap - EXIT
     docker rm --force "$browser" > /dev/null 2>&1 || true
     "${compose[@]}" logs --no-color > "$work/stack.log" 2>&1 || true
-    "${compose[@]}" down --remove-orphans || echo "e2e: the stack did not stop" >&2
-    rm -rf "${work:?}/data" "${work:?}/media" "$work/stack.env" "$work/override.yml"
+    "${compose[@]}" down --remove-orphans --volumes || echo "e2e: the stack did not stop" >&2
+    rm -rf "${work:?}/data" "${work:?}/media" "$work/stack.env" "$work/override.yml" "$work/db_password"
     if [[ -d "$artifacts/report" ]]; then
         rm -rf "${work:?}/report" "${work:?}/results"
         cp -R "$artifacts/report" "$work/report"
@@ -204,6 +214,8 @@ main() {
     write_env "$password" "$version"
     compose_command
     trap finish EXIT
+    # A database left by a run that was killed has another password.
+    "${compose[@]}" down --remove-orphans --volumes
     "${compose[@]}" "${up[@]}"
 
     [[ "$assistant" == 1 ]] || echo "e2e: assistant specs not run; set E2E_ASSISTANT=1 (a model key)"

@@ -49,6 +49,15 @@ export class Project {
     return body.timeline;
   }
 
+  /** Edit the timeline behind the page's back: what a test starts from. */
+  async change(ops: object[], description = 'Set up'): Promise<void> {
+    const { version: fromVersion } = await this.timeline();
+    const data = { fromVersion, ops, description, autoApprove: true };
+    await json(
+      await this.page.request.post(`${API}/projects/${this.id}/changes?summary=true`, { data })
+    );
+  }
+
   async track(name: string): Promise<Track> {
     const track = (await this.timeline()).tracks.find((t) => t.name === name);
     if (!track) throw new Error(`the timeline has no track ${name}`);

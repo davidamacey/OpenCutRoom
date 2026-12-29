@@ -2,6 +2,7 @@
 // The title form: what is drawn, where it lands, and what is said when it cannot be.
 import { flushSync } from 'svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { withPlace } from '#lib/test/editorPlace.js';
 import { mountUi } from '#lib/test/mountUi.js';
 import { titlePage } from '#lib/titles/page.js';
 import { DEFAULT_LOOK, templateById } from '#lib/titles/templates.js';
@@ -18,7 +19,7 @@ const fake = vi.hoisted(() => ({
     waitGraphicRender: vi.fn(),
   },
 }));
-vi.mock('#lib/editor/session.svelte.js', () => ({ editorSession: () => fake.session }));
+vi.mock('#lib/editor/session.svelte.js', () => ({ editorSession: () => withPlace(fake.session) }));
 vi.mock('#lib/editor/shared.js', () => ({ timelineController: () => fake.controller }));
 vi.mock('#lib/engine/client.js', () => ({
   engine: fake.engine,

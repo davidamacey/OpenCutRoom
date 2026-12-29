@@ -10,13 +10,22 @@ cd "$(dirname "${BASH_SOURCE[0]}")"
 source scripts/common.sh
 # shellcheck source=scripts/engine-models.sh
 source scripts/engine-models.sh
+# shellcheck source=scripts/database.sh
+source scripts/database.sh
 
 # The image's tag (docker-compose.yml), for the build and for every later command that names the image.
 export_image_tag
 
 SERVICE=app
-# Left out of a backup: scratch that Scarlet and Chrome remake, caches under HOME, and what an interrupted restore left.
-BACKUP_EXCLUDES=(--exclude=./tmp --exclude=./home/.cache '--exclude=./.restore-*')
+# Left out of a backup: scratch that Scarlet and Chrome remake, caches under HOME, what an interrupted restore left, and
+# the engine's downloaded models (about 1 GB, fetched again when missing; a restore keeps those the install has).
+BACKUP_EXCLUDES=(--exclude=./tmp --exclude=./home/.cache '--exclude=./.restore-*' --exclude=./library/models)
+# The labels of this script's one-off containers: the command they work for, and the run that started them.
+JOB_LABEL=opencutroom.job
+RUN_LABEL=opencutroom.run
+# The command being run, and whether a signal ended it.
+JOB=""
+INTERRUPTED=false
 # The app was running before stop_app and has not been started again.
 RESUME_APP=false
 # A half-written file, removed on the way out.
@@ -32,16 +41,21 @@ Usage: ./opencutroom.sh COMMAND
   page              Development: build the page in frontend/, restart, and check that it answers
   status            Container list
   logs [service]    Follow the logs
-  health            The app's health (exit 1 when it is not healthy), then what each suite service can do
+  health            The app's and its database's health (exit 1 when either is not well), then what each suite service
+                    can do
   engine-models     Our own audio engine's models: --list, or install [SET...] [--yes] [--accept-licence TOKEN]
   build [options]   Build the image from this checkout (docker compose build options)
   update            Pull the published image, or rebuild from this checkout, and restart
   push [options]    Build the image, check and scan it, push it to Docker Hub (scripts/build-push.sh --help)
-  backup            Stop, write backups/opencutroom_<time>.tar.gz of the data folder and a copy of .env, start again
-  restore FILE      Replace the data folder's contents with a backup, then start
+  backup            Stop, write backups/opencutroom_<time>.tar.gz of the data (folder and database) and a copy of
+                    .env, start again (without the downloaded models)
+  restore FILE      Replace the data with a backup's, then start
+  database move     Move an install on SQLite to PostgreSQL: back up, copy, check, start
+  database undo-move
+                    Go back to the SQLite files of before the move (later settings, jobs and takes are lost)
   shell             A shell in the app container
   clean             Remove this instance's stopped containers and dangling images
-  purge             Remove this instance's containers (the data folder on the host is kept)
+  purge             Remove this instance's containers (the data folder and the database volume are kept)
   help              This text
 
   up, down          Old names of start and stop
@@ -55,10 +69,24 @@ require_env() {
     [[ -f .env ]] || die "no .env here; run ./setup-opencutroom.sh first"
 }
 
+# refuse_running_job: a one-off container can outlive its script (a kill, a lost terminal) and go on working on the data
+# folder and the database. Nothing else may touch them until it has ended.
+refuse_running_job() {
+    local running
+    running="$(docker ps --filter "label=com.docker.compose.project=$(project_name)" --filter "label=$JOB_LABEL" \
+        --format "{{.Names}} ({{.Label \"$JOB_LABEL\"}})" | paste -sd, -)" \
+        || die "could not list the containers; nothing was changed"
+    [[ -z "$running" ]] || die "an earlier command is still working on this install, in the container $running. Nothing \
+was changed. Wait until it has ended, then run this again (docker logs -f <its name> follows it)"
+}
+
 # For the commands that make a container: also what the container mounts must be there.
 require_start() {
     require_env
+    refuse_running_job
     repair_claude_path
+    ! uses_postgres || [[ -s "$DB_PASSWORD_FILE" ]] \
+        || die "no $DB_PASSWORD_FILE here, the database password: run ./setup-opencutroom.sh"
 }
 
 access_info() {
@@ -97,27 +125,49 @@ start() {
 
 stop() {
     require_env
+    # `down --remove-orphans` would end a one-off container half way through its work.
+    refuse_running_job
     docker compose down --remove-orphans
 }
 
-# app_state: "<state> <health>" of the app container, empty when it does not exist.
-app_state() {
+# service_state NAME: "<state> <health>" of its container, empty when it does not exist.
+service_state() {
     docker compose ps --all --format '{{.Service}} {{.State}} {{.Health}}' \
-        | awk -v s="$SERVICE" '$1 == s { print $2, $3 }'
+        | awk -v s="$1" '$1 == s { print $2, $3 }'
 }
 
+# database_reachable: our own server takes connections; the suite's answers a query made with our password.
+database_reachable() {
+    if uses_suite_database; then
+        docker compose exec -T postgres env PGCONNECT_TIMEOUT=5 psql -w -XAtc "select 1" < /dev/null > /dev/null
+    else
+        docker compose exec -T postgres pg_isready -q -t 5 -h 127.0.0.1 -U opencutroom -d opencutroom < /dev/null
+    fi
+}
+
+# health: the container's own check only says that the app answers, so the database is asked here.
 health() {
     require_env
-    local line
-    line="$(app_state)"
+    local line status=0
+    line="$(service_state "$SERVICE")"
     if [[ "$line" == "running healthy" ]]; then
         log_success "$SERVICE: healthy"
-        # What the app itself finds, with its settings and keys; a service that is off does not make the app unhealthy.
-        docker compose exec -T "$SERVICE" cutroom services || log_warn "Could not check the suite services"
-        return 0
+    else
+        log_error "$SERVICE: ${line:-not created}"
+        status=1
     fi
-    log_error "$SERVICE: ${line:-not created}"
-    return 1
+    if uses_postgres; then
+        if database_reachable; then
+            log_success "database: reachable"
+        else
+            log_error "database: unreachable (./opencutroom.sh logs postgres)"
+            status=1
+        fi
+    fi
+    # What the app itself finds, with its settings and keys; a service that is off does not make the app unhealthy.
+    [[ "$line" != "running healthy" ]] || docker compose exec -T "$SERVICE" cutroom services \
+        || log_warn "Could not check the suite services"
+    return "$status"
 }
 
 # page: the development loop for the Svelte page (docker-compose.override.yml serves frontend/build). The server reads
@@ -150,27 +200,45 @@ update() {
 }
 
 # stop_app: stop the app for work on the data folder. If it was running, it is started again however this script ends
-# (a failed command, Ctrl-C), by resume_app.
+# (a failed command, Ctrl-C), by resume_app in on_exit.
 stop_app() {
     local state
-    state="$(app_state)"
+    state="$(service_state "$SERVICE")"
     [[ "$state" != running* ]] || RESUME_APP=true
-    trap on_exit EXIT
-    trap 'exit 130' INT
-    trap 'exit 143' TERM
-    trap 'exit 129' HUP
     docker compose stop "$SERVICE"
+}
+
+# start_again: the start that ends a command which had stopped the app. A database that command started stays up.
+start_again() {
+    RESUME_APP=false
+    DB_STARTED=false
+    start
+}
+
+keep_app_stopped() {
+    RESUME_APP=false
 }
 
 resume_app() {
     [[ "$RESUME_APP" == true ]] || return 0
-    RESUME_APP=false
-    start
+    start_again
+}
+
+# stop_own_jobs: after a signal, a one-off container of this run that is still there. Stopped, not killed: a restore puts
+# the data back on its way out.
+stop_own_jobs() {
+    local id
+    for id in $(docker ps -q --filter "label=com.docker.compose.project=$(project_name)" --filter "label=$RUN_LABEL=$$"); do
+        docker stop -t 60 "$id" > /dev/null || log_warn "Could not stop the container $id"
+    done
 }
 
 on_exit() {
+    [[ "$INTERRUPTED" != true ]] || stop_own_jobs
     [[ -z "$PARTIAL_FILE" ]] || rm -f "$PARTIAL_FILE"
+    database_exit
     resume_app
+    stop_started_database
 }
 
 # data_dir: CUTROOM_DATA_DIR from .env, which must name an existing folder.
@@ -181,18 +249,26 @@ data_dir() {
     printf '%s\n' "$dir"
 }
 
+# one_off ARGS...: `docker compose run` for a container that works and goes, labelled so that a later run finds it.
+# Compose would call the database's container an orphan before a move has named it in COMPOSE_FILE, and advise
+# --remove-orphans, which would remove it.
+one_off() {
+    COMPOSE_IGNORE_ORPHANS=true docker compose run --rm --no-deps -T \
+        --label "$JOB_LABEL=$JOB" --label "$RUN_LABEL=$$" "$@"
+}
+
 # in_container ARGS...: a one-off container of the image with the data folder at /data, so the files are read and
-# written as user 1000 whatever the host user is. The app itself is stopped meanwhile, so SQLite is at rest.
+# written as user 1000 whatever the host user is. The app itself is stopped meanwhile, so SQLite is at rest. tini is
+# process 1, so that Ctrl-C and `docker stop` end the program (-g: a whole pipeline), which as process 1 would ignore them.
 in_container() {
-    docker compose run --rm --no-deps -T --entrypoint "$1" "$SERVICE" "${@:2}"
+    one_off --entrypoint tini "$SERVICE" -g -- "$@"
 }
 
 # check_backup_room: ask before a backup that may not fit, so the app is not stopped for one that then fails. The data
 # folder is measured uncompressed, in a container, as only user 1000 may read it all.
 check_backup_room() {
     local size free
-    size="$(in_container du -sk --exclude=/data/tmp --exclude=/data/home/.cache '--exclude=/data/.restore-*' /data \
-        2> /dev/null | awk 'END { print $1 }')" || size=""
+    size="$(in_container du -sk "${BACKUP_EXCLUDES[@]/.\//\/data\/}" /data 2> /dev/null | awk 'END { print $1 }')" || size=""
     free="$(df -Pk backups | awk 'NR == 2 { print $4 }')"
     if [[ ! "$size" =~ ^[0-9]+$ || ! "$free" =~ ^[0-9]+$ ]]; then
         log_warn "Could not measure the data folder or the free space"
@@ -203,19 +279,23 @@ check_backup_room() {
 Go on?" || die "not enough free space for the backup; nothing was changed"
 }
 
-backup() {
-    require_start
-    data_dir > /dev/null
-    local file
+# backups_folder: ./backups, private: what is in it holds keys and passwords.
+backups_folder() {
     mkdir -p backups
     chmod 700 backups
-    check_backup_room
-    file="backups/opencutroom_$(date +%Y%m%d_%H%M%S)"
+}
+
+# write_backup NAME [database]: NAME.tar.gz of the data folder, with the database in it as database.dump when asked, and
+# .env as NAME.env. The app is stopped by the caller.
+write_backup() {
+    local file="$1"
     PARTIAL_FILE="$file.tar.gz.part"
-    stop_app
+    [[ "${2:-}" != database ]] || dump_into_data
     in_container tar -C /data "${BACKUP_EXCLUDES[@]}" -czf - . > "$PARTIAL_FILE" \
         || die "the backup failed; nothing was written"
     mv "$PARTIAL_FILE" "$file.tar.gz"
+    PARTIAL_FILE=""
+    remove_own_dump
     (
         umask 077
         cp .env "$file.env"
@@ -224,6 +304,21 @@ backup() {
         echo "# OpenCutRoom $(cat VERSION)" >> "$file.env"
     )
     log_success "Backup written to $file.tar.gz, with .env as $file.env (it holds the password: keep both private)"
+}
+
+backup() {
+    require_start
+    data_dir > /dev/null
+    local file database=""
+    backups_folder
+    check_backup_room
+    file="backups/opencutroom_$(date +%Y%m%d_%H%M%S)"
+    if uses_postgres; then
+        database=database
+        start_database
+    fi
+    stop_app
+    write_backup "$file" "$database"
     resume_app
 }
 
@@ -257,6 +352,15 @@ replace_data() {
         [[ -z "$old" ]] || rmdir -- "$old"
         exit 1
     }
+    # Downloaded models are in no backup: the install's move across, over any that an older backup brought.
+    keep_models() {
+        local from="$old/library/models" to="$data/library/models" path
+        [[ -d "$from" ]] || return 0
+        mkdir -p -- "$to" || return 1
+        for path in "$from"/*; do
+            rm -rf -- "${to:?}/${path##*/}" && mv -- "$path" "$to/" || return 1
+        done
+    }
     trap leave EXIT
     trap 'exit 1' INT TERM HUP
 
@@ -273,21 +377,47 @@ replace_data() {
     done
     trap '' INT TERM HUP
     trap - EXIT
+    if ! keep_models; then
+        rm -rf -- "$new"
+        echo "the restore is complete, but not every downloaded model could be kept; the rest are in $old" >&2
+        return 0
+    fi
     rm -rf -- "$new" "$old" || echo "the restore is complete, but $old could not be deleted" >&2
 }
 
 restore() {
     require_start
-    local file="${1:-}" dir listing status=0
+    local file="${1:-}" dir listing status=0 kind=""
     [[ -z "$file" || "$file" == /* ]] || file="$CALLER_DIR/$file"
     [[ -f "$file" ]] || die "usage: ./opencutroom.sh restore FILE (a .tar.gz made by backup)"
     # The whole archive is read before anything is touched: a cut-off file fails here, like any other wrong file.
     listing="$(tar -tzf "$file")" || die "$file is not a whole .tar.gz; nothing was changed"
-    grep -qxF ./cutroom.sqlite <<< "$listing" \
-        || die "$file is not a backup of OpenCutRoom (no ./cutroom.sqlite in it); nothing was changed"
+    if grep -qxF "./$DATABASE_DUMP" <<< "$listing"; then
+        kind=postgres
+    elif grep -qxF ./cutroom.sqlite <<< "$listing"; then
+        kind=sqlite
+    else
+        die "$file is not a backup of OpenCutRoom (no ./cutroom.sqlite or ./$DATABASE_DUMP in it); nothing was changed"
+    fi
+    if uses_postgres && [[ "$kind" == sqlite ]]; then
+        die "$file is the backup of an install on SQLite, and this one uses PostgreSQL. It fits without \
+docker-compose.postgres.yml in COMPOSE_FILE (./opencutroom.sh database move then brings it here); nothing was changed"
+    fi
+    if ! uses_postgres && [[ "$kind" == postgres ]]; then
+        die "$file is the backup of an install on PostgreSQL, and this one uses SQLite. It fits with \
+docker-compose.postgres.yml in COMPOSE_FILE (add it, then run ./setup-opencutroom.sh); nothing was changed"
+    fi
     dir="$(data_dir)"
     confirm "Replace everything in $dir with $file?" || die "cancelled"
+    if [[ "$kind" == postgres ]]; then
+        start_database
+        if ! check_dump "$file"; then
+            stop_started_database
+            die "the database dump in $file cannot be read; nothing was changed"
+        fi
+    fi
     stop_app
+    [[ "$kind" != postgres ]] || replace_database "$file"
     in_container bash -c "$(declare -f replace_data); replace_data /data" < "$file" || status=$?
     case "$status" in
         0) ;;
@@ -296,13 +426,15 @@ restore() {
             die "the restore failed and the data folder is as it was (it needs free space for the backup's contents)"
             ;;
         *)
-            RESUME_APP=false
+            keep_app_stopped
+            # Half a folder: the database of before goes with the data of before.
+            [[ "$kind" != postgres ]] || remove_dump_from_data
             die "the restore broke off (exit $status): $dir may be half replaced, so the app stays stopped. Your previous data is in $dir/.restore-old.*"
             ;;
     esac
-    log_success "Data folder restored from $file"
-    RESUME_APP=false
-    start
+    restored_database
+    log_success "Data restored from $file"
+    start_again
 }
 
 clean() {
@@ -315,14 +447,26 @@ clean() {
 
 purge() {
     require_env
+    refuse_running_job
     confirm "Remove the containers of $(project_name)? The data folder on the host is kept." || die "cancelled"
     docker compose down --remove-orphans
     log_info "Delete CUTROOM_DATA_DIR yourself if you no longer want the projects and films in it."
+    if uses_suite_database; then
+        log_info "The database stays on the suite's server."
+    elif uses_postgres; then
+        log_info "The database stays in the Docker volume $(database_volume); docker volume rm deletes it."
+    fi
 }
 
 main() {
     local command="${1:-help}"
     [[ $# -eq 0 ]] || shift
+    JOB="$command"
+    [[ "$command" != database ]] || JOB+=" ${1:-}"
+    trap on_exit EXIT
+    trap 'INTERRUPTED=true; exit 130' INT
+    trap 'INTERRUPTED=true; exit 143' TERM
+    trap 'INTERRUPTED=true; exit 129' HUP
     case "$command" in
         start | up) start "$@" ;;
         stop | down) stop ;;
@@ -353,6 +497,7 @@ main() {
         push) exec scripts/build-push.sh "$@" ;;
         backup) backup ;;
         restore) restore "$@" ;;
+        database) database_command "$@" ;;
         shell)
             require_env
             docker compose exec "$SERVICE" bash

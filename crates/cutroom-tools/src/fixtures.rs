@@ -124,6 +124,8 @@ pub(crate) struct FakeHost {
     pub films: Arc<Mutex<Vec<(String, String, FilmQuality)>>>,
     pub searches: Arc<Mutex<Vec<LibrarySearch>>>,
     pub pulls: Arc<Mutex<Vec<Pull>>>,
+    /// Held for writing, a start that was asked for does not answer yet.
+    pub starts: Arc<tokio::sync::RwLock<()>>,
 }
 
 impl ToolsHost for FakeHost {
@@ -163,8 +165,12 @@ impl ToolsHost for FakeHost {
     ) -> impl Future<Output = Result<HostJob, HostError>> + Send {
         self.films.lock().unwrap().push((project.to_owned(), version.to_owned(), quality));
         let job = job("j-new", project, JobState::Queued);
-        self.jobs.lock().unwrap().push(job.clone());
-        std::future::ready(Ok(job))
+        let (starts, jobs) = (Arc::clone(&self.starts), Arc::clone(&self.jobs));
+        async move {
+            let _started = starts.read().await;
+            jobs.lock().unwrap().push(job.clone());
+            Ok(job)
+        }
     }
 
     fn find_library(&self, search: LibrarySearch) -> impl Future<Output = Result<LibraryFound, Failure>> + Send {
@@ -186,7 +192,11 @@ impl ToolsHost for FakeHost {
     ) -> impl Future<Output = Result<String, Failure>> + Send {
         let mut pulls = self.pulls.lock().unwrap();
         pulls.push((project.to_owned(), library, ids));
-        std::future::ready(Ok(format!("pull-{}", pulls.len())))
+        let (starts, id) = (Arc::clone(&self.starts), format!("pull-{}", pulls.len()));
+        async move {
+            let _started = starts.read().await;
+            Ok(id)
+        }
     }
 }
 
@@ -235,7 +245,14 @@ pub(crate) async fn setup_with(public_url: Option<&str>, change: impl FnOnce(&mu
     tokio::spawn(async move { axum::serve(listener, engine).await.unwrap() });
 
     let dir = tempfile::tempdir().unwrap();
-    let tools = Tools::open(dir.path(), public_url.map(str::to_owned)).await.unwrap();
+    let data = dir.path().display().to_string();
+    let config = cutroom_core::Config::from_lookup(|key| match key {
+        "CUTROOM_ACCESS_TOKEN" => Some("t".into()),
+        "CUTROOM_DATA" => Some(data.clone()),
+        _ => None,
+    })
+    .unwrap();
+    let tools = Tools::open(&config, public_url.map(str::to_owned)).await.unwrap();
     let read = tools.keys().create("look", Scope::Read).await.unwrap().key;
     let run = tools.keys().create("work", Scope::ReadRun).await.unwrap().key;
     let mut host = FakeHost {
@@ -246,6 +263,7 @@ pub(crate) async fn setup_with(public_url: Option<&str>, change: impl FnOnce(&mu
         films: Arc::default(),
         searches: Arc::default(),
         pulls: Arc::default(),
+        starts: Arc::default(),
     };
     change(&mut host);
     let app = crate::router::<FakeHost>().merge(crate::key_router::<FakeHost>()).with_state(host.clone());

@@ -22,11 +22,11 @@ roll, so that is **Shift+T**.
 While you drag with **Ripple**, **Roll**, **Slip** or **Slide**, the player shows two frames side by side, and they
 follow the pointer:
 
-| Dragging             | Left                                     | Right                                    |
-| -------------------- | ---------------------------------------- | ---------------------------------------- |
-| Ripple or Roll, edge | Last frame out, before the cut           | First frame in, after it                 |
-| Slip, the clip       | The clip's new first frame               | The clip's new last frame                |
-| Slide, the clip      | Last frame of the clip before it         | First frame of the clip after it         |
+| Dragging             | Left                             | Right                            |
+| -------------------- | -------------------------------- | -------------------------------- |
+| Ripple or Roll, edge | Last frame out, before the cut   | First frame in, after it         |
+| Slip, the clip       | The clip's new first frame       | The clip's new last frame        |
+| Slide, the clip      | Last frame of the clip before it | First frame of the clip after it |
 
 The frames come straight from the source files, without effects, transforms or the layers above. A side says "no
 clip" where nothing meets that edge. A plain trim with **Select** shows no two-up view.
@@ -68,6 +68,76 @@ Right-click a video clip and choose **Split at shot changes**. The engine reads 
 plays and the clip is split, with its linked sound, at every place the picture changes, on the first frame of the new
 shot. It is one edit, so one undo joins the pieces again. A long recording takes a while to read the first time.
 
+## Adjustment clips
+
+An adjustment clip has colour and effects but no picture. Its look is drawn over everything under it for as long as it
+lasts, so one clip can grade a whole scene, B-roll included, instead of every shot having its own copy of the grade. It
+works like an adjustment layer in Premiere or an adjustment clip in Resolve.
+
+1. Mark a range with **I** and **O**, or select the clips to cover. With neither, the new clip covers five seconds from
+   the playhead.
+2. Choose **Adjustment** in the toolbar. The clip goes on a video track above every picture playing then (a new one
+   when none is free) and ends no later than the last picture.
+3. It is selected, so the **Clip** tab shows its **Picture** settings: **Strength**, colour and picture effects, a LUT
+   and a grade. Nothing changes in the video until you set one.
+
+Then treat it like any other clip: move it, trim it, split it, copy its grade, switch it off or delete it, and undo each
+step.
+
+- **What it covers:** the video tracks below its own. Captions and the tracks above it are left as they are, so a title
+  above it is not graded. The clip names its effects on the timeline.
+- **Strength** is how much of the look shows, and can move over the clip with keys, for example to fade a look in. The
+  [settings that can change over a clip](#effect-settings-over-time) can be keyed here too.
+- **Cutting under it:** when you delete a stretch and close it up, the clip gets shorter with the video and stays over
+  the same pictures. A split, a trim to the playhead or **X** acts on the picture under the playhead, not on an
+  adjustment clip above it, unless you select it first.
+- **What it can't do:** key out a colour, steady the picture, move, crop, mask or blend, or change sound. Those need the
+  recording itself. A window in its grade stays still.
+- **In the player:** the preview shows it, drawn by the engine like the rest of the cut. Blur looks as it will in the
+  export; sharpen, grain and noise reduction are drawn on the small preview picture and look stronger there, so check
+  them on an exported still or film.
+- **In other editors:** the Final Cut, Premiere, OTIO and EDL files leave it out: see [exports](exports.md#other-editors).
+
+The assistant can add and change adjustment clips too: ask it for one look over a scene.
+
+## Compound clips
+
+A compound clip is several clips made into one, with a small timeline of its own inside: Final Cut's compound clip,
+Premiere's nested sequence. The video looks and sounds the same after you make one, and the whole scene then moves,
+trims, changes speed and takes a grade, a mask or a transition as one clip.
+
+1. Select the clips and choose **Compound** in the toolbar or **Make a compound clip** in the clip menu (**Alt+G**).
+2. To change what is inside, double-click it, or select it and choose **Open** (**Alt+Down**). The timeline and the
+   player show the inside. The bar above the tracks names it, and is where you rename it.
+3. Choose **Back** (**Alt+Up**) or **Whole video** in that bar to return, to the same moment.
+4. **Take apart** (**Ctrl+Shift+G**) puts the clips back on the timeline.
+
+Each of these edits is one undo step, also the ones you make inside.
+
+- **Copies:** splitting a compound clip leaves two clips that play the same inside. An edit inside changes both, and the
+  bar says how many clips it changes.
+- **Length:** the clip keeps its length when the inside gets longer or shorter. Trim its end out to show more; past the
+  end of what is inside it shows nothing.
+- **One inside another:** three deep at most. A compound clip can't hold itself.
+- **Where it can't be made**, a message says why: a caption is selected, a track is locked or on solo, a picture you left
+  out lies between the ones you chose, or a transition joins a chosen clip to one you left out.
+- **Taking one apart** drops what you set on the compound clip itself, such as its opacity, effects or fades, and a
+  message names it. One that plays backwards, holds a frame or has a speed ramp can't be taken apart until it plays at
+  one speed again.
+- **What is only for the whole video:** captions, the video's loudness, and changes the engine or the assistant works out
+  (ducking, J and L cuts, restoring cut words, matching colour). While a compound clip is open, they ask you to go back
+  to the whole video. **Chat**, **Quick edits** and **Review** always work on the whole video.
+- **What needs one recording:** AI masks, takes, smooth slow motion, **Clean the sound**, **Fit music** and **Replace**
+  don't work on a compound clip. All but **Replace** need a clip of the whole video, so to use them on a clip inside,
+  take the compound clip apart first.
+- **Its look:** an adjustment clip or a blend mode inside reaches what is under the compound clip until you change the
+  compound clip's own picture (size, opacity, effects, speed, a mask or a transition). From then on it reaches only what
+  is inside.
+- **In other editors:** the files hold the clips inside instead: see [exports](exports.md#other-editors).
+
+The **Transcript** tab finds words said inside a compound clip and cuts them from the video like any others. The
+assistant can make, open and take apart compound clips too.
+
 ## Cutting to music
 
 Right-click a music clip on a sound track and choose **Show beats**. The engine measures the file, and its beats show
@@ -99,7 +169,7 @@ ready yet, the monitor shows a still of the cut at the playhead, and while playb
 An edit made while the cut plays doesn't stop it. When the edit is away from what is on screen (a blade at the
 playhead, a trim further on), playback goes on and only the changed stretches are rendered again. An edit to the
 seconds now playing, or one made while paused, starts the preview again from the playhead. Stretches that didn't
-change come from the engine's cache.
+change come from the engine's cache. See also [preview copies](#preview-copies).
 
 On a wide screen the editor fills the window and each panel scrolls on its own. Drag the bar above the timeline, or
 focus it and press Up or Down, to give the timeline more or less room.
@@ -158,6 +228,10 @@ Picture and sound can be linked, so they move, split and trim together:
 | Q                             | Ripple trim the start to the playhead                        |
 | W                             | Ripple trim the end to the playhead                          |
 | Ctrl+L                        | Link or unlink the selected clips                            |
+| Alt+G                         | Make a compound clip of the selected clips                   |
+| Ctrl+Shift+G                  | Take the selected compound clip apart                        |
+| Alt+Down                      | Open the selected compound clip                              |
+| Alt+Up                        | Go back out of a compound clip                               |
 | Ctrl+Z                        | Undo                                                         |
 | Ctrl+Shift+Z, Ctrl+Y          | Redo                                                         |
 | Esc                           | Cancel a drag, else clear the selection                      |
@@ -193,6 +267,18 @@ playhead or the timeline's in mark. The playhead then moves to the end of what y
 
 The keys work wherever the focus is, except in a text field, a dialog or a menu. With the focus in the media bin, the
 review or another panel beside the player, Delete, Enter, Up and Down act there and not on the timeline.
+
+### Preview copies
+
+The engine makes a small copy of each video in the background and previews from that; exports always use the
+original. With a GPU encoder it copies every video. Without one, the web app copies the videos that are taller than the
+preview (540 lines unless changed), one at a time, at the lowest priority, so playback and exports go first. A video that
+already has its copy is not copied again, and no copy starts while the data disk is nearly full.
+
+Without a GPU, a minute of 1080p took 1.5 minutes of processor time and a minute of 4K about 4 minutes, spread over a few
+cores, on our busy test server. A long 4K recording can take hours on a small machine; you can edit meanwhile. The copies
+took about 6 MB a minute, more for footage with a lot of movement. To turn this off, set `SCARLET_SOFTWARE_PROXIES=0`
+in `.env` and run `./opencutroom.sh restart`.
 
 ## Import captions
 

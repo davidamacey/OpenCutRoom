@@ -29,6 +29,8 @@ pub use host::{
 };
 pub use keys::{KEY_PREFIX, KeyStore, MAX_KEYS, NewToolKey, Scope, ToolKey, ToolKeyPage};
 pub use routes::{ToolsApi, router};
+#[cfg(feature = "postgres")]
+pub use store::PART;
 
 #[cfg(test)]
 mod tests;

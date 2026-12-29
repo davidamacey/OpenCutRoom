@@ -28,7 +28,8 @@
   const clip = $derived(placed.clip);
   /** A video that plays slower than its file somewhere, so it lacks pictures there. */
   const slowed = $derived(
-    !clip.freezeFrame &&
+    !inspector.noTools(clip) &&
+      !clip.freezeFrame &&
       placed.track.kind === 'video' &&
       inspector.timeline.media.get(clip.mediaId)?.kind === 'video' &&
       (clip.speedKeyframes?.length ? clip.speedKeyframes.some((k) => k.speed < 1) : clip.speed < 1)

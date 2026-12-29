@@ -23,7 +23,7 @@ use crate::net::remote_text;
 /// How long a write that only queues work may take.
 const WRITE_TIMEOUT: Duration = Duration::from_secs(30);
 /// The library's models read a batch of photos before it answers.
-const BATCH_TIMEOUT: Duration = Duration::from_secs(10 * 60);
+const BATCH_TIMEOUT: Duration = Duration::from_mins(10);
 /// The tag the library keeps on what came from here.
 const SOURCE_TAG: &str = "opencutroom";
 

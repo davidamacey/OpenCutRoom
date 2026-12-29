@@ -1,7 +1,12 @@
 // The transport of the main player: one cut stream on the working version, the J/K/L shuttle, and the session's
 // playhead in both directions. A new version while it plays is patched into the running stream where it can be.
 import { untrack } from 'svelte';
-import { timelineDuration, type Project, type Timeline } from '@scarlet/timeline';
+import {
+  splitOpenedVersion,
+  timelineDuration,
+  type Project,
+  type Timeline,
+} from '@scarlet/timeline';
 import type { EditorSession } from '#lib/editor/session.svelte.js';
 import { engineError } from '#lib/engine/client.js';
 import { applyLiveEdit, needsReopen, type LiveEdit } from '#lib/player/liveUpdate.js';
@@ -81,7 +86,7 @@ export class PlayerController {
     video.addEventListener('waiting', stalled);
     for (const name of framing) video.addEventListener(name, framed);
     const unseek = this.#session.onSeek((time) => {
-      if (this.#stale(time)) this.load();
+      if (this.#stale(time) || (this.#stream && this.#switched(this.#session.shown))) this.load();
       else this.#stream?.seek(time);
     });
     return () => {
@@ -105,12 +110,13 @@ export class PlayerController {
     if (!this.#video) return;
     const { project, timeline, windows } = untrack(() => ({
       project: this.#session.project,
-      timeline: this.#session.timeline,
+      timeline: this.#session.shown,
       windows: this.#session.playbackWindows,
     }));
     const stream = this.#stream;
     const shown = this.#shown;
-    if (project && timeline && stream && shown && formatKey(project, windows) === this.#format) {
+    const same = shown && timeline && !this.#switched(timeline);
+    if (project && same && stream && formatKey(project, windows) === this.#format) {
       if (shown.version === timeline.version) return;
       const next = $state.snapshot(timeline) as Timeline;
       const applied = applyLiveEdit({
@@ -143,7 +149,7 @@ export class PlayerController {
     this.error = null;
     const { project, timeline, playbackWindows, playhead } = untrack(() => ({
       project: this.#session.project,
-      timeline: this.#session.timeline,
+      timeline: this.#session.shown,
       playbackWindows: this.#session.playbackWindows,
       playhead: this.#session.playhead,
     }));
@@ -240,6 +246,12 @@ export class PlayerController {
   /** A pause (no target) or a seek to `target` after live edits needs a clean stream. */
   #stale(target?: number): boolean {
     return !!this.#stream && !!this.#live && needsReopen(this.#stream, this.#live, target);
+  }
+
+  /** Another timeline altogether than the one playing: a compound clip was opened or closed. */
+  #switched(timeline: Timeline | null): boolean {
+    const inside = (t: Timeline | null) => t && splitOpenedVersion(t.version).compoundId;
+    return inside(this.#shown) !== inside(timeline);
   }
 
   #playing(value: boolean): void {

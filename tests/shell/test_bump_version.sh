@@ -17,7 +17,7 @@ cd "$ROOT"
 for path in VERSION Cargo.toml Cargo.lock crates/*/Cargo.toml "$desktop"/Cargo.{toml,lock} \
     {frontend,cutroom-mcp,docs-site}/package{,-lock}.json {crates/cutroom-server,frontend}/openapi.json \
     README.md docs-site/docs setup-opencutroom.sh opencutroom.sh .env.example docker-compose*.yml docker/seccomp.json \
-    crates/cutroom-core/src/config.rs scripts/{common,suite,engine-models}.sh scripts/release/bump_version.sh tests/shell/{lib,test_setup,test_version}.sh; do
+    crates/cutroom-core/src/config.rs scripts/{common,suite,engine-models,database}.sh scripts/release/bump_version.sh tests/shell/{lib,test_setup,test_version}.sh; do
     [[ -e "$path" ]] || continue
     mkdir -p "$tmp/before/$(dirname "$path")"
     cp -R "$path" "$tmp/before/$path"

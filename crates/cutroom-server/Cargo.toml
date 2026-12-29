@@ -45,8 +45,18 @@ cutroom-core = { workspace = true, features = ["test-support"] }
 cutroom-suite = { workspace = true, features = ["test-support"] }
 # A paused clock, for the waits of the background tasks.
 tokio = { workspace = true, features = ["test-util"] }
+# Data of an old install as SQLite itself has it, for the move to PostgreSQL.
+rusqlite = { workspace = true }
 tonic = { workspace = true }
 tower = { workspace = true }
+# The stand-in mask service of the tests.
+wiremock = { workspace = true }
+
+[features]
+# Keeps the app's own data in PostgreSQL when CUTROOM_DB_HOST is set. The image is built with it.
+postgres = ["cutroom-core/postgres", "cutroom-tools/postgres"]
+# Tests that need a PostgreSQL server; scripts/test/postgres.sh starts one and runs them.
+postgres-tests = ["postgres", "cutroom-tools/postgres-tests"]
 
 [lints]
 workspace = true

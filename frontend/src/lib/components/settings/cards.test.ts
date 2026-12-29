@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mountUi } from '#lib/test/mountUi.js';
 import CuesCard from './CuesCard.svelte';
 import FoldersCard from './FoldersCard.svelte';
+import MasksCard from './MasksCard.svelte';
 import SuiteCard from './SuiteCard.svelte';
 import type { ServiceStatus, Settings } from './api.js';
 import { SUITE_SERVICES } from './forms.js';
@@ -277,5 +278,48 @@ describe('CuesCard', () => {
     type(url, 'ftp://ot');
     expect(url.getAttribute('aria-invalid')).toBe('true');
     expect(submit(el).disabled).toBe(true);
+  });
+});
+
+describe('the AI masks card', () => {
+  const reason = 'AI masks are off: no mask service is set up. Add its address in Settings.';
+  const masks = (status: () => object, over: Partial<Settings> = {}) => {
+    const sent: unknown[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (path: string, init?: RequestInit) => {
+        if (path.endsWith('/masks')) return new Response(JSON.stringify(status()));
+        sent.push(JSON.parse(String(init?.body)));
+        return new Response(JSON.stringify({ ...settings, masks_url: 'http://masks:9000' }));
+      })
+    );
+    const onsaved = vi.fn();
+    const el = mountUi(MasksCard, { settings: { ...settings, ...over }, onsaved });
+    return { el, sent, onsaved };
+  };
+
+  it('says why masks are off, saves an address, and then says what makes them', async () => {
+    let status: object = { ready: false, reason, abilities: null };
+    const { el, sent, onsaved } = masks(() => status);
+    await vi.waitFor(() => expect(el.textContent).toContain(reason));
+    status = { ready: true, reason: null, abilities: { model: 'sam2.1-hiera-base-plus' } };
+    type(el.querySelector<HTMLInputElement>('input[type="url"]')!, 'http://masks:9000');
+    el.querySelector('form')!.dispatchEvent(new SubmitEvent('submit', { cancelable: true }));
+    await vi.waitFor(() => expect(el.textContent).toContain('sam2.1-hiera-base-plus'));
+    expect(sent).toEqual([{ masks_url: 'http://masks:9000' }]);
+    expect(onsaved).toHaveBeenCalledOnce();
+    expect(el.textContent).not.toContain(reason);
+  });
+
+  it('turns masks off with an empty address, and takes none that is not one', () => {
+    const { el } = masks(() => ({ ready: true }), { masks_url: 'http://masks:9000' });
+    const address = el.querySelector<HTMLInputElement>('input[type="url"]')!;
+    expect(address.value).toBe('http://masks:9000');
+    expect(submit(el).disabled).toBe(true);
+    type(address, 'masks');
+    expect(submit(el).disabled).toBe(true);
+    expect(el.textContent).toContain('This is not a web address.');
+    type(address, '');
+    expect(submit(el).disabled).toBe(false);
   });
 });

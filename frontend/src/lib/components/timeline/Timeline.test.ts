@@ -2,10 +2,11 @@
 import { Timeline as TimelineSchema } from '@scarlet/timeline';
 import { flushSync } from 'svelte';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { withPlace } from '#lib/test/editorPlace.js';
 import { mountUi } from '#lib/test/mountUi.js';
 import { TimelineController } from '#lib/timeline/controller.svelte.js';
 import { rebind, resetAll } from '#lib/timeline/shortcutGroups.js';
-import { asset, caption, media, timeline, track } from '#lib/timeline/testFixtures.js';
+import { adjustment, asset, caption, media, timeline, track } from '#lib/timeline/testFixtures.js';
 import Timeline from './Timeline.svelte';
 
 const fake = vi.hoisted(() => ({
@@ -20,7 +21,7 @@ const fake = vi.hoisted(() => ({
     srtUrl: () => '/captions.srt',
   },
 }));
-vi.mock('#lib/editor/session.svelte.js', () => ({ editorSession: () => fake.session }));
+vi.mock('#lib/editor/session.svelte.js', () => ({ editorSession: () => withPlace(fake.session) }));
 vi.mock('#lib/engine/client.js', () => ({ engine: fake.engine, engineError: String }));
 vi.mock('#lib/review/review.svelte.js', () => ({ reviewState: () => fake.review }));
 vi.mock('#lib/editor/shared.js', () => ({ timelineController: () => fake.controller }));
@@ -453,6 +454,56 @@ describe('Timeline', () => {
     [...el.querySelectorAll('button')]
       .find((b) => (b.getAttribute('aria-label') ?? b.textContent?.trim()) === name)!
       .click();
+
+  it('adds an adjustment clip over the selected clip from the toolbar, and selects it', async () => {
+    const el = mountUi(Timeline as never);
+    (fake.controller as TimelineController).select('b');
+    [...el.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Adjustment')!.click();
+    await vi.waitFor(() => expect(fake.engine.proposeChangeSummary).toHaveBeenCalledTimes(1));
+    const { ops, description } = fake.engine.proposeChangeSummary.mock.calls[0]![1];
+    expect(description).toBe('Add an adjustment clip');
+    const clip = ops.at(-1).clip;
+    expect(clip).toMatchObject({ kind: 'adjustment', timelineIn: 5, timelineOut: 9 });
+    expect(fake.session.selectedClipIds).toEqual([clip.id]);
+  });
+
+  it('names what an adjustment clip does, and marks its keyed settings', () => {
+    fake.session.timeline = TimelineSchema.parse({
+      ...tl,
+      tracks: [
+        ...tl.tracks,
+        track('v2', 'video', [
+          adjustment('look', 0, 4, {
+            effects: [
+              {
+                type: 'vignette',
+                params: { amount: 0.3 },
+                enabled: true,
+                keyframes: { amount: [{ time: 2, value: 0.5, ease: 'linear' }] },
+              },
+            ],
+          }),
+          adjustment('bare', 5, 6, { effects: [] }),
+          adjustment('graded', 7, 8, {
+            effects: ['color', 'grade', 'videoDenoise'].map((type) => ({
+              type,
+              params: {},
+              enabled: true,
+            })),
+          }),
+        ]),
+      ],
+    });
+    const el = mountUi(Timeline as never);
+    const named = (id: string) =>
+      el.querySelector(`[data-clip="${id}"]`)!.getAttribute('aria-label');
+    expect(named('look')).toBe('Adjustment: Vignette, 4.00 seconds, 1 effect key');
+    expect(named('bare')).toBe('Adjustment: no effects yet, 1.00 seconds');
+    // By the names the inspector sets them under.
+    expect(named('graded')).toMatch(
+      /^Adjustment: Colour correction, Colour grade, Reduce picture noise,/
+    );
+  });
 
   it('flags the markers on the ruler and goes to one', () => {
     fake.session.timeline = {

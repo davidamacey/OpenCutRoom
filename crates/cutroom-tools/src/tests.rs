@@ -1,5 +1,7 @@
 //! Route tests against the fake engine and server of [`crate::fixtures`].
 
+use std::time::Duration;
+
 use serde_json::{Value, json};
 use utoipa::OpenApi;
 
@@ -306,6 +308,33 @@ async fn a_repeated_request_id_makes_one_project_one_pull_and_one_reel() {
     assert_eq!(world.created.len(), 1);
     assert_eq!(world.created[0]["instruction"], "/prompt-reel the lake");
     assert_eq!(*s.host.pulls.lock().unwrap(), [("p1".to_owned(), None, vec!["a1".to_owned(), "a2".to_owned()])]);
+}
+
+/// A client that disconnects makes axum drop the handler, and its future with it.
+#[tokio::test]
+async fn a_start_whose_client_left_is_not_made_again_by_its_repeat() {
+    let s = setup().await;
+    let calls = [
+        ("/tools/projects/p1/pull", json!({"ids": ["a1"], "request_id": "request-pull"}), "already_started"),
+        ("/tools/projects/p1/film", json!({}), "already_running"),
+    ];
+    let asked = || s.host.pulls.lock().unwrap().len() + s.host.films.lock().unwrap().len();
+    for (n, (uri, body, again)) in calls.into_iter().enumerate() {
+        let starts = s.host.starts.write().await;
+        let started = async {
+            while asked() == n {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        };
+        tokio::select! {
+            answer = s.call("POST", uri, Some(&s.run), Some(body.clone())) => panic!("{uri} answered {answer:?}"),
+            waited = tokio::time::timeout(Duration::from_secs(20), started) => waited.expect("nothing was started"),
+        }
+        drop(starts);
+        let (status, answer) = s.call("POST", uri, Some(&s.run), Some(body)).await;
+        assert_eq!((status, &answer[again]), (200, &json!(true)), "{uri}: {answer}");
+        assert_eq!(asked(), n + 1, "{uri} was started twice");
+    }
 }
 
 #[tokio::test]

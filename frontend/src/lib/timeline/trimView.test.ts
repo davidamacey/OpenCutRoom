@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { replayOnCopy, type Timeline } from '@scarlet/timeline';
 import { dragOps, type Gesture } from './drag';
-import { asset, assets, FPS, media, timeline, track } from './testFixtures';
+import { adjustment, asset, assets, FPS, media, timeline, track } from './testFixtures';
 import { trimFrames } from './trimView';
 
 // Three meeting clips of one 60 s file, each showing a different part of it.
@@ -71,6 +71,11 @@ describe('trimFrames', () => {
     ]);
     const view = trimFrames(linked, linked, gesture('ripple', 'tail', 's'), FPS)!;
     expect(times(view)[0]).toBe(+(14 - frame).toFixed(3));
+  });
+
+  it('is off for an adjustment clip, which has no picture to compare', () => {
+    const graded = timeline([...base.tracks, track('v9', 'video', [adjustment('look', 1, 5)])]);
+    expect(trimFrames(graded, graded, gesture('ripple', 'tail', 'look'), FPS)).toBeNull();
   });
 
   it('is off for a plain trim, a move, sound alone and a roll with no cut', () => {

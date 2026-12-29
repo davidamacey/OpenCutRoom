@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { flushSync } from 'svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { withPlace } from '#lib/test/editorPlace.js';
 import { mountUi } from '#lib/test/mountUi.js';
 import { toast } from '#lib/stores/toast.svelte.js';
 import { TimelineController } from '#lib/timeline/controller.svelte.js';
@@ -53,7 +54,7 @@ beforeEach(() => {
     refresh: vi.fn().mockResolvedValue(undefined),
     catchUp: vi.fn().mockResolvedValue(undefined),
   };
-  fake.controller = new TimelineController(fake.session as never, fake.engine as never);
+  fake.controller = new TimelineController(withPlace(fake.session) as never, fake.engine as never);
 });
 
 const emit = (event: Event) => {

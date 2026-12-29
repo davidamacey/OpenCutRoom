@@ -17,7 +17,7 @@ use super::proto::{
 use super::{EngineError, Progress};
 
 /// The longest one job may take, with every wait: the engine's own deadline for a long recording.
-const JOB_LIMIT: Duration = Duration::from_secs(6 * 3600);
+const JOB_LIMIT: Duration = Duration::from_hours(6);
 /// The wait before a job whose connection was lost is picked up again.
 const RECONNECT: Duration = Duration::from_secs(1);
 /// How long the engine may take to hear that a job is no longer wanted: less than a cancelled job here has to end.

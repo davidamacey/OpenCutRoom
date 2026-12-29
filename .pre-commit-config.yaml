@@ -194,22 +194,24 @@ repos:
         language: system
         pass_filenames: false
         files: \.rs$
+      # With PostgreSQL, as the image is built, and its tests, which scripts/test/postgres.sh runs. The desktop hooks
+      # below build the crates without it.
       - id: cargo-clippy
         name: cargo clippy -D warnings
-        entry: cargo clippy --workspace --all-targets --locked -- -D warnings
+        entry: cargo clippy --workspace --all-targets --features cutroom-server/postgres-tests --locked -- -D warnings
         language: system
         pass_filenames: false
         files: \.rs$|(^|/)Cargo\.(toml|lock)$|^(clippy|rustfmt)\.toml$
       - id: cargo-doc
         name: cargo doc, broken links denied
-        entry: env RUSTDOCFLAGS=-Dwarnings cargo doc --workspace --no-deps --locked
+        entry: env RUSTDOCFLAGS=-Dwarnings cargo doc --workspace --no-deps --features cutroom-server/postgres --locked
         language: system
         pass_filenames: false
         files: \.rs$|(^|/)Cargo\.(toml|lock)$
         stages: [pre-push]
       - id: cargo-test
         name: cargo test (no network)
-        entry: cargo test --workspace --locked
+        entry: cargo test --workspace --features cutroom-server/postgres --locked
         language: system
         pass_filenames: false
         files: \.rs$|(^|/)Cargo\.(toml|lock)$|^(clippy|rustfmt)\.toml$
@@ -217,7 +219,7 @@ repos:
       # Licences, advisories, banned and duplicate crates, and sources (deny.toml). Needs cargo-deny on PATH.
       - id: cargo-deny
         name: cargo deny check
-        entry: cargo deny --locked check
+        entry: cargo deny --locked --all-features check
         language: system
         pass_filenames: false
         files: (^|/)Cargo\.(toml|lock)$|^deny\.toml$
@@ -270,12 +272,12 @@ repos:
         pass_filenames: false
         files: ^docker/entrypoint(_test)?\.sh$
       - id: shell-scripts-test
-        name: opencutroom.sh, setup-opencutroom.sh and scripts/common.sh (tests/shell, fake docker)
+        name: opencutroom.sh, setup-opencutroom.sh and the scripts they source (tests/shell, fake docker)
         entry: bash -c 'for t in tests/shell/test_*.sh; do "$t" > /dev/null || { "$t" | grep FAIL; exit 1; }; done'
         language: system
         pass_filenames: false
         # Also what those tests read: the release number, the documented installer URLs and the compose files.
-        files: ^(opencutroom\.sh|setup-opencutroom\.sh|scripts/common\.sh|scripts/test/fresh_install\.sh|scripts/e2e\.sh|scripts/test/round\.sh|frontend/e2e/support/browser\.Dockerfile|tests/shell/.*\.sh|\.env\.example|VERSION|README\.md|docs-site/docs/.*|docker-compose[^/]*\.yml|\.pre-commit-config\.yaml)$
+        files: ^(opencutroom\.sh|setup-opencutroom\.sh|scripts/(common|database)\.sh|scripts/test/fresh_install\.sh|scripts/e2e\.sh|scripts/test/round\.sh|frontend/e2e/support/browser\.Dockerfile|tests/shell/.*\.sh|\.env\.example|VERSION|README\.md|docs-site/docs/.*|docker-compose[^/]*\.yml|docker/claude-managed-settings\.json|\.pre-commit-config\.yaml)$
       # One release number in every manifest and lock file; the image is built, checked and pushed as intended.
       - id: release-scripts-test
         name: VERSION agrees everywhere and is bumped whole, scripts/build-push.sh and the image contents check (fake docker)

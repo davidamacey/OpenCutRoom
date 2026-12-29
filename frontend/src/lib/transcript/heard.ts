@@ -32,6 +32,21 @@ function speeches(words: readonly MappedWord[]): Speech[] {
   return [...byClip.values()];
 }
 
+/** `words` read from what plays inside the video's compound clips, on the clips and tracks of the video itself. */
+export function onOuterClips<W extends MappedWord>(
+  words: readonly W[],
+  outer: (id: string) => string
+): W[] {
+  return words.map((word) => ({
+    ...word,
+    placements: word.placements.map((p) => ({
+      ...p,
+      ...(p.clipId && { clipId: outer(p.clipId) }),
+      ...(p.trackId && { trackId: outer(p.trackId) }),
+    })),
+  }));
+}
+
 /** One run of overlapping speech: a track at a time, the one that speaks first leading. */
 function byTrack(run: readonly Speech[]): HeardWord[] {
   const tracks = [...new Set(run.map((s) => s.trackId))];

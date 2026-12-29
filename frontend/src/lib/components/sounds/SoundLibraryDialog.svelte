@@ -30,7 +30,7 @@
     session = editorSession(),
   }: {
     onclose: () => void;
-    session?: Pick<EditorSession, 'projectId' | 'project' | 'playhead' | 'panel'>;
+    session?: Pick<EditorSession, 'projectId' | 'project' | 'place' | 'panel'>;
   } = $props();
 
   const KINDS = [
@@ -203,9 +203,9 @@
           <SoundResult
             {item}
             busy={run.active}
-            at={clock(session.playhead)}
+            at={clock(session.place.playhead)}
             onadd={() => void add(item)}
-            onplace={() => void add(item, session.playhead)}
+            onplace={() => void add(item, session.place.playhead)}
           />
         {/each}
       </ul>

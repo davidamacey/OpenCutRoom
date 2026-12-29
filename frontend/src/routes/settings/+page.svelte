@@ -5,6 +5,7 @@
   import CuesCard from '#lib/components/settings/CuesCard.svelte';
   import FoldersCard from '#lib/components/settings/FoldersCard.svelte';
   import GenModels from '#lib/components/settings/GenModels.svelte';
+  import MasksCard from '#lib/components/settings/MasksCard.svelte';
   import SuiteCard from '#lib/components/settings/SuiteCard.svelte';
   import ToolKeysCard from '#lib/components/settings/ToolKeysCard.svelte';
   import { settingsApi, type Settings, type Status } from '#lib/components/settings/api.js';
@@ -79,6 +80,11 @@
           </SuiteCard>
         {/each}
       </div>
+    </section>
+
+    <section class="mb-8 max-w-2xl" aria-labelledby="masks-heading">
+      <h2 id="masks-heading" class="mb-3 text-title font-semibold">AI masks</h2>
+      <MasksCard settings={current} onsaved={saved} />
     </section>
 
     <section class="mb-8 max-w-2xl" aria-labelledby="cues-heading">

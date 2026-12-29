@@ -114,6 +114,13 @@ fn a_placed_song_is_cut_in_two_with_a_crossfade_on_the_bar() {
 }
 
 #[test]
+fn a_compound_clip_is_no_song() {
+    let mut nest = placed();
+    nest["mediaId"] = json!("compound_a");
+    assert!(matches!(Place::of_clip(&timeline(&[nest]), "s1"), Err(Unfit::Clip(_))));
+}
+
+#[test]
 fn a_fitted_song_can_be_fitted_again_from_either_part() {
     let first = timeline(&[placed()]);
     let fit = Fit { parts: vec![(0.0, 8.5), (40.5, 60.0)] };
@@ -166,5 +173,9 @@ fn a_song_that_cannot_be_cut_is_refused() {
 
 #[test]
 fn the_picture_ends_with_its_last_clip_that_is_on() {
-    assert!((picture_end(&timeline(&[placed()])) - 32.0).abs() < 1e-9);
+    let mut cut = timeline(&[placed()]);
+    assert!((picture_end(&cut) - 32.0).abs() < 1e-9);
+    let look = json!({ "id": "g", "kind": "adjustment", "timelineIn": 0, "timelineOut": 50, "effects": [] });
+    cut["tracks"].as_array_mut().unwrap().push(json!({ "id": "v2", "kind": "video", "clips": [look] }));
+    assert!((picture_end(&cut) - 32.0).abs() < 1e-9, "an adjustment clip shows nothing past the pictures under it");
 }

@@ -362,7 +362,7 @@ async fn target<T: TakesStore>(project: &str, params: &SoundParams, deps: &JobDe
         return Ok(Target::Spot(Spot::Gap(gap.clone())));
     }
     let clip = timeline.tracks.iter().filter(|t| t.kind == "audio").flat_map(|t| &t.clips);
-    let clip = clip.filter(|c| c.media_id.is_some()).find(|c| Some(&c.id) == params.clip_id.as_ref());
+    let clip = clip.filter(|c| c.recording().is_some()).find(|c| Some(&c.id) == params.clip_id.as_ref());
     let clip = clip.ok_or_else(|| GenError::NotFound("That clip is not on an audio track.".into()))?;
     Ok(Target::Take { clip_id: clip.id.clone(), original: clip.media_id.clone(), seconds: clip.source_span() })
 }

@@ -34,6 +34,8 @@
 //!   and the job ends `cancelled`. A body that runs past its kind's timeout is stopped the same way and fails. Either
 //!   way the job's result is what the body last gave [`Partial`], if anything.
 //! - A panic in a body fails that job only.
+//! - An end that cannot be recorded because the database is away is tried again until it is, or until `cutroom` stops.
+//!   Meanwhile the job shows as running and counts towards `max_pending`; its lane is free.
 //! - The first end recorded for a job stands: a cancel that arrives as it finishes does not replace its result.
 //! - Progress is written at most every [`PROGRESS_INTERVAL`].
 
@@ -57,9 +59,13 @@ pub const CANCEL_GRACE: Duration = Duration::from_secs(5);
 /// Shortest time between two progress writes of one job.
 pub const PROGRESS_INTERVAL: Duration = Duration::from_millis(500);
 
-/// The pauses between the tries to record how a job ended.
-const RECORD_WAITS: [Duration; 4] =
-    [Duration::from_millis(200), Duration::from_secs(1), Duration::from_secs(3), Duration::from_secs(10)];
+/// The first and the longest pause between two tries to write what must not be lost.
+const RETRY_FIRST: Duration = Duration::from_millis(200);
+const RETRY_MAX: Duration = Duration::from_secs(10);
+/// How often such a write may fail for another reason than a database that is away, such as a disk that is full.
+const REFUSALS_MAX: u32 = 6;
+/// The pauses between the tries once `cutroom` stops.
+const LAST_PAUSES: [Duration; 2] = [Duration::from_millis(200), Duration::from_secs(1)];
 
 /// A kind of job and its lane.
 #[derive(Clone, Copy, Debug)]
@@ -290,21 +296,29 @@ impl Jobs {
         // must not leave a queued row that nothing runs.
         self.inner.tracker.spawn(async move {
             let inner = Arc::clone(&place.0);
-            let (key, job) = match inner.store.insert_job(kind, project.clone(), input.clone()).await {
+            let id = Uuid::new_v4();
+            let (key, job) = match inner.store.insert_job(id, kind, project.clone(), input.clone()).await {
                 Ok(inserted) => inserted,
                 Err(e) => {
-                    drop(place);
                     stored.send(Err(e)).ok();
+                    // A commit whose answer was lost has left the row, and nothing will run it. The place is kept until
+                    // that is settled, which bounds how many are at it.
+                    keep_trying(&inner, id, "remove a job that was not started", || inner.store.discard_job(id)).await;
                     return;
                 }
             };
-            let id = job.id;
             let job_token = inner.shutdown.child_token();
             inner.running.lock().unwrap_or_else(PoisonError::into_inner).insert(id, job_token.clone());
             stored.send(Ok(job)).ok();
             let ctx_parts = (id, project, input);
             let outcome = execute(&inner, key, &lane, job_token, ctx_parts, body).await;
-            record_end(&inner.store, key, id, outcome).await;
+            // Hours of work must not be lost to a database that is away.
+            let recorded =
+                keep_trying(&inner, id, "record how a job ended", || inner.store.finish_job(key, outcome.clone()))
+                    .await;
+            if let Some(None) = recorded {
+                tracing::debug!(job = %id, "the job had already ended");
+            }
             inner.running.lock().unwrap_or_else(PoisonError::into_inner).remove(&id);
         });
         // The sender goes unused only when the runtime ends under the task.
@@ -356,26 +370,36 @@ impl Jobs {
     }
 }
 
-/// Records how a job ended. A database that is busy or a disk that is full for a moment must not lose hours of work,
-/// so a failed write is tried again after each of [`RECORD_WAITS`].
-async fn record_end(store: &Store, key: i64, id: Uuid, outcome: JobOutcome) {
-    let mut waits = RECORD_WAITS.iter();
+/// Repeats `write` until it works: for as long as the database is away, [`REFUSALS_MAX`] times when it fails for another
+/// reason, and only [`LAST_PAUSES`] more once `cutroom` stops. `None` when it gave up; the next start then marks the job
+/// failed, if its row is there.
+async fn keep_trying<T, F>(inner: &Inner, id: Uuid, what: &'static str, write: impl Fn() -> F) -> Option<T>
+where
+    F: Future<Output = Result<T>>,
+{
+    let mut pause = RETRY_FIRST;
+    let mut refusals = 0;
+    let mut last = LAST_PAUSES.into_iter();
     loop {
-        match store.finish_job(key, outcome.clone()).await {
-            Ok(Some(_)) => return,
-            Ok(None) => {
-                tracing::debug!(job = %id, "the job had already ended");
-                return;
-            }
-            Err(error) => {
-                let Some(wait) = waits.next() else {
-                    tracing::error!(%error, job = %id, "could not record how a job ended; it shows as running");
-                    return;
-                };
-                tracing::warn!(%error, job = %id, "could not record how a job ended; trying again");
-                tokio::time::sleep(*wait).await;
-            }
+        let error = match write().await {
+            Ok(done) => return Some(done),
+            Err(error) => error,
+        };
+        if !matches!(error, Error::Busy(_)) {
+            refusals += 1;
         }
+        let stopping = inner.shutdown.is_cancelled();
+        let next = if stopping { last.next() } else { Some(pause) };
+        let Some(wait) = next.filter(|_| refusals < REFUSALS_MAX) else {
+            tracing::error!(%error, job = %id, "could not {what}; it is left for the next start");
+            return None;
+        };
+        tracing::warn!(%error, job = %id, "could not {what}; trying again");
+        tokio::select! {
+            () = tokio::time::sleep(wait) => {}
+            () = inner.shutdown.cancelled(), if !stopping => {}
+        }
+        pause = (pause * 3).min(RETRY_MAX);
     }
 }
 
@@ -487,7 +511,7 @@ async fn flush_progress(store: Store, key: i64, mut rx: watch::Receiver<(f64, Op
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::store::test_support;
+    use crate::store::test_support::{self, Fault};
 
     async fn jobs(max_pending: usize) -> (Jobs, tempfile::TempDir) {
         let (store, dir) = test_support::store().await;
@@ -612,7 +636,7 @@ mod tests {
     #[tokio::test]
     async fn an_end_the_database_refuses_at_first_is_recorded_once_it_can_be() {
         let (jobs, _dir) = jobs(8).await;
-        let sql = |sql: &'static str| jobs.inner.store.run(move |c| Ok(c.execute_batch(sql)?));
+        let sql = |sql: &'static str| jobs.inner.store.execute(sql);
         sql("CREATE TRIGGER refuse BEFORE UPDATE ON jobs WHEN NEW.state = 'succeeded' \
              BEGIN SELECT RAISE(ABORT, 'disk full'); END")
         .await
@@ -632,6 +656,63 @@ mod tests {
         sql("DROP TRIGGER refuse").await.unwrap();
         let done = wait_finished(&jobs, job.id).await;
         assert_eq!((done.state, done.result), (JobState::Succeeded, Some(serde_json::json!("kept"))));
+    }
+
+    /// Starts a job that waits for its turn to end, and ends it while the database is down.
+    async fn ended_during_an_outage(jobs: &Jobs) -> Uuid {
+        let (end, ends) = oneshot::channel::<()>();
+        let (started, running) = oneshot::channel();
+        let job = jobs
+            .submit("k", None, serde_json::Value::Null, |_| async {
+                started.send(()).ok();
+                ends.await.ok();
+                Ok(serde_json::json!("kept"))
+            })
+            .await
+            .unwrap();
+        running.await.unwrap();
+        jobs.inner.store.fail_with(Fault::Down);
+        end.send(()).unwrap();
+        job.id
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_end_is_recorded_after_a_long_outage_and_the_lane_is_free_meanwhile() {
+        let (jobs, _dir) = jobs(8).await;
+        let id = ended_during_an_outage(&jobs).await;
+        tokio::time::sleep(Duration::from_secs(3600)).await;
+        let lane = jobs.inner.lanes.read().unwrap()["k"].semaphore.clone();
+        assert_eq!(lane.available_permits(), 1, "a job that has ended keeps the others of its kind waiting");
+        jobs.inner.store.fail_with(Fault::None);
+        tokio::time::sleep(RETRY_MAX * 2).await;
+        let done = jobs.get(id).await.unwrap();
+        assert_eq!((done.state, done.result), (JobState::Succeeded, Some(serde_json::json!("kept"))));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_end_that_cannot_be_recorded_does_not_hold_up_the_stop() {
+        let (jobs, _dir) = jobs(8).await;
+        ended_during_an_outage(&jobs).await;
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        let stopping = tokio::time::Instant::now();
+        jobs.shutdown(Duration::from_secs(10)).await;
+        assert!(stopping.elapsed() < Duration::from_secs(3), "{:?}", stopping.elapsed());
+        assert!(jobs.inner.tracker.is_empty(), "a job is still trying");
+    }
+
+    /// The commit went through and its answer did not: the submit fails, so nothing may be left waiting to run.
+    #[tokio::test(start_paused = true)]
+    async fn a_submit_whose_answer_was_lost_leaves_no_job() {
+        let (jobs, _dir) = jobs(1).await;
+        jobs.inner.store.fail_with(Fault::AnswerLost);
+        let lost = jobs.submit("k", None, serde_json::Value::Null, |_| async { Ok(1.into()) }).await;
+        assert!(matches!(lost, Err(Error::Busy(_))), "{lost:?}");
+        tokio::time::sleep(Duration::from_secs(60)).await;
+        jobs.inner.store.fail_with(Fault::None);
+        tokio::time::sleep(RETRY_MAX * 2).await;
+        let left = jobs.list(JobFilter::default(), PageRequest::first()).await.unwrap().items;
+        assert_eq!(left, [], "a queued job that nothing runs");
+        jobs.submit("k", None, serde_json::Value::Null, |_| async { Ok(1.into()) }).await.expect("its place is kept");
     }
 
     #[tokio::test]

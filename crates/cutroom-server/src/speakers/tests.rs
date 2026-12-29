@@ -288,3 +288,18 @@ async fn a_file_outside_the_project_is_not_read_and_the_confirmed_mix_is_heard()
     let roles = json!({ "id": "m", "path": "a", "audioTrack": 1, "voiceRoles": { "me": 1, "other": 2 } });
     assert_eq!(media(roles).track(), Some(json!(2)));
 }
+
+#[test]
+fn a_file_without_a_sound_track_has_no_sound_to_analyse() {
+    let media = |fields: serde_json::Value| {
+        let mut base = serde_json::json!({ "id": "m1", "path": "a.mov" });
+        base.as_object_mut().unwrap().extend(fields.as_object().unwrap().clone());
+        serde_json::from_value::<Media>(base).unwrap()
+    };
+
+    // The mask video the app makes is video with no sound track.
+    assert!(!media(serde_json::json!({ "kind": "video", "hasAudio": false })).has_sound());
+    assert!(media(serde_json::json!({ "kind": "video", "hasAudio": true })).has_sound());
+    assert!(media(serde_json::json!({ "kind": "audio" })).has_sound());
+    assert!(!media(serde_json::json!({ "kind": "image" })).has_sound());
+}

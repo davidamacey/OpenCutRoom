@@ -14,7 +14,7 @@ const CONNECT: Duration = Duration::from_secs(5);
 const READ: Duration = Duration::from_secs(30);
 const FRAME: Duration = Duration::from_secs(60);
 /// The engine copies or probes the file before it answers.
-const IMPORT: Duration = Duration::from_secs(10 * 60);
+const IMPORT: Duration = Duration::from_mins(10);
 const MAX_JSON: usize = 32 * 1024 * 1024;
 const MAX_FRAME: usize = 32 * 1024 * 1024;
 

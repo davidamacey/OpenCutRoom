@@ -1,0 +1,42 @@
+# Keeps OpenCutRoom's data on the suite's shared PostgreSQL server (OpenSuite's platform/) instead of one of its own.
+# Add it to COMPOSE_FILE after docker-compose.postgres.yml. First, in OpenSuite: platform/suite-db.sh up, then
+# platform/suite-db.sh provision opencutroom, and copy platform/secrets/opencutroom_db_password to ./secrets/db_password
+# here (mode 644, in a folder of mode 700).
+# The `postgres` service becomes a small client of that server, so `docker compose exec postgres pg_dump` and backup and
+# restore work the same way. The volume of our own server is left alone.
+services:
+  app:
+    networks: [suite-db]
+    environment:
+      CUTROOM_DB_HOST: suite-postgres
+  postgres:
+    user: postgres
+    # `sleep` as process 1 would ignore the signal to stop.
+    init: true
+    # psql reads the password from a file only its user can read (PGPASSFILE), so no command or variable holds it.
+    entrypoint: !override
+      - sh
+      - -c
+      - |
+        set -eu
+        umask 077
+        printf '*:*:*:*:%s\n' "$$(sed 's/[\\:]/\\&/g' /run/secrets/db_password)" > /tmp/pgpass
+        exec sleep infinity
+    # The tmpfs over the image's data folder keeps Docker from making an unused volume there.
+    volumes: !reset []
+    tmpfs: !override [/tmp, /var/lib/postgresql]
+    cap_add: !reset []
+    mem_limit: 256m
+    environment: !override
+      PGHOST: suite-postgres
+      PGUSER: opencutroom
+      PGDATABASE: opencutroom
+      PGPASSFILE: /tmp/pgpass
+    networks: !override [suite-db]
+    healthcheck:
+      # Proves the server, the database and the password.
+      test: !override ["CMD", "psql", "-w", "-XAtc", "select 1"]
+networks:
+  suite-db:
+    external: true
+    name: ${SUITE_DB_NETWORK:-suite-db}

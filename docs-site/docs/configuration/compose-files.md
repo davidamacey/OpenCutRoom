@@ -22,6 +22,8 @@ Add these after the first part:
 
 | File | Adds | Needs |
 | --- | --- | --- |
+| `docker-compose.postgres.yml` | the app's [database](../operations/database.md) in PostgreSQL; setup adds it to a new `.env` | `secrets/db_password` (setup makes it) |
+| `docker-compose.suite-db.yml` | the [suite's database server](../operations/database.md#use-the-suites-database-server) instead of our own; after the PostgreSQL file | the network `SUITE_DB_NETWORK` (default `suite-db`), and the password that server made, in `secrets/db_password` |
 | `docker-compose.gpu.yml` | NVENC encoding and CUDA decoding for renders | an NVIDIA GPU with the NVIDIA Container Toolkit; every GPU by default; `CUTROOM_GPUS` narrows them |
 | `docker-compose.openprocessor.yml` | the network OpenProcessor's API is on | `CUTROOM_OPENPROCESSOR_NETWORK` |
 | `docker-compose.openspeakers.yml` | the network OpenSpeakers' API is on | `CUTROOM_OPENSPEAKERS_NETWORK` |

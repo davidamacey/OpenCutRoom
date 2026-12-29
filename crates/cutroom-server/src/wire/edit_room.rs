@@ -4,6 +4,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use axum::body::Body;
+use axum::extract::Path;
 use axum::http::{Request, StatusCode, header};
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -23,6 +24,8 @@ pub(crate) struct Scarlet {
     pub(crate) beats: Value,
     pub(crate) changes: Vec<Value>,
     pub(crate) uploads: Vec<String>,
+    /// The files moved in the media bin: which, and what was asked.
+    pub(crate) organized: Vec<(String, Value)>,
 }
 
 type Shared = Arc<Mutex<Scarlet>>;
@@ -42,7 +45,11 @@ fn app(scarlet: &Shared) -> Router {
             async { Json(answer) }
         })
     };
-    let (uploads, changes) = (Arc::clone(scarlet), Arc::clone(scarlet));
+    let (uploads, changes, moves) = (Arc::clone(scarlet), Arc::clone(scarlet), Arc::clone(scarlet));
+    let organize = post(move |Path(id): Path<String>, Json(body): Json<Value>| {
+        moves.lock().unwrap().organized.push((id, body));
+        async { Json(json!({})) }
+    });
     let upload = post(move |body: axum::body::Bytes| {
         uploads.lock().unwrap().uploads.push(String::from_utf8_lossy(&body).into_owned());
         async { (StatusCode::CREATED, Json(json!({ "media": { "id": "new" } }))) }
@@ -57,6 +64,7 @@ fn app(scarlet: &Shared) -> Router {
         .route("/api/projects/p1/timeline", reads(|s| json!({ "timeline": { "tracks": s.tracks } })))
         .route("/api/projects/p1/media", reads(|s| json!({ "media": s.media })).merge(upload))
         .route("/api/projects/p1/media/{id}/music-beats", reads(|s| s.beats.clone()))
+        .route("/api/projects/p1/media/{id}/organize", organize)
         .route("/api/projects/p1/changes", change)
 }
 

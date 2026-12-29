@@ -1,7 +1,7 @@
 // The editor's panels, and the few gestures the specs repeat: open a project, place a file, move the playhead and
 // drag a clip or one of its edges.
 import { expect, type Locator, type Page } from '@playwright/test';
-import { clipDuration, type MediaClip } from '@scarlet/timeline';
+import { clipDuration, type Clip } from '@scarlet/timeline';
 import type { Project } from './project';
 
 export const panel = (page: Page, name: 'Media' | 'Player' | 'Review' | 'Timeline'): Locator =>
@@ -10,7 +10,7 @@ export const panel = (page: Page, name: 'Media' | 'Player' | 'Review' | 'Timelin
 export const lane = (page: Page, name: string): Locator =>
   panel(page, 'Timeline').getByRole('group', { name, exact: true });
 
-export const clipBlock = (page: Page, clip: MediaClip): Locator =>
+export const clipBlock = (page: Page, clip: { id: string }): Locator =>
   panel(page, 'Timeline').locator(`button[data-clip="${clip.id}"]`);
 
 export const toolButton = (page: Page, name: string): Locator =>
@@ -20,6 +20,34 @@ export const toolButton = (page: Page, name: string): Locator =>
 export async function saved(page: Page): Promise<void> {
   await expect(panel(page, 'Timeline')).not.toHaveAttribute('aria-busy', 'true');
 }
+
+/** The inspector on what is selected, open at one of its tabs. */
+export async function inspect(page: Page, tab = 'Picture'): Promise<Locator> {
+  await page.getByRole('tab', { name: 'Clip', exact: true }).click();
+  const inspector = page.getByRole('region', { name: 'Inspector' });
+  await inspector.getByRole('tab', { name: tab, exact: true }).click();
+  return inspector;
+}
+
+/** One of the inspector's groups, unfolded. */
+export async function openGroup(inspector: Locator, title: string): Promise<Locator> {
+  const heading = inspector.page().locator('summary').getByText(title, { exact: true });
+  const group = inspector.locator('details').filter({ has: heading });
+  await expect(group).toBeVisible();
+  if ((await group.getAttribute('open')) === null) await group.locator('summary').first().click();
+  return group;
+}
+
+/** Type a number into one of the inspector's fields. */
+export async function setNumber(within: Locator, name: string, value: string): Promise<void> {
+  const field = within.getByRole('spinbutton', { name, exact: true });
+  await field.fill(value);
+  await field.press('Enter');
+}
+
+/** The playhead's timecode, as the player shows it. */
+export const playhead = (page: Page): Locator =>
+  panel(page, 'Player').getByTitle(/^Go to timecode/);
 
 /** Show the Review panel, a tab beside the player. */
 export async function openReview(page: Page): Promise<void> {
@@ -91,7 +119,7 @@ async function dragBy(page: Page, from: { x: number; y: number }, dx: number): P
 /** Drag a clip's edge or body by a length of the cut; negative is to the left. */
 export async function drag(
   page: Page,
-  clip: MediaClip,
+  clip: Clip,
   part: 'head' | 'tail' | 'body',
   seconds: number
 ): Promise<void> {

@@ -16,7 +16,7 @@ beforeEach(() => {
   const state = $state({
     projectId: 'p1',
     project: { id: 'p1', settings: { fps: 30 } },
-    timeline: cut,
+    shown: cut,
     playhead: 1,
     playing: false,
   });

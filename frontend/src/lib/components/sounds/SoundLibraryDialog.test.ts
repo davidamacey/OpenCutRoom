@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
+import { withPlace } from '#lib/test/editorPlace.js';
 import { mountUi } from '#lib/test/mountUi.js';
 import SoundLibraryDialog from './SoundLibraryDialog.svelte';
 
@@ -45,7 +46,12 @@ const button = (el: HTMLElement, label: string) =>
   [...el.querySelectorAll('button')].find((b) => b.textContent?.includes(label))!;
 
 async function open(onclose = () => {}) {
-  const session = { projectId: 'p1', playhead: 75, panel: 'chat', project: { branch: '9:16' } };
+  const session = withPlace({
+    projectId: 'p1',
+    playhead: 75,
+    panel: 'chat',
+    project: { branch: '9:16' },
+  });
   const el = mountUi(SoundLibraryDialog, { onclose, session });
   await settle();
   return { el, session };

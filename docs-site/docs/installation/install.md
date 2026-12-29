@@ -33,20 +33,22 @@ Leave `--build` out to use the published image of the checkout's `VERSION`.
 
 1. creates `.env` from `.env.example` (readable only by you), or keeps the one that is there;
 2. writes settings of `.env.example` that you give in the environment, for example `CUTROOM_DATA_DIR=/srv/opencutroom ./setup-opencutroom.sh`. It names them and asks first. With `--yes`, or with nobody to ask, it writes only `CUTROOM_*` settings and `COMPOSE_PROJECT_NAME`, and names what it left out, so that a key or a `COMPOSE_FILE` exported for other work is not stored;
-3. generates `CUTROOM_PASSWORD` when it is empty and no `CUTROOM_PASSWORD_FILE` is set, and stops if the one you gave has fewer than 12 characters. It is never printed: read it in `.env`;
-4. asks for the data folder (default `./data`) and the footage folder (default `./media`), and creates them; a leading `~` is your home folder. A footage folder other than `./media` must already exist: setup asks again for one that does not. The data folder is made private (mode 700). The app runs as user 1000, so if your user has another id it prints the command that gives the folder to user 1000;
-5. checks free disk space where the data folder is, and warns under 20 GB;
-6. checks Docker and the compose plugin;
-7. offers `docker-compose.gpu.yml` when Docker can use an NVIDIA GPU, and `docker-compose.suite.yml` when `CUTROOM_SUITE_NETWORK` names a network that exists;
-8. offers `docker-compose.claude.yml` when Claude Code is installed on this computer;
-9. shows the OpenProcessor, OpenSpeakers and audio engines that are running and asks before it joins one, then asks for the library keys without showing them (see [suite integrations](../integrations/suite.md#setting-them-up));
-10. pulls the published image of `VERSION`, unless an image with that tag is already on this computer. The yes or no questions default to no. With `--build` or `--dev` it builds the image instead, which fetches and builds the editing engine at its pinned tag, so it takes a while.
+3. in a new `.env`, chooses PostgreSQL for [the database](../operations/database.md) (unless `--database sqlite`, or the data folder already holds a SQLite store), and makes its password in `secrets/db_password`;
+4. generates `CUTROOM_PASSWORD` when it is empty and no `CUTROOM_PASSWORD_FILE` is set, and stops if the one you gave has fewer than 12 characters. It is never printed: read it in `.env`;
+5. asks for the data folder (default `./data`) and the footage folder (default `./media`), and creates them; a leading `~` is your home folder. A footage folder other than `./media` must already exist: setup asks again for one that does not. The data folder is made private (mode 700). The app runs as user 1000, so if your user has another id it prints the command that gives the folder to user 1000;
+6. checks free disk space where the data folder is, and warns under 20 GB;
+7. checks Docker and the compose plugin;
+8. offers `docker-compose.gpu.yml` when Docker can use an NVIDIA GPU, and `docker-compose.suite.yml` when `CUTROOM_SUITE_NETWORK` names a network that exists;
+9. offers `docker-compose.claude.yml` when Claude Code is installed on this computer;
+10. shows the OpenProcessor, OpenSpeakers and audio engines that are running and asks before it joins one, then asks for the library keys without showing them (see [suite integrations](../integrations/suite.md#setting-them-up));
+11. pulls the published image of `VERSION`, unless an image with that tag is already on this computer. The yes or no questions default to no. With `--build` or `--dev` it builds the image instead, which fetches and builds the editing engine at its pinned tag, so it takes a while.
 
 | Option | Does |
 | --- | --- |
 | `--build` | build the image from this checkout (needs a clone) |
 | `--prod` | use the published image of `VERSION` (the default for a new `.env`) |
 | `--dev` | development: debug logs, the page and skills from this checkout (needs a clone) |
+| `--database postgres\|sqlite` | where the app keeps its own data; a new `.env` uses PostgreSQL, an existing one keeps what it has |
 | `--yes` | answer yes to every question |
 | `--env-only` | write `.env` and the folders, then stop; Docker is not needed |
 | `--new-password` | replace `CUTROOM_PASSWORD` (refused when `CUTROOM_PASSWORD_FILE` is set) |
@@ -67,7 +69,7 @@ chmod 600 .env
 install -d -o 1000 -g 1000 -m 700 /path/to/appdata/opencutroom
 ```
 
-Set at least these three in `.env`, then `./opencutroom.sh start --build`:
+Set at least these three in `.env`, then `./opencutroom.sh start --build`. A `.env` copied by hand uses SQLite; `./setup-opencutroom.sh --database postgres` changes that before the first start:
 
 | Variable | What it is |
 | --- | --- |

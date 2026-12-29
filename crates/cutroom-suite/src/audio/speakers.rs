@@ -15,7 +15,7 @@ use super::{EngineError, Progress};
 use crate::voice::extract::{self, Heard};
 
 /// The longest the engine may take over one recording: its own deadline for a job.
-const TRANSCRIPTION: Duration = Duration::from_secs(6 * 3600);
+const TRANSCRIPTION: Duration = Duration::from_hours(6);
 /// The wait after a busy answer that names none.
 const RETRY_WAIT: Duration = Duration::from_secs(5);
 

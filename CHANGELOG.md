@@ -5,6 +5,45 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Compound clips: make the selected clips into one clip that plays as they did, then move, trim, retime, grade, mask or
+  fade it as one. Double-click it to open and edit the inside, up to three deep; every clip that plays it follows. **Take
+  apart** gives the clips back. The transcript finds the words inside, and the assistant can make and edit them too. EDL,
+  OTIO and the Final Cut handoff get the clips inside, and list what that leaves out.
+- Adjustment clips: a clip with colour and effects but no picture, drawn over every track under it for as long as it
+  lasts, with a strength that can be keyed. **Adjustment** in the timeline's toolbar adds one over the marked range, the
+  selected clips or the next few seconds, and the assistant can add them too. The preview shows it. Final Cut, Premiere,
+  OTIO and EDL files can't hold one: they leave it out and say so, and an import lays it back.
+- On a server without a GPU, the engine makes small preview copies of videos taller than the preview in the background,
+  so large footage previews faster there. One at a time, at the lowest priority; `SCARLET_SOFTWARE_PROXIES=0` in `.env`
+  turns it off.
+- AI masks: click a subject in a video clip, have it followed through the clip, and show the subject alone or limit the
+  clip's picture effects to it. The mask comes as a change to review, with its video in a **Masks** folder of the media
+  bin. Finding and following need a separate mask service, set by its address (Settings, or `CUTROOM_MASKS_URL`); none
+  ships yet, so without one the feature is off and says so.
+- PostgreSQL for a new Docker install: the app's own data (settings, keys, sessions, jobs, takes) is in a `postgres`
+  container on an internal network, with a password that setup makes. `./setup-opencutroom.sh --database sqlite` keeps
+  SQLite, and an install that updates stays on SQLite. `docker-compose.suite-db.yml` uses the suite's shared server
+  instead.
+- `./opencutroom.sh database move` moves an install from SQLite to PostgreSQL, and `database undo-move` goes back.
+  `backup` and `restore` take the database with the data folder. A database that already holds data is refused before
+  the app is stopped, a move that was killed is finished (and the app started) by running it again, and while a killed
+  command's container still works, the script says so instead of working beside it. `health` also asks the database.
+- Backups leave out the downloaded models (about 1 GB), so the app is stopped for much less time; a restore keeps the
+  ones the install has. Ctrl-C during a backup or restore now ends the container that does the work.
+
+### Fixed
+
+- The clip menu could run off the bottom of the window. It now stays inside it.
+- A colour clip whose opacity moves over it could show the wrong strength in part of the video, because the engine reused
+  one rendered stretch for another.
+- Tool keys: after the newest key was revoked, the next key made could be given an answer kept for the old one, if it
+  repeated a request id. Revoking a key now removes its answers, and no key takes the place of an older one.
+- A tool call whose client disconnected at the wrong moment could be started a second time when it was repeated.
+- Two changes of the settings at the same moment could leave a saved key beside the address of the other change.
+- Text with a zero character (some captions and error messages have one) is kept without it; an id with one is refused.
+
 ## [0.3.0] - 2026-12-28
 
 ### Added

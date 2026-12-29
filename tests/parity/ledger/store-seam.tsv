@@ -1,0 +1,45 @@
+# Lane `postgres`, plan 15 step 1: the store's behaviour tests became cases run on every database, and the tests of one
+# database moved beside its SQL. Assertions are unchanged unless said.
+crates/cutroom-core/src/store/jobs.rs::every_job_query_uses_its_index	crates/cutroom-core/src/store/sqlite/jobs.rs::every_job_query_uses_its_index
+crates/cutroom-core/src/store/jobs.rs::jobs_of_a_kind_are_read_from_their_index_without_sorting	crates/cutroom-core/src/store/sqlite/jobs.rs::jobs_of_a_kind_are_read_from_their_index_without_sorting
+crates/cutroom-core/src/store/jobs.rs::a_projects_unfinished_jobs_are_read_from_their_index_without_sorting	crates/cutroom-core/src/store/sqlite/jobs.rs::a_projects_unfinished_jobs_are_read_from_their_index_without_sorting
+crates/cutroom-core/src/store/jobs.rs::old_finished_jobs_are_found_by_their_index	crates/cutroom-core/src/store/sqlite/jobs.rs::old_finished_jobs_are_found_by_their_index
+crates/cutroom-core/src/store/jobs.rs::unfinished_jobs_are_one_projects_queued_and_running_ones_newest_first	crates/cutroom-core/src/store/contract/jobs.rs::unfinished_jobs_are_one_projects_queued_and_running_ones_newest_first
+crates/cutroom-core/src/store/jobs.rs::recent_jobs_of_several_kinds_are_newest_first	crates/cutroom-core/src/store/contract/jobs.rs::recent_jobs_of_several_kinds_are_newest_first
+crates/cutroom-core/src/store/jobs.rs::pages_by_keyset_and_filters_by_project	crates/cutroom-core/src/store/contract/jobs.rs::jobs_page_by_keyset_and_filter_by_project
+crates/cutroom-core/src/store/jobs.rs::an_unreadable_result_shows_as_a_failed_job	crates/cutroom-core/src/store/contract/jobs.rs::an_unreadable_result_shows_as_a_failed_job
+crates/cutroom-core/src/store/jobs.rs::a_new_job_removes_only_finished_jobs_past_retention	crates/cutroom-core/src/store/contract/jobs.rs::a_new_job_removes_only_finished_jobs_past_retention
+crates/cutroom-core/src/store/jobs.rs::the_first_end_of_a_job_stands	crates/cutroom-core/src/store/contract/jobs.rs::the_first_end_of_a_job_stands
+crates/cutroom-core/src/store/jobs.rs::restart_fails_unfinished_jobs	crates/cutroom-core/src/store/contract/jobs.rs::restart_fails_unfinished_jobs
+crates/cutroom-core/src/store/takes.rs::take_queries_use_their_index	crates/cutroom-core/src/store/sqlite/takes.rs::take_queries_use_their_index
+crates/cutroom-core/src/store/takes.rs::the_file_on_the_timeline_is_the_chosen_take	crates/cutroom-core/src/store/contract/takes.rs::the_file_on_the_timeline_is_the_chosen_take
+crates/cutroom-core/src/store/takes.rs::without_a_match_the_take_used_last_is_chosen	crates/cutroom-core/src/store/contract/takes.rs::without_a_match_the_take_used_last_is_chosen
+crates/cutroom-core/src/store/takes.rs::takes_list_per_clip_and_record_use	crates/cutroom-core/src/store/contract/takes.rs::takes_list_per_clip_and_record_use
+crates/cutroom-core/src/store/suite_links.rs::link_queries_use_their_index	crates/cutroom-core/src/store/sqlite/suite_links.rs::link_queries_use_their_index
+crates/cutroom-core/src/store/suite_links.rs::facts_are_read_back_for_the_media_asked_about	crates/cutroom-core/src/store/contract/suite_links.rs::facts_are_read_back_for_the_media_asked_about
+crates/cutroom-core/src/store/suite_links.rs::a_batch_is_written_whole_or_not_at_all	crates/cutroom-core/src/store/contract/suite_links.rs::a_batch_is_written_whole_or_not_at_all
+crates/cutroom-core/src/store/suite_links.rs::one_link_per_item	crates/cutroom-core/src/store/contract/suite_links.rs::one_link_per_item
+crates/cutroom-core/src/store/sound_facts.rs::sound_queries_use_their_indexes_and_the_page_does_not_sort	crates/cutroom-core/src/store/sqlite/sound_facts.rs::sound_queries_use_their_indexes_and_the_page_does_not_sort
+crates/cutroom-core/src/store/sound_facts.rs::moments_page_best_first_by_keyset_and_filter	crates/cutroom-core/src/store/contract/sound_facts.rs::moments_page_best_first_by_keyset_and_filter
+crates/cutroom-core/src/store/sound_facts.rs::an_analysis_is_replaced_added_to_and_found_by_its_file	crates/cutroom-core/src/store/contract/sound_facts.rs::an_analysis_is_replaced_added_to_and_found_by_its_file
+crates/cutroom-core/src/store/media_facts.rs::media_queries_use_the_unique_index	crates/cutroom-core/src/store/sqlite/media_facts.rs::media_queries_use_the_unique_index
+crates/cutroom-core/src/store/media_facts.rs::marks_and_measurements_do_not_overwrite_each_other	crates/cutroom-core/src/store/contract/media_facts.rs::marks_and_measurements_do_not_overwrite_each_other
+crates/cutroom-core/src/store/sessions.rs::session_queries_use_their_index	crates/cutroom-core/src/store/sqlite/sessions.rs::session_queries_use_their_index
+crates/cutroom-core/src/store/sessions.rs::sessions_expire_and_end	crates/cutroom-core/src/store/contract/sessions.rs::sessions_expire_and_end
+crates/cutroom-core/src/store/settings.rs::writes_use_the_key_index	crates/cutroom-core/src/store/sqlite/settings.rs::writes_use_the_key_index
+crates/cutroom-core/src/store/settings.rs::upsert_and_clear	crates/cutroom-core/src/store/contract/settings.rs::settings_are_replaced_and_cleared
+crates/cutroom-core/src/store/transcribe_links.rs::link_queries_use_the_unique_index	crates/cutroom-core/src/store/sqlite/transcribe_links.rs::link_queries_use_the_unique_index
+crates/cutroom-core/src/store/transcribe_links.rs::one_file_per_media_item	crates/cutroom-core/src/store/contract/transcribe_links.rs::one_file_per_media_item
+crates/cutroom-core/src/store/migrations.rs::migrations_are_valid	crates/cutroom-core/src/store/sqlite/migrations.rs::migrations_are_valid
+crates/cutroom-core/src/store/migrations.rs::upgrading_a_populated_database_keeps_every_row	crates/cutroom-core/src/store/sqlite/migrations.rs::upgrading_a_populated_database_keeps_every_row
+crates/cutroom-core/src/store/migrations.rs::links_from_before_the_facts_are_kept_and_wait_to_be_read	crates/cutroom-core/src/store/sqlite/migrations.rs::links_from_before_the_facts_are_kept_and_wait_to_be_read
+crates/cutroom-core/src/store/migrations.rs::empty_database_reaches_the_latest_version_and_stays_there	crates/cutroom-core/src/store/sqlite/migrations.rs::empty_database_reaches_the_latest_version_and_stays_there
+crates/cutroom-core/src/store/mod.rs::the_database_files_are_the_owners_alone	crates/cutroom-core/src/store/sqlite/mod.rs::the_database_files_are_the_owners_alone
+crates/cutroom-tools/src/store.rs::every_lookup_uses_an_index	crates/cutroom-tools/src/store/sqlite.rs::every_lookup_uses_an_index
+crates/cutroom-tools/src/keys.rs::a_key_is_shown_once_and_stored_hashed	crates/cutroom-tools/src/keys/contract.rs::a_key_is_shown_once, and crates/cutroom-tools/src/store/sqlite.rs::a_key_is_not_in_the_database_files for the files
+crates/cutroom-tools/src/keys.rs::the_key_database_is_the_owners_alone	crates/cutroom-tools/src/store/sqlite.rs::the_key_database_is_the_owners_alone
+crates/cutroom-tools/src/keys.rs::only_the_right_key_gets_in_and_revoking_ends_it	crates/cutroom-tools/src/keys/contract.rs::only_the_right_key_gets_in_and_revoking_ends_it
+crates/cutroom-tools/src/keys.rs::a_key_still_works_when_its_use_cannot_be_noted	crates/cutroom-tools/src/keys/contract.rs::a_key_still_works_when_its_use_cannot_be_noted
+crates/cutroom-tools/src/keys.rs::keys_page_by_cursor_and_are_bounded	crates/cutroom-tools/src/keys/contract.rs::keys_page_by_cursor_and_are_bounded
+crates/cutroom-tools/src/keys.rs::a_new_key_never_gets_a_revoked_keys_answers	crates/cutroom-tools/src/keys/contract.rs::a_new_key_never_gets_a_revoked_keys_answers
+crates/cutroom-tools/src/store.rs::the_upgrade_keeps_keys_and_counts_on_from_the_highest_id	crates/cutroom-tools/src/store/sqlite.rs::the_upgrade_keeps_keys_and_counts_on_from_the_highest_id

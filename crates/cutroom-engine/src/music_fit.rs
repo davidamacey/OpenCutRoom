@@ -5,7 +5,10 @@
 //! [`Song::fit`] chooses the jump, [`Place`] is where the song sits on a timeline, and [`Place::ops`] turns both into
 //! Scarlet ops for a change the editor reviews.
 
-use cutroom_core::clip::{SpeedKey, media_seconds};
+use cutroom_core::{
+    clip::{SpeedKey, media_seconds},
+    id::is_compound,
+};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
@@ -203,11 +206,12 @@ fn list<'a>(value: &'a Value, key: &str) -> impl Iterator<Item = &'a Value> {
     value[key].as_array().into_iter().flatten()
 }
 
-/// Where the picture ends: the last clip that is switched on, on a video track that is shown.
+/// Where the picture ends: the last clip that is switched on, on a video track that is shown. An adjustment clip has
+/// no picture.
 #[must_use]
 pub fn picture_end(timeline: &Value) -> f64 {
     let shown = list(timeline, "tracks").filter(|t| t["kind"] == "video" && t["hidden"] != true);
-    let clips = shown.flat_map(|t| list(t, "clips")).filter(|c| c["enabled"] != false);
+    let clips = shown.flat_map(|t| list(t, "clips")).filter(|c| c["enabled"] != false && c["kind"] != "adjustment");
     clips.map(|c| span(c).1).filter(|end| end.is_finite()).fold(0.0, f64::max)
 }
 
@@ -267,6 +271,9 @@ impl Place {
         else {
             return Err(Unfit::Clip("Pick a song on a sound track."));
         };
+        if is_compound(media_id) {
+            return Err(Unfit::Clip("That is a compound clip: pick a song on a sound track."));
+        }
         let changed = |c: &&Value| {
             c["speed"].as_f64().is_some_and(|s| (s - 1.0).abs() > 1e-6)
                 || list(c, "speedKeyframes").next().is_some()
