@@ -2,6 +2,8 @@
 
 Generation uses models on your own hardware through [Hearth](../integrations/suite.md#hearth). It is off until a Hearth address is set, and the page says so with a link to **Settings**.
 
+Pictures come from Hearth only. The image generators that come with some assistants (Codex, Gemini and others) are kept switched off, so that no prompt or frame of yours goes to them.
+
 Choose **Generate** at the top of a project, or ask the assistant for a shot.
 
 1. Choose a picture or a video and write a prompt. When a chat model is available, it can write a fuller prompt for you.
