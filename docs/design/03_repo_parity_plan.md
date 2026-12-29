@@ -1,5 +1,7 @@
 # Repo parity with OpenAudio and OpenSpeakers
 
+**Status (2026-12-28):** built. §3 is as of 2026-12-23: since 0.1.0 there is a published image and a one-line installer, and a new install now has a PostgreSQL container and a `database` command.
+
 The owner wants OpenCutRoom's top-level commands, setup flow, compose overlays and docs site to match the two sibling
 apps that are at or near release: `OpenAudio` (v0.2.0) and `open_speakers` (OpenSpeakers v0.3.0). Both checkouts are
 read-only references. This plan records the comparison (2026-12-23), what changes here, and what stays different on

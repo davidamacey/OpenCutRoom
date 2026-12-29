@@ -1,5 +1,7 @@
 # Release 0.3.0: a new user can use the app end to end
 
+**Status (2026-12-28):** done: 0.3.0 was released with the transcriber built into the image. Still open: the items of §3a and §4 that wait on OpenTranscribe.
+
 State on 2026-12-28, for a fresh agent. Read the root `CLAUDE.md` and [`08_handoff.md`](08_handoff.md) first. The
 audio engine detail stays in [`10_audio_engine_plan.md`](10_audio_engine_plan.md).
 

@@ -1,5 +1,7 @@
 # AI masks: find, follow, use
 
+**Status (2026-12-28):** phase A is built (0.4.0): the matte in the engine, the routes and the page, tried against a stand-in. Not built: phases B to E and the assistant's `mask_subject` tool. No mask service exists yet; C and D wait on OpenProcessor's SAM 3 service.
+
 2026-12-28. Takes over the contract and order of [plan 07 wave 8](07_upstream_and_ai_media_plan.md); its lane cards
 stay the detail for files and tests, changed as section 6 says. Decision D6 holds: OpenProcessor does the
 segmentation, and no weights are committed, put in an image or shipped by us.

@@ -1,5 +1,7 @@
 # Editing cues from OpenTranscribe's voice context
 
+**Status (2026-12-28):** built (the cue lane, the reader and the assistant tool). Not built: sending a recording to OpenTranscribe (`cues-send`, §2.1).
+
 OpenTranscribe is adding "voice context" to a transcript: sound events (laughter, applause, a door), how a sentence
 was said (fast, slow, louder, a long pause, an interruption), speech quality, language, and, as an experimental part
 behind a privacy switch, emotion. The owner's idea: the editor and its assistant read these as **soft cues**, tips

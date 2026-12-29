@@ -1,5 +1,10 @@
 # Next steps after 0.1.1
 
+**Status (2026-12-28):** an older list; the current position is in [the handoff](08_handoff.md). Since it was written:
+items 2 and 3 are done, the pull requests of item 1 are closed, item 6 is closed without being built (preview copies
+were built instead), and items 4, 5 (packages published for Windows or macOS), 8 and 9 are still open. "Where things
+stand" below is as of 0.2.1.
+
 State on 2026-12-24, and the work left, each item written so a fresh session can pick it up on its own. The owner's
 standing answer to a licence or design question is "use best practice and industry standard"; decisions made that way
 are recorded in [`00_plan.md`](00_plan.md) §10.

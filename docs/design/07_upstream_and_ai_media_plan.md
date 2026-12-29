@@ -1,5 +1,7 @@
 # Plan: upstream Scarlet, AI media, every review fix, and the features still missing
 
+**Status (2026-12-28):** the lanes of waves 1 to 8 are built and released (0.2.0 to 0.4.0), except: `desktop-slim` (not built), `direct-play` (closed, [plan 14](14_direct_play_plan.md)) and `mask-service` (dropped, [plan 12](12_ai_masks_plan.md)). Not done: `pin-2` and the desktop session. No result of gates E1, E2 and M is recorded in this folder. A record.
+
 Version 4, 2026-12-26. The owner's instruction: implement **all** upstream Scarlet features and **all** bugs and fixes found in the review.
 
 **New in version 4 (owner, same day):** AI masks are wanted and use OpenProcessor's segmentation, with a labelled prototype until that is released (wave 8). We may build and run our own OpenTranscribe engine container for tests (gate S). `op-write` moves to wave 3. Waves 5 to 8 are built too, after wave 4.

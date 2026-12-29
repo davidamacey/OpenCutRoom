@@ -1,5 +1,8 @@
 # 17. Adjustment clips: transform, blend and mask
 
+**Status (2026-12-28):** built (engine patch `0023` and the page), ships in 0.4.0. Not built: what "What is left out"
+lists.
+
 Adjustment clips (engine patch 0020) carry colour and effects and a strength. This adds what the editors people come
 from also put on one. Lane `adjust-extras`; engine lane `ocr/adjust-extras`, exported as the next patch.
 

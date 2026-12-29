@@ -1,5 +1,7 @@
 # Release plan: v0.1.0, like OpenAudio and OpenSpeakers
 
+**Status (2026-12-28):** done: v0.1.0 was released on 2026-12-23. A record.
+
 Written 2026-12-23 for a fresh agent. Goal: OpenCutRoom ready for its first release (`v0.1.0`, plan §7 phase 5,
 `docs/design/00_plan.md:380-386`), with the release machinery OpenAudio (`../OpenAudio`, v0.2.0) and
 OpenSpeakers (`../open_speakers`, v0.3.0) use. Commands, setup, overlays and docs-site shape already match

@@ -1,5 +1,8 @@
 # Compound clips
 
+**Status (2026-12-28):** built (engine patches `0021` and `0022`, and the page), ships in 0.4.0. Not built: what §8 leaves
+out.
+
 2026-12-28. Builds the `compound-clips` card of [plan 07 wave 7](07_upstream_and_ai_media_plan.md): several clips made
 into one clip that holds a small timeline of its own. Engine patch `0021`, then the page.
 
