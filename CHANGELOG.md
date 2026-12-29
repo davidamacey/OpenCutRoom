@@ -5,6 +5,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- With the app also on another stack's network (the suite, a photo library), `database move` and a PostgreSQL install
+  could reach that stack's database, which also answers to `postgres`, and fail to sign in. The app now asks for its own
+  database by its container's name. Nothing was moved or changed when this happened.
+
 ## [0.4.0] - 2026-12-29
 
 ### Added

@@ -906,11 +906,14 @@ check "the database image is pinned by digest" \
     "$(grep 'image: postgres' <<< "$pg" || true)"
 for line in "    read_only: true" "    cap_drop: [ALL]" "    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]" \
     '    security_opt: ["no-new-privileges:true"]' "      - pgdata:/var/lib/postgresql" "    internal: true" \
-    "    file: ./secrets/db_password" "      CUTROOM_DB_HOST: postgres" \
+    "    file: ./secrets/db_password" \
     "      CUTROOM_DB_PASSWORD_FILE: /run/secrets/db_password" \
     "      POSTGRES_PASSWORD_FILE: /run/secrets/db_password" "        condition: service_healthy"; do
     check "the overlay has [$line]" "$line" "$(grep -m1 -xF -- "$line" <<< "$pg" || true)"
 done
+# The app also joins other stacks' networks, where another database may answer to the service name `postgres`.
+check "the app asks for our database by the name that is its alone" \
+    "$(sed -n 's/^ *container_name: //p' <<< "$pg")" "$(sed -n 's/^ *CUTROOM_DB_HOST: //p' <<< "$pg")"
 check_contains "with a memory limit" "mem_limit:" "$pg"
 check_contains "and a health check over TCP" '"pg_isready", "-h", "127.0.0.1"' "$pg"
 check "and no host port" "" "$(grep -E '^ *ports:' <<< "$pg$suite_db" || true)"

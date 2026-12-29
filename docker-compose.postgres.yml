@@ -12,7 +12,9 @@ services:
       postgres:
         condition: service_healthy
     environment:
-      CUTROOM_DB_HOST: postgres
+      # By the container's name, which is this instance's alone: the app may also join another stack's network (the
+      # suite, a library), where a database answers to the service name `postgres` too.
+      CUTROOM_DB_HOST: ${COMPOSE_PROJECT_NAME:-opencutroom}-postgres
       CUTROOM_DB_PORT: "5432"
       CUTROOM_DB_NAME: opencutroom
       CUTROOM_DB_USER: opencutroom

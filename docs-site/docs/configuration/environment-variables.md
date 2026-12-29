@@ -135,7 +135,7 @@ The image, the compose files or the desktop app set these. Writing them in `.env
 | --- | --- | --- |
 | `CUTROOM_BIND` | `0.0.0.0:5673` | listen address in the container |
 | `CUTROOM_DATA` | `/data` | the data folder in the container |
-| `CUTROOM_DB_HOST` | not set; `postgres` with `docker-compose.postgres.yml` | the PostgreSQL server. Not set, the data is in SQLite files in the data folder. The app does not start if it is set while the data folder still holds a SQLite store |
+| `CUTROOM_DB_HOST` | not set; with `docker-compose.postgres.yml`, its database container (`opencutroom-postgres`) | the PostgreSQL server. Not set, the data is in SQLite files in the data folder. The app does not start if it is set while the data folder still holds a SQLite store |
 | `CUTROOM_DB_PORT` | `5432` | its port |
 | `CUTROOM_DB_NAME`, `CUTROOM_DB_USER` | `opencutroom` | the database and the role |
 | `CUTROOM_DB_PASSWORD_FILE` | `/run/secrets/db_password` | the file with the password. There is no plain password variable |
