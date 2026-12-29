@@ -2,6 +2,8 @@
 
 A self-hosted video editor you can talk to. Describe an edit, review each change against the original, and finish by hand or hand off to Final Cut.
 
+Inspired by, and built on, [Scarlet](https://github.com/Forward-Future/scarlet), the open-source AI video editor by Forward Future (MIT). Its engine runs our timeline, rendering, change review and assistant.
+
 Documentation: <https://davidamacey.github.io/OpenCutRoom/> (source in [`docs-site/`](docs-site/README.md)).
 
 **Status:** in development, with [releases](https://github.com/davidamacey/OpenCutRoom/releases): a Docker image; Linux desktop packages come with some releases. The design is in [`docs/design/00_plan.md`](docs/design/00_plan.md).
@@ -33,7 +35,7 @@ A new Docker install keeps the app's own data in [PostgreSQL](docs-site/docs/ope
 
 It is not a replacement for Final Cut Pro or DaVinci Resolve. There is no node compositing and there are no plugins.
 
-The editing engine is [Scarlet](https://github.com/Forward-Future/scarlet)'s (MIT), built unchanged from a pinned tag apart from the fixes in `engine/patches/`. OpenCutRoom is a Svelte 5 interface over it, with a small Rust service for sign-in, the engine proxy, suite connections, generation and exports. It ships as a Docker web app and a Tauri desktop app from one codebase.
+The editing engine is [Scarlet](https://github.com/Forward-Future/scarlet)'s (MIT), built from a pinned release with our fixes and added features kept as patches in `engine/patches/`. OpenCutRoom is a Svelte 5 interface over it, with a small Rust service for sign-in, the engine proxy, suite connections, generation and exports. It ships as a Docker web app and a Tauri desktop app from one codebase.
 
 ## Requirements
 
