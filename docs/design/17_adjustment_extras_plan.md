@@ -35,7 +35,7 @@ In the order it is drawn, the same as on a recording: effects, transform, mask, 
 | Steadying | it follows one recording's shake; over several shots every cut reads as a jump |
 | A tracked window in the grade, a subject mask | both follow a subject through one recording; the clip's own mask moves by keys |
 | A track's own effects | they are for the pictures on the track, which already have them; Final Cut has no tracks to set them on |
-| Mirror, corners, border, shadow in the transform | mirror is already an effect here (**Flip**); the rest dress a layer, and this clip has none |
+| Mirror, corners, border, shadow in the transform | mirror is already an effect an adjustment clip carries (`flip`, set by the assistant; the inspector has no control for it); the rest dress a layer, and this clip has none |
 | Distortion, transitions | our clips have no distortion; strength keys fade a look in and out |
 
 ## Engine (`ocr/adjust-extras`)
@@ -44,7 +44,7 @@ In the order it is drawn, the same as on a recording: effects, transform, mask, 
 | --- | --- | --- |
 | Timeline | `packages/timeline/src/{timelineSchema,adjustmentClips,ops,compoundPlay,changedSpots,handoff}.ts` | `transform` (only what a keyframe can move; anything else is refused), `mask`, `keyframes`, `blendMode`. Keys follow a trim, a split, a stretch cut out under it, a rejoin and a retimed compound clip. `changesUnder` says whether it draws anything |
 | FFmpeg | `packages/render/src/graph.ts` (`adjust`) | the stack goes through the effects, then the transform that recordings use (`smoothTransformStages`, `transformChain`) onto the video's background, then mask, strength and blend through the shared `overlay`. In a compound clip drawn on its own the see-through part moves with the picture |
-| GPU helper | `packages/render/src/{nativePlan,nativeMotion}.ts` | a plain punch-in (transform only, full strength, no uncovered edge) is laid on every layer under it, so the helper keeps drawing it. Everything else still goes to FFmpeg |
+| GPU helper | `packages/render/src/{nativePlan,nativeMotion}.ts` | a plain punch-in (size and place only, unturned, full strength, no uncovered edge) is laid on every layer under it, so the helper keeps drawing it. Everything else still goes to FFmpeg |
 | Section cache, estimate | `segmentKey.ts`, `renderEta.ts` | sections are told apart by where in a move they start |
 | Assistant | `packages/mcp/src/{timeline-validation,analysis,timeline-tools}.ts`, `packages/shared/src/editKind.ts`, `apps/server/src/services/playedLayers.ts` | the tool text says it, summaries list it, a changed zoom or mask is a changed layer |
 
