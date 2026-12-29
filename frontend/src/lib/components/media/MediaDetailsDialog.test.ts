@@ -63,4 +63,11 @@ describe('MediaDetailsDialog', () => {
     expect(el.textContent).toContain(facts);
     expect(el.querySelector('b')).toBeNull();
   });
+
+  it('marks a 360° video', () => {
+    const given = props();
+    expect(mountUi(MediaDetailsDialog, given).textContent).not.toContain('360°');
+    const asset = { ...given.asset, projection: 'equirectangular' };
+    expect(mountUi(MediaDetailsDialog, { ...given, asset }).textContent).toContain('360°');
+  });
 });

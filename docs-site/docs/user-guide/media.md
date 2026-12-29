@@ -13,6 +13,44 @@ onto a track.
   the timeline, for you to review. Files that could not be copied are named in a message.
 - **Sounds** searches public libraries for [free music and sound effects](music.md#free-music-and-sounds).
 
+## 360° video
+
+A 360° video is marked **360°** in the list and in its details. You choose where a clip of it looks, and the clip
+becomes an ordinary picture.
+
+### What is recognised
+
+The file must be all of these:
+
+- a stitched, flat (equirectangular) picture of the whole sphere, not stereo 3D
+- an `.mp4` file with one video stream, exactly twice as wide as it is high, and not rotated
+- tagged as 360° in its own metadata
+
+Camera originals (such as `.insv` or `.360`) are not stitched, and a wide picture without the tag is an ordinary
+video. Open the recording in the camera maker's program, export it as a full 360° video (not a reframed one) to MP4
+with its 360° metadata kept, and add that file.
+
+### Set the view
+
+Select the clip, open the **Clip** tab, then **Picture**, then **360° view**:
+
+| Setting | What it does |
+| --- | --- |
+| **Left and right** | Turns the camera. Above 0 is to the right. |
+| **Up and down** | Above 0 looks up. |
+| **Tilt** | Rolls the horizon. |
+| **Field of view** | How wide the camera sees, from 1 to 170 degrees. A clip starts at 90. |
+
+The picture in the player changes once the setting is saved. **Add a view key here** makes the view
+[move over the clip](keyframes.md). **Show the flat panorama** takes the view off, keys and all. You can also
+[ask the assistant](editing-with-the-assistant.md#360-footage).
+
+A video added by an earlier version may not carry the mark. **360° view** is still offered for an `.mp4` that is
+twice as wide as it is high: setting a view reads the file again, and a file without the tag is refused with a
+message.
+
+The preview is drawn from the original file, so large recordings can play slowly until that stretch has been rendered.
+
 ## Folders
 
 Choose a folder above the list to see only what is in it, with the folders inside it. The plus button makes a folder;

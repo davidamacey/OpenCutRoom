@@ -39,6 +39,10 @@ export const RANGES = {
   transition: spec(0.1, 10, 0.1, 0.5),
   /** How far the sound cuts from the picture at a J or L cut (the engine takes 0 to 5 s). */
   splitJoin: spec(0, 5, 0.1, 0.5),
+  /** SphericalCameraPose: `yaw` and `roll`, `pitch` and `fov`. */
+  sphereTurn: spec(-180, 180, 1, 0),
+  spherePitch: spec(-90, 90, 1, 0),
+  sphereFov: spec(1, 170, 1, 90),
 } satisfies Record<string, NumberSpec>;
 
 /** A share from 0 to 1, as the whole percentage shown. */

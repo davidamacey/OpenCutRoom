@@ -6,6 +6,7 @@
   import { timelineController } from '#lib/editor/shared.js';
   import { engine } from '#lib/engine/client.js';
   import { formatTime } from '#lib/format.js';
+  import { is360 } from '#lib/inspector/sphere.js';
   import { mediaState } from '#lib/media/state.js';
   import { reviewState } from '#lib/review/review.svelte.js';
 
@@ -62,7 +63,7 @@
       <span class="truncate text-meta">{asset.name}</span>
       {#if state.kind === 'ready'}
         <span class="text-caption text-fg-3 tabular-nums">
-          {asset.duration ? formatTime(asset.duration) : asset.kind}
+          {asset.duration ? formatTime(asset.duration) : asset.kind}{is360(asset) ? ' · 360°' : ''}
         </span>
       {:else}
         <span

@@ -171,10 +171,11 @@ before you publish.
 
 Ask for a view of a 360° video ("look at the stage, then pan to the crowd") and the assistant turns the recording into
 an ordinary picture: where the camera looks, how wide, and how it moves over time. It can look in different directions
-before it chooses. There are no controls for the view in the inspector, so ask again to change it.
+before it chooses. You can change what it chose, or set a view yourself, in the
+[inspector](media.md#set-the-view).
 
-The file must be a stitched, flat (equirectangular) video that says so in its metadata, as cameras' own export programs
-write it. A clip without a view plays as the flat panorama.
+Only some files are [recognised as 360°](media.md#what-is-recognised). A clip without a view plays as the flat
+panorama.
 
 ## Review every change
 

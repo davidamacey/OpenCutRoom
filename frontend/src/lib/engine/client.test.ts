@@ -33,6 +33,14 @@ describe('engineError: no engine wording reaches the editor', () => {
     );
   });
 
+  it('says in words why a 360° view was refused', () => {
+    const message =
+      'Clip clp_9 needs a tagged equirectangular 360° video to use a spherical camera.';
+    const said = engineError(api(400, 'unsupported_projection', message));
+    expect(said).not.toContain('clp_9');
+    expect(said).toContain('not marked as 360°');
+  });
+
   it('says what an op the timeline refuses means', () => {
     const local = new OpError('clip clp_9 not found', { op: 'removeClip', clipId: 'clp_9' });
     expect(engineError(local)).not.toContain('clp_9');
