@@ -5,6 +5,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
+  import DictateButton from '#lib/components/chat/DictateButton.svelte';
   import DraftMemory from '#lib/components/suite/DraftMemory.svelte';
   import ErrorState from '#lib/components/ui/ErrorState.svelte';
   import FilePicker from '#lib/components/ui/FilePicker.svelte';
@@ -49,6 +50,7 @@
   let musicNote = $state<string | null>(null);
 
   let words = $state('');
+  let box = $state<HTMLTextAreaElement>();
   let mode = $state('search');
   let seconds = $state('');
   let shape = $state<Shape>('auto');
@@ -143,12 +145,14 @@
     <div>
       <label class="label" for="{uid}-words">What should the video be?</label>
       <textarea
+        bind:this={box}
         id="{uid}-words"
         class="input h-auto w-full py-2"
         rows="2"
         maxlength="500"
         placeholder="A minute of our week by the sea, ending at sunset"
         bind:value={words}></textarea>
+      <div class="mt-1 flex flex-wrap gap-1"><DictateButton {box} /></div>
     </div>
 
     <div class="flex flex-wrap items-end gap-3">

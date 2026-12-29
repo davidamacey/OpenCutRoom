@@ -1,5 +1,6 @@
 // Every key the editor takes, grouped as the shortcuts sheet shows them, and changing them: one key to a command,
 // presets for other editors' keys, and reset. The user guide's table is checked against the default groups.
+import { DICTATE_SHORTCUT } from '#lib/dictation/keys.js';
 import { formatKey, parseCombo } from '#lib/keys.js';
 import { PLAYER_SHORTCUTS } from '#lib/player/keys.js';
 import { TIMELINE_SHORTCUTS } from './keyboard';
@@ -21,8 +22,17 @@ export interface ShortcutGroup {
 const ALL = [
   ...PLAYER_SHORTCUTS.map((s) => ({ ...s, group: 'Playing' as const })),
   ...TIMELINE_SHORTCUTS,
+  { ...DICTATE_SHORTCUT, shift: undefined },
 ];
-const TITLES = ['Playing', 'Tools', 'Edit', 'Moving around', 'Marks and placing', 'View'] as const;
+const TITLES = [
+  'Playing',
+  'Tools',
+  'Edit',
+  'Moving around',
+  'Marks and placing',
+  'View',
+  'Assistant',
+] as const;
 /** Escape also closes dialogs and drops a drag, so its command stays. */
 const FIXED = new Set(['cancel']);
 /** Keys the page uses itself: closing, moving focus, pressing a button, and the cameras' numbers. */
