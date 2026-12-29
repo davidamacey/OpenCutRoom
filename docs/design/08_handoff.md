@@ -13,7 +13,7 @@ Lane cards are in [`07_upstream_and_ai_media_plan.md`](07_upstream_and_ai_media_
 - Waves 0 to 4 of plan 07 and every small and medium item of plan 09: music and sound effects (generate, and search
   free libraries), fit music to the cut, level meters and loudness, two-up trim view, keyframe curves, changeable
   shortcuts, FCPXML import, smooth slow motion, the Styles page, a longer limit for a long film's last join.
-- Engine: Scarlet v0.1.1666 with patches `0001` to `0022` (`opencutroom/fixes-v0.1.1666` in the Scarlet checkout).
+- Engine: Scarlet v0.1.1666 with patches `0001` to `0024` (`opencutroom/fixes-v0.1.1666` in the Scarlet checkout).
 - A new engine migrates the library's database. Back up before updating an install: `./opencutroom.sh backup`.
 
 **Audio engine:** in release 0.3.0; its plan is [`10_audio_engine_plan.md`](10_audio_engine_plan.md).
@@ -61,7 +61,6 @@ Nothing below blocks normal use. Anything taken up starts with a test seen to fa
 | Smooth slow motion | copies are 8-bit (HDR tags kept); Log and see-through video are refused; about 1.4 frames a second at 720p on a busy host, so a minute of HD can take an hour |
 | Sound generation | no key, lyrics or seed fields on the page; "Waits in Review" is forgotten on a reload, so **Add** can be pressed twice |
 | Free sound search | the credit line is shown and kept with the file (see the file's details) but not put on the closing card; Freesound files are its MP3 previews; adding twice imports twice |
-| Phone width | every page fits 390 px, but the timeline toolbar wraps to six rows, so the timeline starts below the first screen |
 | Free sound search | searches leave the house from OpenSoundRoom, which ignores proxy variables (`trust_env=False`); change that in its repo if searches must use a proxy |
 
 ## 2. Tried against the real thing
@@ -124,7 +123,6 @@ Each needs its own plan file in `docs/design/` before code.
 | PostgreSQL server build | the server build on PostgreSQL, desktop keeps SQLite | suite shared platform plan §7.1: plan and docs first, then one contract test suite run on both stores (`crates/cutroom-core/src/store/`, `crates/cutroom-tools/src/store.rs`), compose overlay, setup, data move, backup |
 | AI masks | masks of people and objects through OpenProcessor segmentation | plan 07 wave 8 (decision D6); blocked until the owner accepts the mask model's licence and OpenProcessor offers video masks |
 | macOS and Windows packages | built and driven by a person | `docs/release/desktop_checklist.md`, skill `tauri-desktop` |
-| Small follow-ups | the Final Cut folder's `Read me.txt` says it was exported from Scarlet (engine text) | a patch in `engine/patches/` |
 
 Waiting on the owner: OpenProcessor write access for library ingest beyond a personal
 key (D8).

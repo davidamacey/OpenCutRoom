@@ -5,13 +5,6 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-### Added
-
-- Adjustment clips can move, crop, mask and blend what is under them. **Position and crop** place all the tracks below as
-  one picture, with keyframes for a push in over several shots; **Mask** limits the clip to a line, circle or rectangle
-  that can move; **Blend** mixes the changed picture with the unchanged one. The assistant can set them too. Chroma key,
-  steadying and AI masks stay with the recording they read.
-
 ## [0.4.0] - 2026-12-28
 
 ### Added
@@ -41,6 +34,10 @@ All notable changes to this project are documented here. The format follows
   command's container still works, the script says so instead of working beside it. `health` also asks the database.
 - Backups leave out the downloaded models (about 1 GB), so the app is stopped for much less time; a restore keeps the
   ones the install has. Ctrl-C during a backup or restore now ends the container that does the work.
+- Adjustment clips can move, crop, mask and blend what is under them. **Position and crop** place all the tracks below as
+  one picture, with keyframes for a push in over several shots; **Mask** limits the clip to a line, circle or rectangle
+  that can move; **Blend** mixes the changed picture with the unchanged one. The assistant can set them too. Chroma key,
+  steadying and AI masks stay with the recording they read.
 
 ### Fixed
 
@@ -65,6 +62,10 @@ All notable changes to this project are documented here. The format follows
 - A tool call whose client disconnected at the wrong moment could be started a second time when it was repeated.
 - Two changes of the settings at the same moment could leave a saved key beside the address of the other change.
 - Text with a zero character (some captions and error messages have one) is kept without it; an id with one is refused.
+- A compound clip shows the waveform of what is heard inside it. It played its sound but showed none.
+- At phone width the timeline toolbar is one row that scrolls sideways, with 44 px targets. It wrapped to six rows and
+  pushed the tracks below the first screen.
+- The Final Cut handoff folder's `Read me.txt` names OpenCutRoom as what exported it, not the engine it is built on.
 
 ## [0.3.0] - 2026-12-28
 

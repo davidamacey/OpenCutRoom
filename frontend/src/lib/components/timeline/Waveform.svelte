@@ -20,7 +20,7 @@
     /** The timeline times drawn. */
     from: number;
     to: number;
-    loader: WaveformLoader;
+    loader: Pick<WaveformLoader, 'load'>;
   } = $props();
 
   const COLUMNS = 256;

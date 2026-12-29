@@ -6,6 +6,7 @@
   import { adjustmentDoes } from '#lib/timeline/adjust.js';
   import { DRAG_SLOP_PX, type TimelineController } from '#lib/timeline/controller.svelte.js';
   import { pictureInside } from '#lib/timeline/compound.js';
+  import { compoundWaveforms, soundInside } from '#lib/timeline/compoundWaveforms.js';
   import type { Zone } from '#lib/timeline/drag.js';
   import type { WaveformLoader } from '#lib/timeline/waveforms.js';
   import Filmstrip from './Filmstrip.svelte';
@@ -45,6 +46,17 @@
     const inside = controller.base && pictureInside(controller.base, mediaId, time);
     return inside ? frameUrl(inside.mediaId, inside.time, width) : null;
   };
+  // Nor has it sound of its own to read. As a string, so that the tiles are drawn again only when the sounds change.
+  const sounds = $derived(
+    compound && clip.kind === 'media' && controller.base
+      ? JSON.stringify(
+          soundInside(controller.base, clip.mediaId, (id) => !!controller.media.get(id)?.hasAudio)
+        )
+      : null
+  );
+  const loader = $derived(
+    sounds === null ? waveforms : compoundWaveforms(waveforms, JSON.parse(sounds))
+  );
   /** What an adjustment clip does to the pictures under it, since it has none of its own to show. */
   const look = $derived(
     clip.kind === 'adjustment' ? adjustmentDoes(clip).join(', ') || 'no effects yet' : null
@@ -166,14 +178,14 @@
           frameUrl={pictureUrl}
         />
       {/if}
-      {#if asset?.hasAudio && clip.volume > 0 && !compound}
+      {#if asset?.hasAudio && clip.volume > 0}
         <Waveform
           {clip}
           duration={asset.duration}
           pps={controller.picturePps}
           from={controller.visible.start}
           to={controller.visible.end}
-          loader={waveforms}
+          {loader}
         />
       {/if}
     </span>

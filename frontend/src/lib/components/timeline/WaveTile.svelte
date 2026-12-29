@@ -22,7 +22,7 @@
     x: number;
     width: number;
     reverse?: boolean;
-    loader: WaveformLoader;
+    loader: Pick<WaveformLoader, 'load'>;
   } = $props();
 
   const COLUMNS = 256;

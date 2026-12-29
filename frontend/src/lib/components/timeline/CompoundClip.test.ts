@@ -10,7 +10,12 @@ import { makeOps } from '#lib/timeline/compound.js';
 import { media, timeline, track } from '#lib/timeline/testFixtures.js';
 import Timeline from './Timeline.svelte';
 
-const fake = vi.hoisted(() => ({ editor: null as unknown as OpenEditor }));
+const fake = vi.hoisted(() => ({
+  editor: null as unknown as OpenEditor,
+  waveform: vi.fn(async (_mediaId: string, _from: number, _to: number, _points: number) => ({
+    peaks: [0.5],
+  })),
+}));
 vi.mock('#lib/editor/session.svelte.js', async (original) => ({
   ...(await original<object>()),
   editorSession: () => fake.editor.session,
@@ -25,7 +30,7 @@ vi.mock('#lib/engine/client.js', () => ({
     workspace: vi.fn(),
     srtUrl: () => '/captions.srt',
     frameUrl: (mediaId: string, time: number) => `/frame/${mediaId}?t=${time}`,
-    waveform: async () => ({ peaks: [] }),
+    waveform: fake.waveform,
   },
   engineError: String,
 }));
@@ -95,6 +100,18 @@ describe('compound clips in the timeline', () => {
     expect(pictures.length).toBeGreaterThan(0);
     expect(pictures[0]).toMatch(/^\/frame\/m1\?t=1\d/);
     expect(pictures.at(-1)).toMatch(/^\/frame\/m1\?t=2\d/);
+  });
+
+  it('draws the sound of what is inside on it', async () => {
+    const page = await open(withOne);
+    expect(page.clip(ONE)!.querySelector('canvas')).not.toBeNull();
+    // Only recordings have peaks to ask for; the second clip inside plays seconds 20 to 24 of one.
+    await vi.waitFor(() =>
+      expect(
+        fake.waveform.mock.calls.some(([id, from, to]) => id === 'm1' && from < 24 && to > 20)
+      ).toBe(true)
+    );
+    expect(fake.waveform.mock.calls.filter(([id]) => id !== 'm1')).toEqual([]);
   });
 
   it('opens on a double-click, names where it is, and goes back', async () => {

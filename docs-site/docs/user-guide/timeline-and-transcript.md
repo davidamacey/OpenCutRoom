@@ -44,6 +44,7 @@ a clip or its edge leaves the playhead where it was.
 
 The preview shows the result as you drag, and the clip stays under the pointer when the timeline scrolls. Split, delete, snap, skim and zoom from the toolbar; **Fit** (**Shift+Z**)
 shows the whole cut. Undo and redo step through the project's version history.
+On a phone the toolbar is one row: swipe it sideways for the rest.
 
 **Up** and **Down** move the playhead to the previous and next edit point, where a picture or sound clip starts or
 ends. **X** marks the range of the clip under the playhead (the selected one, else the top picture), and **Alt+X**
@@ -123,6 +124,7 @@ trims, changes speed and takes a grade, a mask or a transition as one clip.
 
 Each of these edits is one undo step, also the ones you make inside.
 
+- **Waveform:** the clip shows what is heard inside it, the loudest sound at each moment.
 - **Copies:** splitting a compound clip leaves two clips that play the same inside. An edit inside changes both, and the
   bar says how many clips it changes.
 - **Length:** the clip keeps its length when the inside gets longer or shorter. Trim its end out to show more; past the
