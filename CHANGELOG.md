@@ -5,6 +5,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Adjustment clips can move, crop, mask and blend what is under them. **Position and crop** place all the tracks below as
+  one picture, with keyframes for a push in over several shots; **Mask** limits the clip to a line, circle or rectangle
+  that can move; **Blend** mixes the changed picture with the unchanged one. The assistant can set them too. Chroma key,
+  steadying and AI masks stay with the recording they read.
+
 ## [0.4.0] - 2026-12-28
 
 ### Added

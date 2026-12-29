@@ -38,7 +38,19 @@ export function clipOps(
 }
 
 /** What footage and an adjustment clip both carry. */
-type Look = Partial<Pick<AdjustmentClip, 'enabled' | 'opacity' | 'opacityKeyframes' | 'effects'>>;
+type Look = Partial<
+  Pick<
+    AdjustmentClip,
+    | 'enabled'
+    | 'opacity'
+    | 'opacityKeyframes'
+    | 'effects'
+    | 'transform'
+    | 'mask'
+    | 'keyframes'
+    | 'blendMode'
+  >
+>;
 
 /** Change the look of one footage or adjustment clip. */
 export function lookOps(
@@ -245,7 +257,7 @@ export const moveEffectKeyOps = (
     return key && placed(placed(keys, from), to, { ...key, time: to });
   });
 
-export const transformOf = (clip: MediaClip): Transform => Transform.parse(clip.transform ?? {});
+export const transformOf = (clip: LookClip): Transform => Transform.parse(clip.transform ?? {});
 
 const CROPS = ['cropLeft', 'cropRight', 'cropTop', 'cropBottom'] as const;
 const PLACES = ['x', 'y', 'scale', 'rotation'] as const;
@@ -254,14 +266,14 @@ export type Pose = Record<Motion, number>;
 const MOTIONS: readonly Motion[] = [...PLACES, ...CROPS];
 
 /** The keys that place the picture: a key that only moves the mask is not one, as in the render. */
-export const motionKeys = (clip: MediaClip): TransformKeyframe[] =>
+export const motionKeys = (clip: LookClip): TransformKeyframe[] =>
   (clip.keyframes ?? []).filter((k) => !k.mask || Object.keys(k.transform).length > 0);
 
-export const cropKeyed = (clip: MediaClip): boolean =>
+export const cropKeyed = (clip: LookClip): boolean =>
   motionKeys(clip).some((k) => CROPS.some((c) => k.transform[c] !== undefined));
 
 /** Where the clip's picture is `time` seconds in. A key that leaves a setting out holds the still one there. */
-export function poseAt(clip: MediaClip, time: number): Pose {
+export function poseAt(clip: LookClip, time: number): Pose {
   const still = transformOf(clip);
   const keys = motionKeys(clip);
   const next = keys.findIndex((k) => k.time >= time);
@@ -283,7 +295,7 @@ export function motionKeyOps(
   time: number,
   change: Partial<Pose> = {}
 ): TimelineOp[] {
-  return clipOps(timeline, clipId, (clip) => {
+  return lookOps(timeline, clipId, (clip) => {
     const existing = keyAt(clip.keyframes ?? [], time);
     const pose = poseAt(clip, time);
     const held: readonly Motion[] = cropKeyed(clip) ? MOTIONS : PLACES;
@@ -303,7 +315,7 @@ export function motionKeyOps(
 
 /** Take the position key at `time` off; a mask key at the same time stays. */
 export function removeMotionKeyOps(timeline: Timeline, clipId: string, time: number): TimelineOp[] {
-  return clipOps(timeline, clipId, (clip) => {
+  return lookOps(timeline, clipId, (clip) => {
     const mask = keyAt(clip.keyframes ?? [], time)?.mask;
     const kept = mask
       ? { time, transform: {}, mask, ease: keyAt(clip.keyframes!, time)!.ease }
@@ -319,7 +331,7 @@ export function keyEaseOps(
   time: number,
   ease: TransformKeyframe['ease']
 ): TimelineOp[] {
-  return clipOps(timeline, clipId, (clip) => ({
+  return lookOps(timeline, clipId, (clip) => ({
     keyframes: clip.keyframes?.map((k) => (k.time === time ? { ...k, ease } : k)),
   }));
 }
@@ -334,13 +346,13 @@ export function transformOps(
   change: Partial<Transform>,
   time: number
 ): TimelineOp[] {
-  const clip = mediaClip(timeline, clipId)?.clip;
+  const clip = lookClip(timeline, clipId)?.clip;
   const moving = clip && motionKeys(clip).length > 0;
   const keyed: readonly Motion[] = clip && cropKeyed(clip) ? MOTIONS : PLACES;
   if (moving && keyed.some((m) => m in change)) {
     return motionKeyOps(timeline, clipId, time, change as Partial<Pose>);
   }
-  return clipOps(timeline, clipId, (clip) => ({ transform: { ...transformOf(clip), ...change } }));
+  return lookOps(timeline, clipId, (clip) => ({ transform: { ...transformOf(clip), ...change } }));
 }
 
 /** The transition into a clip, as the editor picks it. */

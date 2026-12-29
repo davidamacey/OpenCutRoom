@@ -1,7 +1,7 @@
 // An adjustment clip goes over the picture for a stretch, and the everyday edits under it leave it alone.
 import { applyOps, clipEnd, findClipLocation, type Timeline } from '@scarlet/timeline';
 import { describe, expect, it } from 'vitest';
-import { adjustOps, adjustSpan, DEFAULT_S } from './adjust';
+import { adjustmentDoes, adjustOps, adjustSpan, DEFAULT_S, shownAdjustments } from './adjust';
 import { rippleDeleteOps, splitOps } from './edits';
 import { clipAtPlayhead } from './navigate';
 import { adjustment, asset, assets, caption, FPS, media, timeline, track } from './testFixtures';
@@ -13,6 +13,23 @@ const cut = timeline([
   track('a1', 'audio', [media('s', 0, 0, 30)]),
   track('c1', 'caption', [caption('c', 1, 3)]),
 ]);
+
+describe('what an adjustment clip does', () => {
+  const look = (extra: object = {}) =>
+    adjustment('look', 0, 10, { effects: [], ...extra } as never);
+  const shown = (extra: object) =>
+    shownAdjustments(timeline([track('v2', 'video', [look(extra)])])).length;
+
+  it('is named, and counts when it changes the picture', () => {
+    expect(adjustmentDoes(look())).toEqual([]);
+    expect(shown({})).toBe(0);
+    const all = { transform: { scale: 2 }, mask: { shape: 'circle' }, blendMode: 'screen' };
+    expect(adjustmentDoes(look(all))).toEqual(['Transform', 'Screen blend', 'Mask']);
+    expect(shown({ transform: { scale: 2 } })).toBe(1);
+    expect(shown({ mask: { shape: 'circle' } }), 'a mask alone changes nothing').toBe(0);
+    expect(shown({ blendMode: 'add', enabled: false })).toBe(0);
+  });
+});
 
 describe('adjustSpan', () => {
   it('is the marked range, else the pictures selected, else a few seconds from the playhead', () => {

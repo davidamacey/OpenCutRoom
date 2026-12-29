@@ -4,12 +4,13 @@ import {
   opacityAt,
   Timeline,
   trimHead,
+  type AdjustmentClip,
   type MediaClip,
   type Timeline as TimelineType,
   type TimelineOp,
 } from '@scarlet/timeline';
 import { describe, expect, it } from 'vitest';
-import { media, timeline, track } from '#lib/timeline/testFixtures.js';
+import { adjustment, media, timeline, track } from '#lib/timeline/testFixtures.js';
 import { bezierFrom, curveSamples, maskAt, maskKeyOps, moveHandle, removeMaskKeyOps } from './keys';
 import {
   keyEaseOps,
@@ -27,6 +28,38 @@ const run = (tl: TimelineType, ...steps: ((t: TimelineType) => TimelineOp[])[]) 
   steps.reduce((t, step) => applyOps(t, step(t)), tl);
 
 const bezier = moveHandle(moveHandle(bezierFrom('linear'), 0, 0.7, -0.4), 1, 0.2, 1.6);
+
+describe('an adjustment clip', () => {
+  it('takes the keys of a recording for its place and its mask, and gives them back', () => {
+    const graded = Timeline.parse(
+      timeline([
+        track('v1', 'video', [media('a', 0, 0, 4)]),
+        track('v2', 'video', [adjustment('look', 0, 4, { mask: { shape: 'circle' } as never })]),
+      ])
+    );
+    const look = (tl: TimelineType) => tl.tracks[1]!.clips[0] as AdjustmentClip;
+    const moved = run(
+      graded,
+      (t) => transformOps(t, 'look', { x: 0.1 }, 0),
+      (t) => motionKeyOps(t, 'look', 1),
+      (t) => transformOps(t, 'look', { scale: 2 }, 3),
+      (t) => maskKeyOps(t, 'look', 1, { centerX: 0.2 }),
+      (t) => maskKeyOps(t, 'look', 3, { centerX: 0.8 }),
+      (t) => keyEaseOps(t, 'look', 1, 'linear')
+    );
+    expect(look(moved).transform).toMatchObject({ x: 0.1, scale: 1 });
+    expect(poseAt(look(moved), 2)).toMatchObject({ x: 0.1, scale: 1.5 });
+    expect(maskAt(look(moved), 2).centerX).toBeCloseTo(0.5);
+    const still = run(
+      moved,
+      ...[1, 3].flatMap((at) => [
+        (t: TimelineType) => removeMaskKeyOps(t, 'look', at),
+        (t: TimelineType) => removeMotionKeyOps(t, 'look', at),
+      ])
+    );
+    expect(look(still).keyframes).toBeUndefined();
+  });
+});
 
 describe('a bezier made here', () => {
   it('equals the engine’s at 20 points, for a position and for opacity', () => {

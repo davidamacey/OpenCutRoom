@@ -24,19 +24,17 @@
           enabled ? 'Turn a clip on' : 'Turn a clip off'
         )}
     />
-    {#if isMedia(placed)}
-      <MotionGroup {inspector} {placed} />
-      <LookGroup {inspector} {placed} />
-      <SpeedGroup {inspector} {placed} />
-      <MaskGroup {inspector} {placed} />
-      <SubjectMask {inspector} {placed} />
-    {:else}
+    {#if !isMedia(placed)}
       <p class="text-meta text-fg-2">
-        An adjustment clip has no picture. Its look is drawn over everything under it: the tracks
-        below, for as long as it lasts. Captions and the tracks above keep theirs.
+        An adjustment clip has no picture. It changes everything under it as one picture: the tracks
+        below, for as long as it lasts. Captions and the tracks above stay as they are.
       </p>
-      <LookGroup {inspector} {placed} />
     {/if}
+    <MotionGroup {inspector} {placed} />
+    <LookGroup {inspector} {placed} />
+    {#if isMedia(placed)}<SpeedGroup {inspector} {placed} />{/if}
+    <MaskGroup {inspector} {placed} />
+    {#if isMedia(placed)}<SubjectMask {inspector} {placed} />{/if}
   </div>
 {:else}
   <p class="text-meta text-fg-2">Select a picture clip or an adjustment clip on a video track.</p>

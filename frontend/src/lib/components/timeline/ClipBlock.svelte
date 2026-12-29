@@ -3,7 +3,7 @@
   import { clipDuration, isCompoundClip, type Clip, type TrackKind } from '@scarlet/timeline';
   import Icon from '#lib/components/ui/Icon.svelte';
   import { plural } from '#lib/format.js';
-  import { pictureEffectName } from '#lib/inspector/effects.js';
+  import { adjustmentDoes } from '#lib/timeline/adjust.js';
   import { DRAG_SLOP_PX, type TimelineController } from '#lib/timeline/controller.svelte.js';
   import { pictureInside } from '#lib/timeline/compound.js';
   import type { Zone } from '#lib/timeline/drag.js';
@@ -47,11 +47,7 @@
   };
   /** What an adjustment clip does to the pictures under it, since it has none of its own to show. */
   const look = $derived(
-    clip.kind === 'adjustment'
-      ? [
-          ...new Set(clip.effects.filter((e) => e.enabled).map((e) => pictureEffectName(e.type))),
-        ].join(', ') || 'no effects yet'
-      : null
+    clip.kind === 'adjustment' ? adjustmentDoes(clip).join(', ') || 'no effects yet' : null
   );
   // Keys a trim left outside the clip still shape it, but have no place on it.
   const onClip = (time: number) => time >= 0 && time <= clipDuration(clip);

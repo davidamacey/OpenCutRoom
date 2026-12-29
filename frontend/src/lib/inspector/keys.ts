@@ -4,12 +4,12 @@ import {
   eased,
   type CubicBezier,
   type KeyframeEase,
-  type MediaClip,
   type Timeline,
   type TimelineOp,
   type TransformKeyframe,
 } from '@scarlet/timeline';
-import { clipOps, keyAt, motionKeys, placed } from './ops';
+import { keyAt, lookOps, motionKeys, placed } from './ops';
+import type { LookClip } from './targets';
 
 /** Where the handles start when a preset is made into a bezier: CSS's points for its names, else a straight line. */
 const STARTS: Partial<Record<string, CubicBezier>> = {
@@ -39,11 +39,11 @@ export const curveSamples = (ease: KeyframeEase, steps = 50): [number, number][]
 export type MaskValues = Omit<ClipMask, 'shape' | 'invert'>;
 type MaskProp = keyof MaskValues;
 
-export const maskKeys = (clip: MediaClip): TransformKeyframe[] =>
+export const maskKeys = (clip: LookClip): TransformKeyframe[] =>
   (clip.keyframes ?? []).filter((k) => k.mask);
 
 /** The values a key that leaves one out stands for: the clip's mask, else what the render takes. */
-function stillMask(clip: MediaClip): Required<MaskValues> {
+function stillMask(clip: LookClip): Required<MaskValues> {
   const mask = ClipMask.parse(clip.mask ?? {});
   return {
     progress: mask.progress ?? 1,
@@ -61,7 +61,7 @@ function stillMask(clip: MediaClip): Required<MaskValues> {
 }
 
 /** The mask `time` seconds into the clip, its keys moving it as the render does. */
-export function maskAt(clip: MediaClip, time: number): Required<MaskValues> {
+export function maskAt(clip: LookClip, time: number): Required<MaskValues> {
   const still = stillMask(clip);
   const keys = maskKeys(clip);
   if (!keys.length) return still;
@@ -91,7 +91,7 @@ export function maskKeyOps(
   time: number,
   change: Partial<MaskValues> = {}
 ): TimelineOp[] {
-  return clipOps(timeline, clipId, (clip) => {
+  return lookOps(timeline, clipId, (clip) => {
     if (!clip.mask) return {};
     const existing = keyAt(clip.keyframes ?? [], time);
     const now = maskAt(clip, time);
@@ -107,7 +107,7 @@ export function maskKeyOps(
 }
 
 /** The clip's keys without any mask in them: keys that only moved the mask go. */
-export function withoutMaskKeys(clip: MediaClip): TransformKeyframe[] | undefined {
+export function withoutMaskKeys(clip: LookClip): TransformKeyframe[] | undefined {
   const keys = motionKeys(clip).map((k) => {
     const key = { ...k };
     delete key.mask;
@@ -117,7 +117,7 @@ export function withoutMaskKeys(clip: MediaClip): TransformKeyframe[] | undefine
 }
 
 export function removeMaskKeyOps(timeline: Timeline, clipId: string, time: number): TimelineOp[] {
-  return clipOps(timeline, clipId, (clip) => {
+  return lookOps(timeline, clipId, (clip) => {
     const found = keyAt(clip.keyframes ?? [], time);
     if (!found) return {};
     const rest = { ...found };

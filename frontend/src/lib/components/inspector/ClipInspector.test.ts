@@ -174,7 +174,13 @@ describe('an adjustment clip in the inspector', () => {
     expect(offered).toContain('vignette');
     expect(offered).not.toContain('chromaKey');
     expect(offered).not.toContain('stabilize');
-    for (const footage of ['Blend', 'Picture fade in (s)', 'Speed', 'Match the colour of'])
+    for (const footage of [
+      'Mirror',
+      'Rounded corners',
+      'Picture fade in (s)',
+      'Speed',
+      'Match the colour of',
+    ])
       expect(field(el, footage)).toBeUndefined();
 
     change(el.querySelector('[data-effect="vignette"] input')!, true);
@@ -189,6 +195,17 @@ describe('an adjustment clip in the inspector', () => {
     ]);
     expect(saved(1)).toMatchObject({ autoApprove: true, reason: HAND_EDIT });
     expect(saved(1).ops[0].patch).toEqual({ opacity: 0.4 });
+  });
+
+  it('moves, masks and blends what is under it', async () => {
+    const el = open(['look'], graded);
+    change(field(el, 'Size'), '1.5');
+    change(field(el, 'Blend'), 'screen');
+    change(field(el, 'Shape'), 'circle');
+    await vi.waitFor(() => expect(fake.engine.proposeChangeSummary).toHaveBeenCalledTimes(3));
+    expect(saved().ops[0]).toMatchObject({ clipId: 'look', patch: { transform: { scale: 1.5 } } });
+    expect(saved(1).ops[0].patch).toEqual({ blendMode: 'screen' });
+    expect(saved(2).ops[0].patch.mask).toMatchObject({ shape: 'circle', radius: 0.5 });
   });
 
   it('says it has no sound or transition of its own', () => {

@@ -5,9 +5,9 @@
   import { RANGES } from '#lib/inspector/numbers.js';
   import { maskKeys } from '#lib/inspector/keys.js';
   import {
-    clipOps,
     cropKeyed,
     keyEaseOps,
+    lookOps,
     motionKeyOps,
     motionKeys,
     poseAt,
@@ -17,25 +17,29 @@
     transformOps,
     type Motion,
   } from '#lib/inspector/ops.js';
-  import type { Placed } from '#lib/inspector/targets.js';
+  import type { LookClip, Placed } from '#lib/inspector/targets.js';
   import { fillScale } from '#lib/inspector/frame.js';
   import Group from './Group.svelte';
   import KeyList from './KeyList.svelte';
   import NumberField from './NumberField.svelte';
   import Toggle from './Toggle.svelte';
 
-  let { inspector, placed }: { inspector: Inspector; placed: Placed } = $props();
+  let { inspector, placed }: { inspector: Inspector; placed: Placed<LookClip> } = $props();
 
   const clip = $derived(placed.clip);
   const time = $derived(inspector.localTime(clip.id));
   const still = $derived(transformOf(clip));
   const pose = $derived(poseAt(clip, time ?? 0));
+  /** An adjustment clip moves what is under it: that already fills the frame, and has no edge to still. */
+  const footage = $derived(clip.kind === 'media' ? clip : null);
   const fill = $derived(
-    fillScale(
-      inspector.session.project?.settings,
-      inspector.timeline.media.get(clip.mediaId),
-      still
-    )
+    footage
+      ? fillScale(
+          inspector.session.project?.settings,
+          inspector.timeline.media.get(footage.mediaId),
+          still
+        )
+      : undefined
   );
   const keys = $derived(motionKeys(clip));
   const cropMoves = $derived(cropKeyed(clip));
@@ -46,7 +50,7 @@
   function reset() {
     void inspector.apply(
       (t) =>
-        clipOps(t, clip.id, () => {
+        lookOps(t, clip.id, () => {
           const mask = maskKeys(clip).map((k) => ({ ...k, transform: {} }));
           return {
             transform: transformOf({ ...clip, transform: undefined }),
@@ -95,26 +99,34 @@
     </p>
   {/if}
   <div class="flex flex-wrap gap-2">
-    <button
-      type="button"
-      class="btn-sm"
-      disabled={!fill || locked}
-      onclick={() => fill && set({ scale: fill, x: 0, y: 0 }, 'Fill the frame')}
-    >
-      Fill the frame
-    </button>
+    {#if footage}
+      <button
+        type="button"
+        class="btn-sm"
+        disabled={!fill || locked}
+        onclick={() => fill && set({ scale: fill, x: 0, y: 0 }, 'Fill the frame')}
+      >
+        Fill the frame
+      </button>
+    {/if}
     <button type="button" class="btn-sm" disabled={!clip.transform && !keys.length} onclick={reset}>
       Reset
     </button>
   </div>
-  <div class="flex flex-wrap gap-x-4">
-    <Toggle label="Mirror" checked={!!still.flipX} onchange={(flipX) => set({ flipX }, 'Mirror')} />
-    <Toggle
-      label="Upside down"
-      checked={!!still.flipY}
-      onchange={(flipY) => set({ flipY }, 'Flip')}
-    />
-  </div>
+  {#if footage}
+    <div class="flex flex-wrap gap-x-4">
+      <Toggle
+        label="Mirror"
+        checked={!!still.flipX}
+        onchange={(flipX) => set({ flipX }, 'Mirror')}
+      />
+      <Toggle
+        label="Upside down"
+        checked={!!still.flipY}
+        onchange={(flipY) => set({ flipY }, 'Flip')}
+      />
+    </div>
+  {/if}
   <div class="grid grid-cols-2 gap-2">
     {#each crops as crop (crop.key)}
       <NumberField
@@ -137,12 +149,14 @@
       Key the crop here
     </button>
   {/if}
-  <NumberField
-    label="Rounded corners"
-    range={RANGES.corner}
-    value={still.cornerRadius ?? 0}
-    onchange={(cornerRadius) => set({ cornerRadius }, 'Round the corners')}
-  />
+  {#if footage}
+    <NumberField
+      label="Rounded corners"
+      range={RANGES.corner}
+      value={still.cornerRadius ?? 0}
+      onchange={(cornerRadius) => set({ cornerRadius }, 'Round the corners')}
+    />
+  {/if}
 
   <button
     type="button"

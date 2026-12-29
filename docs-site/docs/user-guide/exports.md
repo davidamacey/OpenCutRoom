@@ -73,8 +73,8 @@ Each caption track downloads as SRT or VTT. With **From** or **To** set under [D
 OTIO carries reversed clips, a speed ramp at its average speed, and opacity keys (in its metadata: OpenCutRoom reads them back, other apps play the clip at one opacity).
 
 Neither format can say an [adjustment clip](timeline-and-transcript.md#adjustment-clips), so both leave it out and the
-pictures under it play without its look. The page says how many are left out, the EDL notes it at its top, and the Final
-Cut handoff lists each one with its effects in the folder's read-me. When you import an OTIO file or a Final Cut XML, the
+pictures under it play as if it were not there. The page says how many are left out, the EDL notes it at its top, and the Final
+Cut handoff lists each one with what it does in the folder's read-me. When you import an OTIO file or a Final Cut XML, the
 adjustment clips of the open mix are laid over the same pictures again.
 
 No file for another editor holds a [compound clip](timeline-and-transcript.md#compound-clips) as one. EDL, OTIO and the
