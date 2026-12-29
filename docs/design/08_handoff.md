@@ -55,13 +55,14 @@ Nothing below blocks normal use. Anything taken up starts with a test seen to fa
 | Meters | off at first on touch screens; the desktop app routes sound through Web Audio (try Safari) |
 | Trim view | only while dragging with Ripple, Roll, Slip or Slide |
 | Adjustment clips | engine patch 0020. No chroma key, steadying, moving window, transform or blend; a track's own effects do not reach it. The GPU preview helper refuses a stretch with one, so FFmpeg draws it. Sharpen, grain and noise reduction look stronger in the small preview |
-| Compound clips | engine patches 0021 and 0022. Driven in a browser by `frontend/e2e/compound.spec.ts` (exports, preview playback, open, undo, take apart) on 8 s of 360p footage; long ones and real footage are untried. Three deep; no captions inside. Changed as a whole (graded, masked, retimed, faded), its part is drawn again for every section that shows it, so long ones preview slower; in HDR it is drawn in standard range. AI masks, takes, smooth slow motion, sound clean-up and replace are not offered on one, nor on clips inside while it is open. Other editors get the clips inside |
+| Compound clips | engine patches 0021 and 0022. Driven in a browser by `frontend/e2e/compound.spec.ts` (exports, preview playback, open, undo, take apart) on 8 s of 360p footage, and by hand on 90 s of 800p film. Three deep; no captions inside. Changed as a whole (graded, masked, retimed, faded), its part is drawn again for every section that shows it, so long ones preview slower; in HDR it is drawn in standard range. AI masks, takes, smooth slow motion, sound clean-up and replace are not offered on one, nor on clips inside while it is open. Other editors get the clips inside |
 | Keyframe curves | no curve choice for speed or sound keys; the Resolve preset keeps Q, W and Y |
 | FCPXML import | never read a file written by Final Cut itself; titles, effects and colour are listed as left out |
-| Fit music | one join per song; refused when the bars are unclear or the song is retimed |
+| Fit music | one join per song; refused when the bars are unclear or the song is retimed. Unclear bars are common: the engine wants a low-end accent on one beat of each group, and 6 of 8 real CC0 songs tried on 2026-12-28 were refused |
 | Smooth slow motion | copies are 8-bit (HDR tags kept); Log and see-through video are refused; about 1.4 frames a second at 720p on a busy host, so a minute of HD can take an hour |
 | Sound generation | no key, lyrics or seed fields on the page; "Waits in Review" is forgotten on a reload, so **Add** can be pressed twice |
 | Free sound search | the credit line is shown and kept with the file (see the file's details) but not put on the closing card; Freesound files are its MP3 previews; adding twice imports twice |
+| Phone width | every page fits 390 px, but the timeline toolbar wraps to six rows, so the timeline starts below the first screen |
 | Free sound search | searches leave the house from OpenSoundRoom, which ignores proxy variables (`trust_env=False`); change that in its repo if searches must use a proxy |
 
 ## 2. Tried against the real thing
@@ -82,6 +83,24 @@ search and a local sound effect through **Hearth** (`live-hearth.spec.ts`), and 
 noise and pace ran but the test clip has nothing to find. Separation works too (`live-separation.spec.ts`), after a step
 by hand that the next engine should not need: [`10_audio_engine_plan.md`](10_audio_engine_plan.md) §3.3.
 
+On 2026-12-28, by hand in a browser at 1440x900 and at 390x844, on a new install on PostgreSQL, with real footage (scenes
+of Blender's *Tears of Steel*, 1920x800, CC BY 3.0) and CC0 music, without an assistant key:
+
+- Importing several files (upload and server folder), transcription, cutting words in the transcript, captions from SRT,
+  titles, the four scopes, level meters and loudness.
+- Trim view with all four tools; two camera angles, switched by key and click; fit music; smooth slow motion; speed and
+  keyframes; an adjustment clip over 100 s; a compound clip, opened and left.
+- Preview playback with sound across cuts; the film export; SRT and VTT; EDL, OTIO, FCPXML and Premiere XML (well
+  formed, media paths right), and the FCPXML and OTIO files imported back.
+- The make box and Review without a key: both say that no assistant is set up.
+- Everything was still there after the stack was taken down and started again.
+
+Found and fixed: playing right after moving the playhead played the old place; a jump while paused left the timeline
+behind; scrolling a tall timeline moved the lanes without their headers.
+
+Not tried, for want of them: camera sync by sound (it is the assistant's work), two cameras of a real event (the second
+angle was made from the first), the editors the handoff files are for, and a phone or tablet itself.
+
 Still to try. Each needs a running service and, where it sends footage to a model, the owner's test key.
 
 | Check | How | Pass |
@@ -89,8 +108,9 @@ Still to try. Each needs a running service and, where it sends footage to a mode
 | Draft from a sentence, send footage | with the write key and `CUTROOM_OP_FILMS_DIR` | one memory; the sent files are analysed |
 | A local model | choose one in Settings | the context limit is passed; answers are capped |
 | Last-frame gap fill | needs Hearth to offer capability `last-frame` | off until then |
-| Fit music, smooth slow motion, FCPXML | a real song, real footage, a file from Final Cut | usable results |
-| Cameras, titles, scopes and the make box by eye | with two cameras of one event | usable at 1440x900 and on a phone |
+| FCPXML from Final Cut | a file written by Final Cut itself | usable results |
+| Handoff files in their editors | open the folder in Final Cut, Resolve and Premiere | the cut arrives as the Read me says |
+| Camera sync | two cameras of one real event, with an assistant key | angles line up by sound |
 | Desktop packages | `scripts/build_desktop.sh`, `scripts/build_desktop.ps1` | each installer driven on its own OS |
 
 ## 3. Large items (not started, on purpose)
@@ -105,7 +125,7 @@ Each needs its own plan file in `docs/design/` before code.
 | PostgreSQL server build | the server build on PostgreSQL, desktop keeps SQLite | suite shared platform plan §7.1: plan and docs first, then one contract test suite run on both stores (`crates/cutroom-core/src/store/`, `crates/cutroom-tools/src/store.rs`), compose overlay, setup, data move, backup |
 | AI masks | masks of people and objects through OpenProcessor segmentation | plan 07 wave 8 (decision D6); blocked until the owner accepts the mask model's licence and OpenProcessor offers video masks |
 | macOS and Windows packages | built and driven by a person | `docs/release/desktop_checklist.md`, skill `tauri-desktop` |
-| Small follow-ups | `knip` for dead frontend code (needs a config to skip the generated API and routes) | `frontend/` |
+| Small follow-ups | the Final Cut folder's `Read me.txt` says it was exported from Scarlet (engine text) | a patch in `engine/patches/` |
 
 Waiting on the owner: OpenProcessor write access for library ingest beyond a personal
 key (D8).
