@@ -10,6 +10,7 @@ use std::process::ExitCode;
 use cutroom_core::Config;
 use cutroom_engine::transcribe;
 use cutroom_server::auth::{GATE_LOGOUT_URL_VAR, GATE_SECRET_FILE_VAR, Gate};
+use cutroom_server::https::Https;
 use tokio::net::TcpListener;
 
 fn usage() -> ExitCode {
@@ -42,9 +43,9 @@ async fn shutdown_signal() {
     }
 }
 
-/// The web build's configuration: the environment, and the home gate (with its sign-out page, if named) when its secret
-/// file is named.
-fn web_config() -> cutroom_core::Result<(Config, Option<Gate>)> {
+/// The web build's configuration: the environment, the home gate (with its sign-out page, if named) when its secret
+/// file is named, and the certificate when HTTPS is asked for.
+fn web_config() -> cutroom_core::Result<(Config, Option<Gate>, Option<Https>)> {
     let gate = std::env::var_os(GATE_SECRET_FILE_VAR)
         .map(|file| -> cutroom_core::Result<Gate> {
             let sign_out = std::env::var(GATE_LOGOUT_URL_VAR).ok();
@@ -56,7 +57,8 @@ fn web_config() -> cutroom_core::Result<(Config, Option<Gate>)> {
     if gate.is_some() && config.password.is_none() {
         return Err(cutroom_core::Error::Config(format!("{GATE_SECRET_FILE_VAR} needs CUTROOM_PASSWORD")));
     }
-    Ok((config, gate))
+    let https = Https::from_env(&config.data_dir)?;
+    Ok((config, gate, https))
 }
 
 async fn serve() -> ExitCode {
@@ -67,7 +69,7 @@ async fn serve() -> ExitCode {
         )
         .init();
     // Reads the `<NAME>_FILE` secrets: a few small files, once, off the async threads.
-    let (config, gate) = match tokio::task::spawn_blocking(web_config)
+    let (config, gate, https) = match tokio::task::spawn_blocking(web_config)
         .await
         .unwrap_or_else(|e| Err(cutroom_core::Error::Config(format!("reading the configuration stopped: {e}"))))
     {
@@ -84,8 +86,8 @@ async fn serve() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    tracing::info!(bind = %config.bind, "cutroom listening");
-    match cutroom_server::serve_behind_gate(config, gate, listener, shutdown_signal()).await {
+    tracing::info!(bind = %config.bind, https = https.is_some(), "cutroom listening");
+    match cutroom_server::serve_web(config, gate, https, listener, shutdown_signal()).await {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             tracing::error!(error = %e, "cutroom stopped");

@@ -19,6 +19,7 @@ pub mod database_move;
 mod delivery;
 pub mod error;
 pub mod files;
+pub mod https;
 mod import_guard;
 pub mod licenses;
 pub mod login_slots;
@@ -38,6 +39,7 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
+use axum::serve::{Listener, ListenerExt};
 use cutroom_core::net::Clients;
 use cutroom_core::{Config, Instance, Jobs, Secret, Settings, Store};
 use cutroom_engine::providers::{Mode, Providers, ProvidersOptions, Seed, model_proxy};
@@ -187,15 +189,15 @@ pub async fn services_report() -> Result<String, ServeError> {
 
 /// Serves `app` until `shutdown` resolves, then gives the open requests and the jobs `grace` to end.
 async fn serve_until(
-    listener: TcpListener,
+    listener: impl Listener<Addr = SocketAddr>,
     app: axum::Router,
     jobs: &Jobs,
     shutdown: impl Future<Output = ()> + Send + 'static,
     grace: Duration,
 ) -> std::io::Result<()> {
     let stop = CancellationToken::new();
-    // The peer's address, for the gate's log line.
-    let http = axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>())
+    // The peer's address, for the gate's log line. axum tells it of any listener only through `tap_io`.
+    let http = axum::serve(listener.tap_io(|_| {}), app.into_make_service_with_connect_info::<SocketAddr>())
         .with_graceful_shutdown(stop.clone().cancelled_owned())
         .into_future();
     tokio::pin!(http);
@@ -232,23 +234,25 @@ pub async fn serve(
     listener: TcpListener,
     shutdown: impl Future<Output = ()> + Send + 'static,
 ) -> Result<(), ServeError> {
-    serve_behind_gate(config, None, listener, shutdown).await
+    serve_web(config, None, None, listener, shutdown).await
 }
 
-/// [`serve`] for the web build, which may sit behind a home gate. The desktop build has no way to pass one.
+/// [`serve`] for the web build, which may sit behind a home gate and answer HTTPS too. The desktop build has no way to
+/// ask for either.
 ///
 /// # Errors
 /// As [`serve`].
-pub async fn serve_behind_gate(
+pub async fn serve_web(
     config: Config,
     gate: Option<auth::Gate>,
+    https: Option<https::Https>,
     listener: TcpListener,
     shutdown: impl Future<Output = ()> + Send + 'static,
 ) -> Result<(), ServeError> {
     // Before the store: opening it changes the schema, and starting the jobs fails the unfinished ones.
     let instance = Instance::claim(&config).await?;
     let lost = instance.lost();
-    run(config, gate, listener, shutdown, &lost).await?;
+    run(config, gate, https, listener, shutdown, &lost).await?;
     // Held until here, so that the next server starts when this one is done.
     if lost.is_cancelled() {
         return Err(cutroom_core::Error::Conflict(
@@ -319,10 +323,11 @@ async fn ready_unless_lost(
     ready
 }
 
-/// [`serve_behind_gate`] on an install that is this server's until `lost` is cancelled, which stops it like `shutdown`.
+/// [`serve_web`] on an install that is this server's until `lost` is cancelled, which stops it like `shutdown`.
 async fn run(
     config: Config,
     gate: Option<auth::Gate>,
+    https: Option<https::Https>,
     listener: TcpListener,
     shutdown: impl Future<Output = ()> + Send + 'static,
     lost: &CancellationToken,
@@ -387,7 +392,11 @@ async fn run(
     tasks.spawn(background::purge_sessions(state.clone(), stop.child_token()));
 
     let shutdown = until_either(shutdown, lost.clone().cancelled_owned());
-    let served = serve_until(listener, app::build(state), &jobs, shutdown, DRAIN_GRACE).await;
+    let app = app::build(state);
+    let served = match https {
+        Some(https) => serve_until(https.listen(listener), app, &jobs, shutdown, DRAIN_GRACE).await,
+        None => serve_until(listener, app, &jobs, shutdown, DRAIN_GRACE).await,
+    };
     stop.cancel();
     if let Some(task) = agent_task
         && let Err(e) = task.await
@@ -498,7 +507,7 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let lost = CancellationToken::new();
         lost.cancel();
-        run(config, None, listener, std::future::pending(), &lost).await.unwrap();
+        run(config, None, None, listener, std::future::pending(), &lost).await.unwrap();
         assert_eq!(store.job(job.id).await.unwrap().1.state, cutroom_core::JobState::Queued);
     }
 

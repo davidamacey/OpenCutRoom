@@ -46,6 +46,10 @@ All notable changes to this project are documented here. The format follows
   video** and style studies. Your own server writes it down with the transcriber it uses for footage, and deletes the
   recording. Browsers give the microphone only to a page opened over HTTPS or on the same computer; elsewhere the button
   says so and what to do.
+- HTTPS on the same port as plain HTTP, off by default: list the names you open the app on in `CUTROOM_HTTPS_NAMES` and
+  the app makes a certificate, or give your own (`CUTROOM_HTTPS_CERT_FILE`, `CUTROOM_HTTPS_KEY_FILE`). A browser on
+  another computer needs it for dictation.
+- The desktop app may use the microphone, for dictation.
 
 ### Fixed
 

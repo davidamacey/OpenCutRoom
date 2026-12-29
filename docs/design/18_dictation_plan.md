@@ -1,7 +1,7 @@
 # Dictation: speak the request instead of typing it
 
-**Status (2026-12-29):** phase 1 is built and ships in 0.4.0. Phases 3 and 4 follow on the same branch. Phase 2 is not
-built: section 4 says why. What still needs a live run is in section 7.
+**Status (2026-12-29):** phase 1, the HTTPS of phase 3 and the permission code of phase 4 are built and ship in 0.4.0.
+Phase 2 is not built: section 4 says why. What still needs a live run is in section 7.
 
 The owner asked for dictation "in the app easily", on every operating system, with the audio engine we already have.
 
@@ -92,7 +92,7 @@ When that exists:
 4. Test against a fake that speaks the protocol: finals and partials in order, `busy`, a drop in the middle, a refused
    token. The engine's `ot-live-fake-engine` plays a script. Then one live run on a card.
 
-## 5. Phase 3: a secure page on the home network (off by default)
+## 5. Phase 3: a secure page on the home network (built, off by default)
 
 Browsers give a page the microphone only in a *secure context*: HTTPS, `localhost` or `127.0.0.1`
 ([MDN](https://developer.mozilla.org/en-US/docs/Web/Security/Secure_Contexts)). Elsewhere `navigator.mediaDevices` is
@@ -109,10 +109,10 @@ network is plain HTTP, so the button can't work from another computer without on
 
 **Recommendation:** the reverse proxy for whoever has one; for everybody else HTTPS in `cutroom`, off until asked for.
 
-How it is to be built (`crates/cutroom-server/src/tls.rs`):
+How it is built (`crates/cutroom-server/src/https.rs`):
 
-- `CUTROOM_TLS_NAMES` lists the names and addresses people type; `cutroom` makes a certificate for them and keeps it in
-  `<data>/secrets`, which the assistant can't read. Or `CUTROOM_TLS_CERT_FILE` and `CUTROOM_TLS_KEY_FILE` name yours.
+- `CUTROOM_HTTPS_NAMES` lists the names and addresses people type; `cutroom` makes a certificate for them and keeps it in
+  `<data>/secrets`, which the assistant can't read. Or `CUTROOM_HTTPS_CERT_FILE` and `CUTROOM_HTTPS_KEY_FILE` name yours.
 - **The same port answers both.** The first byte of a TLS connection is 22 (a handshake record, RFC 8446 §5.1) and no
   HTTP request starts with it. So 5673 stays the only host port, and the health check and the assistant's tools keep
   their loopback `http://` address.
@@ -148,7 +148,13 @@ Measured on 2026-12-29 with WebKitGTK 2.52.6 and its mock microphone: without a 
 | --- | --- |
 | `frontend/src/lib/dictation/*.test.ts`, `DictateButton.test.ts`, `Composer.test.ts` | states, messages, insertion, hold, Esc, nothing sent by itself |
 | `frontend/e2e/dictation.spec.ts` | Chromium's fake microphone plays a speech file: the recording reaches `/speech`, the words land in the box. With `E2E_TRANSCRIPT=1` the real whisper.cpp reads it. **Pending its first wave run** |
-| `cargo test -p cutroom-server tls` | both protocols on one port, the kept certificate, a client that says nothing |
+| `cargo test -p cutroom-server https` | both protocols on one port, the kept certificate, a client that says nothing |
+
+The button itself ran in headless Chromium on 2026-12-29 against a stubbed `/speech`: click, hold, Alt+V and Esc, with
+the speech file as the microphone (a silent one gives under 2 KB for the same time, the file 24 KB), and the plain-HTTP
+message on an address that is not this computer's. The built `cutroom` with `CUTROOM_HTTPS_NAMES` was opened there too, by a
+name that is not this computer's and with the certificate accepted: over HTTP no microphone, over HTTPS on the same port
+a secure page with one.
 
 To do by hand, once each: a phone over HTTPS with the made certificate (Chrome on Android, Safari on iOS); the desktop
 app on Linux, macOS and Windows with a real microphone; a Bluetooth headset.
@@ -157,8 +163,8 @@ app on Linux, macOS and Windows with a real microphone; a Bluetooth headset.
 
 - `rules/svelte.md`: runes, `#lib` imports, Prettier, ESLint, `svelte-check` and knip as hooks.
 - `rules/rust.md`: clippy pedantic, no `unwrap`, `cargo deny` for the two new crates.
-- `rules/api.md`: no handler blocks, limits and timeouts on the handshake; `GET /auth/session` gains one field, and the
-  contract and the page's types are generated from the code.
+- `rules/api.md`: no handler blocks, limits and timeouts on the handshake. No route of ours changes, so neither does the
+  contract.
 - `rules/database.md`: not touched.
 - Docs: `docs-site/docs/user-guide/dictation.md`, the environment variables page and the changelog, in the same change.
 - Copied code keeps Scarlet's MIT header with path and tag.

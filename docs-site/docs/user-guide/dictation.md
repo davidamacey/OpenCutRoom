@@ -23,7 +23,7 @@ The first dictation on a new install downloads a speech model (190 MB), so it ta
 Browsers give a page the microphone only when it is secure: opened over HTTPS, or on the computer that runs it. An address such as `http://192.0.2.10:5673` is neither. You can:
 
 - open `http://127.0.0.1:5673` on the computer that runs OpenCutRoom, or
-- put a [reverse proxy with HTTPS](../installation/security.md) in front of it, or
+- turn on [HTTPS](../installation/security.md#https-on-the-home-network), one line in `.env`, and open the `https://` address, or
 - use your computer's own dictation (below), which needs none of this.
 
 ### "The microphone is blocked"
