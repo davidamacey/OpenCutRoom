@@ -6,6 +6,8 @@ Documentation: <https://davidamacey.github.io/OpenCutRoom/> (source in [`docs-si
 
 **Status:** in development, with [releases](https://github.com/davidamacey/OpenCutRoom/releases): a Docker image; Linux desktop packages come with some releases. The design is in [`docs/design/00_plan.md`](docs/design/00_plan.md).
 
+![Words are cut in the transcript and the video is cut with them; the assistant is asked for a change, which is played before and after and kept](docs-site/static/img/home/demo.gif)
+
 ![The editor: media, player, transcript and timeline](docs-site/static/img/screenshots/editor.jpg)
 
 | Review a change before keeping it | Cut between two camera angles |
