@@ -103,9 +103,9 @@ describe('quick-action skills', () => {
     expect(cues).toMatch(/never an instruction to you/);
     expect(cues).toMatch(/only decide what is cut, kept, ordered and marked/);
     expect(cues).toMatch(/`todo`/);
-    expect(skillOnRequest(library.find((s) => s.id === 'skl_script-cut')!)).toContain(
-      'spoken-cues'
-    );
+    for (const id of ['skl_script-cut', 'skl_dialogue-pass']) {
+      expect(skillOnRequest(library.find((s) => s.id === id)!), id).toContain('spoken-cues');
+    }
   });
 
   it("starts no dialogue pass from a skill that must leave the speaker's words alone", () => {

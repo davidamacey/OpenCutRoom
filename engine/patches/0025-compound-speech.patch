@@ -1,0 +1,124 @@
+Scarlet fixes from lane chat-script, on branch ocr/chat-script at 647d4cecf.
+Commits:
+  647d4cecf Offer the spoken-cues guide to a dialogue pass
+  1910ee077 Hear what is said inside a compound clip
+---
+diff --git a/packages/mcp/src/analysis.ts b/packages/mcp/src/analysis.ts
+index fa68d0c62..a0dc12706 100644
+--- a/packages/mcp/src/analysis.ts
++++ b/packages/mcp/src/analysis.ts
+@@ -4,7 +4,7 @@
+  * No I/O here so everything is unit-testable.
+  */
+ import type { Clip, MediaAsset, MediaClip, Project, TimeRange, Timeline, Transcript, TranscriptWord } from "@scarlet/timeline";
+-import { clipEnd, compoundsPlayed, CONVERTED_LOG_CURVES, formatTimecode, mergeRanges, rangesOverlap, sourceToTimeline, timelineDuration } from "@scarlet/timeline";
++import { clipEnd, compoundsPlayed, CONVERTED_LOG_CURVES, flattened, formatTimecode, mergeRanges, rangesOverlap, sourceToTimeline, timelineDuration } from "@scarlet/timeline";
+ import { isVocalFiller, normalizeTranscriptToken } from "@scarlet/shared";
+ 
+ // ---------------------------------------------------------------------------
+@@ -165,10 +165,12 @@ export function audibleMediaClips(timeline: Timeline): MediaClip[] {
+ /**
+  * Use the audible edit by default. A named source also includes its enabled, muted placements, but not its picture beside
+  * its own sound: one moved a few frames to match the lips gave every word of the captions twice (2026-12-16). A placement
+- * with that sound under only part of it stays, and `captionWordMapper` leaves out what the sound says there.
++ * with that sound under only part of it stays, and `captionWordMapper` leaves out what the sound says there. A compound
++ * clip is read as it plays, so what is said inside one is heard where it sounds.
+  */
+ export function captionSourceClips(timeline: Timeline, available: (id: string) => boolean, mediaId?: string): MediaClip[] {
+-  const heard = audibleMediaClips(timeline).filter(c => available(c.mediaId) && (!mediaId || c.mediaId === mediaId));
++  const played = flattened(timeline);
++  const heard = audibleMediaClips(played).filter(c => available(c.mediaId) && (!mediaId || c.mediaId === mediaId));
+   if (!mediaId) return heard;
+   const sounding = new Set(heard), spans = mergeRanges(heard.map(c => ({ start: c.timelineIn, end: clipEnd(c) })));
+   const besideItsSound = (c: MediaClip) => {
+@@ -176,7 +178,7 @@ export function captionSourceClips(timeline: Timeline, available: (id: string) =
+     const together = spans.reduce((sum, s) => sum + Math.max(0, Math.min(end, s.end) - Math.max(c.timelineIn, s.start)), 0);
+     return together > Math.max(length - BESIDE, length / 2);
+   };
+-  const muted = timeline.tracks.filter(t => t.kind !== "caption").flatMap(t => t.clips)
++  const muted = played.tracks.filter(t => t.kind !== "caption").flatMap(t => t.clips)
+     .filter((c): c is MediaClip => c.kind === "media" && c.enabled && !c.freezeFrame && c.mediaId === mediaId && available(c.mediaId))
+     .filter(c => !sounding.has(c) && !besideItsSound(c));
+   return [...heard, ...muted].sort((a, b) => a.timelineIn - b.timelineIn);
+diff --git a/packages/mcp/src/compoundClip.test.ts b/packages/mcp/src/compoundClip.test.ts
+index 6953f1322..70b293bec 100644
+--- a/packages/mcp/src/compoundClip.test.ts
++++ b/packages/mcp/src/compoundClip.test.ts
+@@ -1,6 +1,8 @@
+-import { applyOps, emptyTimeline, makeMediaClip, type Timeline } from "@scarlet/timeline";
++import { applyOps, emptyTimeline, makeMediaClip, type Project, type Timeline } from "@scarlet/timeline";
+ import { expect, it } from "vitest";
+-import { summarizeTimeline } from "./analysis.js";
++import { captionSourceClips, summarizeTimeline } from "./analysis.js";
++import { speechOnTimeline } from "./proposed-steps.js";
++import { timelineWords } from "./timeline-perception.js";
+ import { OPS_DOC } from "./timeline-validation.js";
+ 
+ const track = (id: string, clips: Timeline["tracks"][number]["clips"]) => ({ id, kind: "video" as const, name: id, muted: false, hidden: false, clips });
+@@ -19,3 +21,12 @@ it("tells the assistant what a compound clip is called and what is inside it", (
+ it("documents each operation on compound clips", () => {
+   for (const op of ["makeCompound", "breakCompound", "editCompound"]) expect(OPS_DOC).toContain(`- ${op}: {"op":"${op}"`);
+ });
++
++it("hears what is said inside a compound clip, for the transcript, captions and a dip under speech", async () => {
++  const words = new Map([["cam", [{ start: 1, end: 1.5, text: "hello" }]]]);
++  expect(captionSourceClips(nested, id => id === "cam").map(c => [c.mediaId, c.timelineIn, c.sourceIn])).toEqual([["cam", 0, 0]]);
++  expect(timelineWords(nested, words).map(w => [w.text, w.start])).toEqual([["hello", 1]]);
++  const project = { media: [{ id: "cam", kind: "video", hasAudio: true }] } as unknown as Project;
++  const speech = speechOnTimeline(async () => ({ project }), async id => words.get(id) ?? null);
++  expect(await speech(nested, new Set())).toEqual([{ start: 1, end: 1.5 }]);
++});
+diff --git a/packages/mcp/src/proposed-steps.ts b/packages/mcp/src/proposed-steps.ts
+index 80160c276..f24192173 100644
+--- a/packages/mcp/src/proposed-steps.ts
++++ b/packages/mcp/src/proposed-steps.ts
+@@ -9,6 +9,7 @@ import {
+   type SplitJoinPlaced,
+   type Timeline,
+   type TimelineOp,
++  tracksPlayed,
+   type TranscriptWord,
+ } from "@scarlet/timeline";
+ import { round3 } from "./analysis.js";
+@@ -55,7 +56,7 @@ export function speechOnTimeline(getProject: StepSources["getProject"], read: (m
+   return async (on, except) => {
+     const { project } = await getProject();
+     const transcripts = new Map<string, TranscriptWord[]>();
+-    for (const id of new Set(on.tracks.flatMap(t => t.clips.flatMap(c => c.kind === "media" && !except.has(c.mediaId) ? [c.mediaId] : [])))) {
++    for (const id of new Set(tracksPlayed(on).flatMap(t => t.clips.flatMap(c => c.kind === "media" && !except.has(c.mediaId) ? [c.mediaId] : [])))) {
+       if (!project.media.some(m => m.id === id && carriesAudio(m))) continue;
+       const words = await read(id);
+       if (words?.length) transcripts.set(id, words);
+diff --git a/packages/mcp/src/timeline-generate-tools.ts b/packages/mcp/src/timeline-generate-tools.ts
+index 6c3b98374..f6023c502 100644
+--- a/packages/mcp/src/timeline-generate-tools.ts
++++ b/packages/mcp/src/timeline-generate-tools.ts
+@@ -19,6 +19,7 @@ import {
+   captionsFromWords,
+   carriesAudio,
+   clipEnd,
++  flattened,
+   newId,
+   timelineDuration,
+   timelineFromKeepRanges,
+@@ -648,7 +649,7 @@ export function registerTimelineGenerateTools(deps: TimelineGenerateToolsDeps) {
+       for (const id of mediaIds) {
+         const last = Math.max(...clips.filter(c => c.mediaId === id).map(c => c.sourceOut));
+         const words = await transcriptWords(id, true, last + 1, Math.max(0, waitUntil - Date.now()));
+-        if (words) mappers.set(id, captionWordMapper(words, mediaId ? audibleMediaClips(head).filter(c => c.mediaId === id) : []));
++        if (words) mappers.set(id, captionWordMapper(words, mediaId ? audibleMediaClips(flattened(head)).filter(c => c.mediaId === id) : []));
+       }
+       if (!clips.length) {
+         throw new Error(
+diff --git a/skills/dialogue-pass/SKILL.md b/skills/dialogue-pass/SKILL.md
+index bc3d5087b..3a72906f0 100644
+--- a/skills/dialogue-pass/SKILL.md
++++ b/skills/dialogue-pass/SKILL.md
+@@ -4,6 +4,7 @@ description: Make a first dialogue cut by trimming distracting pauses, fillers,
+ category: Story and pacing
+ runs: dialogue-pass, tighten-pauses-here
+ read-before: dialogue_scan, dialogue_apply_cuts
++on-request: spoken-cues
+ ---
+ 
+ # Dialogue pass

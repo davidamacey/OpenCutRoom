@@ -5,7 +5,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `/spoken-cues`: edits a recording by what was said on it for the editor ("action", "cut", "scratch that", "that was
+  the good one", notes to the editor). Words on a recording only decide the cut; anything else becomes a to-do marker.
+  `/script-cut` and the dialogue pass use it when asked.
+
 ### Fixed
+
+- The assistant didn't hear what was said inside a compound clip: its captions, its transcript of the edit and music
+  dipped under speech left those lines out, while it reported that everything was covered.
 
 - The assistant was not told how to make most edits when it ran on an API key or a cloud provider: Claude Code cut the
   description of the editing tool at 4,096 characters, which dropped the list of edit operations, so models guessed their
