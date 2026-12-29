@@ -203,6 +203,12 @@ enum Watch {
     None,
 }
 
+/// Claude Code's limit on a tool description, inherited by the runs the host starts. Without tool search, which a run
+/// on an API key or a cloud provider doesn't have (`--bare`), it is 4,096 characters, and `timeline_propose` loses the
+/// list of edit operations at its end: the model then guesses their names. 16,384 is the limit with tool search, which
+/// Scarlet's descriptions are written for. <https://code.claude.com/docs/en/mcp#change-the-description-length-limits>
+const DESCRIPTION_LIMIT: (&str, &str) = ("CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH", "16384");
+
 fn command(launch: &AgentLaunch, server: &str, env: &[(String, String)], watch: Watch) -> Command {
     let mut cmd = Command::new(&launch.node);
     for name in &launch.env_remove {
@@ -216,6 +222,7 @@ fn command(launch: &AgentLaunch, server: &str, env: &[(String, String)], watch: 
         .current_dir(&launch.work_dir)
         .env("SCARLET_HOME", &launch.home)
         .env("SCARLET_SERVER", server)
+        .env(DESCRIPTION_LIMIT.0, DESCRIPTION_LIMIT.1)
         .envs(env.iter().map(|(k, v)| (k, v)))
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -392,6 +399,27 @@ exit 0
             env_remove: Vec::new(),
             exit_on_eof: None,
         }
+    }
+
+    #[tokio::test]
+    async fn the_host_gives_claude_code_room_for_whole_tool_descriptions() {
+        // Without tool search (an API key makes a run `--bare`) Claude Code cuts a description at 4,096 characters,
+        // which takes the list of edit operations off the end of `timeline_propose`.
+        const ENV_NODE: &str = r#"#!/bin/sh
+echo "$CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH" >> "$SCARLET_HOME/calls"
+for arg; do [ "$arg" = start ] && exec sleep 30; done
+exit 0
+"#;
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("home")).unwrap();
+        let (_engine_tx, engine_rx) = watch::channel(ready(4000));
+        let shutdown = CancellationToken::new();
+        let engine = EngineHandle::from_receiver(engine_rx);
+        let (_agent, task) = spawn(launch(dir.path(), ENV_NODE), engine, Vec::new(), shutdown.clone());
+        let seen = calls(&dir.path().join("home"), 2).await;
+        shutdown.cancel();
+        task.await.unwrap();
+        assert_eq!(seen, ["16384", "16384"]);
     }
 
     #[tokio::test]

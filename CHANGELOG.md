@@ -5,6 +5,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- The assistant was not told how to make most edits when it ran on an API key or a cloud provider: Claude Code cut the
+  description of the editing tool at 4,096 characters, which dropped the list of edit operations, so models guessed their
+  names and fields and retried. The whole description is now sent.
+
 ## [0.4.0] - 2026-12-28
 
 ### Added
