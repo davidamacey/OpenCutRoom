@@ -11,7 +11,7 @@ Today you can add a colour look but never take one away, so the list only grows.
 the list and play when the engine has them, but the page has no way to add one or remove one.
 Before anything is removed, the page tells you which clips of the open project use it.
 
-Checked on 2026-12-29 against `main` after 0.4.0. Paths marked S are in Scarlet's source (`engine/.scarlet/`, made by
+Checked on 2026-12-29 against `main` after 0.5.0. Paths marked S are in Scarlet's source (`engine/.scarlet/`, made by
 `engine/prepare.sh`); all others are ours. Nothing was run.
 
 "Colour look" here is a LUT: a `.cube` or `.3dl` file. "Transition pack" is Scarlet's name for one imported transition

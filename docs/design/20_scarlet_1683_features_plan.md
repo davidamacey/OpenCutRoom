@@ -1,6 +1,6 @@
 # 20. Taking up Scarlet v0.1.1666 to v0.1.1683
 
-**Status (2026-12-29):** plan. Nothing here is built. It assumes the pin has moved to `v0.1.1683` with our patches
+**Status (2026-12-29):** lanes 1 to 4 are built and released in 0.5.0; lanes 5 to 7 are not (plans in `features/`). Written before the build: it assumes the pin has moved to `v0.1.1683` with our patches
 rebased (`engine/scarlet_pin.md`, "Update"); that is separate work.
 
 The owner asked to fold the new features in: their engine code, our page. Everything below was found by reading the diff

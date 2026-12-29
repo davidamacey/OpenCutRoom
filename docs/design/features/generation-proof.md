@@ -12,7 +12,7 @@ what worked, how long it took and what did not.
 It is a test and verification task. It adds test cases, not features. Anything broken becomes its own issue.
 Afterwards you will know whether "generate a clip", "fill this gap" and "make music for this" can be relied on.
 
-Checked on 2026-12-29 against `main` after 0.4.0. No generation was run while writing this plan.
+Checked on 2026-12-29 against `main` after 0.5.0. No generation was run while writing this plan.
 
 ## What exists today
 

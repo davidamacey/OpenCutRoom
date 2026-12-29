@@ -25,6 +25,7 @@ is built.
 | [17_adjustment_extras_plan.md](17_adjustment_extras_plan.md) | adjustment clips that also move, crop, mask and blend what is under them: what other editors do, both render paths, what is left out | built; ships in 0.4.0 |
 | [18_dictation_plan.md](18_dictation_plan.md) | speaking to the assistant: the microphone button, words while you speak, HTTPS on the home network, the desktop app's permission | button built, ships in 0.4.0; live words wait on OpenTranscribe |
 | [19_desktop_and_ai_masks_plan.md](19_desktop_and_ai_masks_plan.md) | the two large features left: desktop packages for each system with the audio engine inside, and AI masks on OpenProcessor's SAM 3; phases, checks, what waits on whom | plan |
-| [20_scarlet_1683_features_plan.md](20_scarlet_1683_features_plan.md) | the new features of Scarlet v0.1.1666 to v0.1.1683: what works by itself, what needs page or service work, lanes in order | plan |
+| [20_scarlet_1683_features_plan.md](20_scarlet_1683_features_plan.md) | the new features of Scarlet v0.1.1666 to v0.1.1683: what works by itself, what needs page or service work, lanes in order | lanes 1 to 4 built in 0.5.0 |
+| [features/](features/) | one plan for each feature still to build from Scarlet, written for one agent to work from, each with its judgement calls | planned, not built |
 
 Change the plan before changing direction. Where the build plan corrects the plan, the build plan wins.

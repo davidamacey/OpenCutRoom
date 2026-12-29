@@ -11,7 +11,7 @@ page and in the chat, and the assistant still has one tool for making a picture.
 Today pictures come from Hearth only, so without a GPU server at home there is no way to make one. Online models show
 an "Online" label, cost money on your account, and are never used without you choosing them.
 
-Checked on 2026-12-29 against `main` after 0.4.0. Paths marked S are in Scarlet's source (`engine/.scarlet/`, made by
+Checked on 2026-12-29 against `main` after 0.5.0. Paths marked S are in Scarlet's source (`engine/.scarlet/`, made by
 `engine/prepare.sh`); all others are ours. Line numbers move: search for the name when one is off.
 
 ## What exists today

@@ -12,7 +12,7 @@ Today the engine under OpenCutRoom can already do the whole upload, but the page
 assistant tells you to "choose YouTube" in an Export page that has no such choice. In the Docker version the Google
 sign-in also cannot finish by itself; this plan solves that. You need a Google app of your own, which is free.
 
-Checked on 2026-12-29 against `main` after 0.4.0. Paths marked S are in Scarlet's source (`engine/.scarlet/`, made by
+Checked on 2026-12-29 against `main` after 0.5.0. Paths marked S are in Scarlet's source (`engine/.scarlet/`, made by
 `engine/prepare.sh`); all others are ours. **Nothing was run and no Google account was used**: the parts marked
 "check" below must be tried by hand.
 

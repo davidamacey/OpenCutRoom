@@ -12,7 +12,7 @@ Today `./opencutroom.sh backup` saves the whole installation at once and stops t
 save or move one project, and no way to share a style except by hand. The engine under OpenCutRoom can already do both;
 what is missing is our page, and a safe way for files to get in and out of the server.
 
-Checked on 2026-12-29 against `main` after 0.4.0. Paths marked S are in Scarlet's source (`engine/.scarlet/`, made by
+Checked on 2026-12-29 against `main` after 0.5.0. Paths marked S are in Scarlet's source (`engine/.scarlet/`, made by
 `engine/prepare.sh`); all others are ours. Nothing was run. The two halves are separate: part A (projects) and part B
 (kits) can be two lanes and ship apart. Part B is much the smaller.
 
