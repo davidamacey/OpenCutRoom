@@ -302,10 +302,10 @@ describe('the AI masks card', () => {
     let status: object = { ready: false, reason, abilities: null };
     const { el, sent, onsaved } = masks(() => status);
     await vi.waitFor(() => expect(el.textContent).toContain(reason));
-    status = { ready: true, reason: null, abilities: { model: 'sam2.1-hiera-base-plus' } };
+    status = { ready: true, reason: null, abilities: { model: 'sam3' } };
     type(el.querySelector<HTMLInputElement>('input[type="url"]')!, 'http://masks:9000');
     el.querySelector('form')!.dispatchEvent(new SubmitEvent('submit', { cancelable: true }));
-    await vi.waitFor(() => expect(el.textContent).toContain('sam2.1-hiera-base-plus'));
+    await vi.waitFor(() => expect(el.textContent).toContain('sam3'));
     expect(sent).toEqual([{ masks_url: 'http://masks:9000' }]);
     expect(onsaved).toHaveBeenCalledOnce();
     expect(el.textContent).not.toContain(reason);

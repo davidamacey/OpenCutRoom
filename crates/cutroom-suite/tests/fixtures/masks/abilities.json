@@ -1,5 +1,5 @@
 {
-  "model": "sam2.1-hiera-base-plus",
+  "model": "sam3",
   "find": true,
   "follow": true,
   "prompts": ["points", "box"],

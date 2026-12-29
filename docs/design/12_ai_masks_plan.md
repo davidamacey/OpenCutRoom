@@ -69,11 +69,14 @@ Theirs decides the shape; our adapter follows it.
 
 For OpenProcessor to choose and measure. Licences and figures are from the projects' own pages, not measured by us.
 
+**Owner, 2026-12-28: SAM 3 for every part.** It is built end to end first; SAM 2.1 may follow as a second model a
+caller can pick. The request names the model and the abilities list says which models and prompts are served, so
+nothing here depends on the choice.
+
 | Use | Model | Why | Watch |
 | --- | --- | --- | --- |
-| Default: click, box, follow | **SAM 2.1** | Apache-2.0 code and weights, memory across frames, NVIDIA publishes an ONNX to TensorRT path for all its video parts (DeepStream `tools/sam2-onnx-tensorrt`) | long-video memory must be pruned |
-| Fast preview | EdgeTAM | Apache-2.0, built for speed | quality and export to be tried |
-| Word prompts | SAM 3.1 | takes text | its own licence, gated: the user accepts and downloads it, as with SAM Audio |
+| Default: click, words, follow | **SAM 3** | one model for every prompt and for following; OpenProcessor already ships it | SAM License, gated: the user accepts and downloads it; a box prompt waits on their library |
+| Second choice, later | SAM 2.1 | Apache-2.0 code and weights, a box prompt, NVIDIA's ONNX to TensorRT path (DeepStream `tools/sam2-onnx-tensorrt`) | long-video memory must be pruned |
 | Edge pass, later | BiRefNet-matting or ViTMatte | MIT, hair and soft edges | per frame, so check for flicker |
 
 Not used: MatAnyone, SAM2Matting, VideoMaMa and DEVA (non-commercial); Robust Video Matting (people only).
