@@ -1,20 +1,20 @@
 # Handoff: where things stand, and what is left
 
-State on 2026-12-28, written so a fresh session can pick up any item alone. Read the root `CLAUDE.md`, then this page.
+State on 2026-12-29, written so a fresh session can pick up any item alone. Read the root `CLAUDE.md`, then this page.
 Lane cards are in [`07_upstream_and_ai_media_plan.md`](07_upstream_and_ai_media_plan.md) and
 [`09_medium_items_plan.md`](09_medium_items_plan.md); older open items are still in
 [`06_next_steps.md`](06_next_steps.md).
 
 ## Where things stand
 
-- **Released:** 0.3.0 (the Docker image alone). Its built-in transcriber is in the image, and the client of the
-  OpenTranscribe audio engine is in it.
-- **In preparation: 0.4.0.** `VERSION` and `CHANGELOG.md` already say 0.4.0; it is not tagged or published yet. The
-  changelog section is the list of what is in it.
-- **Built for 0.4.0:** compound clips ([16](16_compound_clips_plan.md)); adjustment clips, with position and crop, mask
-  and blend ([17](17_adjustment_extras_plan.md)); PostgreSQL for a new server install, with `database move`
-  ([15](15_postgresql_plan.md)); preview copies on servers without a GPU ([14](14_direct_play_plan.md)); AI masks on
-  our side ([12](12_ai_masks_plan.md)), which stay off until a mask service exists.
+- **Released:** 0.4.0 on 2026-12-29 (the Docker image alone): compound clips ([16](16_compound_clips_plan.md));
+  adjustment clips, with position and crop, mask and blend ([17](17_adjustment_extras_plan.md)); PostgreSQL for a new
+  server install, with `database move` ([15](15_postgresql_plan.md)); preview copies on servers without a GPU
+  ([14](14_direct_play_plan.md)); dictation and optional HTTPS ([18](18_dictation_plan.md)); AI masks on our side
+  ([12](12_ai_masks_plan.md)), which stay off until a mask service exists.
+- **On `main`, not released:** a PostgreSQL install whose app is also on a network with another `postgres` (the suite, a
+  photo library) could not sign in to its own database. **0.4.0 has this fault**, so the next release should not wait
+  long. Also the faster release round: an `install` step, and end-to-end tests four at a time.
 - **Engine:** Scarlet v0.1.1666 with the patches of `engine/patches/` (`0001` to `0025`;
   `opencutroom/fixes-v0.1.1666` in the Scarlet checkout).
 - **Updates:** a new engine migrates the library's database. Back up before updating an install:
@@ -22,14 +22,15 @@ Lane cards are in [`07_upstream_and_ai_media_plan.md`](07_upstream_and_ai_media_
 
 **Audio engine:** its plan is [`10_audio_engine_plan.md`](10_audio_engine_plan.md). On 2026-12-28 it was proven against
 the release candidate (build 0.8.0, contract 1.25), and the fixes to the emotion reading, the summary line and
-`engine-models` that came out of it are in 0.4.0. Not seen from a real engine: a refusal. Waiting on OpenTranscribe:
-the released image and the shared-engine client.
+`engine-models` that came out of it are in 0.4.0. On 2026-12-29 dictation was tried through an engine of our own with
+the built-in transcriber switched off (`dictation.spec.ts` passed; Whisper large-v3-turbo). Not seen from a real engine:
+a refusal. Waiting on OpenTranscribe: the released image, and the shared engine's network and our client's secret file.
 
 ## Waiting on others
 
 | What | Waits on |
 | --- | --- |
-| AI masks that work | OpenProcessor's SAM 3 mask service: points and a box as prompts, and a mask on every frame followed (plan 12 §3). Then an adapter to what it speaks, or it answers [13](13_mask_contract.md) |
+| AI masks that work | OpenProcessor's SAM 3 mask service: points and a box as prompts, and a mask on every frame followed (plan 12 §3). Then an adapter to what it speaks, or it answers [13](13_mask_contract.md). On 2026-12-29 it had click masks on single pictures, none followed through a video; the owner put this after the release, with video analysis |
 | A published audio engine image, so that setup can pull one | OpenTranscribe's release (plan 10 §3.6) |
 | Joining a shared audio engine | its operator: the network, our client's secret and the shared folder |
 | Desktop packages | a person on each system. The newest Linux packages are those of 0.2.1; none is published for Windows or macOS. They have not been installed and driven (`docs/release/desktop_checklist.md`) |
@@ -69,7 +70,7 @@ Nothing below blocks normal use. Anything taken up starts with a test seen to fa
 | Trim view | only while dragging with Ripple, Roll, Slip or Slide |
 | AI masks | no service to make one. At most 60 s of a file at once and four subjects; marks are lost on a reload; not on compound clips or adjustment clips; Final Cut, Premiere, OTIO and EDL files carry no mask |
 | PostgreSQL | a backup restores only onto the same kind of database; the desktop app stays on SQLite |
-| Dictation | words appear after you stop, not while you speak ([plan](18_dictation_plan.md) phase 2 waits for an unrecorded live session from OpenTranscribe); not tried on a phone, a headset or the desktop apps; a browser on another computer needs HTTPS, off by default |
+| Dictation | words appear after you stop, not while you speak ([plan](18_dictation_plan.md) phase 2 waits for an unrecorded live session from OpenTranscribe); tried with the built-in transcriber and our own engine, not on a phone, a headset or the desktop apps; a browser on another computer needs HTTPS, off by default |
 | HTTPS | the sign-in cookie is not marked `Secure`, and the same port still answers plain HTTP |
 | Preview copies | without a GPU, only videos taller than the preview, one at a time; a long 4K recording can take hours. `SCARLET_SOFTWARE_PROXIES=0` turns them off |
 | Adjustment clips | engine patches 0020 and 0023 (transform, mask and blend: [plan](17_adjustment_extras_plan.md)). No chroma key, steadying, tracked window or AI mask, on purpose; a track's own effects do not reach it. A transform enlarges the finished picture, so footage larger than the video is softer than with the clip's own size. The GPU preview helper draws a plain punch-in (size and place, unturned, that keep the frame covered) and refuses a stretch with anything else, so FFmpeg draws that. Sharpen, grain and noise reduction look stronger in the small preview |
@@ -133,7 +134,7 @@ Still to try. Most need a running service and, where footage goes to a model, th
 | --- | --- | --- |
 | AI masks with a real service | gate M of plan 07, on OpenProcessor's service | the mask follows through trims, speed and export |
 | The assistant's dialogue pass and Double-check on spoken directions | a recording that says something to the editor which is not an edit | nothing but an edit or a to-do comes of it |
-| `database move` on an install that holds real work | `./opencutroom.sh database move`, after a backup | settings, keys, jobs and takes are there; `undo-move` goes back |
+| `database undo-move` on an install that holds real work | after a `database move` (done on the owner's install on 2026-12-29: what moved was read back the same) | the app is on SQLite again with everything from before the move |
 | The suite's database server | `docker-compose.suite-db.yml` against OpenSuite's server | a new install, a backup and a restore |
 | Draft from a sentence, send footage | with the write key and `CUTROOM_OP_FILMS_DIR` | one memory; the sent files are analysed |
 | A local model | choose one in Settings | the context limit is passed; answers are capped |
@@ -162,6 +163,7 @@ All audio engine work is planned in [`10_audio_engine_plan.md`](10_audio_engine_
 
 | Item | What | Where |
 | --- | --- | --- |
+| Next release | the PostgreSQL fix on `main`, with whatever else is finished by then | `docs-site/docs/developer-guide/releasing.md` |
 | Audio engine refusals | passes on the candidate; the refusal values of 1.22 and 1.23 are proven only against the fake | plan 10 §3.2 |
 | Shared audio engine | `--audio-engine shared` passes the live specs against an engine of our own in the shared one's place (plan 10 §3.4) | joining OpenTranscribe's needs its network, our client's secret file and its share folder from its operator |
 | OpenSpeakers sign-in | built on `lane/speech` in `open_speakers`, merges cleanly, integration tests not run. Order: (1) Hearth's `hearth_conversation.py` and `hearth_switchboard.py` must send the speech token, not Hearth's key, or its voice tools get 401; (2) merge and test the lane; (3) the owner puts one token in Hearth's `.env`, OpenCutRoom's Settings and OpenSpeakers' `.env`, in that order; (4) restart OpenSpeakers | narration works without it; until then its API is open on the home network |
