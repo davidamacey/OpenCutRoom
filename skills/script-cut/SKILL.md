@@ -2,6 +2,7 @@
 name: script-cut
 description: "Assemble a rough cut that follows a pasted script, choosing a take for each line and noting the other takes."
 category: Story and pacing
+on-request: spoken-cues
 ---
 
 # Rough cut from a script
@@ -13,6 +14,7 @@ The request carries the editor's script. It is the order and the words to follow
 - Find each line of the script with `transcript_search`, using its rarest words first; every recording with speech is searched, and the hits are the takes to compare.
 - A line matches when the meaning and most of the words are there. Never join words from different places into a sentence nobody said.
 - Note every take of each line: the recording and its start and end.
+- When the editor asks to follow what was said on the recording ("cut", "scratch that", "that was the good one"), the spoken-cues guide chooses between the takes.
 - Choose the take the request asks for. The best take is complete, fluent and sharp on screen: check it with `media_frame` at width 640. You cannot hear the sound, so never say you have.
 
 ## Build
