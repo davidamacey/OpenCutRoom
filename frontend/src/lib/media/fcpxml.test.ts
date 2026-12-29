@@ -299,6 +299,28 @@ describe('our own export, read back', () => {
     expect(byId(timeline, 'music').enabled).toBe(true);
   });
 
+  it('keeps a 360° camera on its footage when Final Cut trims the clip', () => {
+    const pose = { yaw: 0, pitch: 0, roll: 0, fov: 90 };
+    const sphericalCamera = {
+      ...pose,
+      keyframes: [
+        { ...pose, time: 0, ease: 'linear' as const },
+        { ...pose, yaw: 40, time: 4, ease: 'linear' as const },
+      ],
+    };
+    const base = cut([
+      track('video', 'v1', [makeMediaClip('beach', 2, 6, 0, { id: 'a', sphericalCamera })]),
+    ]);
+    expect(byId(roundTrip(base).timeline, 'a').sphericalCamera).toEqual(sphericalCamera);
+    const { timeline } = roundTrip(base, (xml) =>
+      xml.replace('start="2s" duration="4s"', 'start="3s" duration="2s"')
+    );
+    expect(byId(timeline, 'a').sphericalCamera?.keyframes).toMatchObject([
+      { time: -1, yaw: 0 },
+      { time: 3, yaw: 40 },
+    ]);
+  });
+
   it('reads speed and direction from the file alone', () => {
     const clip = { id: 'a', speed: 0.5, reverse: true };
     const base = cut([track('video', 'v1', [makeMediaClip('dog', 20, 24, 0, clip)])]);
