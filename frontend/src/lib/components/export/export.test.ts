@@ -11,6 +11,7 @@ import CustomExport from './CustomExport.svelte';
 import FilmExport from './FilmExport.svelte';
 import HandoffExport from './HandoffExport.svelte';
 import Interchange from './Interchange.svelte';
+import LoudnessSetup from './LoudnessSetup.svelte';
 import PlatformSetup from './PlatformSetup.svelte';
 import StillExport from './StillExport.svelte';
 import { resultLines, resultWarnings } from './results.js';
@@ -533,6 +534,71 @@ describe('PlatformSetup', () => {
     await vi.advanceTimersByTimeAsync(0);
 
     expect(el.querySelector('[role="alert"]')).not.toBeNull();
+    expect(onchange).not.toHaveBeenCalled();
+  });
+});
+
+describe('LoudnessSetup', () => {
+  const mix = (audioEffects: object[] = []) => ({ ...timeline([]), version: 'v7', audioEffects });
+  const open = (audioEffects?: object[], onchange = vi.fn()) =>
+    mountUi(LoudnessSetup, {
+      projectId: 'p1',
+      timeline: mix(audioEffects) as ReturnType<typeof timeline>,
+      onchange,
+    });
+  const box = (el: HTMLElement) => el.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+  const sent = () => JSON.parse(String(fetchMock.mock.calls[0]![1]?.body));
+
+  it('leaves a mix as it is until asked, and says what that means', () => {
+    const el = open();
+
+    expect(box(el).checked).toBe(false);
+    expect(el.textContent).toContain('exports carry the sound as it is');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('saves a -14 LUFS target on the whole mix when ticked', async () => {
+    fetchMock.mockResolvedValue(answer({}, 201));
+    const onchange = vi.fn();
+    const el = open([], onchange);
+
+    box(el).click();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(sent()).toMatchObject({
+      fromVersion: 'v7',
+      ops: [
+        {
+          op: 'setTimeline',
+          patch: { audioEffects: [{ type: 'loudnorm', params: { i: -14 }, enabled: true }] },
+        },
+      ],
+    });
+    expect(onchange).toHaveBeenCalled();
+  });
+
+  it('shows the target a mix has, and takes it off to export the sound untouched', async () => {
+    fetchMock.mockResolvedValue(answer({}, 201));
+    const el = open([{ type: 'loudnorm', params: { i: -16 }, enabled: true }]);
+
+    expect(box(el).checked).toBe(true);
+    expect(el.textContent).toContain('-16 LUFS');
+    box(el).click();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(sent().ops[0].patch.audioEffects).toEqual([]);
+  });
+
+  it('says why when it could not be saved', async () => {
+    fetchMock.mockResolvedValue(answer({ error: { code: 'x', message: 'it moved on' } }, 409));
+    const onchange = vi.fn();
+    const el = open([], onchange);
+
+    box(el).click();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(el.querySelector('[role="alert"]')).not.toBeNull();
+    expect(box(el).checked).toBe(false);
     expect(onchange).not.toHaveBeenCalled();
   });
 });

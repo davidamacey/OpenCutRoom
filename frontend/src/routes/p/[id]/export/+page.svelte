@@ -6,6 +6,7 @@
   import FilmExport from '#lib/components/export/FilmExport.svelte';
   import HandoffExport from '#lib/components/export/HandoffExport.svelte';
   import Interchange from '#lib/components/export/Interchange.svelte';
+  import LoudnessSetup from '#lib/components/export/LoudnessSetup.svelte';
   import { filmChoices, timesFrom } from '#lib/components/export/options.js';
   import PlatformSetup from '#lib/components/export/PlatformSetup.svelte';
   import StillExport from '#lib/components/export/StillExport.svelte';
@@ -68,6 +69,7 @@
       {#key projectId}
         <div class="card-grid items-start">
           <PlatformSetup {projectId} onchange={() => (attempt += 1)} />
+          <LoudnessSetup {projectId} {timeline} onchange={() => (attempt += 1)} />
           <FilmExport {projectId} version={timeline.version} {mix} {shape} {others} />
           <CustomExport
             {projectId}

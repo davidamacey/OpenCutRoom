@@ -47,8 +47,8 @@ What to expect:
   lines, or tell it to choose them.
 - It doesn't render the file. It can open **Export**, and you press it.
 - It can't listen. Play the joins and the music level yourself.
-- The sound can come out quieter than online video usually is. Ask for the loudness you want, or use **Automatic mix**
-  in [Quick edits](#quick-edits).
+- The sound can come out quieter or louder than online video usually is. Ask for the loudness you want, use **Automatic
+  mix** in [Quick edits](#quick-edits), or tick [Loudness](exports.md#loudness) on the Export page.
 - Play the video and check captions next to title cards: a caption can stay on screen into the card that follows.
 - Captions wait for the transcript of every file with sound, a music track too. Without a GPU that takes a while, and
   [Double-check](#double-check) is not run for a request that had to finish without a transcript it was waiting for.

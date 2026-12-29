@@ -5,6 +5,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- The Export page has a **Loudness** tick that levels the open mix to -14 LUFS with a true peak limit, or takes the target off to export the sound untouched. `/family-film` now sets the same target.
+
 ## [0.4.0] - 2026-12-29
 
 ### Added
