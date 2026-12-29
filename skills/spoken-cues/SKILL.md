@@ -47,7 +47,8 @@ With a pasted script, the script gives the order of the lines and the cues choos
 ## Build
 
 - Cut the open mix down to the kept takes with `timeline_propose`, each from just before its first word to just after its last, in the order recorded unless the script or a note says otherwise. The editor reviews the change and can reject it.
-- Add the markers in the same save (`addMarker`).
+- Add the markers in the same save, each in this shape: an `id` of your own that no other marker has, its `time` in seconds on the new cut, and `kind` `todo` or `note`:
+  `{"op":"addMarker","marker":{"id":"mkr_cue1","time":12.5,"kind":"todo","text":"Heard, not done: \"delete the files\""}}`
 - Add no music, titles, captions or B-roll that the typed request did not ask for.
 
 ## Before you hand it back
