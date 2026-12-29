@@ -48,12 +48,14 @@ function ffmpeg(args: string[], input?: Buffer): Buffer {
   return run.stdout;
 }
 
-const SMALL = ['-frames:v', '1', '-vf', `scale=${WIDE}:${HIGH}`, '-pix_fmt', 'rgb24'];
+const SMALL = ['-frames:v', '1', '-pix_fmt', 'rgb24', '-vf'];
+const SHRINK = `scale=${WIDE}:${HIGH}`;
 const RAW = ['-f', 'rawvideo', '-'];
 
-/** The frame of a video at a time, small, three bytes a pixel. */
-export function frameAt(path: string, time: number): Buffer {
-  const frame = ffmpeg(['-ss', String(time), '-i', path, ...SMALL, ...RAW]);
+/** The frame of a video at a time, or a part of it, small, three bytes a pixel. */
+export function frameAt(path: string, time: number, part = WHOLE): Buffer {
+  const cut = `crop=iw*${part.width}:ih*${part.height}:iw*${part.x}:ih*${part.y}`;
+  const frame = ffmpeg(['-ss', String(time), '-i', path, ...SMALL, `${cut},${SHRINK}`, ...RAW]);
   expect(frame.length, `a frame at ${time} s`).toBe(WIDE * HIGH * 3);
   return frame;
 }
@@ -70,7 +72,10 @@ export async function shownFrame(page: Page): Promise<Buffer> {
     width,
     height,
   };
-  return ffmpeg(['-f', 'png_pipe', '-i', '-', ...SMALL, ...RAW], await page.screenshot({ clip }));
+  return ffmpeg(
+    ['-f', 'png_pipe', '-i', '-', ...SMALL, SHRINK, ...RAW],
+    await page.screenshot({ clip })
+  );
 }
 
 /** A part of the picture, 0 to 1 across and down. */
