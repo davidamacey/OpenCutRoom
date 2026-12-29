@@ -62,11 +62,13 @@
     });
   });
 
-  // While playing, turn the page when the playhead leaves the view.
+  // The view follows a playhead that leaves it: playing turns the page, a jump (the transport, a timecode) centres it.
+  // Only the playhead's own moves count, so zooming or scrolling away from it stays put.
   $effect(() => {
-    if (!session.playing) return;
-    const x = session.playhead * controller.pps;
+    const time = session.playhead;
     untrack(() => {
+      if (!session.playing) return showTime(controller, time);
+      const x = time * controller.pps;
       if (x < controller.scrollLeft || x > controller.scrollLeft + controller.viewWidth) {
         controller.scrollLeft = x;
       }

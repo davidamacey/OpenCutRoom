@@ -3,6 +3,7 @@ import { Timeline as TimelineSchema } from '@scarlet/timeline';
 import { flushSync } from 'svelte';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { withPlace } from '#lib/test/editorPlace.js';
+import { reactive } from '#lib/test/watch.svelte.js';
 import { mountUi } from '#lib/test/mountUi.js';
 import { TimelineController } from '#lib/timeline/controller.svelte.js';
 import { rebind, resetAll } from '#lib/timeline/shortcutGroups.js';
@@ -228,6 +229,29 @@ describe('clicking in the timeline, as in Final Cut', () => {
     fake.session.playing = true;
     hover(250);
     expect(fake.session.seek).toHaveBeenLastCalledWith(3);
+  });
+
+  it('turns the view to a playhead that jumped out of it while paused', () => {
+    // What withPlace would add can't be defined on a state object, so it is given here.
+    const place = { version: tl.version, playhead: 2, range: null, clipIds: [] };
+    const added = {
+      opened: [],
+      openedNames: [],
+      shown: tl,
+      place,
+      closeCompound() {},
+      seekVideo() {},
+    };
+    const session = reactive({ ...fake.session, ...added }) as typeof fake.session;
+    fake.session = session;
+    fake.controller = new TimelineController(session as never, fake.engine as never);
+    mountUi(Timeline as never);
+    const controller = fake.controller as TimelineController;
+    flushSync();
+    session.playhead = 20;
+    flushSync();
+    // jsdom lays nothing out, so the view has no width: centring is the playhead itself.
+    expect(controller.scrollLeft).toBe(20 * controller.pps);
   });
 
   it('cuts a clip clicked with the blade tool, and neither drags nor seeks', async () => {
