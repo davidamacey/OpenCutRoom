@@ -28,6 +28,8 @@ app="${attach:-opencutroom-e2e-app}"
 browser=opencutroom-e2e-browser
 browser_image=
 compose=()
+# Tests at a time; main raises it for a whole run on its own stack.
+workers=1
 
 die() {
     echo "e2e: $*" >&2
@@ -153,7 +155,7 @@ run_browser() {
         --volume "$scarlet:$scarlet:ro" \
         --workdir "$root/frontend" --env HOME=/tmp --env "BASE_URL=http://127.0.0.1:5673" \
         --env E2E_PASSWORD --env "E2E_ASSISTANT=$assistant" --env "E2E_HEARTH=$hearth" \
-        --env "E2E_TRANSCRIPT=$transcript" \
+        --env "E2E_TRANSCRIPT=$transcript" --env "E2E_WORKERS=$workers" \
         --env E2E_ENGINE --env E2E_SEPARATION --env E2E_LIBRARY --env E2E_SPEAKERS \
         "$browser_image" node_modules/.bin/playwright test "$@"
 }
@@ -194,6 +196,9 @@ main() {
         run_attached "$@"
         return
     fi
+    # A whole run has the stack to itself, so its tests go side by side. Chosen files stay one at a time: the tests
+    # tagged @alone run after all the others, and would bring them all along.
+    [[ $# -gt 0 ]] || workers="${E2E_WORKERS:-4}"
     mkdir -p "$work"
     rm -rf "${work:?}/data" "${work:?}/media"
     mkdir "$work/data" "$work/media"

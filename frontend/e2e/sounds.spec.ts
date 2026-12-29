@@ -100,50 +100,55 @@ async function expectFits(dialog: Locator): Promise<void> {
   }
 }
 
-test('a free sound is found, added at the playhead, and reaches the cut only when kept', async ({
-  page,
-  cut,
-}) => {
-  const asked: string[] = [];
-  await withHearth(page, fakeHearth({ asked }), async () => {
-    const effects = async () =>
-      (await cut.timeline()).tracks.find((t) => t.name === 'Effects')?.clips ?? [];
-    await openEditor(page, cut);
-    await seek(page, 2);
-    const dialog = await openSounds(page);
-    await expect(dialog.getByText('Your search words leave the house')).toContainText('Openverse');
-    expect(asked).toEqual([]);
+test(
+  'a free sound is found, added at the playhead, and reaches the cut only when kept',
+  { tag: '@alone' },
+  async ({ page, cut }) => {
+    const asked: string[] = [];
+    await withHearth(page, fakeHearth({ asked }), async () => {
+      const effects = async () =>
+        (await cut.timeline()).tracks.find((t) => t.name === 'Effects')?.clips ?? [];
+      await openEditor(page, cut);
+      await seek(page, 2);
+      const dialog = await openSounds(page);
+      await expect(dialog.getByText('Your search words leave the house')).toContainText(
+        'Openverse'
+      );
+      expect(asked).toEqual([]);
 
-    const found = await searchRain(dialog);
-    expect(asked).toEqual(['rain on a tent']);
-    await expect(found.getByRole('link', { name: 'CC-BY-4.0' })).toBeVisible();
-    await expect(found.getByText(`Credit: ${CREDIT}`)).toBeVisible();
-    const wind = dialog.getByRole('listitem').filter({ hasText: 'Wind' });
-    await expect(wind).toContainText('Cannot be added.');
-    await expect(wind.getByRole('button')).toHaveCount(0);
+      const found = await searchRain(dialog);
+      expect(asked).toEqual(['rain on a tent']);
+      await expect(found.getByRole('link', { name: 'CC-BY-4.0' })).toBeVisible();
+      await expect(found.getByText(`Credit: ${CREDIT}`)).toBeVisible();
+      const wind = dialog.getByRole('listitem').filter({ hasText: 'Wind' });
+      await expect(wind).toContainText('Cannot be added.');
+      await expect(wind.getByRole('button')).toHaveCount(0);
 
-    await found.getByRole('button', { name: 'Add at 0:02.0' }).click();
-    const added = dialog.getByRole('status').filter({ hasText: 'waits in Review' });
-    await expect(added).toBeVisible({ timeout: 90_000 });
-    await expect(added.getByText(CREDIT, { exact: true })).toBeVisible();
-    expect(await effects()).toEqual([]);
+      await found.getByRole('button', { name: 'Add at 0:02.0' }).click();
+      const added = dialog.getByRole('status').filter({ hasText: 'waits in Review' });
+      await expect(added).toBeVisible({ timeout: 90_000 });
+      await expect(added.getByText(CREDIT, { exact: true })).toBeVisible();
+      expect(await effects()).toEqual([]);
 
-    await added.getByRole('button', { name: 'Open Review' }).click();
-    await expect(dialog).toBeHidden();
-    await openReview(page);
-    await panel(page, 'Review').getByRole('button', { name: 'Keep', exact: true }).click();
-    await expect.poll(async () => (await effects()).length).toBe(1);
-    expect((await effects())[0]).toMatchObject({ timelineIn: 2 });
-    await expect(panel(page, 'Media').getByText('Rain on tin - Ann.wav')).toBeVisible();
-    // The credit can still be read once the search is closed, from the file's details.
-    await panel(page, 'Media')
-      .getByRole('button', { name: 'Details of Rain on tin - Ann.wav' })
-      .click();
-    await expect(page.getByRole('dialog', { name: 'Rain on tin - Ann.wav' })).toContainText(CREDIT);
-  });
-});
+      await added.getByRole('button', { name: 'Open Review' }).click();
+      await expect(dialog).toBeHidden();
+      await openReview(page);
+      await panel(page, 'Review').getByRole('button', { name: 'Keep', exact: true }).click();
+      await expect.poll(async () => (await effects()).length).toBe(1);
+      expect((await effects())[0]).toMatchObject({ timelineIn: 2 });
+      await expect(panel(page, 'Media').getByText('Rain on tin - Ann.wav')).toBeVisible();
+      // The credit can still be read once the search is closed, from the file's details.
+      await panel(page, 'Media')
+        .getByRole('button', { name: 'Details of Rain on tin - Ann.wav' })
+        .click();
+      await expect(page.getByRole('dialog', { name: 'Rain on tin - Ann.wav' })).toContainText(
+        CREDIT
+      );
+    });
+  }
+);
 
-test('the sound search fits a phone', async ({ page, project }) => {
+test('the sound search fits a phone', { tag: '@alone' }, async ({ page, project }) => {
   await withHearth(page, fakeHearth(), async () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(project.path);
@@ -153,16 +158,20 @@ test('the sound search fits a phone', async ({ page, project }) => {
   });
 });
 
-test('with the sound service off, the search says why', async ({ page, project }) => {
-  const asked: string[] = [];
-  await withHearth(page, fakeHearth({ off: true, asked }), async () => {
-    await page.goto(project.path);
-    const dialog = await openSounds(page);
-    await expect(dialog.getByText('Free sounds are off')).toBeVisible();
-    await expect(dialog).toContainText(
-      'OpenSoundRoom cannot fetch free sounds now: its worker is not running.'
-    );
-    await expect(dialog.getByRole('searchbox')).toHaveCount(0);
-    expect(asked).toEqual([]);
-  });
-});
+test(
+  'with the sound service off, the search says why',
+  { tag: '@alone' },
+  async ({ page, project }) => {
+    const asked: string[] = [];
+    await withHearth(page, fakeHearth({ off: true, asked }), async () => {
+      await page.goto(project.path);
+      const dialog = await openSounds(page);
+      await expect(dialog.getByText('Free sounds are off')).toBeVisible();
+      await expect(dialog).toContainText(
+        'OpenSoundRoom cannot fetch free sounds now: its worker is not running.'
+      );
+      await expect(dialog.getByRole('searchbox')).toHaveCount(0);
+      expect(asked).toEqual([]);
+    });
+  }
+);

@@ -103,97 +103,111 @@ async function disconnect(page: Page, fake: Fake): Promise<void> {
 
 const box = (page: Page) => page.getByRole('region', { name: 'Make a video', exact: true });
 
-test('without a library the box takes files and says what one would add', async ({ page }) => {
-  await page.goto('/');
-  const make = box(page);
-  await expect(make.getByText('With a photo library (OpenProcessor)')).toBeVisible();
-  await expect(
-    make.getByRole('button', { name: 'Video, picture and sound files Choose files', exact: true })
-  ).toBeAttached();
-  await expect(make.getByRole('button', { name: 'Find picks', exact: true })).toHaveCount(0);
-  await expect(
-    make.getByRole('button', { name: 'Draft it in the library', exact: true })
-  ).toHaveCount(0);
-  await expect(make.getByRole('button', { name: 'Make the video', exact: true })).toBeDisabled();
-});
-
-test('a sentence becomes picks, one approval makes the project, and a reload keeps it', async ({
-  page,
-}) => {
-  const fake = fakeOpenProcessor();
-  try {
-    await connect(page, fake, true);
+test(
+  'without a library the box takes files and says what one would add',
+  { tag: '@alone' },
+  async ({ page }) => {
     await page.goto('/');
     const make = box(page);
-    const words = `The sea in June ${Date.now().toString(36)}`;
-    await make.getByLabel('What should the video be?', { exact: true }).fill(words);
-    await make.getByRole('button', { name: 'Find picks', exact: true }).click();
-    await expect(make.getByRole('button', { name: 'Remove June 2026', exact: true })).toBeVisible();
-    await expect(make.getByRole('list', { name: 'Picks' }).getByRole('listitem')).toHaveCount(2);
-    await make.getByRole('button', { name: 'Remove pick 1: Tram', exact: true }).click();
-    await expect(make.getByRole('list', { name: 'Picks' }).getByRole('listitem')).toHaveCount(1);
-    expect(fake.asked.filter((r) => r.endsWith('/file'))).toEqual([]);
-
-    await make.getByRole('button', { name: 'Draft it in the library', exact: true }).click();
-    await expect(make.getByText('The library made the memory “The sea”')).toBeVisible();
-    expect(fake.asked.filter((r) => r.startsWith('POST '))).toEqual([
-      `POST ${LIBRARY}/memories/from_prompt`,
-    ]);
-
-    await make.getByRole('button', { name: 'Make the video', exact: true }).click();
-    const progress = make.getByRole('list', { name: 'Progress' });
+    await expect(make.getByText('With a photo library (OpenProcessor)')).toBeVisible();
     await expect(
-      progress.getByRole('listitem').filter({ hasText: 'Copy the picks' })
-    ).toContainText('Done');
-    expect(fake.asked.filter((r) => r.endsWith('/file'))).toEqual([
-      'GET /curation/projects/family/images/b2/file',
-    ]);
-    // Without a model the project waits for one; with one the request is made, and withdrawn at once.
-    if (stack.assistant) {
-      await make.getByRole('button', { name: 'Cancel the request', exact: true }).click();
-      await expect(make.getByText('The request was cancelled.')).toBeVisible();
-    } else {
-      await expect(make.getByRole('alert')).toContainText('No assistant is available.');
-    }
-
-    const open = make.getByRole('link', { name: 'Open the project', exact: true });
-    const address = await open.getAttribute('href');
-    await page.reload();
-    await expect(open).toHaveAttribute('href', address!);
-    expect(fake.asked.filter((r) => r.endsWith('/file'))).toHaveLength(1);
-
-    await open.click();
-    await page.waitForURL(/\/p\//);
-    const project = Project.current(page, words);
-    await project.waitForMedia(1);
-    await panel(page, 'Media')
-      .getByRole('button', { name: 'Send to the library', exact: true })
-      .click();
-    const send = page.getByRole('dialog', { name: 'Send to the library' });
-    await expect(send.getByText('The files you tick are sent to the library Family')).toBeVisible();
-    await expect(send.getByRole('button', { name: 'Send 0 files', exact: true })).toBeDisabled();
-    await send.getByRole('button', { name: 'Select all', exact: true }).click();
-    await expect(send.getByRole('button', { name: 'Send 1 file', exact: true })).toBeEnabled();
-    await send.getByRole('button', { name: 'Close', exact: true }).click();
-    await project.remove();
-  } finally {
-    await disconnect(page, fake);
-  }
-});
-
-test('without a write key nothing offers to write to the library', async ({ page }) => {
-  const fake = fakeOpenProcessor();
-  try {
-    await connect(page, fake, false);
-    await page.goto('/');
-    const make = box(page);
-    await make.getByLabel('What should the video be?', { exact: true }).fill('the sea');
-    await make.getByRole('button', { name: 'Find picks', exact: true }).click();
-    await expect(make.getByRole('list', { name: 'Picks' }).getByRole('listitem')).toHaveCount(2);
+      make.getByRole('button', { name: 'Video, picture and sound files Choose files', exact: true })
+    ).toBeAttached();
+    await expect(make.getByRole('button', { name: 'Find picks', exact: true })).toHaveCount(0);
     await expect(
       make.getByRole('button', { name: 'Draft it in the library', exact: true })
     ).toHaveCount(0);
-  } finally {
-    await disconnect(page, fake);
+    await expect(make.getByRole('button', { name: 'Make the video', exact: true })).toBeDisabled();
   }
-});
+);
+
+test(
+  'a sentence becomes picks, one approval makes the project, and a reload keeps it',
+  { tag: '@alone' },
+  async ({ page }) => {
+    const fake = fakeOpenProcessor();
+    try {
+      await connect(page, fake, true);
+      await page.goto('/');
+      const make = box(page);
+      const words = `The sea in June ${Date.now().toString(36)}`;
+      await make.getByLabel('What should the video be?', { exact: true }).fill(words);
+      await make.getByRole('button', { name: 'Find picks', exact: true }).click();
+      await expect(
+        make.getByRole('button', { name: 'Remove June 2026', exact: true })
+      ).toBeVisible();
+      await expect(make.getByRole('list', { name: 'Picks' }).getByRole('listitem')).toHaveCount(2);
+      await make.getByRole('button', { name: 'Remove pick 1: Tram', exact: true }).click();
+      await expect(make.getByRole('list', { name: 'Picks' }).getByRole('listitem')).toHaveCount(1);
+      expect(fake.asked.filter((r) => r.endsWith('/file'))).toEqual([]);
+
+      await make.getByRole('button', { name: 'Draft it in the library', exact: true }).click();
+      await expect(make.getByText('The library made the memory “The sea”')).toBeVisible();
+      expect(fake.asked.filter((r) => r.startsWith('POST '))).toEqual([
+        `POST ${LIBRARY}/memories/from_prompt`,
+      ]);
+
+      await make.getByRole('button', { name: 'Make the video', exact: true }).click();
+      const progress = make.getByRole('list', { name: 'Progress' });
+      await expect(
+        progress.getByRole('listitem').filter({ hasText: 'Copy the picks' })
+      ).toContainText('Done');
+      expect(fake.asked.filter((r) => r.endsWith('/file'))).toEqual([
+        'GET /curation/projects/family/images/b2/file',
+      ]);
+      // Without a model the project waits for one; with one the request is made, and withdrawn at once.
+      if (stack.assistant) {
+        await make.getByRole('button', { name: 'Cancel the request', exact: true }).click();
+        await expect(make.getByText('The request was cancelled.')).toBeVisible();
+      } else {
+        await expect(make.getByRole('alert')).toContainText('No assistant is available.');
+      }
+
+      const open = make.getByRole('link', { name: 'Open the project', exact: true });
+      const address = await open.getAttribute('href');
+      await page.reload();
+      await expect(open).toHaveAttribute('href', address!);
+      expect(fake.asked.filter((r) => r.endsWith('/file'))).toHaveLength(1);
+
+      await open.click();
+      await page.waitForURL(/\/p\//);
+      const project = Project.current(page, words);
+      await project.waitForMedia(1);
+      await panel(page, 'Media')
+        .getByRole('button', { name: 'Send to the library', exact: true })
+        .click();
+      const send = page.getByRole('dialog', { name: 'Send to the library' });
+      await expect(
+        send.getByText('The files you tick are sent to the library Family')
+      ).toBeVisible();
+      await expect(send.getByRole('button', { name: 'Send 0 files', exact: true })).toBeDisabled();
+      await send.getByRole('button', { name: 'Select all', exact: true }).click();
+      await expect(send.getByRole('button', { name: 'Send 1 file', exact: true })).toBeEnabled();
+      await send.getByRole('button', { name: 'Close', exact: true }).click();
+      await project.remove();
+    } finally {
+      await disconnect(page, fake);
+    }
+  }
+);
+
+test(
+  'without a write key nothing offers to write to the library',
+  { tag: '@alone' },
+  async ({ page }) => {
+    const fake = fakeOpenProcessor();
+    try {
+      await connect(page, fake, false);
+      await page.goto('/');
+      const make = box(page);
+      await make.getByLabel('What should the video be?', { exact: true }).fill('the sea');
+      await make.getByRole('button', { name: 'Find picks', exact: true }).click();
+      await expect(make.getByRole('list', { name: 'Picks' }).getByRole('listitem')).toHaveCount(2);
+      await expect(
+        make.getByRole('button', { name: 'Draft it in the library', exact: true })
+      ).toHaveCount(0);
+    } finally {
+      await disconnect(page, fake);
+    }
+  }
+);

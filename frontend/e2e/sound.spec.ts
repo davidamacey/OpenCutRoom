@@ -58,42 +58,49 @@ async function soundTab(page: Page, path: string): Promise<void> {
   await page.getByRole('radio', { name: 'Sound', exact: true }).click();
 }
 
-test('a sound is asked for, heard, added, reviewed and kept', async ({ page, cut }) => {
-  await withHearth(page, fakeHearth(false), async () => {
-    await soundTab(page, cut.path);
-    await expect(page.getByText('home use only').first()).toBeVisible();
-    await expect(page.getByLabel('Length (seconds)')).not.toHaveValue('30');
-    await page.getByLabel('Prompt').fill('a steady click');
-    await page.getByRole('button', { name: 'Generate', exact: true }).click();
+test(
+  'a sound is asked for, heard, added, reviewed and kept',
+  { tag: '@alone' },
+  async ({ page, cut }) => {
+    await withHearth(page, fakeHearth(false), async () => {
+      await soundTab(page, cut.path);
+      await expect(page.getByText('home use only').first()).toBeVisible();
+      await expect(page.getByLabel('Length (seconds)')).not.toHaveValue('30');
+      await page.getByLabel('Prompt').fill('a steady click');
+      await page.getByRole('button', { name: 'Generate', exact: true }).click();
 
-    const queue = page.getByRole('region', { name: 'Queue' });
-    const player = queue.locator('audio');
-    await expect(player).toBeVisible({ timeout: 90_000 });
-    // Loaded once: loading again on every look would never let it get anywhere.
-    await player.evaluate((a: HTMLAudioElement) => a.load());
-    await expect
-      .poll(() => player.evaluate((a: HTMLAudioElement) => a.readyState))
-      .toBeGreaterThan(0);
-    await queue.getByRole('button', { name: 'Add to the cut' }).click();
-    await expect(queue.getByText('Waits in Review')).toBeVisible();
+      const queue = page.getByRole('region', { name: 'Queue' });
+      const player = queue.locator('audio');
+      await expect(player).toBeVisible({ timeout: 90_000 });
+      // Loaded once: loading again on every look would never let it get anywhere.
+      await player.evaluate((a: HTMLAudioElement) => a.load());
+      await expect
+        .poll(() => player.evaluate((a: HTMLAudioElement) => a.readyState))
+        .toBeGreaterThan(0);
+      await queue.getByRole('button', { name: 'Add to the cut' }).click();
+      await expect(queue.getByText('Waits in Review')).toBeVisible();
 
-    await openEditor(page, cut);
-    await openReview(page);
-    await panel(page, 'Review').getByRole('button', { name: 'Keep', exact: true }).click();
-    await expect
-      .poll(async () => (await cut.timeline()).tracks.find((t) => t.name === 'Music')?.clips.length)
-      .toBe(1);
-  });
-});
+      await openEditor(page, cut);
+      await openReview(page);
+      await panel(page, 'Review').getByRole('button', { name: 'Keep', exact: true }).click();
+      await expect
+        .poll(
+          async () => (await cut.timeline()).tracks.find((t) => t.name === 'Music')?.clips.length
+        )
+        .toBe(1);
+    });
+  }
+);
 
-test('with the sound service off, the page says why and pictures stay', async ({
-  page,
-  project,
-}) => {
-  await withHearth(page, fakeHearth(true), async () => {
-    await soundTab(page, project.path);
-    await expect(page.getByText('Fake music: its status feed is not reachable')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Generate', exact: true })).toBeDisabled();
-    await expect(page.getByRole('radio', { name: 'Picture', exact: true })).toBeEnabled();
-  });
-});
+test(
+  'with the sound service off, the page says why and pictures stay',
+  { tag: '@alone' },
+  async ({ page, project }) => {
+    await withHearth(page, fakeHearth(true), async () => {
+      await soundTab(page, project.path);
+      await expect(page.getByText('Fake music: its status feed is not reachable')).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Generate', exact: true })).toBeDisabled();
+      await expect(page.getByRole('radio', { name: 'Picture', exact: true })).toBeEnabled();
+    });
+  }
+);

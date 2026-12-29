@@ -67,6 +67,8 @@ check_contains "linked packages are where the links point" \
     "$main/frontend/node_modules:$main/frontend/node_modules:ro" "$browser"
 check_contains "and so is the built Scarlet" "$main/engine/.scarlet:$main/engine/.scarlet:ro" "$browser"
 check_contains "arguments go to playwright test" "playwright test auth.spec.ts --repeat-each 30" "$browser"
+# The @alone tests run after all the others, and would bring them all along with a chosen file.
+check_contains "chosen tests run one at a time" "--env E2E_WORKERS=1 " "$browser"
 
 password="$(cat "$SEEN/password" 2> /dev/null || true)"
 check "the browser gets the stack's password" "CUTROOM_PASSWORD=$password" \
@@ -97,6 +99,11 @@ check "another database is refused" 1 "$status"
 E2E_TRANSCRIPT=1 e2e live-transcript
 check "the transcript run keeps the built-in transcriber" "" \
     "$(grep SCARLET_BIN_DIR "$SEEN/override.yml" 2> /dev/null || true)"
+
+e2e
+check_contains "a whole run goes side by side" "--env E2E_WORKERS=4 " "$browser"
+E2E_WORKERS=2 e2e
+check_contains "with as many as asked for" "--env E2E_WORKERS=2 " "$browser"
 
 BROWSER_STATUS=3 e2e
 check "a failing run fails the script" "3" "$status"

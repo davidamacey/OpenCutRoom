@@ -60,6 +60,7 @@ The script needs Docker, `engine/prepare.sh` run once, the frontend's `npm insta
 
 | Setting | Meaning |
 | --- | --- |
+| `E2E_WORKERS` | How many tests a whole run does at once (default 4; `1` for one at a time). A run of chosen files is always one at a time. |
 | `E2E_DATABASE` | `postgres` (the default, as a new install has it) or `sqlite`. |
 | `E2E_PORT` | Host port of the test stack (default 5673). Set it while your own stack is running. |
 | `E2E_IMAGE_VERSION` | Use the built image with this tag and skip the build. Without it the script builds the tag `e2e`. |

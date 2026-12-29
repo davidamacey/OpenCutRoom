@@ -9,12 +9,13 @@
 #   --out DIR          results: status.tsv (one row per tier) and verdict.txt (names the commit)
 #
 # Test tiers of tiers.toml and the round tiers that run them:
-#   unit   precommit (cargo test, vitest and the shell tests, among the hooks of both stages) and frontend (vitest
-#          again, on a fresh npm ci)
+#   unit   precommit (cargo test, vitest and the shell tests, among the hooks of both stages), after install has put
+#          the npm packages in fresh
 #   postgres  postgres (after precommit, whose build it reuses)
 #   e2e    e2e
 #   release  this script and fresh_install.sh (the fresh tier)
-# docs, images, stack and desktop are build and run steps with no test files of their own.
+# install, docs, images, stack and desktop are build and run steps with no test files of their own. The image build
+# does the frontend's and cutroom-mcp's production build.
 #
 # The stack tier starts its own throwaway instance (port ROUND_STACK_PORT, default 5694) from the image the images tier
 # built, on SQLite, so that an install updated from an older release stays proven; e2e and fresh run on PostgreSQL, as
@@ -29,9 +30,9 @@ cd "$(dirname "${BASH_SOURCE[0]}")/../.." || exit 2
 
 # Tier name -> command.
 declare -A TIER_CMD=(
+    [install]="(cd frontend && npm ci) && (cd cutroom-mcp && npm ci)"
     [precommit]='export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/.claude/tmp/cargo-target/release}" && .venv/bin/pre-commit run --all-files && .venv/bin/pre-commit run --all-files --hook-stage pre-push'
     [postgres]='CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/.claude/tmp/cargo-target/release}" scripts/test/postgres.sh'
-    [frontend]="(cd frontend && npm ci && npm run check && npm test && npm run build) && (cd cutroom-mcp && npm ci && npm run check && npm test && npm run build)"
     [docs]="cd docs-site && npm ci && npm run typecheck && npm run build"
     [images]="build_images"
     [stack]="stack_tier"
@@ -39,7 +40,7 @@ declare -A TIER_CMD=(
     [fresh]='FRESH_IMAGE_TAG="$ROUND_TAG" scripts/test/fresh_install.sh'
     [desktop]="scripts/build_desktop.sh"
 )
-ORDER=(precommit postgres frontend docs images stack e2e fresh)
+ORDER=(install precommit postgres docs images stack e2e fresh)
 OFF=()
 if [[ "${ROUND_DESKTOP:-0}" == 1 ]]; then ORDER+=(desktop); else OFF+=(desktop); fi
 NEEDS_IMAGES=(stack e2e fresh)

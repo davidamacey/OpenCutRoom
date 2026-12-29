@@ -22,7 +22,7 @@ scripts/test/round.sh --expect-head "$(git rev-parse HEAD)"
 | `--expect-head SHA` | Fail unless `HEAD` is that commit and the tree is clean. |
 | `--out DIR` | Where to write `status.tsv`, the logs and `verdict.txt`. |
 
-The tiers run in this order: precommit, postgres, frontend, docs, images, stack, e2e, fresh and, with `ROUND_DESKTOP=1`,
+The tiers run in this order: install, precommit, postgres, docs, images, stack, e2e, fresh and, with `ROUND_DESKTOP=1`,
 desktop. [Testing](testing.md#release-round) says what each runs.
 
 A tier that runs the image (stack, e2e, fresh) is blocked, not run, unless the image was built from the commit under

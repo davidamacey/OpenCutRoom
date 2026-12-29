@@ -117,20 +117,21 @@ test('a Final Cut project comes in as a change to review', async ({ page, cut })
   expect(Math.round((await cut.clip('V1')).sourceIn)).toBe(2);
 });
 
-test('the styles page is in the menu and fits a phone, as the editor does', async ({
-  page,
-  cut,
-}) => {
-  await page.goto('/');
-  await page.getByRole('link', { name: 'Styles' }).click();
-  await expect(page.getByRole('heading', { name: 'Styles', level: 1 })).toBeVisible();
+test(
+  'the styles page is in the menu and fits a phone, as the editor does',
+  { tag: '@alone' },
+  async ({ page, cut }) => {
+    await page.goto('/');
+    await page.getByRole('link', { name: 'Styles' }).click();
+    await expect(page.getByRole('heading', { name: 'Styles', level: 1 })).toBeVisible();
 
-  await page.setViewportSize({ width: 390, height: 844 });
-  expect(await fits(page)).toBe(true);
-  await page.goto(cut.path);
-  await expect(panel(page, 'Timeline')).toBeVisible();
-  expect(await fits(page)).toBe(true);
-});
+    await page.setViewportSize({ width: 390, height: 844 });
+    expect(await fits(page)).toBe(true);
+    await page.goto(cut.path);
+    await expect(panel(page, 'Timeline')).toBeVisible();
+    expect(await fits(page)).toBe(true);
+  }
+);
 
 test('the Media panel shows all of its buttons', async ({ page, cut }) => {
   await page.goto(cut.path);

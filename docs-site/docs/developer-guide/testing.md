@@ -13,13 +13,13 @@ Every test file belongs to a tier in `scripts/guards/tiers.toml`; a hook fails w
 ## Release round
 
 `scripts/test/round.sh` runs these steps in order on one pinned commit ([releasing](releasing.md)). Together they are the
-`release` tier; of the other tiers, `unit` runs inside `precommit` and `frontend`, and `postgres` and `e2e` in the steps of those names.
+`release` tier; of the other tiers, `unit` runs inside `precommit` (after `install` has put the npm packages in fresh), and `postgres` and `e2e` in the steps of those names.
 
 | Tier | Runs |
 | --- | --- |
+| install | `npm ci` in `frontend/` and `cutroom-mcp/`, so that the next step runs their checks and tests on a fresh install; the image build does their production build |
 | precommit | both hook stages on every file: format, lint, the guards, type checks, the unit tier, `cargo deny`, docs-vs-code |
 | postgres | `scripts/test/postgres.sh` |
-| frontend | `npm ci`, check, tests and build in `frontend/`; the same in `cutroom-mcp/` |
 | docs | `npm ci`, typecheck and build in `docs-site/` |
 | images | `scripts/build-push.sh --no-push --no-latest`: only the commit tag (build, contents check, Trivy gate), then a Trivy configuration scan of the tree, a Trivy scan of the pinned `postgres` image, and a Grype report that never fails the tier |
 | stack | `./opencutroom.sh start` and `./opencutroom.sh health` on its own instance (port 5694) from that tag, on SQLite, as an updated older install is; a running instance and its image tags are left alone |
@@ -49,6 +49,9 @@ It starts a throwaway PostgreSQL on a free loopback port with its data in memory
 
 - The browser runs in Playwright's own image, with `ffprobe` added, and shares the app container's network. On the host, Chromium fails the requests in flight with `ERR_NETWORK_CHANGED` whenever a network interface comes or goes, which happens each time any container starts or stops.
 - The engine runs with `SCARLET_BACKGROUND_PREP=0`, so it makes no proxies and reads no pictures ahead. What a test sees is what the page asked for.
+- A whole run of `scripts/e2e.sh` does four tests at once, against one app. A test that changes the app's settings (a
+  fake Hearth, mask service or library) or opens the list of every project is tagged `@alone`
+  (`test('…', { tag: '@alone' }, …)`): those run after the others, one at a time.
 - Nothing is retried. A test that passes only sometimes has a cause to find; its trace is in `.claude/tmp/e2e/results/`.
 
 To run them against your own

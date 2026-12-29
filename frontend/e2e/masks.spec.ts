@@ -122,64 +122,73 @@ function expectHole(film: string, time: number, ellipse: ReturnType<typeof ellip
   expect(around.right / around.pixels, `picture around it at ${time} s`).toBeGreaterThan(0.97);
 }
 
-test('a clicked subject is masked, cut out, undone, masked again and in the film', async ({
-  page,
-  cut,
-}, testInfo) => {
-  test.setTimeout(2 * JOB_MS + RENDER_MS + 2 * 60_000);
-  const stand = maskStandIn();
-  await withMasks(page, stand, async () => {
-    // Again, so the page learns that there is a mask service now.
-    await openEditor(page, cut);
-    await maskAndKeep(page, cut, stand);
+test(
+  'a clicked subject is masked, cut out, undone, masked again and in the film',
+  { tag: '@alone' },
+  async ({ page, cut }, testInfo) => {
+    test.setTimeout(2 * JOB_MS + RENDER_MS + 2 * 60_000);
+    const stand = maskStandIn();
+    await withMasks(page, stand, async () => {
+      // Again, so the page learns that there is a mask service now.
+      await openEditor(page, cut);
+      await maskAndKeep(page, cut, stand);
 
-    await toolButton(page, 'Undo').click();
-    await expect.poll(() => subjectMask(cut)).toBeUndefined();
-    await saved(page);
+      await toolButton(page, 'Undo').click();
+      await expect.poll(() => subjectMask(cut)).toBeUndefined();
+      await saved(page);
 
-    await maskAndKeep(page, cut, stand);
-    const group = await subjectGroup(page, cut);
-    await group.getByRole('checkbox', { name: UI.invert, exact: true }).check();
-    await expect.poll(async () => (await subjectMask(cut))?.invert).toBe(true);
-    await saved(page);
+      await maskAndKeep(page, cut, stand);
+      const group = await subjectGroup(page, cut);
+      await group.getByRole('checkbox', { name: UI.invert, exact: true }).check();
+      await expect.poll(async () => (await subjectMask(cut))?.invert).toBe(true);
+      await saved(page);
 
-    const { range, subjects } = stand.asked.follow.at(-1)!;
-    expect(range).toMatchObject({ start_us: 0, direction: 'both' });
-    expect(range.end_us).toBeGreaterThan(7_900_000);
-    const { prompts } = subjects[0]!;
-    const film = await exportFilm(page, cut, testInfo, { from: 0, to: 3 });
-    // Two times, between which the ellipse moves further than the margin: a mask that stood still would fail.
-    for (const time of [0.5, 2.5]) expectHole(film, time, ellipseAt(prompts, time * 1e6));
-  });
-});
+      const { range, subjects } = stand.asked.follow.at(-1)!;
+      expect(range).toMatchObject({ start_us: 0, direction: 'both' });
+      expect(range.end_us).toBeGreaterThan(7_900_000);
+      const { prompts } = subjects[0]!;
+      const film = await exportFilm(page, cut, testInfo, { from: 0, to: 3 });
+      // Two times, between which the ellipse moves further than the margin: a mask that stood still would fail.
+      for (const time of [0.5, 2.5]) expectHole(film, time, ellipseAt(prompts, time * 1e6));
+    });
+  }
+);
 
-test('a busy mask service is said on the page', async ({ page, cut, monitor }) => {
-  monitor.allow(
-    /^http 429 POST \/api\/projects\/[^/]+\/masks\/find$/,
-    'the stand-in is busy in this test'
-  );
-  const stand = maskStandIn();
-  stand.mode = 'busy';
-  await withMasks(page, stand, async () => {
-    await openEditor(page, cut);
-    const group = await subjectGroup(page, cut);
-    await group.getByRole('button', { name: UI.pick, exact: true }).click();
-    await clickPicture(page, CLICK);
-    await expect(page.getByText(/The mask service is busy/).first()).toBeVisible();
-    expect(await subjectMask(cut)).toBeUndefined();
-  });
-});
+test(
+  'a busy mask service is said on the page',
+  { tag: '@alone' },
+  async ({ page, cut, monitor }) => {
+    monitor.allow(
+      /^http 429 POST \/api\/projects\/[^/]+\/masks\/find$/,
+      'the stand-in is busy in this test'
+    );
+    const stand = maskStandIn();
+    stand.mode = 'busy';
+    await withMasks(page, stand, async () => {
+      await openEditor(page, cut);
+      const group = await subjectGroup(page, cut);
+      await group.getByRole('button', { name: UI.pick, exact: true }).click();
+      await clickPicture(page, CLICK);
+      await expect(page.getByText(/The mask service is busy/).first()).toBeVisible();
+      expect(await subjectMask(cut)).toBeUndefined();
+    });
+  }
+);
 
-test('a follow that stops early is said, and puts no mask on the clip', async ({ page, cut }) => {
-  test.setTimeout(JOB_MS + 60_000);
-  const stand = maskStandIn();
-  stand.mode = 'cut_short';
-  await withMasks(page, stand, async () => {
-    await openEditor(page, cut);
-    await askForMask(page, cut, stand);
-    await expect(page.getByText(/followed only up to/).first()).toBeVisible({ timeout: JOB_MS });
-    expect(await subjectMask(cut)).toBeUndefined();
-    expect(await cut.media()).toHaveLength(1);
-    await saved(page);
-  });
-});
+test(
+  'a follow that stops early is said, and puts no mask on the clip',
+  { tag: '@alone' },
+  async ({ page, cut }) => {
+    test.setTimeout(JOB_MS + 60_000);
+    const stand = maskStandIn();
+    stand.mode = 'cut_short';
+    await withMasks(page, stand, async () => {
+      await openEditor(page, cut);
+      await askForMask(page, cut, stand);
+      await expect(page.getByText(/followed only up to/).first()).toBeVisible({ timeout: JOB_MS });
+      expect(await subjectMask(cut)).toBeUndefined();
+      expect(await cut.media()).toHaveLength(1);
+      await saved(page);
+    });
+  }
+);
