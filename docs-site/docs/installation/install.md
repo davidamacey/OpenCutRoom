@@ -113,7 +113,7 @@ nvidia-smi --query-gpu=index,name,encoder.stats.sessionCount --format=csv
 
 By default the port listens on this computer only. To reach it from your home network, set `CUTROOM_BIND_ADDR=0.0.0.0` in `.env` and run `./opencutroom.sh restart`.
 
-There is one password and the connection is plain HTTP, so anyone on that network can read it in transit. Use it on a network you trust, and never forward the port to the internet. For anything wider, put a reverse proxy with TLS in front. It has to pass on the original `Host` header and WebSocket connections, because requests from another origin are refused. See [security](security.md).
+There is one password and the connection is plain HTTP, so anyone on that network can read it in transit. Use it on a network you trust, and never forward the port to the internet. To encrypt it, turn on [HTTPS](security.md#https-on-the-home-network), which a browser on another computer also needs for [dictation](../user-guide/dictation.md). For anything wider, put a reverse proxy with TLS in front. It has to pass on the original `Host` header and WebSocket connections, because requests from another origin are refused. See [security](security.md).
 
 ## Next
 

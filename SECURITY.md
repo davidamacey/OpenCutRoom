@@ -9,7 +9,7 @@ Report it privately through [GitHub security advisories](https://github.com/davi
 OpenCutRoom is meant for your own computer or a home network you trust.
 
 - The web app has **one shared password** (at least 12 characters) and no user accounts.
-- It serves **plain HTTP**. The password and session cookie cross the network in clear text.
+- It serves **plain HTTP** unless you turn on HTTPS (`CUTROOM_HTTPS_NAMES`). The password and session cookie cross the network in clear text.
 - The port binds to `127.0.0.1` by default. `CUTROOM_BIND_ADDR` changes that.
 - For anything wider than a trusted network, put a reverse proxy with TLS and its own authentication in front, and never forward the port.
 

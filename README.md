@@ -20,7 +20,7 @@ Footage: *Tears of Steel*, (C) Blender Foundation | mango.blender.org, [CC BY 3.
 
 ## What it does
 
-- **Ask:** describe an edit in chat, run a skill, or press a one-click edit such as remove silences or make a vertical short.
+- **Ask:** type an edit or [dictate it](docs-site/docs/user-guide/dictation.md), run a skill, or press a one-click edit such as remove silences or make a vertical short.
 - **Review:** every change the assistant makes plays before and after. Keep it, send it back with a note, or reject it.
 - **Edit by hand:** a multi-track timeline with ripple, roll, slip and slide trims, cutting by transcript, and a clip inspector for sound, colour, picture, transitions and captions.
 - **Work on a whole scene:** [compound clips](docs-site/docs/user-guide/timeline-and-transcript.md#compound-clips) make several clips one, and [adjustment clips](docs-site/docs/user-guide/timeline-and-transcript.md#adjustment-clips) grade, move, crop, mask and blend everything under them.

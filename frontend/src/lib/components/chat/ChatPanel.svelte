@@ -234,6 +234,7 @@
       sendLabel={asking ? 'Answer' : 'Send'}
       disabled={busy || (!asking && !run)}
       onsend={send}
+      ondictate={() => (session.panel = 'chat')}
     />
   </div>
 </section>

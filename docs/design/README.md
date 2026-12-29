@@ -23,5 +23,6 @@ is built.
 | [15_postgresql_plan.md](15_postgresql_plan.md) | the server build's own store on PostgreSQL, the desktop on SQLite: libraries, tests on both, install, backup, move, steps | built; ships in 0.4.0 |
 | [16_compound_clips_plan.md](16_compound_clips_plan.md) | several clips as one clip with a timeline of its own: the model, how it plays, edits, exports, what is refused | built; ships in 0.4.0 |
 | [17_adjustment_extras_plan.md](17_adjustment_extras_plan.md) | adjustment clips that also move, crop, mask and blend what is under them: what other editors do, both render paths, what is left out | built; ships in 0.4.0 |
+| [18_dictation_plan.md](18_dictation_plan.md) | speaking to the assistant: the microphone button, words while you speak, HTTPS on the home network, the desktop app's permission | button built, ships in 0.4.0; live words wait on OpenTranscribe |
 
 Change the plan before changing direction. Where the build plan corrects the plan, the build plan wins.

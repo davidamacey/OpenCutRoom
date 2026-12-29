@@ -24,6 +24,9 @@ tower-http = { version = "=0.7.1", features = ["fs", "trace", "timeout", "limit"
 # tokio-tungstenite is ahead of the 0.29 axum 0.8.9 uses for its own `ws`; the engine proxy converts between the two.
 tokio-tungstenite = { version = "=0.30.0", default-features = false, features = ["connect", "handshake"] }
 tokio-util = { version = "=0.7.20", features = ["rt"] }
+# HTTPS for the home network (cutroom-server `https`), on the TLS library reqwest already brings.
+tokio-rustls = { version = "=0.26.6", default-features = false, features = ["aws_lc_rs", "tls12"] }
+rcgen = { version = "=0.14.12", default-features = false, features = ["aws_lc_rs", "pem"] }
 futures-util = { version = "=0.3.34", default-features = false, features = ["std", "sink"] }
 # deadpool-sqlite 0.15 and rusqlite_migration 2.9 are the releases built on rusqlite 0.43.
 deadpool-sqlite = { version = "=0.15.0", features = ["rt_tokio_1"] }

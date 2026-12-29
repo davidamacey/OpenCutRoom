@@ -6,6 +6,7 @@
   import type { Skill } from '@scarlet/shared';
   import { filterSkills, insertCommand, skillEntries, skillTokenAt } from '#lib/chat/skillMenu.js';
   import { engineError } from '#lib/engine/client.js';
+  import DictateButton from './DictateButton.svelte';
 
   let {
     skills,
@@ -13,6 +14,7 @@
     sendLabel,
     disabled,
     onsend,
+    ondictate,
   }: {
     skills: Skill[];
     placeholder: string;
@@ -21,6 +23,8 @@
     disabled: boolean;
     /** Resolves once the message is taken; a rejection keeps the draft. */
     onsend: (text: string) => Promise<void>;
+    /** Dictation starts, maybe from a key while this box is out of sight. */
+    ondictate?: () => void;
   } = $props();
 
   const id = $props.id();
@@ -30,6 +34,7 @@
   let dismissed = $state(false);
   let focused = $state(false);
   let sending = $state(false);
+  let dictating = $state(false);
   let error = $state<string | null>(null);
   let box = $state<HTMLTextAreaElement>();
 
@@ -55,7 +60,8 @@
 
   async function send() {
     const text = draft.trim();
-    if (!text || sending || disabled) return;
+    // Words still being spoken belong to this message.
+    if (!text || sending || disabled || dictating) return;
     const sent = draft;
     sending = true;
     error = null;
@@ -74,7 +80,9 @@
   }
 
   function onkeydown(e: KeyboardEvent) {
-    if (e.isComposing) return;
+    // 229: the Enter that ends a composition, which Safari sends after the composition's end.
+    // https://developer.mozilla.org/en-US/docs/Web/API/Element/keydown_event#keydown_events_with_ime
+    if (e.isComposing || e.keyCode === 229) return;
     if (open) {
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         e.preventDefault();
@@ -150,12 +158,13 @@
     onblur={() => (focused = false)}
     {onkeydown}></textarea>
   {#if error}<p class="text-meta text-danger-text" role="alert">{error}</p>{/if}
-  <div class="flex items-center justify-between gap-2">
-    <span class="text-caption text-fg-3">Type / for skills</span>
+  <div class="flex flex-wrap items-center gap-2">
+    <span class="mr-auto text-caption text-fg-3">Type / for skills</span>
+    <DictateButton {box} main onstart={ondictate} bind:active={dictating} />
     <button
       type="button"
       class="btn-sm btn-primary"
-      disabled={disabled || sending || !draft.trim()}
+      disabled={disabled || sending || dictating || !draft.trim()}
       onclick={() => void send()}
     >
       {sending ? 'Sending' : sendLabel}

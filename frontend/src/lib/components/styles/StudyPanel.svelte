@@ -3,6 +3,7 @@
   import { onMount, untrack } from 'svelte';
   import { apiGet } from '#lib/api/http.js';
   import type { AssistantView } from '#lib/api/generated/index.js';
+  import DictateButton from '#lib/components/chat/DictateButton.svelte';
   import ModelPicker from '#lib/components/chat/ModelPicker.svelte';
   import ErrorState from '#lib/components/ui/ErrorState.svelte';
   import Icon from '#lib/components/ui/Icon.svelte';
@@ -31,6 +32,7 @@
   let chosen = $state.raw<AgentChoice | undefined>(undefined);
   let effort = $state<string | undefined>(undefined);
   let prompt = $state('');
+  let promptBox = $state<HTMLTextAreaElement>();
   let link = $state('');
   let reply = $state('');
   let typedName = $state<string | null>(null);
@@ -188,8 +190,9 @@
 
       <label class="flex flex-col gap-1">
         <span class="label">What to pay attention to (optional)</span>
-        <textarea class="input" rows="2" bind:value={prompt}></textarea>
+        <textarea bind:this={promptBox} class="input" rows="2" bind:value={prompt}></textarea>
       </label>
+      <div class="flex flex-wrap gap-1"><DictateButton box={promptBox} /></div>
       {#if hostsError}<p class="text-meta text-danger-text" role="alert">{hostsError}</p>{/if}
       <ModelPicker
         {choices}

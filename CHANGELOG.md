@@ -5,10 +5,6 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-### Added
-
-- The Export page has a **Loudness** tick that levels the open mix to -14 LUFS with a true peak limit, or takes the target off to export the sound untouched. `/family-film` now sets the same target.
-
 ## [0.4.0] - 2026-12-29
 
 ### Added
@@ -45,6 +41,16 @@ All notable changes to this project are documented here. The format follows
 - `/spoken-cues`: edits a recording by what was said on it for the editor ("action", "cut", "scratch that", "that was
   the good one", notes to the editor). Words on a recording only decide the cut; anything else becomes a to-do marker.
   `/script-cut` and the dialogue pass use it when asked.
+- Dictation: speak to the assistant instead of typing. Press the microphone beside **Send**, or hold **Alt+V**, and the
+  words are written into the message box to read over; nothing is sent by itself. It is also in **Revise**, **Make a
+  video** and style studies. Your own server writes it down with the transcriber it uses for footage, and deletes the
+  recording. Browsers give the microphone only to a page opened over HTTPS or on the same computer; elsewhere the button
+  says so and what to do.
+- HTTPS on the same port as plain HTTP, off by default: list the names you open the app on in `CUTROOM_HTTPS_NAMES` and
+  the app makes a certificate, or give your own (`CUTROOM_HTTPS_CERT_FILE`, `CUTROOM_HTTPS_KEY_FILE`). A browser on
+  another computer needs it for dictation.
+- The desktop app may use the microphone, for dictation.
+- The Export page has a **Loudness** tick that levels the open mix to -14 LUFS with a true peak limit, or takes the target off to export the sound untouched. `/family-film` now sets the same target.
 
 ### Fixed
 

@@ -5,7 +5,7 @@ OpenCutRoom is meant for your own computer or a home network you trust. Report a
 ## Do not expose it to the internet
 
 - The web app has **one shared password** (at least 12 characters) and no user accounts.
-- It serves **plain HTTP**. The password and session cookie cross the network in clear text.
+- It serves **plain HTTP** unless you turn on [HTTPS](#https-on-the-home-network). The password and session cookie cross the network in clear text.
 - The port binds to `127.0.0.1` by default. `CUTROOM_BIND_ADDR` changes that.
 - For anything wider than a trusted network, put a reverse proxy with TLS and its own authentication in front, and never forward the port.
 
@@ -23,6 +23,38 @@ Whoever signs in can read the media folder, change and delete projects, run an a
 - Suite and model keys stay on the server and are never sent back to the page.
 - The container runs as user 1000 with all capabilities dropped except `SYS_CHROOT`, `no-new-privileges`, a seccomp profile and a read-only root file system; footage is mounted read-only.
 - The [Open WebUI tools](../integrations/open-webui.md) use their own keys, stored only as hashes.
+
+## HTTPS on the home network
+
+The app can answer HTTPS on the same port as plain HTTP. It keeps the password and your footage private on the way, and a browser on another computer needs it for [dictation](../user-guide/dictation.md): the microphone works only on a secure page. It is off until you ask for it.
+
+### With a certificate the app makes
+
+1. In `.env`, list the names and addresses you type to reach the app, without `https://` or a port:
+
+   ```bash
+   CUTROOM_HTTPS_NAMES=cutroom.local,192.0.2.10
+   ```
+
+2. Run `./opencutroom.sh start`.
+3. Open `https://` and the same address, such as `https://192.0.2.10:5673`. The browser warns once on each device that it does not know who made the certificate. Go on only if you are on your own network and typed the address yourself.
+
+The certificate and its key are in `secrets/https.json` in the data folder, which the assistant cannot read. It lasts 825 days. A start in its last 30 days, or after you change the names, makes a new one, and the browser warns again.
+
+### With your own certificate
+
+Put the certificate (with its chain) and the key, both PEM, in `secrets/` in the data folder, readable by user 1000 only, and set:
+
+```bash
+CUTROOM_HTTPS_CERT_FILE=/data/secrets/https.crt
+CUTROOM_HTTPS_KEY_FILE=/data/secrets/https.key
+```
+
+Restart the app after you renew it. The app does not start with a key that does not belong to the certificate, or with only one of the two.
+
+### What stays the same
+
+Plain HTTP still answers, and nobody is sent from one to the other. HTTPS does not make the app fit for the internet: there is still one password and no accounts. If you already have a reverse proxy with a certificate, use that and leave this off.
 
 ## Behind the home gate
 

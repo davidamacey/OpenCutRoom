@@ -30,6 +30,7 @@ const BY_CODE: Record<string, string> = {
   no_change: 'Nothing to change: the timeline already looks like that.',
   revert_conflict: 'This can’t be undone on its own: a later edit builds on it.',
   needs_scarlet: NOT_PUT_BACK,
+  transcription_not_configured: TRANSCRIPTION_NOT_SET_UP,
   internal_error: 'The engine hit a problem. Try again.',
 };
 

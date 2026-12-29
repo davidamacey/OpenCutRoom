@@ -22,6 +22,8 @@ The web app reads these from `.env`. Start from `.env.example`. Where the **Sett
 | `CUTROOM_BIND_ADDR` | `127.0.0.1` | host address the app listens on |
 | `CUTROOM_PORT` | `5673` | host port the app is reached on; inside the container it is always 5673 ([a second instance](../operations/second-instance.md)) |
 | `CUTROOM_PUBLIC_URL` | none | the address you open the app on, for full links from the Open WebUI tools |
+| `CUTROOM_HTTPS_NAMES` | none | names and addresses you open the app on, separated by commas: it then answers HTTPS as well, with a certificate it makes ([HTTPS](../installation/security.md#https-on-the-home-network)) |
+| `CUTROOM_HTTPS_CERT_FILE`, `CUTROOM_HTTPS_KEY_FILE` | none | your own certificate (with its chain) and key instead, PEM files, as paths inside the container |
 | `CUTROOM_GPUS` | `all` | NVIDIA GPUs `docker-compose.gpu.yml` gives the app: `all`, or host numbers such as `0` or `0,2` |
 | `CUTROOM_LOCAL_MODEL_URL` | none | a model server with an Anthropic-style API |
 | `CUTROOM_LOCAL_MODEL_INPUTS` | `text` | what that model takes: `text`, and `image` or `audio` after a comma |

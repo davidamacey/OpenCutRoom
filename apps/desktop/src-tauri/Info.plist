@@ -5,6 +5,8 @@
 <dict>
   <key>NSLocalNetworkUsageDescription</key>
   <string>OpenCutRoom connects to the services and computers you set up on your local network.</string>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>OpenCutRoom listens while you dictate to the assistant. The recording stays on this computer or your own server, and is deleted once it is written down.</string>
   <!-- The window loads the app from 127.0.0.1 over plain HTTP. -->
   <key>NSAppTransportSecurity</key>
   <dict>

@@ -4,6 +4,7 @@
 -->
 <script lang="ts">
   import type { WorkspaceEditItem } from '@scarlet/shared';
+  import DictateButton from '#lib/components/chat/DictateButton.svelte';
   import Icon from '#lib/components/ui/Icon.svelte';
   import { editorSession } from '#lib/editor/session.svelte.js';
   import { formatTime } from '#lib/format.js';
@@ -42,6 +43,8 @@
 
   let revising = $state(false);
   let words = $state('');
+  let box = $state<HTMLTextAreaElement>();
+  let dictating = $state(false);
 
   async function send() {
     const text = words.trim();
@@ -213,14 +216,20 @@
         {actions.answer ? 'Your answer' : 'What should change'}
       </label>
       <textarea
+        bind:this={box}
         id="{uid}-words"
         class="input"
         rows="2"
         maxlength="4000"
         placeholder={actions.answer ? 'Answer in your own words' : 'What should change?'}
         bind:value={words}></textarea>
-      <div class="flex justify-end">
-        <button type="submit" class="btn-sm btn-primary" disabled={locked || !words.trim()}>
+      <div class="flex flex-wrap items-center justify-end gap-2">
+        <DictateButton {box} bind:active={dictating} />
+        <button
+          type="submit"
+          class="btn-sm btn-primary"
+          disabled={locked || dictating || !words.trim()}
+        >
           Send
         </button>
       </div>

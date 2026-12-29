@@ -51,4 +51,15 @@ describe('Composer', () => {
     flushSync();
     expect(box.value).toBe('cut the ums and add captions');
   });
+
+  it('does not send on the Enter that ends a composition, as in Safari', () => {
+    const { box, type, onsend } = open();
+    type('字幕');
+    const enter = new KeyboardEvent('keydown', { key: 'Enter', keyCode: 229, bubbles: true });
+    box.dispatchEvent(enter);
+    box.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true })
+    );
+    expect(onsend).not.toHaveBeenCalled();
+  });
 });

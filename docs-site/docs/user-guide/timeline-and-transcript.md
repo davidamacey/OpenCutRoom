@@ -266,6 +266,7 @@ Picture and sound can be linked, so they move, split and trim together:
 | +                             | Zoom in                                                      |
 | -                             | Zoom out                                                     |
 | ?                             | Show the keyboard shortcuts                                  |
+| Alt+V                         | Dictate to the assistant, while held                         |
 
 On macOS, use Command in place of Ctrl and Option in place of Alt. Press **?** in the editor for the same list.
 
