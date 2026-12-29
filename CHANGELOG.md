@@ -35,6 +35,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Play after moving the playhead, or moving it during playback, could play the old place, picture and sound, until the
+  new stretch was rendered. The player now goes there at once and says it is rendering.
+- Jumping while paused (the transport buttons, a timecode) left the timeline where it was, with the playhead out of
+  sight. The view now turns to it.
 - The clip menu could run off the bottom of the window. It now stays inside it.
 - A colour clip whose opacity moves over it could show the wrong strength in part of the video, because the engine reused
   one rendered stretch for another.

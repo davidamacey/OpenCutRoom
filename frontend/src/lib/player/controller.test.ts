@@ -241,6 +241,25 @@ describe('PlayerController: edits while it plays', () => {
     expect(stream.update).toHaveBeenCalledTimes(1);
   });
 
+  it('plays from a place sought while paused, not the old one, while it still renders', () => {
+    const { session, video, player } = playing(3);
+    player.pause();
+    video.currentTime = 3;
+    shift = 2;
+    session.seek(30);
+    // The stream reports the sought time, and leaves the element where it was until that stretch is in.
+    stream.sourceTime.mockReturnValue(30);
+    player.play();
+    expect(video.currentTime).toBeCloseTo(28);
+  });
+
+  it('stops playing the old place at once when the playhead moves during playback', () => {
+    const { session, video } = playing(3);
+    video.currentTime = 3;
+    session.seek(30);
+    expect(video.currentTime).toBeCloseTo(30);
+  });
+
   it('does nothing when the version is the one already playing', () => {
     const { player } = playing(3);
     player.refresh();

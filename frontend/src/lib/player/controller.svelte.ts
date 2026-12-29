@@ -16,6 +16,8 @@ import type { CutStreamSession } from '#lib/scarlet/cutStream.js';
 
 /** How often reverse play steps back. A media element can't play backwards. */
 const REVERSE_STEP_MS = 200;
+/** How far the element may be from the playhead before Play moves it there: a few frames. */
+const LANDED_WITHIN = 0.25;
 
 /** What a stream can't follow in place: another project or mix, a new picture format or sound rate. */
 function formatKey(project: Project, windows: boolean): string {
@@ -86,8 +88,10 @@ export class PlayerController {
     video.addEventListener('waiting', stalled);
     for (const name of framing) video.addEventListener(name, framed);
     const unseek = this.#session.onSeek((time) => {
-      if (this.#stale(time) || (this.#stream && this.#switched(this.#session.shown))) this.load();
-      else this.#stream?.seek(time);
+      if (this.#stale(time) || (this.#stream && this.#switched(this.#session.shown)))
+        return this.load();
+      this.#stream?.seek(time);
+      if (!video.paused) this.#land();
     });
     return () => {
       video.removeEventListener('play', started);
@@ -181,6 +185,7 @@ export class PlayerController {
     if (this.shuttle.direction !== 1) this.shuttle = { direction: 1, rate: 1 };
     video.playbackRate = this.shuttle.rate;
     if (this.#session.playhead >= this.duration - 1 / this.fps) this.seek(0);
+    this.#land();
     if (video.readyState < 3) this.waiting = true;
     // A refused play (no gesture yet, or a newer load) leaves the element paused; the button still says Play.
     video.play().catch(() => {
@@ -262,6 +267,17 @@ export class PlayerController {
   #stopReverse(): void {
     clearInterval(this.#reverse);
     this.#reverse = undefined;
+  }
+
+  /**
+   * The stream moves the element to a sought place only once that stretch is rendered, and until then the element
+   * would play the old place, picture and sound. Move it now: it waits there while the engine renders.
+   */
+  #land(): void {
+    const video = this.#video;
+    if (!video || !this.#stream) return;
+    const at = Math.max(0, this.#session.playhead - (this.#stream.clockShift?.() ?? 0));
+    if (Math.abs(video.currentTime - at) > LANDED_WITHIN) video.currentTime = at;
   }
 
   #sync(): void {
