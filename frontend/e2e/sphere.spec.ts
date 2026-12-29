@@ -39,8 +39,9 @@ test('turns a 360° view by hand, keys it and exports it', async ({ page, projec
   await append(page, project, 'sphere.mp4');
   const view = async () => (await project.clip('V1')).sphericalCamera;
 
-  await seek(page, 1);
+  // Clicking a clip moves the playhead to where it was clicked, so the playhead is placed after.
   await clipBlock(page, await project.clip('V1')).click();
+  await seek(page, 1);
   const group = await openGroup(await inspect(page), '360° view');
   const turn = 'Left and right (degrees)';
 
