@@ -1,17 +1,59 @@
 ---
 title: Compared with other editors
-description: OpenCutRoom beside DaVinci Resolve, Final Cut Pro, Premiere, CapCut, Descript and Kdenlive, with sources.
+description: OpenCutRoom beside Scarlet, which it is built on, and DaVinci Resolve, Final Cut Pro, Premiere, CapCut, Descript and Kdenlive, with sources.
 hide_table_of_contents: true
 ---
 
 import Comparison, {Sources} from '@site/src/components/Comparison';
 
-OpenCutRoom is young: its first release was in December 2026. The other editors here have years of work behind them,
-and most do more. This page is for finding out which one fits what you do.
+:::note[Inspired by and built on Scarlet]
+
+[Scarlet](https://github.com/Forward-Future/scarlet) is a free, open-source AI video editor by
+[Forward Future](https://forwardfuture.com/scarlet), under the MIT licence. It is what inspired OpenCutRoom, and its
+engine does the work underneath: the timeline, transcripts, rendering, change review, the assistant host and most of the
+editing skills. Without Scarlet there would be no OpenCutRoom. Thank you to Matthew Berman and everyone who contributes
+to it.
+
+:::
+
+OpenCutRoom is young: its first release was in December 2026. The commercial editors and Kdenlive have years of work
+behind them, and most do more. This page is for finding out which one fits what you do.
 
 A full circle means yes, a half circle partly, an empty one no. The numbers lead to the maker's own page.
 
 <Comparison />
+
+## Scarlet and OpenCutRoom
+
+The two share an engine and the idea that you ask for an edit and then check it. They are made for different places:
+Scarlet is an app for your desktop, OpenCutRoom a server you open in a browser.
+
+**Choose Scarlet for**
+
+- an app for macOS, Windows or Ubuntu, with installers in every release. Our desktop packages are for Linux only.
+- the newest work first. Scarlet had about 100 releases in the 15 days to 29 December 2026. OpenCutRoom builds on one of
+  them, v0.1.1666 of 26 December, so what came later reaches us later.
+- signing in with Codex, Gemini or OpenCode as well as Claude. Here every model runs through Claude Code.
+- talking to it: hold a key to dictate a request, or take notes on a clip while you watch it.
+- import from Google Drive or a watched folder, upload to YouTube, and projects shared between linked computers.
+- learning from you: it can suggest rules from the edits you keep and reject.
+
+**OpenCutRoom adds**
+
+- a server for your home or studio, used from a browser, with a sign-in. Scarlet has a server too, which you use from its
+  desktop app.
+- a timeline to edit by hand. In Scarlet you drag the edges of its edits; here there are also blade, ripple, roll, slip
+  and slide tools, track lock and solo, and picture and sound that stay linked.
+- cutting words straight from the transcript, and putting them back.
+- [compound clips](../user-guide/timeline-and-transcript.md#compound-clips),
+  [adjustment clips](../user-guide/timeline-and-transcript.md#adjustment-clips), a chroma key and stabilisation.
+- [exports](../user-guide/exports.md) in H.265, AV1, ProRes and DNxHR, an EDL, and OTIO timelines brought back in.
+- connections to other self-hosted apps: a [photo and video library](../integrations/suite.md#openprocessor),
+  [generation](../integrations/suite.md#hearth) and [voices](../integrations/suite.md#openspeakers).
+
+We looked for each of these in the code of Scarlet v0.1.1682 on 29 December 2026 and did not find it. Scarlet moves fast, so look
+again before you decide. What we add to the engine is public, in
+[`engine/patches`](https://github.com/davidamacey/OpenCutRoom/tree/main/engine/patches).
 
 ## Choose OpenCutRoom when
 
@@ -31,8 +73,9 @@ A full circle means yes, a half circle partly, an empty one no. The numbers lead
   [colour grading](../user-guide/colour.md) and effects, but no node compositing and no plugins.
 - **you need AI masks today.** Resolve Studio, Final Cut Pro, Premiere and Kdenlive have them. Ours wait for a
   [mask service](../user-guide/masks.md) that does not ship yet.
+- **you want an AI editor on a Mac or Windows today.** Try [Scarlet](https://forwardfuture.com/scarlet).
 - **you edit on a phone or tablet.** CapCut, Final Cut Pro for iPad and Premiere on iPhone are made for it.
-- **you want an installer for Windows or a Mac.** All six others install on a Mac, and all but Final Cut Pro on Windows.
+- **you want an installer for Windows or a Mac.** All the others install on a Mac, and all but Final Cut Pro on Windows.
   OpenCutRoom needs Linux with Docker, and its [desktop packages](../installation/desktop.md) are for Linux and older
   than the web app.
 - **several people work on one project.** Resolve has multi-user collaboration, also in its free version, and Descript
@@ -51,7 +94,8 @@ found none" means the maker's pages below do not mention it. Correct a mistake w
 
 <Sources />
 
-Adobe's plans page (9) could not be opened by the tool that checked these pages. Premiere's price and its iPhone app were
+Adobe's plans page could not be opened by the tool that checked these pages. Premiere's price and its iPhone app were
 read from a search engine's copy of it.
 
-The product names are trademarks of their owners. None of them has a part in OpenCutRoom.
+The product names are trademarks of their owners. Apart from Scarlet, whose engine it uses, none of them has a part
+in OpenCutRoom, and none of them, Scarlet included, endorses it.

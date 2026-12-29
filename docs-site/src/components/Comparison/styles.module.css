@@ -10,12 +10,12 @@
 .table {
   display: table;
   width: 100%;
-  min-width: 62rem;
+  min-width: 66rem;
   margin: 0;
   border-collapse: separate;
   border-spacing: 0;
   table-layout: fixed;
-  font-size: 0.86rem;
+  font-size: 0.84rem;
   line-height: 1.4;
 }
 
@@ -28,7 +28,7 @@
 
 .table th,
 .table td {
-  padding: 0.7rem 0.6rem;
+  padding: 0.7rem 0.5rem;
   border: 0;
   border-bottom: 1px solid var(--ifm-color-emphasis-300);
   text-align: left;
@@ -46,13 +46,13 @@
   position: sticky;
   z-index: 1;
   left: 0;
-  width: 8.5rem;
+  width: 7.6rem;
   background: var(--table-page, var(--ifm-background-color));
 }
 
 /* Our own column. */
 .table tr > :nth-child(2) {
-  width: 11rem;
+  width: 10rem;
   background: var(--own-column);
 }
 
@@ -108,7 +108,7 @@
 
 @media (max-width: 600px) {
   .table {
-    min-width: 58rem;
+    min-width: 64rem;
   }
 
   .table tr > :first-child {

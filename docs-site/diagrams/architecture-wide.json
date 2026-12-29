@@ -1,0 +1,343 @@
+{
+ "schema_version": 1,
+ "diagram_type": "architecture",
+ "meta": {
+  "title": "How OpenCutRoom fits together",
+  "locale": "en",
+  "output": "architecture-wide.html",
+  "quality_profile": "showcase",
+  "legend": {
+   "mode": "hidden"
+  },
+  "repository": {
+   "url": "https://github.com/davidamacey/OpenCutRoom.git",
+   "revision": "df7cf57ab3a0f19f0f13ee05bd760251fe5e86ea",
+   "link_mode": "local-only"
+  }
+ },
+ "components": [
+  {
+   "id": "browser",
+   "type": "database",
+   "label": "Browser",
+   "sublabel": "or the desktop window",
+   "pos": [
+    30,
+    52
+   ],
+   "size": [
+    160,
+    60
+   ],
+   "sources": [
+    {
+     "path": "docker-compose.yml",
+     "line": 1,
+     "end_line": 20
+    }
+   ],
+   "icon": "external"
+  },
+  {
+   "id": "db",
+   "type": "external",
+   "label": "PostgreSQL",
+   "sublabel": "or a SQLite file",
+   "pos": [
+    30,
+    142
+   ],
+   "size": [
+    160,
+    60
+   ],
+   "sources": [
+    {
+     "path": "docker-compose.postgres.yml",
+     "line": 1,
+     "end_line": 40
+    }
+   ],
+   "icon": "database"
+  },
+  {
+   "id": "cutroom",
+   "type": "backend",
+   "label": "cutroom (Rust)",
+   "sublabel": "sign-in, web page, jobs, exports",
+   "pos": [
+    320,
+    42
+   ],
+   "size": [
+    410,
+    176
+   ],
+   "sources": [
+    {
+     "path": "crates/cutroom-server/src/lib.rs",
+     "line": 340,
+     "end_line": 400
+    },
+    {
+     "path": "crates/cutroom-server/src/proxy.rs",
+     "line": 1,
+     "end_line": 12
+    }
+   ]
+  },
+  {
+   "id": "engine",
+   "type": "frontend",
+   "label": "Scarlet engine (Node)",
+   "sublabel": "edits, transcripts, rendering",
+   "pos": [
+    320,
+    320
+   ],
+   "size": [
+    185,
+    64
+   ],
+   "sources": [
+    {
+     "path": "crates/cutroom-engine/src/supervisor.rs",
+     "line": 1,
+     "end_line": 12
+    }
+   ],
+   "icon": "active"
+  },
+  {
+   "id": "host",
+   "type": "frontend",
+   "label": "Assistant host (Node)",
+   "sublabel": "Claude Code and cutroom-mcp",
+   "pos": [
+    545,
+    320
+   ],
+   "size": [
+    185,
+    64
+   ],
+   "sources": [
+    {
+     "path": "crates/cutroom-engine/src/agent.rs",
+     "line": 1,
+     "end_line": 8
+    },
+    {
+     "path": "cutroom-mcp/src/index.ts",
+     "line": 1,
+     "end_line": 12
+    }
+   ],
+   "icon": "messagebus"
+  },
+  {
+   "id": "files",
+   "type": "database",
+   "label": "Your folders",
+   "sublabel": "footage, projects, films",
+   "pos": [
+    320,
+    480
+   ],
+   "size": [
+    185,
+    60
+   ],
+   "icon": "none"
+  },
+  {
+   "id": "local",
+   "type": "database",
+   "label": "Local model",
+   "sublabel": "on your own hardware",
+   "pos": [
+    545,
+    480
+   ],
+   "size": [
+    185,
+    60
+   ],
+   "icon": "none"
+  },
+  {
+   "id": "cloud",
+   "type": "cloud",
+   "label": "Cloud model",
+   "sublabel": "gets transcripts and frames",
+   "pos": [
+    880,
+    322
+   ],
+   "size": [
+    180,
+    60
+   ]
+  },
+  {
+   "id": "op",
+   "type": "external",
+   "label": "OpenProcessor",
+   "sublabel": "photo and video library",
+   "pos": [
+    880,
+    42
+   ],
+   "size": [
+    180,
+    38
+   ],
+   "sources": [
+    {
+     "path": "crates/cutroom-core/src/config.rs",
+     "line": 155,
+     "end_line": 190
+    }
+   ],
+   "icon": "none"
+  },
+  {
+   "id": "hearth",
+   "type": "external",
+   "label": "Hearth",
+   "sublabel": "pictures, video, sound",
+   "pos": [
+    880,
+    88
+   ],
+   "size": [
+    180,
+    38
+   ],
+   "icon": "none"
+  },
+  {
+   "id": "ot",
+   "type": "external",
+   "label": "OpenTranscribe engine",
+   "sublabel": "speech and sound",
+   "pos": [
+    880,
+    134
+   ],
+   "size": [
+    180,
+    38
+   ],
+   "icon": "none"
+  },
+  {
+   "id": "spk",
+   "type": "external",
+   "label": "OpenSpeakers",
+   "sublabel": "voices for narration",
+   "pos": [
+    880,
+    180
+   ],
+   "size": [
+    180,
+    38
+   ],
+   "icon": "none"
+  }
+ ],
+ "boundaries": [
+  {
+   "kind": "region",
+   "label": "OpenCutRoom: one container, or the desktop app",
+   "wraps": [
+    "cutroom",
+    "engine",
+    "host"
+   ]
+  }
+ ],
+ "connections": [
+  {
+   "id": "open",
+   "from": "browser",
+   "to": "cutroom",
+   "label": "port 5673",
+   "variant": "emphasis"
+  },
+  {
+   "id": "store",
+   "from": "cutroom",
+   "to": "db",
+   "label": "settings, jobs"
+  },
+  {
+   "id": "engine-calls",
+   "from": "cutroom",
+   "to": "engine",
+   "label": "starts, /engine calls",
+   "variant": "emphasis"
+  },
+  {
+   "id": "host-start",
+   "from": "cutroom",
+   "to": "host",
+   "label": "starts"
+  },
+  {
+   "id": "tools",
+   "from": "host",
+   "to": "cutroom",
+   "label": "tools"
+  },
+  {
+   "id": "edits",
+   "from": "host",
+   "to": "engine"
+  },
+  {
+   "id": "files-io",
+   "from": "engine",
+   "to": "files",
+   "label": "reads, writes"
+  },
+  {
+   "id": "ask-local",
+   "from": "host",
+   "to": "local",
+   "label": "if you choose it"
+  },
+  {
+   "id": "ask-cloud",
+   "from": "host",
+   "to": "cloud",
+   "label": "if you choose it",
+   "variant": "security"
+  },
+  {
+   "id": "svc-op",
+   "from": "cutroom",
+   "to": "op",
+   "variant": "dashed"
+  },
+  {
+   "id": "svc-hearth",
+   "from": "cutroom",
+   "to": "hearth",
+   "variant": "dashed"
+  },
+  {
+   "id": "svc-ot",
+   "from": "cutroom",
+   "to": "ot",
+   "variant": "dashed"
+  },
+  {
+   "id": "svc-spk",
+   "from": "cutroom",
+   "to": "spk",
+   "variant": "dashed"
+  }
+ ]
+}

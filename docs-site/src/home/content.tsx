@@ -142,10 +142,24 @@ export const yours = {
   ],
 };
 
+export const scarlet = {
+  heading: 'Inspired by and built on Scarlet',
+  text:
+    'Scarlet is a free, open-source AI video editor by Forward Future, under the MIT licence. Its engine does the work ' +
+    'under ours: the timeline, transcripts, rendering, change review, the assistant host and most of the editing ' +
+    'skills. Without it there would be no OpenCutRoom.',
+  aside: 'On a Mac or Windows, or want an app instead of a server? Try Scarlet itself.',
+  links: [
+    {label: 'Scarlet’s website', href: 'https://forwardfuture.com/scarlet'},
+    {label: 'Scarlet on GitHub', href: 'https://github.com/Forward-Future/scarlet'},
+  ],
+};
+
 export const compare = {
   heading: 'How it compares',
   text:
-    'The other editors here are more mature, and most do more. These are the points where the choice differs for you.',
+    'Scarlet is where OpenCutRoom comes from. The commercial editors and Kdenlive are more mature, and most do more. ' +
+    'These are the points where the choice differs for you.',
   link: {label: 'The full comparison, with sources', to: '/docs/getting-started/comparison'},
 };
 

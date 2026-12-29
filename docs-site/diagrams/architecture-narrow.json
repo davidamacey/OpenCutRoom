@@ -1,0 +1,223 @@
+{
+ "schema_version": 1,
+ "diagram_type": "architecture",
+ "meta": {
+  "title": "How OpenCutRoom fits together",
+  "locale": "en",
+  "output": "architecture-narrow.html",
+  "quality_profile": "showcase",
+  "legend": {
+   "mode": "hidden"
+  }
+ },
+ "components": [
+  {
+   "id": "browser",
+   "type": "database",
+   "label": "Browser",
+   "sublabel": "or desktop",
+   "pos": [
+    30,
+    20
+   ],
+   "size": [
+    105,
+    54
+   ],
+   "icon": "external"
+  },
+  {
+   "id": "db",
+   "type": "external",
+   "label": "PostgreSQL",
+   "sublabel": "or SQLite",
+   "pos": [
+    150,
+    20
+   ],
+   "size": [
+    105,
+    54
+   ],
+   "icon": "database"
+  },
+  {
+   "id": "svc",
+   "type": "external",
+   "label": "Services",
+   "sublabel": "optional",
+   "pos": [
+    270,
+    20
+   ],
+   "size": [
+    105,
+    54
+   ],
+   "icon": "none"
+  },
+  {
+   "id": "cutroom",
+   "type": "backend",
+   "label": "cutroom (Rust)",
+   "sublabel": "sign-in, web page, jobs, exports",
+   "pos": [
+    30,
+    160
+   ],
+   "size": [
+    345,
+    60
+   ]
+  },
+  {
+   "id": "engine",
+   "type": "frontend",
+   "label": "Scarlet engine",
+   "sublabel": "edits, rendering",
+   "pos": [
+    30,
+    310
+   ],
+   "size": [
+    155,
+    60
+   ],
+   "icon": "active"
+  },
+  {
+   "id": "host",
+   "type": "frontend",
+   "label": "Assistant host",
+   "sublabel": "runs Claude Code",
+   "pos": [
+    220,
+    310
+   ],
+   "size": [
+    155,
+    60
+   ],
+   "icon": "messagebus"
+  },
+  {
+   "id": "files",
+   "type": "database",
+   "label": "Your folders",
+   "sublabel": "footage, films",
+   "pos": [
+    30,
+    450
+   ],
+   "size": [
+    155,
+    56
+   ],
+   "icon": "none"
+  },
+  {
+   "id": "local",
+   "type": "database",
+   "label": "Local model",
+   "sublabel": "your hardware",
+   "pos": [
+    220,
+    450
+   ],
+   "size": [
+    155,
+    56
+   ],
+   "icon": "none"
+  },
+  {
+   "id": "cloud",
+   "type": "cloud",
+   "label": "Cloud model",
+   "sublabel": "gets transcripts and frames",
+   "pos": [
+    190,
+    560
+   ],
+   "size": [
+    185,
+    56
+   ]
+  }
+ ],
+ "boundaries": [
+  {
+   "kind": "region",
+   "label": "The app",
+   "wraps": [
+    "cutroom",
+    "engine",
+    "host"
+   ],
+   "pad": 16
+  }
+ ],
+ "connections": [
+  {
+   "id": "open",
+   "from": "browser",
+   "to": "cutroom",
+   "variant": "emphasis"
+  },
+  {
+   "id": "store",
+   "from": "cutroom",
+   "to": "db"
+  },
+  {
+   "id": "svc",
+   "from": "cutroom",
+   "to": "svc",
+   "variant": "dashed"
+  },
+  {
+   "id": "engine-calls",
+   "from": "cutroom",
+   "to": "engine",
+   "label": "starts, calls",
+   "variant": "emphasis"
+  },
+  {
+   "id": "host-start",
+   "from": "cutroom",
+   "to": "host",
+   "label": "starts"
+  },
+  {
+   "id": "tools",
+   "from": "host",
+   "to": "cutroom",
+   "label": "tools"
+  },
+  {
+   "id": "edits",
+   "from": "host",
+   "to": "engine"
+  },
+  {
+   "id": "files-io",
+   "from": "engine",
+   "to": "files",
+   "label": "reads, writes"
+  },
+  {
+   "id": "ask-local",
+   "from": "host",
+   "to": "local",
+   "label": "your choice"
+  },
+  {
+   "id": "ask-cloud",
+   "from": "host",
+   "to": "cloud",
+   "variant": "security",
+   "fromSide": "right",
+   "toSide": "right"
+  }
+ ]
+}

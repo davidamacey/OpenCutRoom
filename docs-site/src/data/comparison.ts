@@ -14,6 +14,7 @@ export type Group = {title: string; rows: Row[]};
 /** In the order of every row's cells. */
 export const editors = [
   'OpenCutRoom',
+  'Scarlet',
   'DaVinci Resolve',
   'Final Cut Pro',
   'Premiere',
@@ -23,6 +24,21 @@ export const editors = [
 ];
 
 export const sources = {
+  scarlet: {
+    maker: 'Scarlet',
+    title: 'README at v0.1.1682 (29 December 2026)',
+    href: 'https://github.com/Forward-Future/scarlet/blob/v0.1.1682/README.md',
+  },
+  scarletSite: {
+    maker: 'Scarlet',
+    title: 'Website: systems, models, price',
+    href: 'https://forwardfuture.com/scarlet',
+  },
+  scarletReleases: {
+    maker: 'Scarlet',
+    title: 'Releases and installers',
+    href: 'https://github.com/Forward-Future/scarlet/releases',
+  },
   resolve: {
     maker: 'DaVinci Resolve',
     title: 'Product page: free and Studio versions, price, systems',
@@ -196,6 +212,7 @@ export const groups: Group[] = [
         short: true,
         cells: [
           {text: 'Free. A cloud model, if you use one, is billed by its provider'},
+          {text: 'Free. A cloud model, if you use one, is billed by its provider', sources: ['scarletSite']},
           {text: 'Free version. Studio $295 once', sources: ['resolve']},
           {text: '$299.99 once, or $12.99 a month in Apple Creator Studio', sources: ['finalCut']},
           {text: '$22.99 a month on a yearly plan', sources: ['premierePlans']},
@@ -209,6 +226,7 @@ export const groups: Group[] = [
         short: true,
         cells: [
           {mark: 'yes', text: 'Yes, AGPL-3.0-or-later'},
+          {mark: 'yes', text: 'Yes, MIT', sources: ['scarlet']},
           {mark: 'no', text: 'No'},
           {mark: 'no', text: 'No'},
           {mark: 'no', text: 'No'},
@@ -222,6 +240,10 @@ export const groups: Group[] = [
         short: true,
         cells: [
           {text: 'Your computer or server. A cloud model is sent transcripts and frames; a local one keeps them home'},
+          {
+            text: 'Your computer, or one you link to it. A cloud model gets the parts it needs; local models work too',
+            sources: ['scarlet', 'scarletSite'],
+          },
           {text: 'Your computer. Blackmagic Cloud if you want it', sources: ['resolve']},
           {text: 'Your Mac or iPad. Captions and Auto Mask work on the device', sources: ['finalCutAi']},
           {
@@ -243,6 +265,11 @@ export const groups: Group[] = [
         short: true,
         cells: [
           {mark: 'yes', text: 'Yes. Also put cut words back and move paragraphs'},
+          {
+            mark: 'part',
+            text: 'Search the words, select a passage and ask for the change',
+            sources: ['scarlet'],
+          },
           {mark: 'yes', text: 'Yes, in Studio', sources: ['resolve', 'resolveEdit']},
           {
             mark: 'part',
@@ -264,6 +291,11 @@ export const groups: Group[] = [
         short: true,
         cells: [
           {mark: 'yes', text: 'Yes, with Claude Code and a model you provide, cloud or local'},
+          {
+            mark: 'yes',
+            text: 'Yes, it is built around it: Claude, Codex, Gemini, OpenCode or a local model',
+            sources: ['scarlet'],
+          },
           {
             mark: 'yes',
             text: 'Yes, in Studio, through an assistant you connect, such as Claude or Codex',
@@ -290,6 +322,7 @@ export const groups: Group[] = [
         short: true,
         cells: [
           {mark: 'no', text: 'Not yet: the controls are there, the mask service they need does not ship'},
+          {mark: 'no', text: 'We found none. Shape masks with keyframes', sources: ['scarlet']},
           {mark: 'yes', text: 'Magic Mask, in Studio', sources: ['resolveTable']},
           {mark: 'yes', text: 'Magnetic Mask and Auto Mask, on a Mac', sources: ['finalCut', 'finalCutAi']},
           {mark: 'yes', text: 'Object Mask', sources: ['premiereMask']},
@@ -302,6 +335,7 @@ export const groups: Group[] = [
         name: 'Multicam',
         cells: [
           {mark: 'yes', text: '2 to 9 cameras. Lining them up by sound needs the assistant'},
+          {mark: 'yes', text: 'The assistant syncs cameras and microphones and picks angles', sources: ['scarlet']},
           {mark: 'yes', text: '4, 9, 16, 25 or more cameras', sources: ['resolveEdit']},
           {mark: 'yes', text: 'Yes', sources: ['finalCutMulticam']},
           {mark: 'yes', text: 'Yes', sources: ['premiereMulticam']},
@@ -320,6 +354,7 @@ export const groups: Group[] = [
         short: true,
         cells: [
           {text: 'A Linux machine with Docker, used from a browser. Desktop packages: Linux only, from release 0.2.1'},
+          {text: 'Mac, Windows, Linux (Ubuntu)', sources: ['scarletSite', 'scarletReleases']},
           {text: 'Mac, Windows, Linux', sources: ['resolve']},
           {text: 'Mac', sources: ['finalCut']},
           {text: 'Windows, Mac', sources: ['premiereSystems']},
@@ -332,6 +367,7 @@ export const groups: Group[] = [
         name: 'Phones and tablets',
         cells: [
           {mark: 'no', text: 'No app'},
+          {mark: 'no', text: 'No downloads for them', sources: ['scarletReleases']},
           {mark: 'part', text: 'iPad, with fewer features', sources: ['resolveTable']},
           {mark: 'yes', text: 'iPad', sources: ['finalCut']},
           {mark: 'yes', text: 'iPhone', sources: ['premierePlans']},

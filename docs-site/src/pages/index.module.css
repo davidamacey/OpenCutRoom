@@ -154,6 +154,26 @@
   letter-spacing: -0.015em;
 }
 
+.scarlet {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr);
+  gap: 1rem 3rem;
+  padding-bottom: 0;
+}
+
+.scarlet p {
+  max-width: 44rem;
+  font-size: 1.05rem;
+}
+
+.scarletLinks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1.6rem;
+  margin: 0;
+  font-weight: 700;
+}
+
 .more {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -213,6 +233,7 @@
 @media (max-width: 996px) {
   .heroInner,
   .step,
+  .scarlet,
   .install {
     grid-template-columns: minmax(0, 1fr);
     gap: 1.4rem;
