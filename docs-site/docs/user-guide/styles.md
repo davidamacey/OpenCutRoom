@@ -33,7 +33,7 @@ says **from the original**. A note below may say why something was left out. A m
 against your videos before you save.
 
 If you add or remove a video afterwards, the list goes and the page says that the videos changed since the draft was
-made. Press **Study again** to take the change in.
+made. Press **Study again** to take the change in; you can save once it has.
 
 ## Choose a style for a project
 

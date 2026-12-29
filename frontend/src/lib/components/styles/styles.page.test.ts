@@ -105,6 +105,8 @@ describe('what a study learned', () => {
     expect(learned()).toBeNull();
     expect(page.textContent).toContain('The videos changed since this draft was made.');
     expect(button('Study again')).toBeDefined();
+    // The draft was learnt from other videos than the study now holds.
+    expect((button('Save as a style') as HTMLButtonElement).disabled).toBe(true);
   });
 });
 

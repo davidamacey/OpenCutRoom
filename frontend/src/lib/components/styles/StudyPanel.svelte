@@ -211,7 +211,7 @@
       />
       {#if videosChanged(session)}
         <p class="text-body">
-          The videos changed since this draft was made. Study again to take the change in.
+          The videos changed since this draft was made. Study again before you save.
         </p>
       {/if}
       <p class="text-meta text-warn-text">
@@ -292,7 +292,7 @@
           <button
             type="button"
             class="btn btn-primary"
-            disabled={working || !name.trim() || !!study.busy}
+            disabled={working || videosChanged(session) || !name.trim() || !!study.busy}
             onclick={save}
           >
             {session.savedAt ? 'Update the style' : 'Save as a style'}
