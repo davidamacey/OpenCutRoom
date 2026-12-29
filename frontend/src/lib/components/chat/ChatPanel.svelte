@@ -233,6 +233,7 @@
       placeholder={asking ? 'Answer the question' : thread ? 'Reply' : 'Describe an edit'}
       sendLabel={asking ? 'Answer' : 'Send'}
       disabled={busy || (!asking && !run)}
+      to="{selected} {asking?.id ?? ''}"
       onsend={send}
       ondictate={() => (session.panel = 'chat')}
     />

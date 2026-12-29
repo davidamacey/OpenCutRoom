@@ -1,7 +1,7 @@
 /**
  * Speaking to the assistant: Chromium's fake microphone plays fixtures/dictation.wav (the start of fixtures/talk.m4a,
- * made speech, see live-engine.spec.ts) and the words land in the message box, unsent. The stack has no transcriber by
- * default, so the engine's answer is stubbed; with E2E_TRANSCRIPT=1 the built-in one reads the recording.
+ * made speech, see live-engine.spec.ts) and the words land in the message box, unsent unless Send is pressed. The stack
+ * has no transcriber by default, so the engine's answer is stubbed; with E2E_TRANSCRIPT=1 the built-in one reads the recording.
  * https://playwright.dev/docs/api/class-testoptions#test-options-launch-options
  */
 import type { Page } from '@playwright/test';
@@ -75,4 +75,56 @@ test('holding Alt+V talks, and Escape throws it away', async ({ page, project })
   await expect(page.getByRole('button', { name: 'Dictate', exact: true })).toBeVisible();
   expect(uploads).toHaveLength(1);
   await expect(box(page)).toHaveValue('Please add captions');
+});
+
+/** An assistant that takes requests, whatever the stack has; answers the instructions the page sent it. */
+async function stubAssistant(page: Page): Promise<string[]> {
+  const sent: string[] = [];
+  const agents = [{ id: 'claude', installed: true, loggedIn: true, models: ['haiku'] }];
+  await page.route('**/engine/api/hosts', (route) =>
+    route.fulfill({ json: { hosts: [{ id: 'hst_e2e', online: true, agents }] } })
+  );
+  // No default model of the stack's own: it might be one the stubbed host does not offer.
+  await page.route('**/api/assistant', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({
+      response,
+      json: { ...(await response.json()), default_model: { choice: null } },
+    });
+  });
+  await page.route('**/engine/api/projects/*/tasks', async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    const { instruction } = route.request().postDataJSON() as { instruction: string };
+    sent.push(instruction);
+    const task = {
+      id: 'tsk_e2e',
+      projectId: route.request().url().split('/').at(-2),
+      kind: 'edit',
+      agent: 'claude',
+      instruction,
+      context: {},
+      state: 'done',
+      createdBy: { type: 'human', id: 'usr_e2e', name: 'You' },
+      changeIds: [],
+      createdAt: new Date().toISOString(),
+    };
+    await route.fulfill({ json: { task } });
+  });
+  return sent;
+}
+
+test('Send during a recording ends it and sends the words once', async ({ page, project }) => {
+  await stubSpeech(page, 'add captions');
+  const sent = await stubAssistant(page);
+  await openEditor(page, project);
+  await box(page).fill('Please');
+  await page.getByRole('button', { name: 'Dictate', exact: true }).click();
+  await expect(page.getByText('Listening', { exact: true })).toBeVisible();
+  await page.waitForTimeout(1000);
+  const assistant = page.getByRole('region', { name: 'Assistant' });
+  await assistant.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(assistant.getByRole('combobox', { name: /^(Describe an edit|Reply)$/ })).toHaveValue(
+    ''
+  );
+  expect(sent).toEqual(['Please add captions']);
 });
