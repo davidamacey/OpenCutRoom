@@ -17,8 +17,9 @@ Checked on 2026-12-29 against `main` after 0.5.0. Paths marked S are in Scarlet'
 "check" below must be tried by hand.
 
 **First step, before any code:** `docs/design/00_plan.md:308` lists "Drive or YouTube" under "Never", and
-`docs/design/07_upstream_and_ai_media_plan.md:887` and `:920` repeat it. The owner has now asked for YouTube. The repo's
-rule is to change the plan before changing direction, so task 1 does that.
+`docs/design/07_upstream_and_ai_media_plan.md:887` and `:920` repeat it. The owner asked for plans for the features we lack,
+which is not yet a decision to lift that rule: ask them first. If they agree, task 1 changes the plan, as the repo's rule
+requires before changing direction.
 
 ## What exists today
 
