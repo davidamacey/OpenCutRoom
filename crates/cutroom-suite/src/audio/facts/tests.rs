@@ -237,6 +237,31 @@ async fn emotion_is_absent_unless_allowed() {
 }
 
 #[tokio::test]
+async fn a_scale_beside_the_emotions_is_no_emotion() {
+    // As the engine of contract 1.25 answers: three emotions from 0 to 1, and two scales from 0 to 6.
+    let scored = |angry: f64, happy: f64| {
+        let scores = [("angry", angry), ("happy", happy), ("sad", 0.05), ("arousal", 3.2), ("valence", 4.1)];
+        let affect = scores.map(|(label, score)| LabelScore { label: label.into(), score }).to_vec();
+        TurnVoice { affect, ..turn(0.0, 120.0, 0.0, "neutral") }
+    };
+    let turns = vec![scored(0.1, 0.7), scored(0.1, 0.2)];
+    let result = JobResult { analysis: Some(Analysis { turns, ..Analysis::default() }), ..JobResult::default() };
+    let (tape, fake) = (Tape::new(), fake(&ALL));
+    fake.answer([Reply::Events(vec![Event::Result(Box::new(result))])]);
+    let analysed = tape.listen(&fake, Ask { words: &[], emotion: true }).await.analysed.unwrap();
+    let moments = analysed.moments.iter().filter(|m| m.kind == "emotion");
+    let guessed: Vec<(&str, f64)> = moments.map(|m| (m.label.as_str(), m.score)).collect();
+    assert_eq!(guessed, [("happy", 0.7)]);
+}
+
+#[test]
+fn a_voice_under_its_noise_is_told_with_one_sign() {
+    let facts = |over| Facts { speech_over_noise_db: Some(over), ..Facts::default() };
+    assert_eq!(summary("m", &facts(-10.0)), "m: voice -10 dB");
+    assert_eq!(summary("m", &facts(24.0)), "m: voice +24 dB");
+}
+
+#[tokio::test]
 async fn a_sound_described_in_words_is_looked_for_only_with_its_model() {
     let tape = Tape::new();
     let without = fake(&ALL);

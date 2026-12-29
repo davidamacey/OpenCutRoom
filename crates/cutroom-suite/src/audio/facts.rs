@@ -39,6 +39,9 @@ const PACE_TURN_S: f64 = 3.0;
 const PACE_TURNS: usize = 3;
 /// How sure the model has to be of an emotion.
 const EMOTION_SCORE: f64 = 0.5;
+/// The scores of a turn that are emotions, from 0 to 1. Beside them stand `neutral`, which says nothing, and scales such
+/// as `valence` and `arousal`, in the model's own units (`LabelScore.score` in the contract).
+const EMOTIONS: [&str; 3] = ["angry", "happy", "sad"];
 /// Most moments kept of one recording, the best of them.
 const MOMENTS: usize = 2000;
 /// Longest label kept.
@@ -543,9 +546,9 @@ fn faster(turns: &[TurnVoice], spoken: &[Spoken]) -> Vec<SoundMoment> {
 }
 
 fn emotion(turn: &TurnVoice) -> Option<SoundMoment> {
-    let top = turn.affect.iter().filter(|a| a.score.is_finite()).max_by(|a, b| a.score.total_cmp(&b.score))?;
-    let telling = top.score >= EMOTION_SCORE && !top.label.eq_ignore_ascii_case("neutral");
-    telling.then(|| moment(Kind::Emotion, &top.label, turn.start_s, turn.end_s, top.score))?
+    let emotions = turn.affect.iter().filter(|a| a.score.is_finite() && EMOTIONS.contains(&a.label.as_str()));
+    let top = emotions.max_by(|a, b| a.score.total_cmp(&b.score))?;
+    (top.score >= EMOTION_SCORE).then(|| moment(Kind::Emotion, &top.label, turn.start_s, turn.end_s, top.score))?
 }
 
 /// The words with usable times, in the order they are said.
@@ -590,7 +593,7 @@ pub fn summary(media_id: &str, facts: &Facts) -> String {
         parts.push(format!("noise {noise:.0}"));
     }
     if let Some(over) = facts.speech_over_noise_db {
-        parts.push(format!("voice +{over:.0} dB"));
+        parts.push(format!("voice {over:+.0} dB"));
     }
     for (speaker, seconds) in facts.talk.iter().take(SPEAKERS_LISTED) {
         // Whole seconds of one recording.
