@@ -3,6 +3,7 @@
   import type { MediaAsset } from '@scarlet/timeline';
   import type { Marks, MediaFactsItem } from '#lib/api/generated/types.gen.js';
   import Modal from '#lib/components/Modal.svelte';
+  import { is360 } from '#lib/inspector/sphere.js';
   import MediaMarks from './MediaMarks.svelte';
 
   let {
@@ -27,6 +28,11 @@
 
 <Modal title={asset.name} {onclose}>
   <div class="flex flex-col gap-3">
+    {#if is360(asset)}
+      <p class="text-meta">
+        <span class="chip">360°</span> Choose where a clip of it looks under Clip, then Picture.
+      </p>
+    {/if}
     {#if facts}
       <MediaMarks {facts} {onmark} />
     {:else}

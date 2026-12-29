@@ -844,3 +844,65 @@ describe('smooth slow motion', () => {
     vi.unstubAllGlobals();
   });
 });
+
+describe('the 360° view in the inspector', () => {
+  const tagged = (extra: object = {}) => ({
+    ...asset('sphere', 30),
+    width: 640,
+    height: 320,
+    projection: 'equirectangular',
+    ...extra,
+  });
+  const cut = (extra: object = {}) =>
+    TimelineSchema.parse(
+      timeline([track('v1', 'video', [media('a', 0, 0, 8, { mediaId: 'sphere', ...extra })])])
+    );
+  const show = (extra: object = {}, clip: object = {}, playhead = 2) =>
+    open(['a'], cut(clip), { playhead, media: [tagged(extra)] });
+  const button = (el: HTMLElement, name: string) =>
+    [...el.querySelectorAll('button')].find(
+      (b) => (b.getAttribute('aria-label') ?? b.textContent?.trim()) === name
+    )!;
+  const view = { yaw: 0, pitch: 0, roll: 0, fov: 90 };
+
+  it('turns the view, saved as one step', async () => {
+    const el = show();
+    change(field(el, 'Left and right (degrees)'), '-90');
+    await vi.waitFor(() => expect(fake.engine.proposeChangeSummary).toHaveBeenCalledTimes(1));
+    expect(saved().ops).toEqual([
+      { op: 'updateClip', clipId: 'a', patch: { sphericalCamera: { ...view, yaw: -90 } } },
+    ]);
+  });
+
+  it('keys the view at the playhead and lists the key', async () => {
+    const el = show();
+    button(el, 'Add a view key here').click();
+    await vi.waitFor(() => expect(fake.engine.proposeChangeSummary).toHaveBeenCalledTimes(1));
+    expect(saved().ops[0].patch.sphericalCamera.keyframes).toEqual([
+      { ...view, time: 2, ease: 'linear' },
+    ]);
+  });
+
+  it('shows the engine’s value between keys, and waits for the playhead off the clip', () => {
+    const keyframes = [
+      { ...view, yaw: 170, time: 0 },
+      { ...view, yaw: -150, time: 4 },
+    ];
+    const moving = { sphericalCamera: { ...view, keyframes } };
+    const on = show({}, moving);
+    expect(field(on, 'Left and right (degrees)').value).toBe('-170');
+    expect(on.querySelectorAll('[aria-label="360° view keys"] li')).toHaveLength(2);
+    const off = show({}, moving, 20);
+    expect(field(off, 'Left and right (degrees)').disabled).toBe(true);
+    expect(field(off, 'Left and right (degrees)').value).toBe('-150');
+    expect(button(off, 'Add a view key here').disabled).toBe(true);
+  });
+
+  it('is offered for an older 2:1 MP4, and not for other footage', () => {
+    const older = show({ projection: undefined });
+    expect(older.textContent).toContain('360° view');
+    expect(older.textContent).toContain('not marked as 360°');
+    const flat = show({ projection: undefined, height: 360 });
+    expect(flat.textContent).not.toContain('360°');
+  });
+});

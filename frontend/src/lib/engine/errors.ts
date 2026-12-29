@@ -25,6 +25,8 @@ const BY_CODE: Record<string, string> = {
   gain_out_of_range: 'That is louder than the engine allows (+24 dB at most). Nothing was changed.',
   fade_too_long: 'That fade is longer than the clip. Nothing was changed.',
   unknown_effect: 'This engine does not have that effect yet. Nothing was changed.',
+  unsupported_projection:
+    'This file is not marked as 360° video, so it takes no 360° view. Export it as 360° from the camera maker’s program and add that file.',
   transcript_aligning:
     'The transcript is still being lined up with the sound. Try again in a moment.',
   no_change: 'Nothing to change: the timeline already looks like that.',
