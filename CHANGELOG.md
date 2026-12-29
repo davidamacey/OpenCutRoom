@@ -5,6 +5,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- A compound clip shows the waveform of what is heard inside it. It played its sound but showed none.
+
 ## [0.4.0] - 2026-12-28
 
 ### Added

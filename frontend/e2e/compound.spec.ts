@@ -84,6 +84,21 @@ const block = (page: Page, id: string): Locator => clipBlock(page, { id });
 const bar = (page: Page): Locator => page.getByRole('navigation', { name: 'Open compound clip' });
 const notices = (page: Page): Locator => page.getByRole('region', { name: 'Notifications' });
 
+/** Columns of a clip's waveform drawn taller than the one pixel silence gets. */
+const waveformRise = (clip: Locator): Promise<number> =>
+  clip.locator('canvas').evaluateAll((all) =>
+    (all as HTMLCanvasElement[]).reduce((sum, canvas) => {
+      const { data } = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height);
+      let tall = 0;
+      for (let x = 0; x < canvas.width; x++) {
+        let drawn = 0;
+        for (let y = 0; y < canvas.height; y++) if (data[(y * canvas.width + x) * 4 + 3]) drawn++;
+        if (drawn > 2) tall++;
+      }
+      return sum + tall;
+    }, 0)
+  );
+
 async function choose(page: Page, ids: string[]): Promise<void> {
   await releaseFocus(page);
   await page.keyboard.press('Escape');
@@ -131,6 +146,8 @@ test('making one leaves the picture and the sound as they were, and undo and tak
   );
   await expect(block(page, one.id)).toHaveAttribute('aria-pressed', 'true');
   await expect(block(page, 'second')).toHaveCount(0);
+  // Its sound is drawn on it: more than the flat line of silence.
+  await expect.poll(() => waveformRise(block(page, one.id))).toBeGreaterThan(0);
   const made = await exportFilm(page, scene, testInfo);
   for (const time of [1, 2.9, 3.1, 4.5, 5.9, 6.1, 7.8])
     expect(differenceIn(frameAt(plain, time), frameAt(made, time)), `at ${time} s`).toBeLessThan(

@@ -99,7 +99,9 @@ redo are the main timeline's. The inside opens at the moment under the playhead,
   split sound, restoring words, matching colour, tracking a window), and the tools that send a recording away (AI masks,
   takes, smooth slow motion, sound clean-up, fit music). These last look a clip up by its id in the whole video.
 - On the compound clip itself those tools, replace, match frame, beats and shot changes are not offered.
-- On the timeline it shows its name, an icon and the pictures of the lowest picture track inside; no waveform.
+- On the timeline it shows its name, an icon, the pictures of the lowest picture track inside and one waveform of what
+  is heard inside, which the page mixes from the peaks of the recordings (the loudest at each moment; levels and fades
+  are not drawn, as on any clip).
 - The transcript reads what plays, so words inside are found and cut on the whole video's clock.
 
 ## 8. Left out
@@ -107,7 +109,7 @@ redo are the main timeline's. The inside opens at the moment under the playhead,
 - A separate copy of one compound clip ("reference new parent").
 - Captions inside; AI masks and replacing footage on one.
 - Compound clips written as such to other editors.
-- A waveform on a compound clip, and wide range in an HDR export for one changed as a whole.
+- Wide range in an HDR export for a compound clip changed as a whole.
 - Scarlet's dialogue checks inside a compound clip.
 
 ## 9. Checks
