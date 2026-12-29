@@ -2,7 +2,7 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!--
   Applied to the app and its sidecar programs under the hardened runtime. The same set as Scarlet's desktop app
-  (v0.1.1666), without its microphone entry: this page does not record.
+  (v0.1.1666).
 -->
 <plist version="1.0">
 <dict>
@@ -18,6 +18,9 @@
   <key>com.apple.security.network.client</key>
   <true/>
   <key>com.apple.security.network.server</key>
+  <true/>
+  <!-- Dictation. Without it the hardened runtime gives no sound; macOS still asks the user. -->
+  <key>com.apple.security.device.audio-input</key>
   <true/>
 </dict>
 </plist>

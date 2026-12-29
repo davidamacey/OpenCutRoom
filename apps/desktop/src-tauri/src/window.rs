@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use tauri::webview::{DownloadEvent, NewWindowResponse};
+use tauri::webview::{DownloadEvent, NewWindowResponse, PermissionKind, PermissionResponse};
 use tauri::{AppHandle, Manager, Url, WebviewUrl, WebviewWindowBuilder};
 
 use crate::downloads::free_path;
@@ -61,6 +61,12 @@ pub fn open(app: &AppHandle, address: &Address) -> Result<(), Box<dyn std::error
                 Route::Block => {}
             }
             NewWindowResponse::Deny
+        })
+        // For dictation. WebKitGTK refuses unless told otherwise, and only our own page is ever shown here. macOS and
+        // Windows still apply their own privacy settings.
+        .on_permission_request(|_webview, kind| match kind {
+            PermissionKind::Microphone => PermissionResponse::Allow,
+            _ => PermissionResponse::Default,
         })
         .on_download(move |_webview, event| {
             if let DownloadEvent::Requested { destination, .. } = event {
