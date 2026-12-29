@@ -1,6 +1,6 @@
-Scarlet fixes from lane multi-gpu, merged into opencutroom/fixes-v0.1.1666 at 6adb545f8.
+Scarlet fixes from lane multi-gpu, merged into opencutroom/fixes-v0.1.1683 at a48bab71b.
 Commits:
-  22a6d7b7b feat(render): spread NVIDIA decodes and encodes across every GPU
+  22745b584 feat(render): spread NVIDIA decodes and encodes across every GPU
 ---
 diff --git a/changelog/2026-12-23-previews-on-every-nvidia-gpu.md b/changelog/2026-12-23-previews-on-every-nvidia-gpu.md
 new file mode 100644

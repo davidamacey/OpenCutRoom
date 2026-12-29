@@ -1,6 +1,6 @@
 //! Finding the agent programs and asking Claude Code whether it is signed in.
 //!
-//! As Scarlet's host does (`apps/agent/src/detect.ts` at v0.1.1666): each program is the first copy on `PATH`
+//! As Scarlet's host does (`apps/agent/src/detect.ts` at v0.1.1683): each program is the first copy on `PATH`
 //! (`opencode` also in `~/.opencode/bin`; Scarlet's host also takes `codex` from the macOS desktop apps that bundle it,
 //! which is not done here), its version comes from `--version`, and Claude Code's sign-in from `claude auth status`, which
 //! prints JSON and exits 1 when signed out. Its `authMethod` is one of `none`, `claude.ai`, `oauth_token`, `api_key`,

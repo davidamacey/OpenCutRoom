@@ -2,7 +2,7 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!--
   Applied to the app and its sidecar programs under the hardened runtime. The same set as Scarlet's desktop app
-  (v0.1.1666).
+  (v0.1.1683).
 -->
 <plist version="1.0">
 <dict>

@@ -1,9 +1,9 @@
-Scarlet fixes from lane clip-fixes, merged into opencutroom/fixes-v0.1.1666 at 4247f08d9.
+Scarlet fixes from lane clip-fixes, merged into opencutroom/fixes-v0.1.1683 at f5e6fa976.
 Commits:
-  da9485e96 Play a video with a compound clip: plan its sections on what plays
+  736e11353 Play a video with a compound clip: plan its sections on what plays
 ---
 diff --git a/packages/timeline/src/compound.test.ts b/packages/timeline/src/compound.test.ts
-index 567424b61..751314197 100644
+index 834836686..bb54fa035 100644
 --- a/packages/timeline/src/compound.test.ts
 +++ b/packages/timeline/src/compound.test.ts
 @@ -1,6 +1,6 @@
@@ -32,10 +32,10 @@ index 567424b61..751314197 100644
      const tl = made(["b", "c"]);
      const longer = applyOps(tl, [{ op: "updateClip", clipId: "group", patch: { sourceOut: 15 } }, { op: "removeClip", clipId: "song" }]);
 diff --git a/packages/timeline/src/index.ts b/packages/timeline/src/index.ts
-index 43e673579..087543769 100644
+index 147f726be..4f9a35d04 100644
 --- a/packages/timeline/src/index.ts
 +++ b/packages/timeline/src/index.ts
-@@ -8,6 +8,7 @@ export { cutsOut, pictureMedia } from "./subjectMask.js";
+@@ -9,6 +9,7 @@ export { cutsOut, pictureMedia } from "./subjectMask.js";
  export * from "./projectSchema.js";
  export * from "./changeSchema.js";
  export * from "./time.js";

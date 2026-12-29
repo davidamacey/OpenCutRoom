@@ -1,0 +1,189 @@
+Scarlet fixes from lane spherical-camera, merged into opencutroom/fixes-v0.1.1683 at 265d50ec8.
+Commits:
+  c2710cc8b fix(360): keep a camera and a subject mask together, and a camera on its footage
+---
+diff --git a/changelog/2026-12-29-360-with-masks.md b/changelog/2026-12-29-360-with-masks.md
+new file mode 100644
+index 000000000..d2ae4f742
+--- /dev/null
++++ b/changelog/2026-12-29-360-with-masks.md
+@@ -0,0 +1,3 @@
++## December 29, 2026
++
++- A subject mask on a 360° recording turns with its camera view, and the view stays on what it was aimed at when you slip the clip or play it inside a sped-up compound clip.
+diff --git a/packages/render/src/graph.ts b/packages/render/src/graph.ts
+index bac85f553..90f7fb30a 100644
+--- a/packages/render/src/graph.ts
++++ b/packages/render/src/graph.ts
+@@ -661,7 +661,7 @@ async function writeFilterGraph(
+         speed: freeze || still || opts.singleFrame ? 0 : reversed ? -speed : speed, ramp: rampSlices,
+       },
+     };
+-    const worn = matte && { ...matte, mask: label("mz"), hdr: tenBit, name: () => `mt${labelN++}` };
++    const worn = matte && { ...matte, ...(clip.sphericalCamera && { width: W, height: H }), mask: label("mz"), hdr: tenBit, name: () => `mt${labelN++}` };
+     let pictureFilters: string[], beforeMask = clipEffects;
+     if (!matte || !worn) pictureFilters = effectFilters(clipEffects, "video", effectContext);
+     else {
+@@ -723,43 +723,45 @@ async function writeFilterGraph(
+       const firstFrame = Math.max(0, Math.ceil((p.pos - FRAME_SLACK) * fps));
+       const endFrame = Math.ceil((p.pos + p.vis - FRAME_SLACK) * fps);
+       if (opts.singleFrame && !clock) {
+-        chain.push("trim=end_frame=1", "settb=AVTB", "setpts=PTS-STARTPTS");
++        inTime("trim=end_frame=1", "settb=AVTB", "setpts=PTS-STARTPTS");
+       } else if (freeze) {
+-        chain.push("trim=end_frame=1", "loop=loop=-1:size=1:start=0", "settb=AVTB",
++        inTime("trim=end_frame=1", "loop=loop=-1:size=1:start=0", "settb=AVTB",
+           `setpts=round((N/${fnum(fps)}+${fnum(p.pos)})/TB)`);
+       } else if (clock) {
+-        chain.push(`settb=1/${fnum(clock.rate, 12)}`, `setpts=PTS+${clock.start}`);
++        inTime(`settb=1/${fnum(clock.rate, 12)}`, `setpts=PTS+${clock.start}`);
+         // Two independent microsecond roundings can put an exact half-tick
+         // on different sides in different sections. Break that tie forward.
+         if ("origin" in clock) {
+-          chain.push(`trim=start_pts=${clock.origin}:end_pts=${clock.end}`, "settb=AVTB",
++          inTime(`trim=start_pts=${clock.origin}:end_pts=${clock.end}`, "settb=AVTB",
+             `setpts=PTS+round((${fnum(p.pos - p.local0, 12)}-${clock.origin}/${fnum(clock.rate, 12)})/TB)+2`);
+         } else {
+           const trimStart = "minStart" in clock ? `start_pts=${clock.minStart}:` : "";
+           const clockOffset = (clock.clipOffset ?? clock.offset ?? clock.graphicOffset ?? 0) + (clock.segmentShift ?? 0);
+-          chain.push(`trim=${trimStart}end_pts=${clock.end}`, "tpad=stop_mode=clone:stop=1", "settb=AVTB",
++          inTime(`trim=${trimStart}end_pts=${clock.end}`, "tpad=stop_mode=clone:stop=1", "settb=AVTB",
+             `setpts=round(PTS${div}+${fnum(clockOffset, 12)}/TB)+2`);
+         }
+       } else {
+-        chain.push(trimByEnd ? `trim=end=${fnum(srcDur)}` : `trim=duration=${fnum(srcDur)}`, "setpts=PTS-STARTPTS");
+-        if (reversed) chain.push("reverse", "setpts=PTS-STARTPTS");
+-        chain.push("settb=AVTB");
+-        if (ramped && rampSlices) chain.push(`setpts='round((${speedRampPtsExpr(rampSlices)}+${fnum(p.pos)})/TB)'`);
+-        else chain.push(`setpts=round(PTS${div}+${fnum(p.pos)}/TB)`);
++        inTime(trimByEnd ? `trim=end=${fnum(srcDur)}` : `trim=duration=${fnum(srcDur)}`, "setpts=PTS-STARTPTS");
++        if (reversed) inTime("reverse", "setpts=PTS-STARTPTS");
++        inTime("settb=AVTB");
++        if (ramped && rampSlices) inTime(`setpts='round((${speedRampPtsExpr(rampSlices)}+${fnum(p.pos)})/TB)'`);
++        else inTime(`setpts=round(PTS${div}+${fnum(p.pos)}/TB)`);
+       }
+       if (!opts.singleFrame || clock) {
+-        chain.push(`${onFrames}:start_time=${fnum(firstFrame / fps, 12)}`, `trim=end_pts=${endFrame}`);
++        inTime(`${onFrames}:start_time=${fnum(firstFrame / fps, 12)}`, `trim=end_pts=${endFrame}`);
+       }
+       chain.push(...colors);
+-      const name = `camera${labelN++}`;
+-      chain.push(...await sphericalLayerFilters(clip.sphericalCamera, W, H, name, path.join(tmp, `${name}.txt`),
++      const seen = async (name: string) => sphericalLayerFilters(clip.sphericalCamera!, W, H, name, path.join(tmp, `${name}.txt`),
+         fps, opts.singleFrame ? 0 : firstFrame, opts.singleFrame ? 0 : endFrame,
+-        opts.singleFrame ? p.local0 : p.local0 - p.pos, opts.ffmpegPath));
++        opts.singleFrame ? p.local0 : p.local0 - p.pos, opts.ffmpegPath);
++      chain.push(...await seen(`camera${labelN++}`));
++      // A subject mask is of the whole panorama, so the same camera looks at it.
++      if (matte) times.push(...await seen(`camera${labelN++}`));
+ 
+       // Put ordinary picture effects and transforms back on their clip-local clock.
+-      chain.push("settb=AVTB");
+-      if (opts.singleFrame) chain.push(`setpts=round(${fnum(localStart)}/TB)`);
+-      else if (shift) chain.push(`setpts=PTS-round(${fnum(shift)}/TB)`);
++      inTime("settb=AVTB");
++      if (opts.singleFrame) inTime(`setpts=round(${fnum(localStart)}/TB)`);
++      else if (shift) inTime(`setpts=PTS-round(${fnum(shift)}/TB)`);
+       chain.push(...toneMap, ...pictureFilters, ...stillLook);
+       if (smooth) {
+         const stages = smoothTransformStages(tf, W, H, {
+@@ -961,7 +963,7 @@ async function writeFilterGraph(
+       // Paired with the picture's, the mask's stream ends as its last picture begins, and a step that puts pictures on the
+       // video's frames dropped that one. Another of it keeps the time. Backwards, the last one is there after the turn.
+       if (!still && !freeze && !opts.singleFrame) times.splice(times.indexOf("reverse") + 1, 0, "tpad=stop_mode=clone:stop=1");
+-      const steps = [...(untimed ? timedHolds(times, media.get(clip.mediaId)?.fps || fps) : times), ...matteShape(matte.worn, matte, beforeMask, () => `ms${labelN++}`)];
++      const steps = [...(untimed ? timedHolds(times, media.get(clip.mediaId)?.fps || fps) : times), ...matteShape(matte.worn, worn, beforeMask, () => `ms${labelN++}`)];
+       lines.push(`${matte.mask}${steps.join(",") || "null"}${worn.mask}`);
+     }
+     const srcPad = matte ? matte.picture : tiles === undefined ? `[${idx}:v]` : `[${idx}:g:${tiles}]`;
+diff --git a/packages/render/src/matte.test.ts b/packages/render/src/matte.test.ts
+index d1d3bb979..bdf8675af 100644
+--- a/packages/render/src/matte.test.ts
++++ b/packages/render/src/matte.test.ts
+@@ -37,6 +37,9 @@ beforeAll(async () => {
+     make(square().replace("r=30", "r=24"), ...video, "-crf", "4", join(dir, "film.mp4")),
+     make(square().replace("r=30", "r=24"), "-c:v", "ffv1", join(dir, "film-mask.mkv")),
+     make(square(10, 1), "-frames:v", "1", join(dir, "photo.png")),
++    // A panorama whose left half is the subject.
++    make(`color=c=white:s=512x256:r=${FPS}:d=3`, ...video, "-crf", "4", join(dir, "panorama.mp4")),
++    make(`color=c=black:s=512x256:r=${FPS}:d=3,drawbox=w=256:h=256:c=white:t=fill`, ...video, "-crf", "4", join(dir, "left.mp4")),
+   ]);
+   await makeProxy(join(dir, "large.mp4"), join(dir, "copy.mp4"), { height: H });
+ }, 120_000);
+@@ -319,3 +322,32 @@ it("draws a section again when its mask's file changes, and keeps the names of s
+   expect(key(worn(plain, { feather: 0.02 }))).not.toBe(key(worn(plain)));
+   expect(key(plain, "other")).toBe(key(plain));
+ });
++
++describe("a mask of a 360° recording", () => {
++  const more = [video("panorama", { width: 512, height: 256, duration: 3, projection: "equirectangular" }), video("left", { width: 512, height: 256, duration: 3 })];
++  const pose = { yaw: -80, pitch: 0, roll: 0, fov: 60 };
++  const camera = { ...pose, keyframes: [{ ...pose, time: 0.5, ease: "linear" as const }, { ...pose, yaw: 80, time: 1.5, ease: "linear" as const }] };
++  const turned = (over = {}) => makeMediaClip("panorama", 0, 2, 1, { id: "top", sphericalCamera: camera, subjectMask: mask({ mediaId: "left" }), ...over });
++
++  it.each([["plain", {}], ["reversed", { reverse: true }], ["frozen", { freezeFrame: true }]])("turns with the camera, %s", async (_, over) => {
++    const { pictures, graph } = await frames(edit(lower(), [turned(over)]), 1, 3, {}, more);
++    expect(graph.warnings).toEqual([]);
++    expect(pictures).toHaveLength(2 * FPS);
++    // Looking left it sees the subject, straight ahead half of it, and to the right only what is under the clip.
++    expect(count(pictures[0]!).white).toBe(W * H);
++    const ahead = count(pictures[FPS]!);
++    expect(Math.abs(ahead.white - ahead.blue)).toBeLessThan(W * H * 0.05);
++    expect(kindOf(pictures[FPS]!, 20, 90)).toBe("white");
++    expect(kindOf(pictures[FPS]!, W - 20, 90)).toBe("blue");
++    expect(count(pictures.at(-1)!).blue).toBe(W * H);
++  });
++
++  it("limits an effect to the subject, and shows the same picture paused", async () => {
++    const timeline = edit(lower(), [turned({ subjectMask: mask({ mediaId: "left", use: "effects" }), effects: [{ type: "brightness", params: { value: -1 }, enabled: true }] })]);
++    const { pictures } = await frames(timeline, 1, 3, {}, more);
++    expect(count(pictures[0]!).black).toBe(W * H);
++    expect(count(pictures.at(-1)!).white).toBe(W * H);
++    const paused = (await frames(timeline, 2, 2 + 1 / FPS, { singleFrame: true }, more)).pictures[0]!;
++    expect(paused.equals(pictures[FPS]!)).toBe(true);
++  });
++});
+diff --git a/packages/timeline/src/trimOps.test.ts b/packages/timeline/src/trimOps.test.ts
+index 9db4bc0ae..b8bf8c408 100644
+--- a/packages/timeline/src/trimOps.test.ts
++++ b/packages/timeline/src/trimOps.test.ts
+@@ -71,6 +71,15 @@ describe("slipClip", () => {
+     expect(spans(slipped, 0)).toEqual([["a", 0, 10, 0, 10], ["b", 10, 20, 26, 36]]);
+   });
+ 
++  it.each([{ speed: 1 }, { speed: 2 }, { speed: 1, reverse: true }])("keeps a 360° camera on what it shows, as updating the clip does (%o)", over => {
++    const tl = cut(), pose = { pitch: 0, roll: 0, fov: 90, ease: "linear" as const };
++    tl.tracks[0]!.clips = [makeMediaClip("sphere", 10, 20, 0, { id: "a", ...over,
++      sphericalCamera: { yaw: 0, pitch: 0, roll: 0, fov: 90, keyframes: [{ ...pose, time: 0, yaw: 0 }, { ...pose, time: 4, yaw: 40 }] } })];
++    const slipped = applyOp(tl, { op: "slipClip", clipId: "a", delta: 2 });
++    expect(slipped.tracks[0]!.clips).toEqual(applyOp(tl, { op: "updateClip", clipId: "a", patch: { sourceIn: 12, sourceOut: 22 } }).tracks[0]!.clips);
++    expect(slipped.tracks[0]!.clips[0]).not.toMatchObject({ sphericalCamera: { keyframes: [{ time: 0 }, { time: 4 }] } });
++  });
++
+   it("refuses footage before the recording starts, and clips that hold no footage", () => {
+     expect(() => applyOp(cut(), { op: "slipClip", clipId: "a", delta: -1 })).toThrow("needs 1.000 s more footage");
+     const tl = cut();
+diff --git a/packages/timeline/src/trimOps.ts b/packages/timeline/src/trimOps.ts
+index befcc57ac..8fdd8fb18 100644
+--- a/packages/timeline/src/trimOps.ts
++++ b/packages/timeline/src/trimOps.ts
+@@ -5,6 +5,8 @@
+  */
+ import { Clip as ClipSchema } from "./timelineSchema.js";
+ import type { Clip, Timeline, Track } from "./timelineSchema.js";
++import { timelineOffsetForSource } from "./speedRamp.js";
++import { shiftSphericalCamera } from "./sphericalCamera.js";
+ import { isAdjustment } from "./adjustmentClips.js";
+ import { clipDuration, clipEnd, findClipLocation, meets, sourceAt } from "./time.js";
+ import {
+@@ -100,7 +102,9 @@ export function applyEditOp(tl: Timeline, op: EditOp, splitId: PieceId, apply: (
+     case "slipClip": {
+       const { track, clip } = located(tl, op.clipId, op);
+       if (clip.kind !== "media") throw new OpError(`clip ${op.clipId} is a ${clip.kind} clip, and only footage slips`, op);
+-      replace(track, clip, checked({ ...clip, sourceIn: clip.sourceIn + op.delta, sourceOut: clip.sourceOut + op.delta }, op));
++      // A 360° camera is aimed at what the footage shows, so it goes with it, as when `updateClip` slips a clip.
++      const camera = shiftSphericalCamera(clip.sphericalCamera, -timelineOffsetForSource(clip, clip.reverse ? -op.delta : op.delta));
++      replace(track, clip, checked({ ...clip, sourceIn: clip.sourceIn + op.delta, sourceOut: clip.sourceOut + op.delta, ...(camera && { sphericalCamera: camera }) }, op));
+       return tl;
+     }
+     case "slideClip": {

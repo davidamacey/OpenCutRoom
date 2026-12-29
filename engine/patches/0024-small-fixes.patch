@@ -1,12 +1,28 @@
-Scarlet fixes from lane small-fixes, merged into opencutroom/fixes-v0.1.1666 at 3b6f49cb6.
+Scarlet fixes from lane small-fixes, merged into opencutroom/fixes-v0.1.1683 at 2cc266ca5.
 Commits:
-  9423c2312 Name OpenCutRoom in the handoff folder's Read me
+  10c71789f Name OpenCutRoom in the handoff folder's Read me
 ---
+diff --git a/apps/web/src/pages/reviewAndDelivery.test.tsx b/apps/web/src/pages/reviewAndDelivery.test.tsx
+index c907a0ace..cb03862b3 100644
+--- a/apps/web/src/pages/reviewAndDelivery.test.tsx
++++ b/apps/web/src/pages/reviewAndDelivery.test.tsx
+@@ -1653,9 +1653,9 @@ it("shows the current audio track in the timeline export summary when a recordin
+   useProjectStore.setState({ current: { ...data, media: [cam], timeline } });
+   await show(<ExportSheet hasCut onClose={() => {}} />);
+   await click(buttonByText("Timeline")!);
+-  expect(container.textContent).toContain("“Interview.mov” has 2 audio tracks. Scarlet uses Track 1.");
++  expect(container.textContent).toContain("“Interview.mov” has 2 audio tracks. OpenCutRoom uses Track 1.");
+   await act(async () => dispatchWsEvent({ type: "media.updated", projectId: PRJ, media: { ...cam, audioTrack: 1 } }));
+-  expect(container.textContent).toContain("Scarlet uses Track 2.");
++  expect(container.textContent).toContain("OpenCutRoom uses Track 2.");
+ });
+ 
+ it("offers processed WAV files only in the Timeline tab’s folded audio options", async () => {
 diff --git a/packages/timeline/src/handoff.test.ts b/packages/timeline/src/handoff.test.ts
-index 466e10469..8a47dc0f5 100644
+index a0eafe7bb..56af86f72 100644
 --- a/packages/timeline/src/handoff.test.ts
 +++ b/packages/timeline/src/handoff.test.ts
-@@ -590,6 +590,14 @@ describe("a hold near the end of its recording", () => {
+@@ -595,6 +595,14 @@ describe("a hold near the end of its recording", () => {
  });
  
  describe("what doesn't carry over", () => {
@@ -21,7 +37,7 @@ index 466e10469..8a47dc0f5 100644
    it("names the track heard in the edit in both the export summary and the saved Read me", () => {
      const project = project30();
      const cam = project.media[0]!;
-@@ -602,11 +610,11 @@ describe("what doesn't carry over", () => {
+@@ -607,11 +615,11 @@ describe("what doesn't carry over", () => {
      expect(handoffLosses(project, tl)).toEqual(losses);
      const text = handoffReadMe({ projectName: project.name, timelineFiles: { fcpxml: "Interview.fcpxml", otio: "Interview.otio", premiere: "Interview Premiere.xml" },
        captionFiles: [], losses, warnings: [] });
@@ -35,7 +51,7 @@ index 466e10469..8a47dc0f5 100644
      expect(handoffLosses(project, tl)).toEqual([]);
    });
  
-@@ -904,6 +912,6 @@ describe("opacity keyframes in the timeline files", () => {
+@@ -909,6 +917,6 @@ describe("opacity keyframes in the timeline files", () => {
      const otio = toOtio(project, tl, { sources }) as { tracks: { children: Array<{ children: Array<{ metadata: { scarlet: Record<string, unknown> } }> }> } };
      expect(otio.tracks.children[0]!.children[0]!.metadata.scarlet.opacityKeyframes).toEqual(tl.tracks[0]!.clips[0]!.kind === "media" && tl.tracks[0]!.clips[0]!.opacityKeyframes);
      expect(handoffLosses(project, tl, sources).map(l => l.what))
@@ -44,7 +60,7 @@ index 466e10469..8a47dc0f5 100644
    });
  });
 diff --git a/packages/timeline/src/handoff.ts b/packages/timeline/src/handoff.ts
-index aabcdd483..573aee582 100644
+index 5a4648da6..e38437445 100644
 --- a/packages/timeline/src/handoff.ts
 +++ b/packages/timeline/src/handoff.ts
 @@ -372,7 +372,7 @@ export function handoffLosses(project: Project, timeline: Timeline, sources?: Ma
@@ -56,7 +72,7 @@ index aabcdd483..573aee582 100644
      }
      if (clip.transform && (clip.transform.cropLeft || clip.transform.cropRight || clip.transform.cropTop || clip.transform.cropBottom)) {
        losses.push({ at: clip.timelineIn, what: `Crop on “${name}” in Premiere` });
-@@ -415,7 +415,7 @@ export function handoffLosses(project: Project, timeline: Timeline, sources?: Ma
+@@ -416,7 +416,7 @@ export function handoffLosses(project: Project, timeline: Timeline, sources?: Ma
        if (clip.blendMode && clip.blendMode !== "normal") losses.push({ at: clip.timelineIn, what: `${clip.blendMode} blend mode on a color card` });
        if (clip.transform?.borderWidth) losses.push({ at: clip.timelineIn, what: "Layer border on a color card" });
        if (clip.transform?.shadow) losses.push({ at: clip.timelineIn, what: "Drop shadow on a color card" });
@@ -65,7 +81,7 @@ index aabcdd483..573aee582 100644
      }
    }
    if (directions) losses.push({ what: "Which way a push, slide or wipe moves: set it on the join" });
-@@ -439,7 +439,7 @@ export function handoffLosses(project: Project, timeline: Timeline, sources?: Ma
+@@ -440,7 +440,7 @@ export function handoffLosses(project: Project, timeline: Timeline, sources?: Ma
      if (streams < 2) continue;
      const selected = choices?.size === 1 ? choices.values().next().value : undefined;
      const check = typeof selected === "number" && selected < streams
@@ -74,7 +90,7 @@ index aabcdd483..573aee582 100644
        : "Check which tracks are on after import.";
      losses.push({ what: `“${asset.name}” has ${streams} audio tracks. ${check}` });
    }
-@@ -480,7 +480,7 @@ export interface ReadMeInput {
+@@ -481,7 +481,7 @@ export interface ReadMeInput {
  export function handoffReadMe(input: ReadMeInput): string {
    const lines = [
      `${input.projectName}`,
@@ -83,7 +99,7 @@ index aabcdd483..573aee582 100644
      "",
      "DaVinci Resolve",
      `  File > Import > Timeline…, then choose ${input.timelineFiles.fcpxml}.`,
-@@ -514,7 +514,7 @@ export function handoffReadMe(input: ReadMeInput): string {
+@@ -515,7 +515,7 @@ export function handoffReadMe(input: ReadMeInput): string {
        "Extending a cut reveals the adjacent mix. Use the original XML for source handles or separate microphones.");
      lines.push("", "Processed audio", ...input.processedAudio.map(file => `  ${file}`),
        "  Place the WAV files at the start of the timeline and mute the original sound.",

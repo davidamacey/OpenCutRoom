@@ -132,6 +132,10 @@ function inherit(clip: MediaClip, was: MediaClip, placed: Placed, frame: number)
   if (was.audioTrack !== undefined) clip.audioTrack = was.audioTrack;
   if (was.blendMode && !clip.blendMode) clip.blendMode = was.blendMode;
   if (was.subjectMask) clip.subjectMask = was.subjectMask;
+  if (was.sphericalCamera) {
+    const { keyframes, ...pose } = was.sphericalCamera;
+    clip.sphericalCamera = { ...pose, ...(keyframes && { keyframes: moved(keyframes) }) };
+  }
   if (was.mask) {
     clip.mask = was.mask;
     const keyed = (was.keyframes ?? []).filter((key) => key.mask);

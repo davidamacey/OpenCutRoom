@@ -1,5 +1,5 @@
 //! How long a media clip lasts on the timeline, speed ramps included. A port of `mediaClipDuration` and its helpers
-//! in Scarlet's `packages/timeline/src/speedRamp.ts` (v0.1.1666, MIT), so that cutroom reads a clip's end as the
+//! in Scarlet's `packages/timeline/src/speedRamp.ts` (v0.1.1683, MIT), so that cutroom reads a clip's end as the
 //! engine does.
 
 use serde::Deserialize;

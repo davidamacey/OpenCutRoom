@@ -1,6 +1,6 @@
-Scarlet fixes from lane subject-mask, merged into opencutroom/fixes-v0.1.1666 at 3d3409ff0.
+Scarlet fixes from lane subject-mask, merged into opencutroom/fixes-v0.1.1683 at 6ab20ea6f.
 Commits:
-  bfec58c73 feat(timeline): let a clip wear a moving mask of its subject
+  f0c182744 feat(timeline): let a clip wear a moving mask of its subject
 ---
 diff --git a/packages/timeline/src/mergeItems.ts b/packages/timeline/src/mergeItems.ts
 index f49d67af6..4bbc8b11d 100644
@@ -16,27 +16,27 @@ index f49d67af6..4bbc8b11d 100644
      const coupled = groups.find(g => g.includes(k)) ?? [k];
      if (coupled.some(key => !equal(base[key as keyof T], onto[key as keyof T]))) conflict(field + "." + k);
 diff --git a/packages/timeline/src/ops.ts b/packages/timeline/src/ops.ts
-index 297ef0220..bbb69b480 100644
+index fd2d9c664..ab39c54c8 100644
 --- a/packages/timeline/src/ops.ts
 +++ b/packages/timeline/src/ops.ts
-@@ -481,13 +481,16 @@ function applyStep(tl: Timeline, op: TimelineOp, splitId = freshClipId, batch?:
+@@ -486,7 +486,7 @@ function applyStep(tl: Timeline, op: TimelineOp, splitId = freshClipId, batch?:
        const patch = { ...op.patch };
        delete patch.id;
        delete patch.kind;
--      const next: Record<string, unknown> = { ...found.track.clips[found.index], ...patch };
-+      const before: Record<string, unknown> = found.track.clips[found.index]!;
-+      const next: Record<string, unknown> = { ...before, ...patch };
+-      const original = found.track.clips[found.index]!;
++      const original = found.track.clips[found.index]!, before: Record<string, unknown> = original;
+       const next: Record<string, unknown> = { ...original, ...patch };
        // A null transition takes the transition off: the join is a straight cut again.
        if (next.transitionIn === null) delete next.transitionIn;
-       // A null split edit says the sound cuts with its picture again.
+@@ -494,6 +494,8 @@ function applyStep(tl: Timeline, op: TimelineOp, splitId = freshClipId, batch?:
        if (next.splitEdit === null) delete next.splitEdit;
        // A null mask, keyframes, speed ramp, blend mode, reverse, or freeze frame takes it off.
        if (next.mask === null) delete next.mask;
 +      // So does a null subject mask, or another file without a mask of its own: a mask follows one file's subject.
 +      if (next.subjectMask === null || (next.mediaId !== before.mediaId && !Object.hasOwn(patch, "subjectMask"))) delete next.subjectMask;
        if (next.keyframes === null) delete next.keyframes;
+       if (next.sphericalCamera === null) delete next.sphericalCamera;
        if (next.opacityKeyframes === null) delete next.opacityKeyframes;
-       if (next.speedKeyframes === null) delete next.speedKeyframes;
 diff --git a/packages/timeline/src/subjectMask.test.ts b/packages/timeline/src/subjectMask.test.ts
 new file mode 100644
 index 000000000..fd13f7442
@@ -105,10 +105,10 @@ index 000000000..fd13f7442
 +  });
 +});
 diff --git a/packages/timeline/src/timelineSchema.ts b/packages/timeline/src/timelineSchema.ts
-index 3955f6703..382c331c4 100644
+index 8dcfa0c17..565950f95 100644
 --- a/packages/timeline/src/timelineSchema.ts
 +++ b/packages/timeline/src/timelineSchema.ts
-@@ -90,6 +90,28 @@ export type ClipMask = z.infer<typeof ClipMask>;
+@@ -91,6 +91,28 @@ export type ClipMask = z.infer<typeof ClipMask>;
  export const MaskKeyframePatch = ClipMask.omit({ shape: true, invert: true }).partial();
  export type MaskKeyframePatch = z.infer<typeof MaskKeyframePatch>;
  
@@ -137,11 +137,11 @@ index 3955f6703..382c331c4 100644
  /** A keyframed transform and/or mask: value at `time` (timeline seconds, relative to clip start). */
  export const TransformKeyframe = z.object({
    /** A preceding keyframe can land before zero after a trim; keep its easing curve intact. */
-@@ -260,6 +282,7 @@ export const MediaClip = ClipBase.extend({
+@@ -261,6 +283,7 @@ export const MediaClip = ClipBase.extend({
    freezeFrame: z.boolean().optional(),
    transform: Transform.optional(),
    mask: ClipMask.optional(),
 +  subjectMask: SubjectMask.optional(),
    keyframes: z.array(TransformKeyframe).optional(),
+   sphericalCamera: SphericalCamera.optional(),
    opacity: z.number().min(0).max(1).default(1),
-   /** The opacity moving over the clip, such as a picture fading halfway in. */

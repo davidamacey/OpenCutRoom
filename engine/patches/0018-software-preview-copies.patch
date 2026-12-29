@@ -1,6 +1,6 @@
-Scarlet fixes from lane software-preview-copies, merged into opencutroom/fixes-v0.1.1666 at 192078109.
+Scarlet fixes from lane software-preview-copies, merged into opencutroom/fixes-v0.1.1683 at 26c8a5df3.
 Commits:
-  1c53ba2ec feat(server): make preview copies without a GPU encoder where the operator asks
+  7402d2d1f feat(server): make preview copies without a GPU encoder where the operator asks
 ---
 diff --git a/apps/server/src/cli.test.ts b/apps/server/src/cli.test.ts
 index 0a919b305..f82fd0616 100644
@@ -35,7 +35,7 @@ index 0a919b305..f82fd0616 100644
    const createApp = vi.fn(() => { throw new Error("no further"); });
    vi.doMock("./app.js", () => ({ createApp }));
 diff --git a/apps/server/src/cli.ts b/apps/server/src/cli.ts
-index 886008b13..078f6bc71 100644
+index 5a42f4a17..ddcfe3b57 100644
 --- a/apps/server/src/cli.ts
 +++ b/apps/server/src/cli.ts
 @@ -59,6 +59,7 @@ const HELP = `scarlet-engine <command> [options]
@@ -76,18 +76,18 @@ index 188961f2b..9c49c54ee 100644
    readPicturesAhead?: boolean;
    /** Scan spoken recordings' dialogue pages ahead of any pass (defaults to enabled; set false to skip speculative scans). */
 diff --git a/apps/server/src/render/adapter.ts b/apps/server/src/render/adapter.ts
-index 49bd2b2df..e4b6ae986 100644
+index 0263fad67..22f04f122 100644
 --- a/apps/server/src/render/adapter.ts
 +++ b/apps/server/src/render/adapter.ts
-@@ -136,7 +136,7 @@ export interface RenderAdapter {
+@@ -137,7 +137,7 @@ export interface RenderAdapter {
    makeProxy(input: string, output: string, opts: {
      height?: number; audioTrack?: MediaAsset["audioTrack"]; checkpointDir?: string; checkpointConcurrency?: number;
      takePriorityTime?: () => number | undefined; range?: TimeRange; hwaccel?: RenderOptions["hwaccel"];
 -    preserveAlpha?: boolean; log?: LogConversion; signal?: AbortSignal; onProgress?: (p: number) => void; onFallback?: (stage: "decode" | "encode") => void;
 +    preserveAlpha?: boolean; gentle?: boolean; log?: LogConversion; signal?: AbortSignal; onProgress?: (p: number) => void; onFallback?: (stage: "decode" | "encode") => void;
+     /** Asked with all that shapes the copy besides the recording's bytes. True when `output` now holds a finished one. The fallback adapter never asks. */
+     takeFinished?: (recipe: string) => Promise<boolean>;
    }): Promise<void>;
-   /** True when footage proxies can be encoded on the GPU. The fallback adapter never can. */
-   hardwareProxies?(hwaccel: RenderOptions["hwaccel"]): Promise<boolean>;
 diff --git a/apps/server/src/services/sourcePreviews.test.ts b/apps/server/src/services/sourcePreviews.test.ts
 index ceaad2dd6..da2aa0b86 100644
 --- a/apps/server/src/services/sourcePreviews.test.ts
@@ -180,10 +180,10 @@ index ceaad2dd6..da2aa0b86 100644
    withVideos({ hardwareProxies: async () => false }, { prepareSourceProxies: true }, async engine => {
      const ctx = engine.app().ctx;
 diff --git a/apps/server/src/services/sourcePreviews.ts b/apps/server/src/services/sourcePreviews.ts
-index bfc004bbe..954f4e58f 100644
+index 619e07f70..41fcd3b09 100644
 --- a/apps/server/src/services/sourcePreviews.ts
 +++ b/apps/server/src/services/sourcePreviews.ts
-@@ -156,6 +156,7 @@ class SourcePreviews {
+@@ -181,6 +181,7 @@ class SourcePreviews {
            height, audioTrack: media.audioTrack, hwaccel: ctx.settings().render.hwaccel, signal,
            ...(checkpointDir ? { checkpointDir, checkpointConcurrency } : {}),
            ...(ext === ".mov" ? { preserveAlpha: true } : {}),
@@ -191,7 +191,7 @@ index bfc004bbe..954f4e58f 100644
            takePriorityTime: () => takePriorityTime(ctx, media.id),
            onFallback: stage => ctx.log(`[media] proxy_fallback ${target} stage=${stage}`),
            onProgress: p => { job.progress = p; job.remainingSeconds = timeLeft(p); },
-@@ -362,7 +363,8 @@ const statusFailures = new WeakMap<Ctx, ReturnType<typeof throttledLog>>();
+@@ -398,7 +399,8 @@ const statusFailures = new WeakMap<Ctx, ReturnType<typeof throttledLog>>();
  const proxyFallbacks = new WeakMap<Ctx, ReturnType<typeof throttledLog>>();
  
  /**
@@ -201,7 +201,7 @@ index bfc004bbe..954f4e58f 100644
   * Cut previews then decode small pictures with frequent keyframes instead of the originals.
   */
  export function prepareSourceProxies(ctx: Ctx, mediaIds: Iterable<string>, request: boolean | "import" = false): void {
-@@ -373,12 +375,16 @@ export function prepareSourceProxies(ctx: Ctx, mediaIds: Iterable<string>, reque
+@@ -409,12 +411,16 @@ export function prepareSourceProxies(ctx: Ctx, mediaIds: Iterable<string>, reque
    if (!ids.length) return;
    const previewHeight = ctx.settings().render.previewHeight;
    const videos: string[] = [];
@@ -220,7 +220,7 @@ index bfc004bbe..954f4e58f 100644
    }
    const enqueueMissing = async (batch: string[]) => {
      // A playback section asks again as it starts. Check the same track, source stamp, size and
-@@ -404,7 +410,10 @@ export function prepareSourceProxies(ctx: Ctx, mediaIds: Iterable<string>, reque
+@@ -440,7 +446,10 @@ export function prepareSourceProxies(ctx: Ctx, mediaIds: Iterable<string>, reque
    // The GPU answers before a video joins the queue, so only one that will be cached is written down as waiting.
    if (videos.length && ctx.render.hardwareProxies) {
      void ctx.track(ctx.render.hardwareProxies(ctx.settings().render.hwaccel)
@@ -329,7 +329,7 @@ index 8eb4894fe..d60bbd10e 100644
          writing = pipeline(opts.frames, child.stdin!, { signal: opts.signal }).catch((error: unknown) => {
            inputError = error;
 diff --git a/packages/render/src/proxy.test.ts b/packages/render/src/proxy.test.ts
-index 5802211b5..142f7528f 100644
+index 560ef973e..5420acd01 100644
 --- a/packages/render/src/proxy.test.ts
 +++ b/packages/render/src/proxy.test.ts
 @@ -79,6 +79,45 @@ it("keeps preview progress moving forward when a decoder retries from a saved pa
@@ -379,7 +379,7 @@ index 5802211b5..142f7528f 100644
    vi.spyOn(probe, "probeMedia").mockResolvedValue({
      videoStartPts: 0, videoStart: 0, fps: 30, hasVideo: true, videoCodec: "hevc", duration: 155,
 diff --git a/packages/render/src/proxy.ts b/packages/render/src/proxy.ts
-index 2da8092a0..c3371aeb6 100644
+index d5a6bff68..db3b01e51 100644
 --- a/packages/render/src/proxy.ts
 +++ b/packages/render/src/proxy.ts
 @@ -4,6 +4,7 @@
@@ -387,7 +387,7 @@ index 2da8092a0..c3371aeb6 100644
  import { randomUUID } from "node:crypto";
  import { mkdir, readdir, stat, writeFile } from "node:fs/promises";
 +import { availableParallelism } from "node:os";
- import { join } from "node:path";
+ import { extname, join } from "node:path";
  import { previewPixelHeight, type AudioTrackSelection } from "@scarlet/timeline";
  import { audioMapArgs } from "./audioTrack.js";
 @@ -50,6 +51,8 @@ export interface ProxyOptions {
@@ -398,9 +398,9 @@ index 2da8092a0..c3371aeb6 100644
 +  gentle?: boolean;
    onProgress?: (fraction: number) => void;
    onFallback?: (stage: "decode" | "encode") => void;
-   signal?: AbortSignal;
-@@ -68,6 +71,9 @@ export interface ProxyResult {
-   warnings: string[];
+   /**
+@@ -76,6 +79,9 @@ export interface ProxyResult {
+   reused?: boolean;
  }
  
 +/** A quarter of the cores, four at most, for each of decoding, scaling and encoding: playback and exports get the rest. */
@@ -409,7 +409,7 @@ index 2da8092a0..c3371aeb6 100644
  /** One checkpoint of a preview copy: its file and the source seconds it holds. */
  interface Part { index: number; name: string; path: string; start: number; end: number }
  
-@@ -232,6 +238,13 @@ async function encodeProxy(input: string, output: string, opts: ProxyOptions, ha
+@@ -253,6 +259,13 @@ async function encodeProxy(input: string, output: string, opts: ProxyOptions, ha
        ? videoArgs(probe, height, encoding!, opts, hardwareDecode, [...await toneMapFilters(probe.color?.hdr, opts.ffmpegPath, probe.color?.sdrLook), ...stripAmbient, ...logConversionFilters(opts.log), ...fromRgb], chip)
        : undefined;
  
@@ -423,7 +423,7 @@ index 2da8092a0..c3371aeb6 100644
    // A transparent copy is always decoded on the CPU, so there `hardwareDecode` is false only once this has failed.
    const held = alphaProxy && hardwareDecode && !opts.range && probe.videoCodec === "prores" ? await heldPictures(input, probe, opts) : undefined;
    if (held && video) {
-@@ -278,7 +291,7 @@ async function encodeProxy(input: string, output: string, opts: ProxyOptions, ha
+@@ -307,7 +320,7 @@ async function encodeProxy(input: string, output: string, opts: ProxyOptions, ha
      const PARTS = 0.9;
      // The sound needs no picture decoding, so it is encoded while the parts are rather than after them.
      const heard = { audioTrack: opts.audioTrack, audioStreamCount: probe.audioStreams?.length };
@@ -432,7 +432,7 @@ index 2da8092a0..c3371aeb6 100644
      const all: Part[] = [];
      for (let i = 0; i * span < pictureDuration - 0.000001; i++) {
        // A VFR checkpoint can begin between pictures. Older parts after the first rounded that offset to milliseconds.
-@@ -302,7 +315,7 @@ async function encodeProxy(input: string, output: string, opts: ProxyOptions, ha
+@@ -331,7 +344,7 @@ async function encodeProxy(input: string, output: string, opts: ProxyOptions, ha
        try {
          await encodeWithSeek(["-y", ...inputArgs, "-ss", String(part.start), ...await seekInput(input, part.start, { signal, ffmpegPath: opts.ffmpegPath }),
            "-t", String(part.end - part.start), "-map", "0:v:0", ...video!.output, "-movie_timescale", "1000000", "-an", temp], {
@@ -441,7 +441,7 @@ index 2da8092a0..c3371aeb6 100644
            onProgress: t => {
              if (published.has(part.index)) return;
              making.set(part.index, Math.max(making.get(part.index) ?? 0, Math.min(part.end - part.start, t)));
-@@ -408,7 +421,7 @@ async function encodeProxy(input: string, output: string, opts: ProxyOptions, ha
+@@ -437,7 +450,7 @@ async function encodeProxy(input: string, output: string, opts: ProxyOptions, ha
            ? [...LOCAL_MEDIA_INPUT, "-i", await sound.ready(), "-map", "0:v:0", "-map", "1:a:0", "-c:a", "copy"]
            : ["-map", "0:v:0", "-an"];
          await runFfmpeg(["-y", "-f", "concat", "-safe", "1", "-i", manifest, ...audio,
@@ -450,7 +450,7 @@ index 2da8092a0..c3371aeb6 100644
            onProgress: opts.onProgress && (t => opts.onProgress!(PARTS + (1 - PARTS) * Math.min(1, t / Math.max(probe.duration, pictureDuration)))) });
        } finally { await removeTemporary(manifest); }
      } finally { await sound?.stop(); }
-@@ -448,6 +461,7 @@ async function encodeProxy(input: string, output: string, opts: ProxyOptions, ha
+@@ -477,6 +490,7 @@ async function encodeProxy(input: string, output: string, opts: ProxyOptions, ha
      await encodeWithSeek(args, {
        ffmpegPath: opts.ffmpegPath,
        signal: opts.signal,
@@ -458,7 +458,7 @@ index 2da8092a0..c3371aeb6 100644
        onProgress: opts.onProgress
          ? (t) => opts.onProgress!(duration > 0 ? Math.min(1, t / duration) : 0)
          : undefined,
-@@ -462,11 +476,11 @@ async function encodeProxy(input: string, output: string, opts: ProxyOptions, ha
+@@ -491,11 +505,11 @@ async function encodeProxy(input: string, output: string, opts: ProxyOptions, ha
   * Encode a preview copy's sound alone from the original, as the one-pass copy does, into `file`. `ready` gives the
   * file once it is complete; `stop` ends the encode if it still runs and removes the file.
   */

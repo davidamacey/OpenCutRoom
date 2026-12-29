@@ -1,6 +1,6 @@
-Scarlet fixes from lane small-fixes, merged into opencutroom/fixes-v0.1.1666 at d736d961f.
+Scarlet fixes from lane small-fixes, merged into opencutroom/fixes-v0.1.1683 at d963b1cb4.
 Commits:
-  1eb827588 test(server): allow FFmpeg's rounding in the remux test, and correct the context note
+  71801d742 test(server): allow FFmpeg's rounding in the remux test, and correct the context note
 ---
 diff --git a/apps/agent/src/config.ts b/apps/agent/src/config.ts
 index 3d3e86146..73db43ba1 100644

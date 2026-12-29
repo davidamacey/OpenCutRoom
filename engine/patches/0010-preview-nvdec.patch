@@ -1,7 +1,7 @@
-Scarlet fixes from lane preview-nvdec, merged into opencutroom/fixes-v0.1.1666 at 4584689ac.
+Scarlet fixes from lane preview-nvdec, merged into opencutroom/fixes-v0.1.1683 at 254cb8879.
 Commits:
-  efce2aebb feat(render): decode other preview clips with NVDEC, frames back in memory
-  2ef2857c4 feat(render): downscale colour-graded preview clips on the GPU
+  ffae5a1b8 feat(render): decode other preview clips with NVDEC, frames back in memory
+  2786f9d62 feat(render): downscale colour-graded preview clips on the GPU
 ---
 diff --git a/changelog/2026-12-23-colour-graded-previews-on-nvidia.md b/changelog/2026-12-23-colour-graded-previews-on-nvidia.md
 new file mode 100644
@@ -22,7 +22,7 @@ index 000000000..36b759d84
 +
 +- On a computer with an NVIDIA graphics card, previews of a clip that is moved, cropped, blurred, keyframed, reversed or stored sideways are now decoded on the graphics card too, as on a Mac, so a busy processor no longer slows them down as much.
 diff --git a/packages/render/src/graph.ts b/packages/render/src/graph.ts
-index fb9a5a69c..96db23fc2 100644
+index 5a7d61859..9b670bd5c 100644
 --- a/packages/render/src/graph.ts
 +++ b/packages/render/src/graph.ts
 @@ -97,7 +97,7 @@ import {
@@ -33,8 +33,8 @@ index fb9a5a69c..96db23fc2 100644
 +import { CUDA_FRAMES_INPUT, CUDA_INPUT, KEPT_GRAPH_INPUT, knownSize, PRORES_INPUT, takesAnySize, TILES_INPUT, VIDEOTOOLBOX_INPUT, webmAlphaInput } from "./mediaInput.js";
  import { isPlatformDecoder, platformDecodeArgs, type PlatformDecoder } from "./platformDecode.js";
  import { cudaDecodes, hasIndexedAvc, hasIndexedClock, hasPalette, isQuickTimeAvc, isStillAsset, parseRate, photoTiles, probeMedia, sampleAspectRatio, storedAsShown, unnamedMatrix, verifiedQuickTimeIndex, type ProbeResult } from "./probe.js";
- import { applyJoinOverlays, applyLayerMotions, motionOffsets, motionsIn, planTransitions, type TransitionMotion } from "./transitions.js";
-@@ -1092,6 +1092,11 @@ async function writeFilterGraph(
+ import { sphericalLayerFilters } from "./spherical.js";
+@@ -1154,6 +1154,11 @@ async function writeFilterGraph(
      const probe = await verifiedProbe(asset);
      return !!probe && storedAsShown(probe) && cudaDecodes(probe);
    };
@@ -46,7 +46,7 @@ index fb9a5a69c..96db23fc2 100644
    // Older imports may predate colour detection.
    const colorOf = async (asset: MediaAsset) => asset.color ?? (await verifiedProbe(asset))?.color;
    let zscale: Promise<boolean> | undefined;
-@@ -1308,11 +1313,17 @@ async function writeFilterGraph(
+@@ -1376,11 +1381,17 @@ async function writeFilterGraph(
          const hardwareCodec = codec ?? (mkvCodec === "hevc" ? "hvc1" : mkvCodec === "h264" ? "avc1" : undefined);
          const accelerate = !proxy && opts.decoder && asset.kind === "video" && hardwareCodec &&
            (!opts.decoder.endsWith("-hevc") || hardwareCodec === "hvc1");
@@ -55,8 +55,8 @@ index fb9a5a69c..96db23fc2 100644
 +        // effects follow on the small picture, as they do where the CPU shrinks a picture to half its size or less.
          const cudaScale = !!accelerate && opts.decoder === "cuda" && !frameAspect && asset.hasAlpha === false &&
            !!asset.width && !!asset.height && asset.height > H && asset.width * H === asset.height * W &&
--          !clip.transform && !clip.mask && !clip.keyframes?.length && !clipEffects.length && !freeze && !heldStatic && !reversed && !ramped &&
-+          !clip.transform && !clip.mask && !clip.keyframes?.length && !freeze && !heldStatic && !reversed && !ramped &&
+-          !clip.sphericalCamera && !clip.transform && !clip.mask && !clip.keyframes?.length && !clipEffects.length && !freeze && !heldStatic && !reversed && !ramped &&
++          !clip.sphericalCamera && !clip.transform && !clip.mask && !clip.keyframes?.length && !freeze && !heldStatic && !reversed && !ramped &&
 +          (!clipEffects.length || (onlyColors(clipEffects) && 2 * W * H <= asset.width * asset.height)) &&
            (!clip.blendMode || clip.blendMode === "normal") && !hdr && !logConversion && await assetOnCuda(asset);
 +        // Any other clip NVDEC reads is decoded there and comes back to memory whole for the CPU's filters, as
@@ -66,7 +66,7 @@ index fb9a5a69c..96db23fc2 100644
          const rowThreads = !proxy && !!opts.rowThreads && !still && codec === "hvc1" && (await verifiedProbe(asset))?.rowParallel === true;
          if (indexedPicture && !proxy && isQuickTimeAvc(asset)) {
            indexedOriginal = verifiedQuickTimeIndex(asset, await verifiedProbe(asset));
-@@ -1326,7 +1337,7 @@ async function writeFilterGraph(
+@@ -1394,7 +1405,7 @@ async function writeFilterGraph(
          const proRes = !still && asset.hasAlpha && (proxy || asset.kind === "graphic") && /\.mov$/i.test(proxy?.file ?? file);
          // Graphics and preview copies are Scarlet's own and never change their size.
          const resizes = asset.kind === "video" && !still && !proxy && !cudaScale && !opts.singleFrame;

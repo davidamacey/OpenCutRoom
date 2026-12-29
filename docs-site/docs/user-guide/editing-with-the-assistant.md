@@ -167,6 +167,15 @@ What these change is listed in **Review**, like any other change.
 details out of them. It works only with a model that can reach the web, and you should check a file's licence yourself
 before you publish.
 
+## 360° footage
+
+Ask for a view of a 360° video ("look at the stage, then pan to the crowd") and the assistant turns the recording into
+an ordinary picture: where the camera looks, how wide, and how it moves over time. It can look in different directions
+before it chooses. There are no controls for the view in the inspector, so ask again to change it.
+
+The file must be a stitched, flat (equirectangular) video that says so in its metadata, as cameras' own export programs
+write it. A clip without a view plays as the flat panorama.
+
 ## Review every change
 
 Nothing the assistant does is final. Changes are listed in the **Review** tab on the right, under **Needs review**,

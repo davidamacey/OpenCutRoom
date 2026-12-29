@@ -1,5 +1,5 @@
 //! A small typed client for the engine routes `cutroom` itself calls (contract: Scarlet `packages/shared/src/client.ts`
-//! at v0.1.1666; paths are `/api` + the client method's path). Answers stay `serde_json::Value` where `cutroom` only
+//! at v0.1.1683; paths are `/api` + the client method's path). Answers stay `serde_json::Value` where `cutroom` only
 //! passes them on; each call has a timeout and uses the editor token.
 
 use std::time::Duration;

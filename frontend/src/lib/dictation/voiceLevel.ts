@@ -1,5 +1,5 @@
 // From Scarlet (MIT, Copyright (c) 2026 Matthew Berman and Scarlet contributors): `voiceLevel` of
-// apps/web/src/lib/recorder.ts at v0.1.1666.
+// apps/web/src/lib/recorder.ts at v0.1.1683.
 
 /** How loud the voice is, from 0 for silence to 1 for clear speech, from the samples' RMS: about -55 dB to -15 dB. */
 export function voiceLevel(samples: ArrayLike<number>): number {
