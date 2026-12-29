@@ -62,7 +62,7 @@ cd frontend && BASE_URL=http://localhost:5673 E2E_PASSWORD=... E2E_CHANNEL=chrom
 
 `E2E_CHANNEL=chrome` uses an installed Chrome; without it, Playwright's Chromium is used (`npx playwright install chromium`). With `ffprobe` installed, the export test also measures the length of the MP4 it downloads.
 
-The AI tests run only with `E2E_ASSISTANT=1` on that command. They need an Anthropic API key: add `docker-compose.test.yml` to `COMPOSE_FILE` and put the key in `.env` as `ANTHROPIC_API_KEY` (see [compose files](../configuration/compose-files.md)). The generation tests run only with `E2E_HEARTH=1`, on a stack with Hearth set up.
+The AI tests (`live-assistant*.spec.ts`) run only with `E2E_ASSISTANT=1` on that command. Each request in them is a paid run of the cheapest model on offer, and the ones that go by what is said also need `E2E_TRANSCRIPT=1`. They need an Anthropic API key: add `docker-compose.test.yml` to `COMPOSE_FILE` and put the key in `.env` as `ANTHROPIC_API_KEY` (see [compose files](../configuration/compose-files.md)). The generation tests run only with `E2E_HEARTH=1`, on a stack with Hearth set up.
 
 ## Perf run
 
