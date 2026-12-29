@@ -82,7 +82,7 @@ test('two people are heard, word by word', async ({ page, project }) => {
   expect(files[0]).toMatch(/S1 .*S2 /);
 });
 
-// The engine names only sounds whose threshold it has measured: laughter, and not the applause before it.
+// Only the laughter is asked about: whether the applause before it is named too depends on the engine's version.
 test('laughter is heard where it is', async ({ page, project }) => {
   await project.upload('crowd.m4a');
   const facts = `/api/projects/${project.id}/sound-facts`;

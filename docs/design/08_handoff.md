@@ -16,12 +16,11 @@ Lane cards are in [`07_upstream_and_ai_media_plan.md`](07_upstream_and_ai_media_
 - Engine: Scarlet v0.1.1666 with patches `0001` to `0022` (`opencutroom/fixes-v0.1.1666` in the Scarlet checkout).
 - A new engine migrates the library's database. Back up before updating an install: `./opencutroom.sh backup`.
 
-**Audio engine:** the work is on `main`, not yet in a release. Its plan, `docs/design/10_audio_engine_plan.md`,
-replaces the audio engine rows in section 4.
+**Audio engine:** in release 0.3.0; its plan is [`10_audio_engine_plan.md`](10_audio_engine_plan.md).
 
-State on 2026-12-28: proven against engine 0.8.0 (contract 1.21) on a running install with its own engine; sound
-separation works but its quality varies between runs (plan 10). Waiting on OpenTranscribe: a release-candidate image
-with contract 1.23 and the SAM Audio checksums (our side is built), and the shared-engine client.
+State on 2026-12-28: proven against the release candidate (build 0.8.0, contract 1.25), with fixes to the emotion
+reading, the summary line and `engine-models` not yet in a release. Not seen from a real engine: a refusal. Waiting on
+OpenTranscribe: the released image and the shared-engine client.
 
 ## 1. Known limits
 
@@ -78,9 +77,9 @@ is never in its project list, so `cutroom` asks for it by name.
 
 Also tried: **OpenSpeakers** narration in a built-in voice (`live-narration.spec.ts`, `E2E_SPEAKERS=1`), free sound
 search and a local sound effect through **Hearth** (`live-hearth.spec.ts`), and the **OpenTranscribe audio engine**
-(build 0.8.0, contract 1.21): words with times, two speakers, loudness and clean-up (`live-engine.spec.ts`). Events,
-noise and pace ran but the test clip has nothing to find. Separation works too (`live-separation.spec.ts`), after a step
-by hand that the next engine should not need: [`10_audio_engine_plan.md`](10_audio_engine_plan.md) §3.3.
+(build 0.8.0, contract 1.25, on 2026-12-28): words with times, two speakers, loudness, clean-up, laughter, separation
+and a transcript through it (`live-engine`, `live-separation` and `live-transcript.spec.ts`), with the proof of each in
+[`10_audio_engine_plan.md`](10_audio_engine_plan.md) §2.
 
 Still to try. Each needs a running service and, where it sends footage to a model, the owner's test key.
 
@@ -116,8 +115,8 @@ All audio engine work is planned in [`10_audio_engine_plan.md`](10_audio_engine_
 
 | Item | What | Where |
 | --- | --- | --- |
-| Audio engine contract 1.23 | built; rerun `live-engine.spec.ts` and `live-separation.spec.ts` on a 1.23 image (the 1.22 and 1.23 values are proven only against the fake) | plan 10 §3.1 and §3.2; `opentranscribe` sends the image tag |
-| Shared audio engine | `--audio-engine shared` is ready on our side | blocked until OpenTranscribe adds the client `opencutroom` |
+| Audio engine refusals | passes on the candidate; the refusal values of 1.22 and 1.23 are proven only against the fake | plan 10 §3.2 |
+| Shared audio engine | `--audio-engine shared` passes the live specs against an engine of our own in the shared one's place (plan 10 §3.4) | joining OpenTranscribe's needs its network, our client's secret file and its share folder from its operator |
 | OpenSpeakers sign-in | built on `lane/speech` in `open_speakers`, merges cleanly, integration tests not run. Order: (1) Hearth's `hearth_conversation.py` and `hearth_switchboard.py` must send the speech token, not Hearth's key, or its voice tools get 401; (2) merge and test the lane; (3) the owner puts one token in Hearth's `.env`, OpenCutRoom's Settings and OpenSpeakers' `.env`, in that order; (4) restart OpenSpeakers | narration works without it; until then its API is open on the home network |
 | Licence labels elsewhere | OpenSpeakers' `configs/models.yaml` labels F5 Spanish CC0 (publisher: CC BY-NC 4.0, so no warning shows), and Russian and Japanese CC BY-NC (publisher: BY-NC-SA). Hearth marks FLUX home use only, stricter than the publisher on outputs, and marks LTX not home use only | those repos |
 
