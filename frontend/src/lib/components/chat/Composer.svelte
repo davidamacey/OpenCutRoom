@@ -1,5 +1,6 @@
 <!--
-  The message box, with the `/` skill menu: the ARIA combobox-with-listbox pattern on a textarea.
+  The message box, with the `/` skill menu: the ARIA combobox-with-listbox pattern on a textarea. Send during a
+  dictation ends it, waits for the words and sends them with the draft.
 -->
 <script lang="ts">
   import { tick } from 'svelte';
@@ -13,6 +14,7 @@
     placeholder,
     sendLabel,
     disabled,
+    to = '',
     onsend,
     ondictate,
   }: {
@@ -21,6 +23,8 @@
     sendLabel: string;
     /** Why nothing can be sent now, if so. */
     disabled: boolean;
+    /** Names where a message goes now. A Send that waits for spoken words is dropped when this changes meanwhile. */
+    to?: string;
     /** Resolves once the message is taken; a rejection keeps the draft. */
     onsend: (text: string) => Promise<void>;
     /** Dictation starts, maybe from a key while this box is out of sight. */
@@ -35,6 +39,10 @@
   let focused = $state(false);
   let sending = $state(false);
   let dictating = $state(false);
+  let recording = $state(false);
+  /** Send was pressed during a recording, and its words are not in yet. */
+  let waiting = $state(false);
+  let dictate = $state<DictateButton>();
   let error = $state<string | null>(null);
   let box = $state<HTMLTextAreaElement>();
 
@@ -59,9 +67,21 @@
   }
 
   async function send() {
-    const text = draft.trim();
+    if (sending || waiting || disabled) return;
     // Words still being spoken belong to this message.
-    if (!text || sending || disabled || dictating) return;
+    if (!dictating) return post();
+    if (!recording || !dictate) return;
+    const [pressed, destination] = [draft, to];
+    waiting = true;
+    const before = await dictate.finish();
+    waiting = false;
+    // Not when the words did not arrive, or the text or its destination changed while they were on their way.
+    if (before === pressed && to === destination) await post();
+  }
+
+  async function post() {
+    const text = draft.trim();
+    if (!text || sending || disabled) return;
     const sent = draft;
     sending = true;
     error = null;
@@ -160,11 +180,18 @@
   {#if error}<p class="text-meta text-danger-text" role="alert">{error}</p>{/if}
   <div class="flex flex-wrap items-center gap-2">
     <span class="mr-auto text-caption text-fg-3">Type / for skills</span>
-    <DictateButton {box} main onstart={ondictate} bind:active={dictating} />
+    <DictateButton
+      bind:this={dictate}
+      {box}
+      main
+      onstart={ondictate}
+      bind:active={dictating}
+      bind:recording
+    />
     <button
       type="button"
       class="btn-sm btn-primary"
-      disabled={disabled || sending || dictating || !draft.trim()}
+      disabled={disabled || sending || waiting || (dictating ? !recording : !draft.trim())}
       onclick={() => void send()}
     >
       {sending ? 'Sending' : sendLabel}

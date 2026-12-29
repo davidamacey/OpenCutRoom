@@ -1,7 +1,8 @@
 <!--
-  Speak into a text box: click to start and stop, or hold and let go. The words go in at the cursor, to be read over
-  and sent by hand. Behaviour after Scarlet's MicButton (MIT, Copyright (c) 2026 Matthew Berman and Scarlet
-  contributors), apps/web/src/components/agent/MicButton.tsx at v0.1.1683.
+  Speak into a text box: click to start and stop, or hold and let go. The words go in at the cursor and are never sent
+  from here: the box's own Send may end a recording and send them (`finish`). Behaviour after Scarlet's MicButton
+  (MIT, Copyright (c) 2026 Matthew Berman and Scarlet contributors), apps/web/src/components/agent/MicButton.tsx at
+  v0.1.1683.
 -->
 <script lang="ts">
   import { onDestroy } from 'svelte';
@@ -18,6 +19,7 @@
     main = false,
     onstart,
     active = $bindable(false),
+    recording = $bindable(false),
   }: {
     /** Where the words go. */
     box: HTMLTextAreaElement | undefined;
@@ -26,6 +28,8 @@
     onstart?: () => void;
     /** Speaking, or waiting for the words. */
     active?: boolean;
+    /** Speaking: `finish` has a recording to end. */
+    recording?: boolean;
   } = $props();
 
   /** Held longer than this, the button is a push-to-talk one and letting go ends it. */
@@ -33,16 +37,27 @@
 
   let cut = $state(false);
   const dictation = new Dictation((words) => {
-    if (!box) return;
+    if (!box) return null;
+    const before = box.value;
     cut = !insertWords(box, words);
     if (!typingTarget(document.activeElement)) box.focus();
+    return cut ? null : before;
   });
   onDestroy(() => dictation.discard());
+
+  /**
+   * Ends the recording and writes its words. Answers the box's text as it was just before they went in, or null when
+   * they did not all go in.
+   */
+  export function finish(): Promise<string | null> {
+    return dictation.finish();
+  }
 
   const step = $derived(dictation.state);
   const speaking = $derived(step === 'opening' || step === 'recording');
   $effect(() => {
     active = step !== 'idle';
+    recording = speaking;
   });
 
   const label = $derived(speaking ? 'Stop and write it down' : 'Dictate');
@@ -53,7 +68,7 @@
   function start() {
     cut = false;
     onstart?.();
-    void dictation.start();
+    dictation.start();
   }
 
   let pressedAt = 0;

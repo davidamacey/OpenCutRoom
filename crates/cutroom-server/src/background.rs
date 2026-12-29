@@ -1,5 +1,5 @@
-//! Long-lived background tasks of the server: follow the settings into the engine's transcription, and purge expired
-//! sessions. Each ends when `shutdown` is cancelled.
+//! Long-lived background tasks of the server: set the engine's settings (transcription, from the server's settings,
+//! and image generation), and purge expired sessions. Each ends when `shutdown` is cancelled.
 
 use std::time::Duration;
 
@@ -8,22 +8,30 @@ use cutroom_engine::{Backoff, EngineStatus};
 use tokio::sync::{Notify, watch};
 use tokio_util::sync::CancellationToken;
 
+use crate::image_generation;
 use crate::state::AppState;
 use crate::transcription::{self, Outcome};
 
-/// First and longest wait before the transcription service is asked again.
+/// First and longest wait before the transcription service or the engine is asked again.
 const RETRY_FIRST: Duration = Duration::from_secs(5);
 const RETRY_MAX: Duration = Duration::from_secs(300);
 const SESSION_PURGE_EVERY: Duration = Duration::from_secs(3600);
 
-/// Points the engine's transcription at `OpenTranscribe` each time the engine becomes ready or the settings change, and
-/// again after a while when that did not work.
-pub async fn follow_transcription(state: AppState, shutdown: CancellationToken) {
-    let apply = || apply_transcription(state.clone());
+/// Sets the engine's settings (see [`apply_engine_settings`]) each time the engine becomes ready or the server's
+/// settings change, and again after a while when that did not work.
+pub async fn follow_engine_settings(state: AppState, shutdown: CancellationToken) {
+    let apply = || apply_engine_settings(state.clone());
     tokio::select! {
         () = keep_applied(state.engine.subscribe(), &state.settings_changed, apply) => {}
         () = shutdown.cancelled() => {}
     }
+}
+
+/// Turns the engine's own image generators off and points its transcription at `OpenTranscribe`.
+async fn apply_engine_settings(state: AppState) -> Outcome {
+    let images = image_generation::turn_off(&state.engine_client).await;
+    let transcription = apply_transcription(state).await;
+    if images == Outcome::TryAgain { images } else { transcription }
 }
 
 async fn apply_transcription(state: AppState) -> Outcome {
@@ -80,8 +88,11 @@ pub async fn purge_sessions(state: AppState, shutdown: CancellationToken) {
 mod tests {
     use std::sync::{Arc, Mutex};
 
+    use axum::routing::get;
+    use axum::{Json, Router};
     use cutroom_core::{Secret, now_ms};
     use cutroom_engine::EngineReady;
+    use serde_json::{Value, json};
     use tokio::time::Instant;
 
     use super::*;
@@ -130,6 +141,38 @@ mod tests {
     async fn saved_settings_are_applied_at_once_and_start_the_waits_over() {
         let at = applied_at(&[Outcome::TryAgain], Some(100), 120).await;
         assert_eq!(at, [0, 5, 15, 35, 75, 100, 105, 115]);
+    }
+
+    #[tokio::test]
+    async fn the_engine_is_set_when_it_becomes_ready() {
+        let h = crate::app_tests::harness(false).await;
+        let sent: Arc<Mutex<Vec<Value>>> = Arc::default();
+        let seen = sent.clone();
+        let settings = get(|| async { Json(json!({ "settings": { "transcription": {} } })) });
+        let app = Router::new().route(
+            "/api/settings",
+            settings.patch(move |Json(body): Json<Value>| async move {
+                seen.lock().unwrap().push(body);
+                Json(json!({}))
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move { axum::serve(listener, app).await });
+        let shutdown = CancellationToken::new();
+        let task = tokio::spawn(follow_engine_settings(h.state.clone(), shutdown.clone()));
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(sent.lock().unwrap().is_empty(), "sent before the engine was ready");
+        h.engine_on(port);
+        let arrived = async {
+            while sent.lock().unwrap().is_empty() {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(5), arrived).await.expect("nothing was sent to the ready engine");
+        assert_eq!(*sent.lock().unwrap(), [json!({ "imageGeneration": "off" })]);
+        shutdown.cancel();
+        tokio::time::timeout(Duration::from_secs(5), task).await.expect("still running").unwrap();
     }
 
     #[tokio::test]

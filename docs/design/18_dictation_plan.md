@@ -7,7 +7,10 @@ The owner asked for dictation "in the app easily", on every operating system, wi
 
 ## 1. Rules
 
-- The words land in the box, can be edited, and are **never sent by themselves**.
+- The words land in the box, can be edited, and are **never sent unless you press Send**. **Send** (or Enter) in the
+  message box during a recording ends it, waits for the words and sends them once, unread. It keeps the draft instead
+  when the reading fails or hears nothing, the box is full, the text or the chat changed meanwhile, or the recording was
+  thrown away ([20](20_scarlet_1683_features_plan.md) lane 2).
 - The sound goes to the user's own server and is discarded there once it is read. No cloud service hears it.
 - When the microphone can't be used, the page says why and what to do.
 - Dictation of the operating system (macOS, Windows, phone keyboards) keeps working in the same box.
@@ -146,7 +149,7 @@ Measured on 2026-12-29 with WebKitGTK 2.52.6 and its mock microphone: without a 
 
 | Check | Proves |
 | --- | --- |
-| `frontend/src/lib/dictation/*.test.ts`, `DictateButton.test.ts`, `Composer.test.ts` | states, messages, insertion, hold, Esc, nothing sent by itself |
+| `frontend/src/lib/dictation/*.test.ts`, `DictateButton.test.ts`, `Composer.test.ts` | states, messages, insertion, hold, Esc, nothing sent unless Send is pressed, each case where Send keeps the draft |
 | `frontend/e2e/dictation.spec.ts` | Chromium's fake microphone plays a speech file: the recording reaches `/speech`, the words land in the box. With `E2E_TRANSCRIPT=1` the real whisper.cpp reads it. **Pending its first wave run** |
 | `cargo test -p cutroom-server https` | both protocols on one port, the kept certificate, a client that says nothing |
 

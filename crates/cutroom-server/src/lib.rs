@@ -20,6 +20,7 @@ mod delivery;
 pub mod error;
 pub mod files;
 pub mod https;
+mod image_generation;
 mod import_guard;
 pub mod licenses;
 pub mod login_slots;
@@ -387,7 +388,7 @@ async fn run(
     } else {
         None
     };
-    tasks.spawn(background::follow_transcription(state.clone(), stop.child_token()));
+    tasks.spawn(background::follow_engine_settings(state.clone(), stop.child_token()));
     tasks.spawn(speakers::follow(state.clone(), speakers_from_outside, stop.child_token()));
     tasks.spawn(background::purge_sessions(state.clone(), stop.child_token()));
 

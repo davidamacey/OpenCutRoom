@@ -7,8 +7,8 @@
 //! from `-m`, so the key never goes through an environment variable or a command line.
 //!
 //! The engine is only switched when the `OpenTranscribe` engine answers; until then its own transcription (whisper.cpp
-//! in the desktop build) is left as it is, and `background::follow_transcription` asks again. Clearing the address takes it back: the file is removed and an engine still
-//! on the adapter returns to its own transcription.
+//! in the desktop build) is left as it is, and `background::follow_engine_settings` asks again. Clearing the address takes
+//! it back: the file is removed and an engine still on the adapter returns to its own transcription.
 
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
