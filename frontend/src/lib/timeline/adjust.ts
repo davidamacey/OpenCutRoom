@@ -1,12 +1,16 @@
 // Adjustment clips: a clip with effects and no picture of its own, drawn over everything under it for its length.
 import {
+  changesUnder,
   clipEnd,
+  movesUnder,
   newId,
   type AdjustmentClip,
   type TimeRange,
   type Timeline,
   type TimelineOp,
 } from '@scarlet/timeline';
+import { pictureEffectName } from '#lib/inspector/effects.js';
+import { readableName } from '#lib/inspector/labels.js';
 import { trackAbove } from './edits';
 
 /** Seconds one covers when neither a range nor a clip says. */
@@ -27,7 +31,19 @@ export const shownAdjustments = (timeline: Timeline): AdjustmentClip[] =>
     .filter((t) => t.kind === 'video' && !t.hidden)
     .flatMap((t) => t.clips)
     .filter((c) => c.kind === 'adjustment')
-    .filter((c) => c.enabled && c.opacity > 0 && c.effects.some((e) => e.enabled));
+    .filter((c) => c.enabled && changesUnder(c));
+
+/** What one does to the pictures under it, each thing by the name the inspector sets it under. */
+export const adjustmentDoes = (clip: AdjustmentClip): string[] => [
+  ...new Set([
+    ...clip.effects.filter((e) => e.enabled).map((e) => pictureEffectName(e.type)),
+    ...(movesUnder(clip) ? ['Transform'] : []),
+    ...(clip.blendMode && clip.blendMode !== 'normal'
+      ? [`${readableName(clip.blendMode)} blend`]
+      : []),
+    ...(clip.mask ? ['Mask'] : []),
+  ]),
+];
 
 /** What a new one covers: the marked range, else the selected pictures, else a few seconds from the playhead. */
 export function adjustSpan(

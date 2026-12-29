@@ -12,14 +12,14 @@
     withoutMaskKeys,
   } from '#lib/inspector/keys.js';
   import type { NumberSpec } from '#lib/inspector/numbers.js';
-  import { clipOps, keyEaseOps } from '#lib/inspector/ops.js';
-  import type { Placed } from '#lib/inspector/targets.js';
+  import { keyEaseOps, lookOps } from '#lib/inspector/ops.js';
+  import type { LookClip, Placed } from '#lib/inspector/targets.js';
   import Group from './Group.svelte';
   import KeyList from './KeyList.svelte';
   import NumberField from './NumberField.svelte';
   import Toggle from './Toggle.svelte';
 
-  let { inspector, placed }: { inspector: Inspector; placed: Placed } = $props();
+  let { inspector, placed }: { inspector: Inspector; placed: Placed<LookClip> } = $props();
 
   const clip = $derived(placed.clip);
   const mask = $derived(clip.mask);
@@ -67,7 +67,7 @@
   const set = (next: ClipMask | undefined) =>
     void inspector.apply(
       (t) =>
-        clipOps(t, clip.id, () => ({
+        lookOps(t, clip.id, () => ({
           mask: next,
           ...(keys.length && next?.shape !== mask?.shape && { keyframes: withoutMaskKeys(clip) }),
         })),

@@ -25,6 +25,7 @@ import {
   download,
   exportFilm,
   frameAt,
+  lightIn,
   RENDER_MS,
   shownFrame,
 } from './support/film';
@@ -142,7 +143,7 @@ test('its strength can be set and keyed, and switching it off shows the pictures
   test.setTimeout(2 * RENDER_MS + 2 * 60_000);
   await mark(page, 1, 7);
   const inspector = await addGrey(page, cut);
-  const strength = await openGroup(inspector, 'Strength');
+  const strength = await openGroup(inspector, 'Strength and blend');
   await seek(page, 2);
   await setNumber(strength, 'Strength key at the playhead (% of the strength)', '0');
   await expect.poll(async () => (await adjustments(cut))[0]!.opacityKeyframes?.length).toBe(1);
@@ -166,6 +167,63 @@ test('its strength can be set and keyed, and switching it off shows the pictures
   await saved(page);
   await seek(page, 6);
   await expect.poll(async () => colourIn(await shownFrame(page))).toBeGreaterThan(COLOURFUL);
+});
+
+test('it moves, masks and blends the pictures under it as one', async ({ page, cut }, testInfo) => {
+  test.setTimeout(3 * RENDER_MS + 2 * 60_000);
+  const { mediaId } = await cut.clip('V1');
+  await cut.change([pictureOn(mediaId, 'V2', LEFT)]);
+  const plain = await exportFilm(page, cut, testInfo);
+  await openEditor(page, cut);
+  await mark(page, 2, 5);
+  await toolButton(page, 'Adjustment').click();
+  await expect.poll(async () => (await adjustments(cut)).length).toBe(1);
+  await saved(page);
+  const inspector = await inspect(page);
+  const look = async () => (await adjustments(cut))[0]!;
+
+  // Half the size: both tracks shrink about the middle, and black is left around them.
+  await setNumber(await openGroup(inspector, 'Position and crop'), 'Size', '0.5');
+  await expect.poll(async () => (await look()).transform?.scale).toBe(0.5);
+  await saved(page);
+  await expect(clipBlock(page, await look())).toHaveAccessibleName(/^Adjustment: Transform, /);
+  const half = await exportFilm(page, cut, testInfo);
+  const [frame, before] = [frameAt(half, 3.5), frameAt(plain, 3.5)];
+  expect(lightIn(frame, { x: 0, y: 0, width: 1, height: 0.2 }), 'around it').toBeLessThan(30);
+  // Its middle half is the plain picture: 1.5 here, and 29 when it lies one percent aside.
+  const middle = frameAt(half, 3.5, { x: 0.25, y: 0.25, width: 0.5, height: 0.5 });
+  expect(differenceIn(middle, before), 'both tracks at half size').toBeLessThan(4);
+  for (const time of [1.9, 5.1])
+    expect(differenceIn(frameAt(half, time), frameAt(plain, time))).toBeLessThan(SAME);
+
+  // A circle on the small picture's grey box, multiplied with what is there: half as bright inside, unchanged outside.
+  await openEditor(page, cut);
+  await clipBlock(page, await look()).click();
+  const again = await inspect(page);
+  await setNumber(await openGroup(again, 'Position and crop'), 'Size', '1');
+  await expect.poll(async () => (await look()).transform?.scale).toBe(1);
+  const blend = await openGroup(again, 'Strength and blend');
+  await blend.getByRole('combobox', { name: 'Blend' }).selectOption('multiply');
+  await expect.poll(async () => (await look()).blendMode).toBe('multiply');
+  const mask = await openGroup(again, 'Mask');
+  await mask.getByRole('combobox', { name: 'Shape' }).selectOption('circle');
+  await setNumber(mask, 'Centre across', '0.25');
+  await setNumber(mask, 'Centre down', '0.85');
+  await setNumber(mask, 'Radius', '0.1');
+  await expect
+    .poll(async () => (await look()).mask)
+    .toMatchObject({ centerX: 0.25, centerY: 0.85, radius: 0.1 });
+  await saved(page);
+  const masked = frameAt(await exportFilm(page, cut, testInfo), 3.5);
+  const inside = { x: 0.22, y: 0.8, width: 0.06, height: 0.1 };
+  const share = lightIn(masked, inside) / lightIn(before, inside);
+  expect(share, 'inside the mask').toBeGreaterThan(0.4);
+  expect(share, 'inside the mask').toBeLessThan(0.6);
+  for (const outside of [
+    { x: 0, y: 0, width: 1, height: 0.6 },
+    { x: 0.5, y: 0.6, width: 0.5, height: 0.4 },
+  ])
+    expect(differenceIn(masked, before, outside), 'outside the mask').toBeLessThan(SAME);
 });
 
 test('it is moved, trimmed, split and deleted like a clip, each one undo', async ({

@@ -1,0 +1,1007 @@
+Scarlet fixes from lane adjust-extras, merged into opencutroom/fixes-v0.1.1666 at 272b9f40a.
+Commits:
+  34bbab215 docs(changelog): adjustment clips that move, mask and blend
+  37a6d7d57 feat(server): tell the assistant and the review about an adjustment clip's transform, mask and blend
+  0693d0cd4 feat(render): let the GPU helper draw an adjustment clip that only moves closer
+  75bcd51f3 fix(timeline): keep the types of a change short enough to write out
+  b31b3b86f feat(render): place, mask and blend the picture under an adjustment clip
+  c6d087b7a feat(timeline): let an adjustment clip move, crop, mask and blend what is under it
+---
+diff --git a/apps/server/src/services/adjustmentClip.test.ts b/apps/server/src/services/adjustmentClip.test.ts
+index e71e28205..7be07c8d6 100644
+--- a/apps/server/src/services/adjustmentClip.test.ts
++++ b/apps/server/src/services/adjustmentClip.test.ts
+@@ -55,6 +55,9 @@ it("plays another picture under a changed adjustment clip, only where it is", ()
+   expect(found(timeline(), timeline(grade()))).toEqual([[1, 4, 0, 1]]);
+   expect(found(timeline(grade()), timeline(grade({ effects: color(0.5) })))).toEqual([[1, 4, 1, 1]]);
+   expect(found(timeline(grade()), timeline(grade({ opacity: 0.5 })))).toEqual([[1, 4, 1, 1]]);
++  for (const more of [{ transform: { scale: 2 } }, { mask: { shape: "circle", radius: 0.3 } }, { blendMode: "screen" }]) expect(found(timeline(grade()), timeline(grade(more)))).toEqual([[1, 4, 1, 1]]);
++  const zoom = [{ time: 1, transform: { scale: 1 } }, { time: 2, transform: { scale: 2 } }];
++  expect(found(timeline(grade()), timeline(grade({ keyframes: zoom })))).toEqual([[2, 3, 1, 1], [3, 4, 1, 1]]);
+   const fading = grade({ opacityKeyframes: [{ time: 0, opacity: 0 }, { time: 1, opacity: 1 }] });
+   expect(found(timeline(grade()), timeline(fading))).toEqual([[1, 2, 1, 1]]);
+   expect(found(timeline(grade()), timeline(grade({ timelineOut: 2 }), grade({ id: "rest", timelineIn: 2 })))).toEqual([]);
+@@ -70,6 +73,8 @@ it("leaves the framing planned under it standing", () => {
+   const first = storeVersion(ctx, project.id, timeline(), { parent: null });
+   const second = storeVersion(ctx, project.id, timeline(grade()), { parent: first.version });
+   expect(() => checkFramingReads(ctx, { id: project.id, head: second.version }, second, [{ version: first.version, times: [2] }])).not.toThrow();
++  const closer = storeVersion(ctx, project.id, timeline(grade({ transform: { scale: 2 } })), { parent: second.version });
++  expect(() => checkFramingReads(ctx, { id: project.id, head: closer.version }, closer, [{ version: first.version, times: [2] }])).toThrow();
+ });
+ 
+ it("has its LUT file in a backup", () => {
+diff --git a/apps/server/src/services/changes/framingReads.ts b/apps/server/src/services/changes/framingReads.ts
+index 765e28619..ba6c0cbf7 100644
+--- a/apps/server/src/services/changes/framingReads.ts
++++ b/apps/server/src/services/changes/framingReads.ts
+@@ -1,5 +1,5 @@
+ import type { ProposeChangeRequest } from "@scarlet/shared";
+-import { indexClipsAt, sameJson, sourceAt, type Timeline } from "@scarlet/timeline";
++import { indexClipsAt, movesUnder, sameJson, sourceAt, type Timeline } from "@scarlet/timeline";
+ import type { Ctx } from "../../context.js";
+ import { conflict } from "../../errors.js";
+ import { round3 } from "../../util.js";
+@@ -12,13 +12,16 @@ function layoutOf(timeline: Timeline) {
+   return (time: number) => {
+     const layers = [];
+     for (const { track, clip } of at(time)) {
+-      if (track.kind !== "video" || track.hidden || !clip.enabled || clip.kind === "caption" || clip.kind === "adjustment" || !clip.opacity) continue;
++      if (track.kind !== "video" || track.hidden || !clip.enabled || clip.kind === "caption" || !clip.opacity) continue;
++      // A look laid over the picture leaves the framing as it is. One that moves, masks or blends it doesn't.
++      if (clip.kind === "adjustment" && !movesUnder(clip) && !clip.mask && (clip.blendMode ?? "normal") === "normal") continue;
+       const { transform, mask, opacity, blendMode } = clip;
+       const layer = { transform, mask, opacity, blendMode };
+-      layers.push(clip.kind === "color" ? { ...layer, color: clip.color } : {
++      if (clip.kind === "color") { layers.push({ ...layer, color: clip.color }); continue; }
++      const keys = clip.keyframes?.map(k => ({ ...k, time: round3(clip.timelineIn + k.time) })) ?? [];
++      layers.push(clip.kind === "adjustment" ? { ...layer, keys } : {
+         ...layer, mediaId: clip.mediaId, source: round3(sourceAt(clip, time)),
+-        ...(clip.subjectMask && { subjectMask: clip.subjectMask }),
+-        keys: clip.keyframes?.map(k => ({ ...k, time: round3(clip.timelineIn + k.time) })) ?? [],
++        ...(clip.subjectMask && { subjectMask: clip.subjectMask }), keys,
+       });
+     }
+     return layers;
+diff --git a/apps/server/src/services/playedLayers.ts b/apps/server/src/services/playedLayers.ts
+index 6662ab4f3..ad935e1c1 100644
+--- a/apps/server/src/services/playedLayers.ts
++++ b/apps/server/src/services/playedLayers.ts
+@@ -58,12 +58,27 @@ const fade = (into: number, length: number) => (length > 0 && into < length ? in
+ const effectsOf = (clip: Clip, track: Track, sound: boolean): Effect[] =>
+   [...clip.kind === "media" ? clip.effects : [], ...track.effects ?? []].filter(e => e.enabled !== false && (effectKind(e.type) === "audio") === sound);
+ 
++/** Where a picture is and what of it shows, `local` seconds into its clip. */
++function placing({ transform: t, mask, keyframes = [] }: Pick<AdjustmentClip, "mask" | "keyframes"> & Pick<MediaClip, "transform">): (local: number) => number[] {
++  const keys = [...keyframes].sort((a, b) => a.time - b.time);
++  const placed = keys.filter(k => !k.mask || Object.keys(k.transform ?? {}).length), masked = keys.filter(k => k.mask);
++  return local => [
++    ...(Object.keys(PLACED) as (keyof typeof PLACED)[]).map(prop => {
++      const base = t?.[prop] ?? PLACED[prop];
++      return (placed.length ? valueAt(placed, k => k.transform?.[prop] ?? base, local) : base) / degrees(prop);
++    }),
++    ...(mask ? MASKED.map(prop => {
++      const base = mask[prop] ?? -1;
++      return (masked.length ? valueAt(masked, k => k.mask![prop] ?? base, local) : base) / degrees(prop);
++    }) : []),
++  ];
++}
++
+ function picture(clip: MediaClip | ColorClip, track: Track, near: (start: number, end: number) => Clip[], library: LibraryMedia): PlayedLayer {
+   const { start, end } = clipRange(clip);
+   const t = clip.transform, mask = clip.mask;
+   const media = clip.kind === "media" ? clip : undefined;
+-  const keys = [...media?.keyframes ?? []].sort((a, b) => a.time - b.time);
+-  const placed = keys.filter(k => !k.mask || Object.keys(k.transform ?? {}).length), masked = keys.filter(k => k.mask);
++  const placed = placing(clip);
+   // A still shows the same picture wherever in it playback is.
+   const still = !media || media.freezeFrame || library.get(media.mediaId)?.kind === "image";
+   return {
+@@ -75,14 +90,7 @@ function picture(clip: MediaClip | ColorClip, track: Track, near: (start: number
+       ...(media?.subjectMask && { subject: media.subjectMask }) }),
+     at(time) {
+       const local = time - start;
+-      const values = (Object.keys(PLACED) as (keyof typeof PLACED)[]).map(prop => {
+-        const base = t?.[prop] ?? PLACED[prop];
+-        return (placed.length ? valueAt(placed, k => k.transform?.[prop] ?? base, local) : base) / degrees(prop);
+-      });
+-      if (mask) for (const prop of MASKED) {
+-        const base = mask[prop] ?? -1;
+-        values.push((masked.length ? valueAt(masked, k => k.mask![prop] ?? base, local) : base) / degrees(prop));
+-      }
++      const values = placed(local);
+       values.push(clip.opacity ?? 1, fade(local, media?.videoFadeIn ?? 0), fade(end - time, media?.videoFadeOut ?? 0));
+       return { source: still ? 0 : sourceAt(media!, time), values, transition: transitionAt(near, clip, time, end) };
+     },
+@@ -91,10 +99,11 @@ function picture(clip: MediaClip | ColorClip, track: Track, near: (start: number
+ 
+ /** It has no picture, but the ones under it play another way while it is on, so it is a layer in their order. */
+ function adjustment(clip: AdjustmentClip): PlayedLayer {
++  const placed = placing(clip), { mask } = clip;
+   return {
+     as: "picture", clip,
+-    what: stableStringify({ of: "adjustment", effects: clip.effects.filter(e => e.enabled !== false) }),
+-    at: time => ({ source: 0, values: [opacityAt(clip, time - clip.timelineIn)] }),
++    what: stableStringify({ of: "adjustment", effects: clip.effects.filter(e => e.enabled !== false), mask: mask ? [mask.shape, mask.invert] : 0, blend: clip.blendMode ?? "normal" }),
++    at: time => ({ source: 0, values: [...placed(time - clip.timelineIn), opacityAt(clip, time - clip.timelineIn)] }),
+   };
+ }
+ 
+@@ -127,7 +136,7 @@ export function readLayers(timeline: Timeline, library: LibraryMedia = new Map()
+   for (const { clips } of timeline.tracks) for (const clip of clips) {
+     const { start, end } = clipRange(clip);
+     edges.push(start, end);
+-    if (clip.kind === "adjustment") for (const key of clip.opacityKeyframes ?? []) edges.push(start + key.time);
++    if (clip.kind === "adjustment") for (const key of [...clip.opacityKeyframes ?? [], ...clip.keyframes ?? []]) edges.push(start + key.time);
+     if (clip.kind !== "media") continue;
+     edges.push(start + clip.videoFadeIn, start + clip.audioFadeIn, end - clip.videoFadeOut, end - clip.audioFadeOut);
+     if (clip.transitionIn) edges.push(start - clip.transitionIn.duration / 2, start + clip.transitionIn.duration / 2);
+diff --git a/changelog/2026-12-28-adjustment-moves.md b/changelog/2026-12-28-adjustment-moves.md
+new file mode 100644
+index 000000000..e7faf4b7a
+--- /dev/null
++++ b/changelog/2026-12-28-adjustment-moves.md
+@@ -0,0 +1,3 @@
++## December 28, 2026
++
++- An adjustment clip can also zoom, move, turn, crop, mask and blend everything under it as one picture, with keyframes, so one clip can push in over several shots.
+diff --git a/packages/mcp/src/adjustmentClip.test.ts b/packages/mcp/src/adjustmentClip.test.ts
+index dc36cc39c..9797db2bb 100644
+--- a/packages/mcp/src/adjustmentClip.test.ts
++++ b/packages/mcp/src/adjustmentClip.test.ts
+@@ -23,6 +23,8 @@ it("names the effects and the strength of an adjustment clip", () => {
+   const line = (clip: AdjustmentClip) => summarizeTimeline(timeline(clip), 30).split("\n").find(l => l.includes("look"))!;
+   expect(line(look())).toMatch(/adjustment effects grade,vignette$/);
+   expect(line(look({ opacity: 0.4, enabled: false }))).toMatch(/effects grade,vignette opacity 0.4 \(disabled\)$/);
++  expect(line(look({ effects: [], transform: { scale: 1.5, x: 0.1 }, mask: { shape: "circle" }, blendMode: "screen", keyframes: [{ time: 0, transform: { scale: 1 } }] })))
++    .toMatch(/adjustment effects none framed scale 1\.5 x 0\.1 mask circle moves 1 keys blend screen$/);
+ });
+ 
+ it("keeps the look over the picture it is laid on, and counts it as nothing laid over", () => {
+@@ -46,6 +48,9 @@ it("takes one from the assistant, and says what it can't carry", () => {
+   const add = (more: object) => [{ op: "addClip", trackId: "v2", clip: { id: "look", kind: "adjustment", timelineIn: 0, timelineOut: 10, effects: [], ...more } }];
+   expect(validateOps(add({ effects: [{ type: "grade", params: {} }] }))).toMatchObject({ ok: true });
+   expect(validateOps(add({ effects: [{ type: "chromaKey", params: {} }] }))).toMatchObject({ ok: false, error: expect.stringMatching(/adjustment clip can't carry chromaKey/) });
+-  const given = add({ blendMode: "screen" }), read = validateOps(given);
+-  expect(read.ok && unreadOpFields(given, read.ops).join(" ")).toMatch(/blendMode/);
++  const all = add({ blendMode: "screen", transform: { scale: 2 }, mask: { shape: "circle" }, keyframes: [{ time: 0, transform: { scale: 1 } }] }), whole = validateOps(all);
++  expect(whole.ok && unreadOpFields(all, whole.ops)).toEqual([]);
++  expect(validateOps(add({ transform: { scale: 2, shadow: true } }))).toMatchObject({ ok: false, error: expect.stringMatching(/shadow/) });
++  const given = add({ volume: 2 }), read = validateOps(given);
++  expect(read.ok && unreadOpFields(given, read.ops).join(" ")).toMatch(/volume/);
+ });
+diff --git a/packages/mcp/src/analysis.ts b/packages/mcp/src/analysis.ts
+index 621cb305a..fa68d0c62 100644
+--- a/packages/mcp/src/analysis.ts
++++ b/packages/mcp/src/analysis.ts
+@@ -288,6 +288,11 @@ function summaryTime(start: number, fps: number, end?: number): string {
+     : `${formatTimecode(start, fps)}–${formatTimecode(end, fps)} (${round4(start)}–${round4(end)} s)`;
+ }
+ 
++/** Where a clip's picture is put, and its mask. */
++const describePlacing = ({ transform, mask }: Pick<MediaClip, "transform" | "mask">) =>
++  describeTransform(transform) + (mask ? ` mask ${mask.shape}${mask.shape === "linear" && mask.angle ? ` ${round3(mask.angle)}deg` : ""}` : "");
++const describeKeys = ({ keyframes }: Pick<MediaClip, "keyframes">) => keyframes?.length ? ` moves ${keyframes.length} keys` : "";
++
+ function describeClip(clip: Clip, fps = 30, compounds?: Timeline["compounds"]): string {
+   const range = summaryTime(clip.timelineIn, fps, clipEnd(clip));
+   const label = clip.label ? ` "${clip.label}"` : "";
+@@ -301,15 +306,14 @@ function describeClip(clip: Clip, fps = 30, compounds?: Timeline["compounds"]):
+     const voice = clip.effects?.some(e => e.type === "voiceCleanup" && e.enabled !== false) ? " voice cleanup" : "";
+     // The picture's framing, other effects and a transition, in a word each, so reading them needn't take format full,
+     // whose whole timeline was 59% of every tool result's characters in the editor's runs (2026-11-24).
+-    const framed = describeTransform(clip.transform);
+-    const masked = clip.mask ? ` mask ${clip.mask.shape}${clip.mask.shape === "linear" && clip.mask.angle ? ` ${round3(clip.mask.angle)}deg` : ""}` : "";
++    const placed = describePlacing(clip);
+     const subject = clip.subjectMask ? ` subject mask ${clip.subjectMask.use}${clip.subjectMask.invert ? " inverted" : ""}` : "";
+-    const keys = clip.keyframes?.length ? ` moves ${clip.keyframes.length} keys` : "";
++    const keys = describeKeys(clip);
+     const others = (clip.effects ?? []).filter(e => e.type !== "voiceCleanup" && e.enabled !== false).map(e => e.type);
+     const effects = others.length ? ` effects ${others.join(",")}` : "";
+     const transition = clip.transitionIn ? ` ${clip.transitionIn.type} in ${round3(clip.transitionIn.duration)} s` : "";
+     const holds = compounds?.find(c => c.id === clip.mediaId);
+-    return `${clip.id}${label} ${range} <- ${clip.mediaId}${holds ? ` compound clip "${holds.name}"` : ""} ${clip.sourceIn.toFixed(2)}–${clip.sourceOut.toFixed(2)}${speed}${vol}${fades}${level}${voice}${framed}${masked}${subject}${keys}${effects}${transition}${off}`;
++    return `${clip.id}${label} ${range} <- ${clip.mediaId}${holds ? ` compound clip "${holds.name}"` : ""} ${clip.sourceIn.toFixed(2)}–${clip.sourceOut.toFixed(2)}${speed}${vol}${fades}${level}${voice}${placed}${subject}${keys}${effects}${transition}${off}`;
+   }
+   if (clip.kind === "caption") {
+     return `${clip.id} ${range} caption "${truncate(clip.text, 60)}"${off}`;
+@@ -317,7 +321,8 @@ function describeClip(clip: Clip, fps = 30, compounds?: Timeline["compounds"]):
+   if (clip.kind === "adjustment") {
+     const on = clip.effects.filter(e => e.enabled !== false).map(e => e.type).join(",") || "none";
+     const strength = clip.opacityKeyframes?.length ? ` opacity keys ${clip.opacityKeyframes.length}` : clip.opacity < 1 ? ` opacity ${round3(clip.opacity)}` : "";
+-    return `${clip.id}${label} ${range} adjustment effects ${on}${strength}${off}`;
++    const blend = clip.blendMode && clip.blendMode !== "normal" ? ` blend ${clip.blendMode}` : "";
++    return `${clip.id}${label} ${range} adjustment effects ${on}${strength}${describePlacing(clip)}${describeKeys(clip)}${blend}${off}`;
+   }
+   return `${clip.id}${label} ${range} color ${clip.color}${off}`;
+ }
+diff --git a/packages/mcp/src/timeline-tools.ts b/packages/mcp/src/timeline-tools.ts
+index 2cc6dff69..42897f331 100644
+--- a/packages/mcp/src/timeline-tools.ts
++++ b/packages/mcp/src/timeline-tools.ts
+@@ -192,7 +192,7 @@ export function registerTimelineTools(deps: TimelineToolsDeps) {
+           trackId: track.id, trackKind: track.kind, clipId: clip.id, kind: clip.kind, ...(clip.label && { label: clip.label }), timelineIn: clip.timelineIn,
+           ...(clip.kind === "media" ? { mediaId: clip.mediaId, sourceIn: clip.sourceIn, sourceOut: clip.sourceOut, sourceTime: round3(timelineToSource(clip, t)) } : {}),
+           ...(clip.kind === "caption" ? { text: clip.text } : {}),
+-          ...(clip.kind === "adjustment" ? { effects: clip.effects.filter(e => e.enabled !== false).map(e => e.type) } : {}),
++          ...(clip.kind === "adjustment" ? { effects: clip.effects.filter(e => e.enabled !== false).map(e => e.type), ...(clip.transform && { transform: clip.transform }), ...(clip.mask && { mask: clip.mask }), ...(clip.blendMode && { blendMode: clip.blendMode }) } : {}),
+         }));
+         return { clips, ...(!clips.length && { note: "Nothing plays at that time (a gap)." }) };
+       };
+diff --git a/packages/mcp/src/timeline-validation.ts b/packages/mcp/src/timeline-validation.ts
+index 217a6e895..4f9a4dc25 100644
+--- a/packages/mcp/src/timeline-validation.ts
++++ b/packages/mcp/src/timeline-validation.ts
+@@ -207,7 +207,7 @@ Clip fields:
+ - mask: alpha mask across stacked video tracks (mask:null removes), keyed by \`shape\` (not \`type\`): {"shape":"linear", progress 0..1, angle deg}, {"shape":"circle", centerX, centerY, radius 0..2}, {"shape":"rect", x, y, width, height, cornerRadius 0..0.5}; plus feather 0..0.5, invert bool.
+ - subjectMask: a moving mask of the recording's subject, a mask video of the project's media (null removes): {"mediaId", sourceStart: the recording's second it begins at, use "cutout" or "effects" (limits the clip's effects to it), invert, feather 0..0.1, grow -0.05..0.05}. Keep it as it is unless asked.
+ - effects: [{type, params, enabled}] (replaces array). Video: spotBlur {left, top, right, bottom (0–1, or x/y/width/height), sigma, mode?, blockSize?, cornerRadius?}, pixelate {blockSize, box?, cornerRadius?}, flip {horizontal?, vertical?}, vignette {amount}, grain {amount}, videoDenoise {amount}, stabilize {radius 16, 32, 48 or 64 source pixels (default 16)} (steadies a shaky take), color {exposure (-3..3), brightness (-1..1), contrast/saturation (0..3), gamma (0.1..10), warmth/tint/shadows/highlights/blacks/whites (-1..1), kelvin (1000..40000)}, whiteBalance {warmth, tint, kelvin}, shadowsHighlights {shadows, highlights, blacks, whites}, exposure {exposure, black}, colorBalance {rs/gs/bs/rm/gm/bm/rh/gh/bh or shadows/midtones/highlights [r,g,b], preserveLightness}, grade {see color_analyze}, lut {file (.cube/.3dl), interp, look:true for creative LUTs after Log conversion; see lut_create}, fromLog {curve (S-Log3, S-Log2, S-Log, Apple Log, V-Log, C-Log3, C-Log2, C-Log, N-Log, F-Log2, F-Log, LogC, LogC4, D-Log), gamut (S-Gamut3.Cine, S-Gamut3, V-Gamut, Cinema Gamut, Rec.2020, Rec.709, ARRI Wide Gamut 3/4, D-Gamut; default the curve's usual one)} (converts Log before other effects, automatic for named curves; add for untagged Log, or {enabled:false} to keep flat), blur {sigma}, sharpen {amount}, chromaKey {color (#RRGGBB of the screen, default #00B140), similarity (0.01–1, default 0.12), blend (edge softness 0–1, default 0.06), spill (0–1, default 1)} (makes a green or blue screen see-through, so put the background on an earlier video track). Audio: denoise {amount dB (default 12), noiseFloor dBFS (~6–10 dB above roomToneDbfs)}, deesser {intensity, max, frequency: each 0–1, never Hz}, declick {window, overlap, threshold}, pan {value -1..1}, reverb {mix, decay, delay ms}, expander {thresholdDb, rangeDb (default -12), ratio, attack ms, release ms}, eq {highpass, lowpass, bands [{frequency, gain, width}]}, compressor {thresholdDb, ratio, attack ms (default 20), release ms (default 250), makeupDb}, limiter {limitDb, attack ms, release ms}, loudnorm {i LUFS (default -14), tp dBTP (default -1), lra}, voiceCleanup {mix 0–1 (default 0.67)} (speech-model noise/room separation; put voiceCleanup on only when the editor asked for it, in their words or in a skill of theirs; never on your own initiative). Left out, a value takes its default; your skill says which.
+-- adjustment clip: {"id":"look","kind":"adjustment","timelineIn":0,"timelineOut":60,"opacity":1,"effects":[{"type":"grade","params":{…}}]} on a video track above the pictures. It shows nothing itself: its effects are drawn on everything on the tracks below it, taken together, for its length, so one look covers many clips and tracks. Tracks above it and captions keep their own. opacity (and opacityKeyframes) is how much of the look shows. It takes only ${ADJUSTMENT_EFFECTS.join(", ")}, and no transform, mask, blendMode or sound; a grade's mask on it can't move. Prefer it to the same grade on every clip when the look is the same throughout; a cut that closes up shortens it with the edit. Final Cut, Premiere and OTIO exports leave it out and say so.
++- adjustment clip: {"id":"look","kind":"adjustment","timelineIn":0,"timelineOut":60,"opacity":1,"effects":[{"type":"grade","params":{…}}]} on a video track above the pictures. It shows nothing itself: its effects are drawn on everything on the tracks below it, taken together, for its length, so one look covers many clips and tracks. Tracks above it and captions keep their own. opacity (and opacityKeyframes) is how much of the changed picture shows. transform {x, y, scale, rotation, cropLeft/Right/Top/Bottom} places everything under it anew as one picture, with the video's background where it no longer reaches, so one clip can punch in on a whole scene; mask limits the clip to a part of the frame; keyframes move both, as on a media clip; blendMode mixes the changed picture with the unchanged one (with nothing else set, the picture with itself). Effects: only ${ADJUSTMENT_EFFECTS.join(", ")}. No sound, cornerRadius, border, shadow, chromaKey or stabilize; a grade's mask on it can't move, so move the clip's own mask. Prefer it to the same grade on every clip when the look is the same throughout; a cut that closes up shortens it with the edit. Final Cut, Premiere and OTIO exports leave it out and say so.
+ - compound clip: a media clip whose mediaId is a definition in the timeline's compounds (compound_…): a small timeline used as one clip, with its own tracks, times and mix. It trims, moves, changes speed and takes transform, effects, mask, opacity and transitions as a recording does; past its end it shows nothing. Not for one: subjectMask, or another mediaId put in its place. No captions inside. Exports to other editors write the clips inside it, without what was set on the compound clip, and say so. Make one only when the editor asks to group clips or to set something on several clips as one picture.
+ - effect keyframes: a clip's effect takes keyframes {"<setting>": [{time, value, ease}]}, moving that setting over the clip, timed and held as opacityKeyframes; each replaces the setting's value. Only these move: ${Object.entries(KEYABLE_EFFECT_PARAMS).map(([type, params]) => `${type} ${params.join("/")}`).join(", ")}. A track's or the mix's effects hold one value.
+ - A later video track composites on top of an earlier one. A caption clip can carry a title or label.`;
+diff --git a/packages/render/src/adjustment.test.ts b/packages/render/src/adjustment.test.ts
+index ce896fe96..0369a26a9 100644
+--- a/packages/render/src/adjustment.test.ts
++++ b/packages/render/src/adjustment.test.ts
+@@ -127,6 +127,123 @@ describe("an adjustment clip", { timeout: 60_000 }, () => {
+   });
+ });
+ 
++describe("an adjustment clip that moves, masks or blends what is under it", { timeout: 120_000 }, () => {
++  const frame = (more: object): AdjustmentClip => AdjustmentClip.parse({ id: "look", kind: "adjustment", timelineIn: 0, timelineOut: 4, effects: [], ...more });
++  const shot = (more: object = {}) => makeMediaClip("camera", 0, 4, 0, { id: "shot", ...more } as never);
++  const pose = (time: number, transform: object, more: object = {}) => ({ time, ease: "linear" as const, transform, ...more });
++  const grey = [{ type: "saturation", params: { value: 0 }, enabled: true }];
++  const isGrey = (rgb: Buffer, x: number, y?: number) => { const c = at(rgb, x, y); return Math.max(...c) - Math.min(...c) <= 4; };
++  /** How far two pictures are apart on average: a picture drawn anew in another place is not the same to the last code. */
++  const apart = (a: Buffer, b: Buffer) => a.reduce((sum, n, i) => sum + Math.abs(n - b[i]!), 0) / a.length;
++  const two = [[colour("lower", "#a04040")], [colour("upper", "#4060c0", { transform: right })]];
++  const blue = (timeline: Timeline) => ({ ...timeline, background: "#103050" });
++
++  it("places all the tracks under it as one picture, on the video's background, and leaves those above it", async () => {
++    const top = [colour("top", "#20c020", { transform: { x: -0.4, y: -0.4, scale: 0.1 } as never })];
++    const bare = (await frames(edit(...two))).pictures[0]!, small = (await frames(blue(edit(...two, [frame({ transform: { scale: 0.5 } })], top)))).pictures[0]!;
++    near(at(small, 100), at(bare, LEFT));
++    near(at(small, 200), at(bare, OVER));
++    for (const [x, y] of [[40, 90], [280, 90], [160, 20], [160, 160]] as const) near(at(small, x, y), [0x10, 0x30, 0x50]);
++    near(at(small, 32, 18), [0x20, 0xc0, 0x20]);
++  });
++
++  it.each([
++    ["still", { transform: { scale: 1.6, x: 0.1, y: -0.05, rotation: 8 } }],
++    ["cropped", { transform: { cropLeft: 0.25, cropTop: 0.2, scale: 1.2 } }],
++    ["moving", { keyframes: [pose(0, { scale: 1, x: 0 }), pose(3, { scale: 2, x: 0.2 })] }],
++    ["turning, with a mask that moves", { keyframes: [pose(0, { scale: 2, rotation: 0 }, { mask: { centerX: 0.2 } }), pose(3, { scale: 2, rotation: 25 }, { mask: { centerX: 0.7 } })], mask: { shape: "circle", radius: 0.5, feather: 0.05 } }],
++  ])("places and masks a recording as the same settings on the clip do: %s", async (_name, set) => {
++    // Outside the mask is the picture as it was.
++    const under = "mask" in set ? [shot()] : [];
++    const [over, on] = await Promise.all([frames(edit([shot()], [frame(set)]), 1, 1.5), frames(edit(under, [shot({ ...set, id: "own" })]), 1, 1.5)]);
++    over.pictures.forEach((rgb, i) => expect(apart(rgb, on.pictures[i]!), `picture ${i}`).toBeLessThan(3));
++    const bare = await frames(edit([shot()]), 1, 1.5);
++    expect(apart(over.pictures[0]!, bare.pictures[0]!)).toBeGreaterThan(3);
++  });
++
++  it("moves on its own time, wherever a section starts, and in a still picture", async () => {
++    const timeline = edit([shot({ freezeFrame: true })], [frame({ timelineIn: 0.5, keyframes: [pose(0, { scale: 1 }), pose(2, { scale: 2, x: 0.3 })], effects: grey, mask: { shape: "rect", width: 0.5, x: 0.25 } })]);
++    const whole = (await frames(timeline, 0, 4)).pictures;
++    expect(apart(whole[20]!, whole[70]!)).toBeGreaterThan(5);
++    for (const t of [1, 2]) {
++      expect(apart((await frames(timeline, t)).pictures[0]!, whole[t * FPS]!), `a section from ${t}`).toBeLessThan(1);
++      expect(apart((await frames(timeline, t, t + 1 / FPS, { singleFrame: true })).pictures[0]!, whole[t * FPS]!), `a still at ${t}`).toBeLessThan(1);
++    }
++  });
++
++  it("changes the pictures inside its mask alone, still and moving", async () => {
++    const lower = colour("lower", "#a04040"), half = { shape: "rect", x: 0.25, width: 0.5 };
++    const still = (await frames(edit([lower], [frame({ effects: grey, transform: { scale: 0.9 }, mask: half })]))).pictures[0]!;
++    expect([isGrey(still, 40), isGrey(still, 150), isGrey(still, 170), isGrey(still, 280)]).toEqual([true, true, false, false]);
++    near(at(still, 317), at((await frames(edit([lower]))).pictures[0]!, 317));
++    near(at(still, 3), [0, 0, 0]);
++    const window = edit([lower], [frame({ effects: grey, mask: { ...half, width: 0.3 }, keyframes: [pose(0, {}, { mask: { x: 0.2 } }), pose(2, {}, { mask: { x: 0.8 } })] })]);
++    const { pictures } = await frames(window, 0, 3);
++    expect([0, 30, 75].map(i => [64, 160, 256].map(x => isGrey(pictures[i]!, x)))).toEqual([[true, false, false], [false, true, false], [false, false, true]]);
++    expect([64, 160, 256].map(x => isGrey(pictures[30]!, x))).toEqual(await frames(window, 1).then(s => [64, 160, 256].map(x => isGrey(s.pictures[0]!, x))));
++  });
++
++  it.each(["screen", "multiply", "overlay", "add"] as const)("blends like the same clip laid over itself: %s", async blendMode => {
++    for (const more of [{}, { opacity: 0.5 }, { mask: { shape: "circle", radius: 0.4 } }, { transform: { scale: 0.6 } }]) {
++      const twice = "transform" in more ? edit([shot()], [colour("ground", "#000000", { blendMode })], [shot({ id: "own", blendMode, ...more })]) : edit([shot()], [shot({ id: "own", blendMode, ...more })]);
++      // What the transform uncovers is the background, black here, and black mixes in like any colour.
++      if ("transform" in more && blendMode !== "screen" && blendMode !== "add") continue;
++      const [over, own] = await Promise.all([frames(edit([shot()], [frame({ blendMode, ...more })])), frames(twice)]);
++      expect(apart(over.pictures[0]!, own.pictures[0]!), JSON.stringify(more)).toBeLessThan(2);
++    }
++    expect(apart((await frames(edit([shot()], [frame({ blendMode })]))).pictures[0]!, (await frames(edit([shot()]))).pictures[0]!)).toBeGreaterThan(3);
++  });
++
++  it("starts and ends with its clip", async () => {
++    const { pictures } = await frames(edit(...two, [frame({ timelineIn: 0.5, timelineOut: 1, transform: { scale: 0.5 }, blendMode: "screen" })]), 0, 1.5);
++    const bare = at((await frames(edit(...two))).pictures[0]!, 100);
++    expect(pictures).toHaveLength(45);
++    pictures.forEach((rgb, i) => i < 15 || i >= 30 ? near(at(rgb, 100), bare) : expect(at(rgb, 100)[0]!, `picture ${i}`).toBeGreaterThan(bare[0]! + 20));
++  });
++
++  it("does nothing with a mask alone or a transform that is none", async () => {
++    const bare = (await frames(edit(...two))).pictures[0]!;
++    for (const more of [{ mask: { shape: "circle", radius: 0.3 } }, { transform: { scale: 1 } }, { blendMode: "normal" }, { transform: { scale: 2 }, opacity: 0 }]) {
++      expect((await frames(edit(...two, [frame(more)]))).pictures[0]!.equals(bare)).toBe(true);
++    }
++  });
++
++  it.each(["hlg", "pq"] as const)("keeps the colours of an HDR video (%s) through each of them", async outputHdr => {
++    const hdr = async (...looks: AdjustmentClip[]) => (await frames(edit(...two, looks), 0, 2 / FPS, { outputHdr })).pictures[0]!;
++    const bare = await hdr();
++    for (const more of [{ transform: { scale: 1.01 } }, { keyframes: [pose(0, { scale: 1 }), pose(4, { scale: 1.2 })] }, { transform: { scale: 1.01 }, mask: { shape: "circle", radius: 0.6 } }, { transform: { scale: 1.01 }, opacity: 0.5 }]) {
++      const rgb = await hdr(frame(more));
++      for (const x of [LEFT, OVER]) near(at(rgb, x), at(bare, x), 5);
++    }
++    expect(at(await hdr(frame({ blendMode: "screen" })), LEFT)[0]).toBeGreaterThan(at(bare, LEFT)[0]! + 15);
++  });
++
++  it("moves what is see-through with the picture, in a compound clip drawn on its own", async () => {
++    const clear = async (more: object) => {
++      const graph = await buildFilterGraph(project(), edit([colour("upper", "#4060c0", { transform: right })], [frame(more)]), { start: 0, end: 2 / FPS }, { mediaRoot: dir, pictureOnly: true, seeThrough: true });
++      try {
++        const { stdout } = await runCapture(resolveFfmpeg(), ["-v", "error", "-nostdin", ...graph.args, "-pix_fmt", "rgba", "-f", "rawvideo", "-"], { maxStdout: 256 << 20 });
++        return (x: number) => [...stdout.subarray((90 * W + x) * 4, (90 * W + x) * 4 + 4)];
++      } finally { await graph.cleanup(); }
++    };
++    const colourOf = [0x40, 0x60, 0xc0];
++    const half = await clear({ transform: { scale: 0.5 }, effects: [{ type: "contrast", params: { value: 1 }, enabled: true }] });
++    expect([40, 100, 280].map(x => half(x)[3])).toEqual([0, 0, 0]);
++    near(half(200), [...colourOf, 255], 4);
++    const faint = await clear({ transform: { scale: 0.5, x: -0.25 }, opacity: 0.5 });
++    near(faint(240), [...colourOf, 128], 5); // Half gone from where it was,
++    near(faint(120), [...colourOf, 128], 5); // and half there where it is now.
++    const beside = await clear({ transform: { x: -0.5 }, mask: { shape: "rect", x: 0.25, width: 0.5 } });
++    near(beside(80), [...colourOf, 255], 4);
++    near(beside(240), [...colourOf, 255], 4);
++    for (const more of [{ blendMode: "screen" }, { blendMode: "screen", transform: { x: -0.5 } }, { effects: grey, mask: { shape: "circle", radius: 0.9 } }]) {
++      const rgba = await clear(more);
++      expect(rgba("transform" in more ? 80 : 240)[3]).toBe(255);
++      expect(rgba("transform" in more ? 150 : 40)[3]).toBe("transform" in more ? 255 : 0);
++    }
++  });
++});
++
+ describe("the sections an adjustment clip is over", () => {
+   const under = () => [makeMediaClip("camera", 0, 4, 0, { id: "shot" })];
+   const of = (clip: AdjustmentClip, start = 1, more = {}) => segmentKey(project(), edit(under(), [clip]), { start, end: start + 1 }, { quality: "preview", height: H, ...more } as never);
+@@ -139,6 +256,7 @@ describe("the sections an adjustment clip is over", () => {
+     expect(of(warm)).not.toEqual(of({ ...warm, enabled: false }));
+     expect(of(warm, 2)).toEqual(of(other, 2));
+     expect(of(warm)).toEqual(of({ ...warm, label: "Warm" }));
++    for (const more of [{ transform: { scale: 2 } }, { mask: { shape: "circle" } }, { blendMode: "add" }]) expect(of(warm)).not.toEqual(of({ ...warm, ...more } as AdjustmentClip));
+   });
+ 
+   it("stay as they were when a cut moves them, and tell parts of a move apart", () => {
+@@ -147,6 +265,8 @@ describe("the sections an adjustment clip is over", () => {
+     const section = (tl: Timeline, start: number) => segmentKey(project(), tl, { start, end: start + 1 }, { quality: "preview", height: H } as never);
+     expect(section(plain(still), 1)).toEqual(section(plain(still), 2));
+     expect(section(plain(moving), 1)).not.toEqual(section(plain(moving), 2));
++    const zooming = { ...still, keyframes: [{ time: 0, ease: "linear" as const, transform: { scale: 1 } }, { time: 4, ease: "linear" as const, transform: { scale: 2 } }] };
++    expect(section(plain(zooming), 1)).not.toEqual(section(plain(zooming), 2));
+     const cut = applyOp(plain(still), { op: "rippleDelete", start: 0, end: 1 });
+     expect(section(cut, 1)).toEqual(section(plain(still), 2));
+   });
+@@ -172,4 +292,35 @@ describe("the sections an adjustment clip is over", () => {
+     expect(await plan([look("saturation", { value: 0 })])).toBeUndefined();
+     expect(reasons).toEqual(["adjustment clip"]);
+   });
++
++  describe("moved closer by it", () => {
++    const zoom = (more: object): AdjustmentClip => AdjustmentClip.parse({ id: "zoom", kind: "adjustment", timelineIn: 0, timelineOut: 4, effects: [], ...more });
++    const drawn = async (tracks: Clip[][], reasons: string[] = []) => (await nativePlan(project(), edit(...tracks), { width: W, height: H, start: 1, count: 3, format: "bgra", mediaRoot: dir, onFallback: reason => reasons.push(reason) }))?.frames;
++    const shot = (more: object = {}) => makeMediaClip("camera", 0, 4, 0, { id: "shot", ...more } as never);
++    const keys = [{ time: 0, ease: "linear", transform: { scale: 1 } }, { time: 4, ease: "easeInOut", transform: { scale: 2, x: 0.2 } }];
++
++    it.each([["still", { transform: { scale: 1.5, x: 0.1, y: -0.05 } }], ["moving", { keyframes: keys }]])("are drawn by the helper where the clip's own zoom puts them: %s", async (_name, set) => {
++      const [over, own] = [await drawn([[shot()], [zoom(set)]]), await drawn([[shot(set)]])];
++      expect(over).toHaveLength(3);
++      over!.forEach((layers, i) => {
++        expect(layers).toHaveLength(1);
++        for (const side of ["x", "y", "w", "h", "time", "step"] as const) expect(layers[0]![side] ?? 0, side).toBeCloseTo(own![i]![0]![side] ?? 0, 4);
++      });
++    });
++
++    it("grow with what is on them, about the middle of the picture, and leave the track above", async () => {
++      const upper = colour("upper", "#4060c0", { transform: right }), top = colour("top", "#20c020", { transform: right });
++      const [layers] = (await drawn([[colour("lower", "#804040")], [upper], [zoom({ transform: { scale: 2 } })], [top]]))!;
++      expect(layers!.map(({ x, y, w, h }) => [x, y, w, h])).toEqual([[-160, -90, 640, 360], [160, -2, 320, 180], [160, 44, 160, 90]]);
++      const twice = (await drawn([[upper], [zoom({ transform: { scale: 2 } })], [zoom({ id: "more", transform: { scale: 1.5, x: 0.1 } })]]))![0]!.at(-1)!;
++      expect([twice.x, twice.w]).toEqual([192, 480]);
++    });
++
++    it.each([{ transform: { scale: 0.9 } }, { transform: { scale: 1.2, x: 0.2 } }, { transform: { scale: 2, rotation: 5 } }, { transform: { scale: 1, rotation: 180 } }, { transform: { scale: 2, cropLeft: 0.1 } }, { transform: { scale: 2 }, opacity: 0.5 },
++      { transform: { scale: 2 }, mask: { shape: "circle" } }, { transform: { scale: 2 }, blendMode: "add" }, { transform: { scale: 2 }, effects: [{ type: "blur", params: { sigma: 3 } }] }])("are left to FFmpeg otherwise: %j", async more => {
++      const reasons: string[] = [];
++      expect(await drawn([[shot()], [zoom(more)]], reasons)).toBeUndefined();
++      expect(reasons).toEqual(["adjustment clip"]);
++    });
++  });
+ });
+diff --git a/packages/render/src/graph.ts b/packages/render/src/graph.ts
+index 03e1885d1..2310c29ba 100644
+--- a/packages/render/src/graph.ts
++++ b/packages/render/src/graph.ts
+@@ -29,6 +29,7 @@ import {
+   parseColor,
+   speedAt,
+   speedRampSlices,
++  changesUnder,
+   type AdjustmentClip,
+   type BlendMode,
+   type Clip,
+@@ -506,6 +507,7 @@ async function writeFilterGraph(
+   };
+ 
+   // Canvas.
++  let blank = "";
+   if (!opts.audioOnly) {
+     // FFmpeg reads and draws a layer in the range and matrix of the picture under it. Without a label on the canvas
+     // they were the first layer's, and a section of full-range footage or of a photo came out unlike the ones beside it.
+@@ -514,7 +516,8 @@ async function writeFilterGraph(
+     const canvas = hdrOutput ? /^(black|0x000000|#000000)$/i.test(background)
+       ? "format=yuv420p10le," + hdrTags : convertTransfer("sdr", hdrOutput).join(",")
+       : neutral(background) ? inVideoColors(videoFormat) : ["format=rgb24", "trim=end_frame=1", ...fromRgb("yuv420p"), ...repeatColor(D)].join(",");
+-    lines.push(`color=c=${background}:s=${W}x${H}:r=${fnum(fps)}:d=${fnum(D)},${canvas}[base]`);
++    blank = `color=c=${background}:s=${W}x${H}:r=${fnum(fps)}:d=${fnum(D)},${canvas}`;
++    lines.push(`${blank}[base]`);
+   }
+   let stack = "[base]";
+   // Only the initial stack of plain pictures has a known, opaque canvas beneath it.
+@@ -600,7 +603,7 @@ async function writeFilterGraph(
+       let mix = `${botC}${topC}blend=all_mode=${ffMode}:enable='${enable}'`;
+       if (opts.seeThrough) {
+         const [upper, lone, mixed, share] = [label("blu"), label("bln"), label("blx"), label("bls")];
+-        lines.push(`${topC}split=2${upper}${lone}`, `${botA}alphaextract,format=gbrp${share}`, `${botC}${upper}blend=all_mode=${ffMode}:enable='${enable}'${mixed}`);
++        lines.push(`${topC}split=2${upper}${lone}`, `${botA}format=yuva420p,alphaextract,format=gbrp${share}`, `${botC}${upper}blend=all_mode=${ffMode}:enable='${enable}'${mixed}`);
+         mix = `${lone}${mixed}${share}maskedmerge`;
+       }
+       if (hdrOutput) {
+@@ -996,13 +999,14 @@ async function writeFilterGraph(
+   };
+ 
+   /**
+-   * Draw an adjustment clip's effects on the stack as it is by now, the pictures under it already laid on one another.
++   * Change the stack as it is by now, the pictures under an adjustment clip already laid on one another, as the clip
++   * says: its effects, where its transform puts it, its mask, its strength and its blend, in that order.
+    * The stack has one picture on every frame from the section's start, so nothing is trimmed or moved in time: outside
+    * the clip its changed copy just isn't shown.
+    */
+   const adjust = async (clip: AdjustmentClip, p: Placement) => {
++    if (!changesUnder(clip)) return;
+     const effects = playedEffects(clip.effects, effectCtx).filter(e => e.enabled !== false);
+-    if (!effects.length || clip.opacity <= 0) return;
+     // Its keyframes count from its start, and the stack's clock from the section's.
+     const lead = p.local0 - p.pos;
+     const sdrGraded = !!hdrOutput && hasSdrGrade(effects), tenBit = !!hdrOutput && !sdrGraded;
+@@ -1010,24 +1014,68 @@ async function writeFilterGraph(
+       ...effectCtx, sourceYuv: tenBit ? "yuv420p10le" : "yuv420p", tenBit, pixelScale: H / settings.height,
+       gradeClock: { localStart: 0, sourceStart: 0, speed: 0 },
+     });
+-    if (!filters.length) return;
+-    const strength = opacityFilters({ opacity: clip.opacity, ...(clip.opacityKeyframes && { opacityKeyframes: movedKeys(clip.opacityKeyframes, t => t - lead) }) }, { tenBit });
+     // As on a clip in an HDR video (`sdrGraded`): a grade is made on the SDR picture, whose highlights it can't bring back.
+-    const chain = [
++    const colors = !filters.length ? [] : [
+       ...(sdrGraded ? await toneMapFor(hdrOutput, undefined) : []), ...filters,
+       ...(sdrGraded ? convertTransfer("sdr", hdrOutput, true) : tenBit ? ["format=yuv420p10le", hdrTags] : fromRgb("yuv420p")),
+-      ...(strength.length && tenBit ? ["format=yuva420p10le"] : []), ...strength,
+-    ].join(",");
++    ];
++    const moved = <K extends { time: number }>(keys: readonly K[] | undefined) => keys && movedKeys(keys, t => t - lead);
++    const tf = resolveTransform({ id: clip.id, transform: clip.transform, mask: clip.mask, keyframes: moved(clip.keyframes) }, warn);
++    const place: AnimatedTransform = { ...tf, mask: null }, { base } = place, moving = isAnimatedTransform(place);
++    const framed = moving || needsPerspectiveStage(place) || !!(base.cropLeft || base.cropRight || base.cropTop || base.cropBottom);
++    const blend = clip.blendMode && clip.blendMode !== "normal" ? clip.blendMode : undefined, hdr = !!hdrOutput;
++    if (!colors.length && !framed && !blend) return;
++    // Which of the changed picture shows, on a picture that is opaque until then.
++    const strength = opacityFilters({ opacity: clip.opacity, opacityKeyframes: moved(clip.opacityKeyframes) }, { tenBit: hdr });
++    const share = [
++      ...(tf.mask || (strength.length && hdr) ? [hdr ? "format=yuva420p10le" : "format=yuva420p"] : []),
++      ...(tf.mask ? [applyCanvasMask(tf.mask, W, H, { constantAlpha: !opts.singleFrame, tenBit: hdr, singleFrame: opts.singleFrame, nextName: () => `mask${labelN++}` })] : []), ...strength,
++    ];
+     directPicture = undefined;
+-    const out = label("s"), { enable } = overlayWindow(p);
+-    if (!strength.length && p.pos <= FRAME_SLACK && p.pos + p.vis >= D - FRAME_SLACK) {
+-      lines.push(`${stack}${chain}${out}`);
+-    } else {
+-      const [kept, taken, changed] = [label("ak"), label("at"), label("ac")];
+-      // Before FFmpeg 7 `enable` is asked at the wrong picture's time (`overlay`).
+-      const window = old ? `x='if(${enable},0,W)':y=0:eof_action=pass` : `x=0:y=0:eof_action=pass:enable='${enable}'`;
+-      lines.push(`${stack}split=2${kept}${taken}`, `${taken}${chain}${changed}`, `${kept}${changed}overlay=${window}${overlayFormat}${out}`);
+-    }
++    const always = p.pos <= FRAME_SLACK && p.pos + p.vis >= D - FRAME_SLACK, replaced = !share.length && !blend && always;
++    /** The stack through `steps`. */
++    const through = (steps: readonly string[]) => {
++      if (!steps.length) return;
++      const out = label("ac");
++      lines.push(`${stack}${steps.join(",")}${out}`);
++      stack = out;
++    };
++    /** The stack placed on an empty canvas, as a layer is on what is under it. */
++    const settle = async () => {
++      const smooth = moving && (!needsPerspectiveStage(place) || await (perspectiveOk ??= canPerspective(opts.ffmpegPath)));
++      const stages = smooth ? smoothTransformStages(place, W, H, { tenBit: hdr, fps, startTime: 0, source: { width: W, height: H, hasAlpha: !!opts.seeThrough }, singleFrame: opts.singleFrame, nextName: () => `tf${labelN++}` }) : undefined;
++      through(stages ? [...stages.prepare, ...stages.animate, ...(hdr ? [hdrTags] : [])] : transformChain(place, W, H, { opaque: !opts.seeThrough, tenBit: hdr, singleFrame: opts.singleFrame, name: () => `round${labelN++}`, old }));
++      const { x, y } = stages ? { x: "0", y: "0" } : overlayPosition(place, "t"), ground = label("ag"), out = label("ac");
++      lines.push(`${blank}${ground}`, `${ground}${stack}overlay=x='${x}':y='${y}':eof_action=pass${overlayFormat}${out}`);
++      stack = out;
++    };
++    /** Run `change` on a copy of the stack, and give both. */
++    const beside = async (change: () => void | Promise<void>) => {
++      const [kept, taken] = [label("ak"), label("at")];
++      lines.push(`${stack}split=2${kept}${taken}`);
++      stack = taken;
++      await change();
++      const changed = stack;
++      stack = kept;
++      return changed;
++    };
++    if (!framed) return onColors(async () => {
++      if (replaced) return through(colors);
++      overlay(await beside(() => through([...colors, ...share])), { x: "0", y: "0" }, [], p, blend);
++    });
++    const change = async () => {
++      if (colors.length) await onColors(() => through(colors));
++      await settle();
++    };
++    if (replaced) return change();
++    if (!opts.seeThrough || blend) return overlay(await beside(async () => { await change(); through(share); }), { x: "0", y: "0" }, [], p, blend);
++    // What the picture left is see-through now, which a layer laid over the old one can't say: the one takes the other's
++    // place by so much of each pixel, its colours counted by how much of them shows.
++    const parts = [label("aw"), label("ak")], changed = await beside(change), out = label("s"), [weight, before, after] = [label("aw"), label("ab"), label("af")];
++    lines.push(`${stack}split=2${parts[0]}${parts[1]}`,
++      `${parts[0]}format=yuva420p,lutyuv=a=maxval${share.map(step => "," + step).join("")},alphaextract,mergeplanes=0x00000000:gbrap${weight}`,
++      `${parts[1]}format=gbrap,premultiply=inplace=1${before}`, `${changed}format=gbrap,premultiply=inplace=1${after}`,
++      `${before}${after}${weight}maskedmerge=enable='${overlayWindow(p).enable}',unpremultiply=inplace=1,${fromRgb("yuva420p").join(",")}${out}`);
+     stack = out;
+   };
+ 
+@@ -1265,7 +1313,7 @@ async function writeFilterGraph(
+         continue;
+       }
+       if (clip.kind === "adjustment") {
+-        if (showVideo) await onColors(() => adjust(clip, p));
++        if (showVideo) await adjust(clip, p);
+         continue;
+       }
+       if (clip.kind !== "media") continue;
+diff --git a/packages/render/src/nativeMotion.ts b/packages/render/src/nativeMotion.ts
+index 3128a98f4..bca2b59d3 100644
+--- a/packages/render/src/nativeMotion.ts
++++ b/packages/render/src/nativeMotion.ts
+@@ -109,6 +109,14 @@ function grow(layer: NativeLayer, atX: number, atY: number, growX: number, growY
+   }
+ }
+ 
++/** Move a finished layer as a part of the whole canvas, which now lies where `canvas` does. */
++export function carriedAlong(layer: NativeLayer, canvas: LayerFrame, W: number, H: number) {
++  grow(layer, 0, 0, canvas.w / W, canvas.h / H);
++  layer.x += canvas.x;
++  layer.y += canvas.y;
++  if (layer.mask) layer.mask = layer.mask.with(0, layer.mask[0] + canvas.x).with(1, layer.mask[1] + canvas.y) as NativeLayer["mask"];
++}
++
+ /** Show a layer only inside a box. */
+ const window = (left: number, top: number, right: number, bottom: number): NativeLayer["mask"] =>
+   [(left + right) / 2, (top + bottom) / 2, (right - left) / 2, (bottom - top) / 2, 0, 0, .001, 0];
+diff --git a/packages/render/src/nativePlan.ts b/packages/render/src/nativePlan.ts
+index bb62dfb2d..40f7cbdb6 100644
+--- a/packages/render/src/nativePlan.ts
++++ b/packages/render/src/nativePlan.ts
+@@ -1,5 +1,5 @@
+ /** One picture plan shared by the Metal and Direct3D renderers. No audio, file encoding or cache policy here. */
+-import { hasEffectKeys, mediaSourceWindow, opacityAt, parseColor, seeThrough, pictureOrder, planTransitions, snapToFrame, type BlendMode, type ClipMask, type ColorClip, type Effect, type MediaAsset, type MediaClip, type Project,
++import { changesUnder, hasEffectKeys, mediaSourceWindow, opacityAt, parseColor, seeThrough, pictureOrder, planTransitions, snapToFrame, type AdjustmentClip, type BlendMode, type ClipMask, type ColorClip, type Effect, type MediaAsset, type MediaClip, type Project,
+   type TimeRange, type Timeline, type TransformKeyframe, type TransitionMotion } from "@scarlet/timeline";
+ import { resolveMediaFileAsync } from "./assetPath.js";
+ import { nestedTimeline, played } from "./compound.js";
+@@ -7,7 +7,7 @@ import { hasVisibleCaptions } from "./captionCues.js";
+ import type { SampleColor } from "./look.js";
+ import type { CaptionPictures } from "./nativeCaptions.js";
+ import { changesPicture, clipFilters, clipLook, nativeLooks } from "./nativeLooks.js";
+-import { carried, glow, inTransition, plainPicture, turn, type LayerFrame, type StoredPicture } from "./nativeMotion.js";
++import { carried, carriedAlong, glow, inTransition, plainPicture, turn, type LayerFrame, type StoredPicture } from "./nativeMotion.js";
+ import { blurredParts, flippedBy, hasSdrGrade, isBlur, type BlurredPart } from "./effects.js";
+ import { IPHONE_STILL_RGB_FILTER } from "./hdr.js";
+ import { even, fnum } from "./exec.js";
+@@ -471,6 +471,8 @@ export async function nativePlan(project: Project, timeline: Timeline, opts: Nat
+   const plan = opts.transitions ? { ...opts.transitions, timeline } : planTransitions(timeline, media, fps);
+   const frames = Array.from({ length: count }, (): NativeLayer[] => []);
+   const covered = new Uint8Array(count);
++  /** Where each adjustment clip met so far puts the canvas under it, the top one first. */
++  const placed = frames.map((): LayerFrame[] => []);
+   const tables: { layers: NativeLayer[]; make: () => Promise<string> }[] = [];
+   let hasAvcSource = false;
+   /** Adds a clip's layers to a picture, as its transitions leave them. Returns why it can't. */
+@@ -479,6 +481,7 @@ export async function nativePlan(project: Project, timeline: Timeline, opts: Nat
+     if (!layers) return "transition";
+     for (const layer of layers.reverse()) {
+       if (layer.opacity <= 0) continue;
++      for (const canvas of placed[i]!.toReversed()) carriedAlong(layer, canvas, width, height);
+       if (frames[i]!.length >= 64 || (layer.blur?.length ?? 0) > 32) return "layer limit";
+       frames[i]!.push(layer);
+       dress?.(layer);
+@@ -503,6 +506,20 @@ export async function nativePlan(project: Project, timeline: Timeline, opts: Nat
+       if (reason) return reason;
+     }
+   };
++  /** Has an adjustment clip that does nothing but bring what is under it closer done to the layers still to come. Returns why it can't. */
++  const showCloser = (clip: AdjustmentClip, p: Placement, first: number, last: number) => {
++    if (!changesUnder(clip)) return;
++    const tf = resolveTransform(clip), { base } = tf;
++    const draw = layout(tf, clip, { path: "", width, height, pixFmt: "yuv420p" }, 0, width, height);
++    if (!draw || clip.effects.some(effect => effect.enabled !== false) || seeThrough(clip) || clip.mask || (clip.blendMode && clip.blendMode !== "normal") ||
++        hasAnimatedCrop(tf) || base.cropLeft || base.cropRight || base.cropTop || base.cropBottom) return "adjustment clip";
++    for (let i = first; i < last; i++) {
++      const { layer } = draw(p.local0 - p.pos + i / fps, 1, { x: 0, y: 0 });
++      // Where the picture no longer reaches, what was cut off at the canvas would show. A turn, even one that covers, is not carried along.
++      if (layer.rotation || !covers(layer, width, height)) return "adjustment clip";
++      placed[i]!.push(layer);
++    }
++  };
+   // Walk top down, so a genuine opaque cover can spare an entire 4K decode underneath it.
+   for (const track of plan.timeline.tracks.toReversed()) {
+     if (track.kind !== "video" || track.hidden) continue;
+@@ -514,7 +531,9 @@ export async function nativePlan(project: Project, timeline: Timeline, opts: Nat
+       if (opts.outputHdr || !nativeMove(m)) return fallback("transition");
+       for (let i = Math.max(0, Math.ceil(Number(fnum(m.start - FRAME_SLACK)) * fps)); i < count && i / fps < Number(fnum(m.end - FRAME_SLACK)); i++) {
+         const layer = covered[i] ? undefined : glow(m, i / fps, width, height);
+-        if (layer) frames[i]!.push(layer);
++        if (!layer) continue;
++        for (const canvas of placed[i]!.toReversed()) carriedAlong(layer, canvas, width, height);
++        frames[i]!.push(layer);
+       }
+     }
+     for (const clip of pictureOrder(track.clips).toReversed()) {
+@@ -535,7 +554,8 @@ export async function nativePlan(project: Project, timeline: Timeline, opts: Nat
+         continue;
+       }
+       if (clip.kind === "adjustment") {
+-        if (clip.opacity > 0 && clip.effects.some(effect => effect.enabled !== false)) return fallback("adjustment clip");
++        const reason = showCloser(clip, p, first, last);
++        if (reason) return fallback(reason);
+         continue;
+       }
+       if (clip.kind !== "media") continue;
+diff --git a/packages/render/src/renderEta.ts b/packages/render/src/renderEta.ts
+index 3bd3d1a8d..636ee0100 100644
+--- a/packages/render/src/renderEta.ts
++++ b/packages/render/src/renderEta.ts
+@@ -7,6 +7,7 @@
+  * blends cumulative and recent sliding-window pace with zero-lag decay smoothing.
+  */
+ import { nestedTimeline } from "./compound.js";
++import { changesUnder, movesUnder } from "@scarlet/timeline";
+ import type { MediaAsset, Timeline, TimeRange, TransitionPlan } from "@scarlet/timeline";
+ import { hasVisibleCaptions } from "./captionCues.js";
+ import { effectKind } from "./effects.js";
+@@ -107,6 +108,10 @@ export function segmentComplexity(
+       }
+ 
+       if (clip.kind === "adjustment") {
++        if (!changesUnder(clip)) continue;
++        if (clip.blendMode && clip.blendMode !== "normal") hasAlphaOrBlend = true;
++        if (clip.mask) hasPerPixelAlpha = true;
++        if (movesUnder(clip)) hasAnimated = true;
+         for (const effect of clip.effects) {
+           if (effect.enabled === false) continue;
+           if (HEAVY_VIDEO_EFFECTS.has(effect.type)) heavyEffectCount++;
+diff --git a/packages/render/src/segmentKey.ts b/packages/render/src/segmentKey.ts
+index 62e189deb..f852e7ed4 100644
+--- a/packages/render/src/segmentKey.ts
++++ b/packages/render/src/segmentKey.ts
+@@ -269,7 +269,7 @@ function segmentClip(clip: Clip, range: TimeRange, media: Map<string, MediaAsset
+       visual.kind === "color" && !track.hidden && endsWithinFrameSlack(p, settings.fps)) || undefined;
+     // How far into its moves the section starts. Without any, sections of one look are the same wherever they are in it.
+     const fades = visual.kind !== "caption" && visual.opacityKeyframes?.some(key => key.opacity !== visual.opacityKeyframes![0]!.opacity);
+-    const inside = fades || (visual.kind === "adjustment" && hasEffectKeys(visual.effects)) ? { local0: fnum(p.local0) } : {};
++    const inside = fades || (visual.kind === "adjustment" && (hasEffectKeys(visual.effects) || visual.keyframes?.length)) ? { local0: fnum(p.local0) } : {};
+     return { ...visual, ...inside, placement, motion, ...(endSlack ? { endSlack } : {}), ...(short ? { heldEnd: true } : {}), ...(edgeRoom ? { edgeRoom } : {}) };
+   }
+   // The transition into a clip is drawn from `motion`, where it shows; elsewhere it changes nothing.
+diff --git a/packages/shared/src/editKind.test.ts b/packages/shared/src/editKind.test.ts
+index 0478173c3..9ce922a21 100644
+--- a/packages/shared/src/editKind.test.ts
++++ b/packages/shared/src/editKind.test.ts
+@@ -678,6 +678,9 @@ describe("telling what an applied edit did", () => {
+     expect(editKinds(whole, [one], { before: base, after: graded() })).toEqual(["overlay"]);
+     expect(editKinds(whole, [one], { before: graded(), after: graded(look(0.5)) })).toEqual(["overlay"]);
+     expect(editKinds(whole, [one], { before: graded(), after: graded(look(0, 0.5)) })).toEqual(["overlay"]);
++    for (const more of [{ transform: { x: 0, y: 0, scale: 2, rotation: 0, cropLeft: 0, cropRight: 0, cropTop: 0, cropBottom: 0 } }, { blendMode: "add" as const }, { mask: { shape: "circle" as const, feather: 0, invert: false } }, { keyframes: [{ time: 0, transform: { scale: 2 }, ease: "linear" as const }] }]) {
++      expect(editKinds(whole, [one], { before: graded(), after: graded({ ...look(0), ...more }) })).toEqual(["overlay"]);
++    }
+   });
+ });
+ 
+diff --git a/packages/shared/src/editKind.ts b/packages/shared/src/editKind.ts
+index 87b3b0146..108ce0cc2 100644
+--- a/packages/shared/src/editKind.ts
++++ b/packages/shared/src/editKind.ts
+@@ -815,7 +815,9 @@ function wholeSaveFacets(before: Timeline, after: Timeline, media: Clocks["media
+           continue;
+         }
+         if (clip.kind === "adjustment" && match.kind === "adjustment") {
+-          if (clip.opacity !== match.opacity || !sameJson(clip.effects, match.effects) || !sameJson(clip.opacityKeyframes ?? [], match.opacityKeyframes ?? [])) {
++          if (clip.opacity !== match.opacity || !sameJson(clip.effects, match.effects) || !sameJson(clip.opacityKeyframes ?? [], match.opacityKeyframes ?? [])
++            || !sameJson(normTransform(clip.transform), normTransform(match.transform)) || !sameJson(clip.mask ?? null, match.mask ?? null)
++            || !sameJson(clip.keyframes ?? [], match.keyframes ?? []) || (clip.blendMode ?? "normal") !== (match.blendMode ?? "normal")) {
+             placed.push({ facet: "overlay", range: span, clipId: clip.id });
+           }
+           continue;
+diff --git a/packages/timeline/src/adjustment.test.ts b/packages/timeline/src/adjustment.test.ts
+index d84951459..24edaea24 100644
+--- a/packages/timeline/src/adjustment.test.ts
++++ b/packages/timeline/src/adjustment.test.ts
+@@ -1,6 +1,6 @@
+ import { describe, expect, it } from "vitest";
+ import {
+-  adjustCut, applyOp, applyOps, AdjustmentClip, changedSpots, createProject, emptyTimeline, findClip, fromOtio, handoffLosses, makeMediaClip, mapStagedCut, planTransitions,
++  adjustCut, applyOp, applyOps, AdjustmentClip, changedSpots, changesUnder, createProject, emptyTimeline, findClip, fromOtio, handoffLosses, makeMediaClip, mapStagedCut, planTransitions,
+   putBackCut, putBackPassages, toEdl, toFcpxml, toOtio, toPremiereXml, WritableTimeline,
+   type HandoffSource, type Timeline, type TimelineOp,
+ } from "./index.js";
+@@ -184,3 +184,47 @@ describe("an adjustment clip in another editor's files", () => {
+   });
+   const keyedLook = { opacityKeyframes: [key(0, 0), key(1, 1)] };
+ });
++
++describe("an adjustment clip that moves, masks or blends what is under it", () => {
++  const at = (time: number, scale: number, centerX: number) => ({ time, ease: "linear" as const, transform: { scale }, mask: { centerX } });
++  const framed = { effects: [], transform: { scale: 1.5, x: 0.1, rotation: 5, cropTop: 0.1 } as never, mask: { shape: "circle", radius: 0.4 } as never,
++    keyframes: [at(0, 1, 0.2), at(1, 1.5, 0.5), at(8, 2, 0.8)], blendMode: "screen" as const };
++
++  it("keeps all of it, and takes it off again", () => {
++    const tl = graded(framed);
++    expect(WritableTimeline.parse(JSON.parse(JSON.stringify(tl)))).toEqual(tl);
++    expect(laid(tl)[0]).toMatchObject({ transform: { scale: 1.5, x: 0.1, y: 0, rotation: 5, cropTop: 0.1 }, mask: { shape: "circle", radius: 0.4 }, blendMode: "screen" });
++    const off = laid(applyOp(tl, { op: "updateClip", clipId: "grade", patch: { mask: null, keyframes: null, blendMode: null } }))[0]!;
++    expect([off.mask, off.keyframes, off.blendMode]).toEqual([undefined, undefined, undefined]);
++  });
++
++  it.each(["shadow", "borderWidth", "cornerRadius", "flipX"])("refuses what dresses a layer, since it has none: %s", field => {
++    expect(() => applyOp(graded(), { op: "updateClip", clipId: "grade", patch: { transform: { [field]: field === "shadow" || field === "flipX" ? true : 0.2 } } })).toThrow(/nrecognized/);
++  });
++
++  it("changes the picture by what it does, not by where or how much", () => {
++    const does = (over: object) => changesUnder(adjustment(0, 1, { effects: [], ...over }));
++    expect([does({}), does({ mask: framed.mask }), does({ keyframes: [{ time: 0, mask: { centerX: 0.2 } }] }), does({ transform: { scale: 1 } }), does({ blendMode: "normal" }),
++      does({ ...framed, opacity: 0 }), does({ effects: [{ ...saturation, enabled: false }] })]).toEqual(Array(7).fill(false));
++    expect([does({ effects: [saturation] }), does({ transform: { rotation: 3 } }), does({ keyframes: [{ time: 0, transform: { scale: 2 } }] }), does({ blendMode: "add" })]).toEqual(Array(4).fill(true));
++  });
++
++  it("keeps its moves on the pictures they were on through a trim, a split, a cut, a gap and back", () => {
++    const times = (tl: Timeline) => laid(tl).map(c => c.keyframes!.map(k => k.time));
++    const tl = graded(framed);
++    expect(times(applyOp(tl, { op: "splitClip", clipId: "grade", at: 4, newClipId: "later" }))).toEqual([[0, 1, 8], [-3, -2, 5]]);
++    const cut = applyOp(tl, { op: "rippleDelete", start: 3, end: 5 });
++    expect(times(cut)).toEqual([[0, 1, 6]]);
++    expect(times(putBackCut(cut, 3, 2, FPS, { timeline: tl, start: 3 })!)).toEqual([[0, 1, 8]]);
++    expect(times(applyOp(tl, { op: "rippleInsertGap", at: 5, duration: 2 }))).toEqual([[0, 1, 10]]);
++  });
++
++  it("is a change where it is set, and is named in a hand-off", () => {
++    const spots = (tl: Timeline) => changedSpots(graded(), tl, { fps: FPS }).map(s => [s.after.start, s.after.end]);
++    const move = applyOp(graded(), { op: "updateClip", clipId: "grade", patch: { transform: { scale: 2 } } });
++    expect(spots(move)).toEqual([[1, 9]]);
++    expect(spots(applyOp(graded(), { op: "updateClip", clipId: "grade", patch: { blendMode: "add" } }))).toEqual([[1, 9]]);
++    expect(handoffLosses(project(), graded(framed), sources).map(l => l.what).join("\n")).toMatch(/Adjustment clip \(.*transform.*mask.*screen blend.*\)/);
++    expect(laid(fromOtio(toOtio(project(), graded(framed), { sources }), project(), graded(framed)))).toEqual(laid(graded(framed)));
++  });
++});
+diff --git a/packages/timeline/src/adjustmentClips.ts b/packages/timeline/src/adjustmentClips.ts
+index 9fce60cd0..3f20aa938 100644
+--- a/packages/timeline/src/adjustmentClips.ts
++++ b/packages/timeline/src/adjustmentClips.ts
+@@ -1,16 +1,28 @@
+ import { movedKeys } from "./keyedValues.js";
+ import { shiftClip, trimHead, trimTail } from "./ops.js";
+ import type { TimeRange } from "./schemaBase.js";
+-import type { AdjustmentClip, Clip } from "./timelineSchema.js";
++import type { AdjustmentClip, Clip, Transform } from "./timelineSchema.js";
+ 
+ /** Two edges this near are one (as in `ops.ts`). */
+ const MEET = 1e-9;
+ 
+ export const isAdjustment = (clip: Clip): clip is AdjustmentClip => clip.kind === "adjustment";
+ 
+-/** Its opacity and effect keyframes, each at the time `to` gives it. */
++const PLACED = ["x", "y", "rotation", "cropLeft", "cropRight", "cropTop", "cropBottom", "cornerRadius", "flipX", "flipY", "borderWidth", "shadow"] as const;
++/** Whether a transform draws a picture any other way than as it lies. */
++export const placed = (t: Transform | undefined) => !!t && (t.scale !== 1 || PLACED.some(key => t[key]));
++
++/** Whether it places what is under it anew, at least for a while. */
++export const movesUnder = (clip: AdjustmentClip) => placed(clip.transform) || !!clip.keyframes?.some(key => Object.keys(key.transform).length);
++
++/** Whether it changes what is under it. Its mask only says where, and its opacity how much. */
++export const changesUnder = (clip: AdjustmentClip) => clip.opacity > 0 && (clip.effects.some(effect => effect.enabled !== false) ||
++  movesUnder(clip) || (clip.blendMode ?? "normal") !== "normal");
++
++/** Its keyframes, each at the time `to` gives it. */
+ export function keysAt(clip: AdjustmentClip, to: (time: number) => number): Pick<AdjustmentClip, "effects"> & Partial<AdjustmentClip> {
+   return {
++    ...(clip.keyframes?.length && { keyframes: movedKeys(clip.keyframes, to) }),
+     ...(clip.opacityKeyframes?.length && { opacityKeyframes: movedKeys(clip.opacityKeyframes, to) }),
+     effects: clip.effects.map(effect => !effect.keyframes ? effect : {
+       ...effect,
+@@ -44,10 +56,11 @@ export function rejoined(left: AdjustmentClip, right: AdjustmentClip): Adjustmen
+   const length = left.timelineOut - left.timelineIn, later = right.timelineIn - left.timelineIn;
+   const both = <K extends { time: number }>(a: K[] | undefined, b: K[] | undefined): K[] =>
+     [...(a ?? []).filter(key => key.time <= length + MEET), ...(b ?? []).filter(key => key.time > MEET).map(key => ({ ...key, time: key.time + later }))];
+-  const opacityKeyframes = both(left.opacityKeyframes, right.opacityKeyframes);
++  const opacityKeyframes = both(left.opacityKeyframes, right.opacityKeyframes), keyframes = both(left.keyframes, right.keyframes);
+   return {
+     ...left, timelineOut: right.timelineOut,
+     ...(opacityKeyframes.length && { opacityKeyframes }),
++    ...(keyframes.length && { keyframes }),
+     effects: left.effects.map((effect, i) => {
+       const other = right.effects[i]?.type === effect.type ? right.effects[i]!.keyframes : undefined;
+       const keyframes = Object.fromEntries(Object.entries(effect.keyframes ?? {}).map(([param, keys]) => [param, both(keys, other?.[param])] as const).filter(([, keys]) => keys.length));
+diff --git a/packages/timeline/src/changedSpots.ts b/packages/timeline/src/changedSpots.ts
+index 80601ee7f..b5963d3a4 100644
+--- a/packages/timeline/src/changedSpots.ts
++++ b/packages/timeline/src/changedSpots.ts
+@@ -107,7 +107,7 @@ function indexedLayers(timeline: Timeline) {
+         key = `${track.id}|c|${c.text}|${captionStyle}|${stableStringify({ style: c.style ?? {}, words })}`;
+       } else if (c.kind === "adjustment") {
+         // Its keyframes count from its start, so a cut before it leaves it as it was.
+-        key = `${lane(track)}|a|${stableStringify({ opacity: c.opacity, ...keysAt(c, roundedTime) })}`;
++        key = `${lane(track)}|a|${stableStringify({ opacity: c.opacity, transform: c.transform, mask: c.mask, blendMode: c.blendMode, ...keysAt(c, roundedTime) })}`;
+       } else {
+         // A colour has no footage to time its keyframes by: they are where they play on the timeline.
+         const opacityKeyframes = c.opacityKeyframes?.map(k => ({ ...k, time: roundedTime(c.timelineIn + k.time) }));
+diff --git a/packages/timeline/src/compoundPlay.ts b/packages/timeline/src/compoundPlay.ts
+index 5a56aad97..605e184b8 100644
+--- a/packages/timeline/src/compoundPlay.ts
++++ b/packages/timeline/src/compoundPlay.ts
+@@ -3,12 +3,13 @@
+  * it is: the renderer then sees the timeline that was there before the clip was made. One that is moved, faded, graded or
+  * retimed stays one clip, as its parts can't have that done to each and look the same; it has to be drawn first.
+  */
++import { keysAt, placed } from "./adjustmentClips.js";
+ import { SOUND_EFFECTS } from "./audible.js";
+ import { compoundsPlayed, compoundTimeline, isCompoundClip } from "./compoundClips.js";
+ import { hasEffectKeys, movedKeys } from "./keyedValues.js";
+ import { MEET, shiftClip, trimHead, trimTail } from "./ops.js";
+ import { clipEnd, meets } from "./time.js";
+-import type { Clip, Effect, MediaClip, Timeline, Track, Transform } from "./timelineSchema.js";
++import type { Clip, Effect, MediaClip, Timeline, Track } from "./timelineSchema.js";
+ import { isSettled, reading, settle } from "./settled.js";
+ import { asHeard } from "./trackMix.js";
+ 
+@@ -18,9 +19,6 @@ export const SOUND_OF = "~sound";
+ const on = (effects: readonly Effect[] | undefined, sound: boolean) =>
+   (effects ?? []).filter(e => e.enabled !== false && SOUND_EFFECTS.has(e.type) === sound);
+ 
+-const PLACED = ["x", "y", "rotation", "cropLeft", "cropRight", "cropTop", "cropBottom", "cornerRadius", "flipX", "flipY", "borderWidth", "shadow"] as const;
+-const placed = (t: Transform | undefined) => !!t && (t.scale !== 1 || PLACED.some(key => t[key]));
+-
+ /** Its parts would not play on the clock it plays on. */
+ const retimed = (clip: MediaClip) => clip.speed !== 1 || !!clip.speedKeyframes?.length || !!clip.reverse || !!clip.freezeFrame;
+ 
+@@ -64,7 +62,7 @@ function quicker(clip: Clip, speed: number): Clip {
+   const to = (time: number) => time / speed, timelineIn = to(clip.timelineIn);
+   const opacityKeyframes = clip.opacityKeyframes && { opacityKeyframes: movedKeys(clip.opacityKeyframes, to) };
+   if (clip.kind === "color") return { ...clip, ...opacityKeyframes, timelineIn, timelineOut: to(clip.timelineOut) };
+-  if (clip.kind === "adjustment") return { ...clip, ...opacityKeyframes, timelineIn, timelineOut: to(clip.timelineOut), effects: keyed(clip.effects, to) };
++  if (clip.kind === "adjustment") return { ...clip, ...keysAt(clip, to), timelineIn, timelineOut: to(clip.timelineOut) };
+   return {
+     ...clip, ...opacityKeyframes, timelineIn, speed: clip.speed * speed, effects: keyed(clip.effects, to),
+     audioFadeIn: to(clip.audioFadeIn), audioFadeOut: to(clip.audioFadeOut), videoFadeIn: to(clip.videoFadeIn), videoFadeOut: to(clip.videoFadeOut),
+diff --git a/packages/timeline/src/handoff.ts b/packages/timeline/src/handoff.ts
+index 724b247e9..aabcdd483 100644
+--- a/packages/timeline/src/handoff.ts
++++ b/packages/timeline/src/handoff.ts
+@@ -3,6 +3,7 @@
+  * times, the footage's own timecode, the captions as a SubRip file, and the list of what another editor's app won't
+  * show as Scarlet does.
+  */
++import { changesUnder, movesUnder } from "./adjustmentClips.js";
+ import { withoutCompounds } from "./compoundExport.js";
+ import { compoundTimeline, isCompoundClip, tracksPlayed } from "./compoundClips.js";
+ import { plays } from "./audible.js";
+@@ -406,8 +407,9 @@ export function handoffLosses(project: Project, timeline: Timeline, sources?: Ma
+     }
+     for (const clip of track.clips) {
+       if (clip.kind === "adjustment" && clip.enabled !== false && !track.hidden) {
+-        const effects = clip.effects.filter(e => e.enabled !== false).map(e => EFFECT_NAMES[e.type] ?? e.type);
+-        if (effects.length) losses.push({ at: clip.timelineIn, what: `Adjustment clip${clip.label ? ` “${clip.label}”` : ""} (${effects.join(", ")}): what is under it plays without it` });
++        const does = [...clip.effects.filter(e => e.enabled !== false).map(e => EFFECT_NAMES[e.type] ?? e.type), ...(movesUnder(clip) ? ["transform"] : []),
++          ...(clip.mask ? ["mask"] : []), ...(clip.blendMode && clip.blendMode !== "normal" ? [`${clip.blendMode} blend`] : [])];
++        if (changesUnder(clip)) losses.push({ at: clip.timelineIn, what: `Adjustment clip${clip.label ? ` “${clip.label}”` : ""} (${does.join(", ")}): what is under it plays without it` });
+       }
+       if (clip.kind !== "color" || clip.enabled === false) continue;
+       if (clip.blendMode && clip.blendMode !== "normal") losses.push({ at: clip.timelineIn, what: `${clip.blendMode} blend mode on a color card` });
+diff --git a/packages/timeline/src/index.ts b/packages/timeline/src/index.ts
+index 087543769..264f5db71 100644
+--- a/packages/timeline/src/index.ts
++++ b/packages/timeline/src/index.ts
+@@ -20,6 +20,7 @@ export { playsInto, slideNeighbours, withHeadAt, withTailAt } from "./trimOps.js
+ export { asHeard, trackHeard } from "./trackMix.js";
+ export { linkedPartners } from "./links.js";
+ export * from "./compoundClips.js";
++export { changesUnder, movesUnder } from "./adjustmentClips.js";
+ export { flattened, laidIn, SOUND_OF, withTracks } from "./compoundPlay.js";
+ export { setOnCompound, withoutCompounds } from "./compoundExport.js";
+ export { asPlayed } from "./changedSpots.js";
+diff --git a/packages/timeline/src/ops.ts b/packages/timeline/src/ops.ts
+index 8ea6692fc..5f08bdc71 100644
+--- a/packages/timeline/src/ops.ts
++++ b/packages/timeline/src/ops.ts
+@@ -815,8 +815,8 @@ export function keysFromStart(clip: MediaClip | ColorClip | AdjustmentClip, move
+   const shift = <K extends { time: number }>(keys: K[]) => keys.map(key => ({ ...key, time: key.time - moved }));
+   return {
+     ...(clip.opacityKeyframes?.length && { opacityKeyframes: shift(clip.opacityKeyframes) }),
++    ...(clip.kind !== "color" && clip.keyframes?.length && { keyframes: shift(clip.keyframes) }),
+     ...(clip.kind === "media" && {
+-      ...(clip.keyframes?.length && { keyframes: shift(clip.keyframes) }),
+       ...(clip.volumeKeyframes?.length && { volumeKeyframes: shift(clip.volumeKeyframes) }),
+       ...(clip.speedKeyframes?.length && { speedKeyframes: shift(clip.speedKeyframes) }),
+     }),
+diff --git a/packages/timeline/src/timelineSchema.ts b/packages/timeline/src/timelineSchema.ts
+index 1e06ab6bd..8f78855bc 100644
+--- a/packages/timeline/src/timelineSchema.ts
++++ b/packages/timeline/src/timelineSchema.ts
+@@ -53,6 +53,10 @@ export const Transform = z.object({
+ });
+ export type Transform = z.infer<typeof Transform>;
+ 
++/** The part of a transform that places a picture and can move, without what is drawn on or around it. */
++const PlacedTransform = Transform.omit({ cornerRadius: true, flipX: true, flipY: true, borderWidth: true, borderColor: true, shadow: true });
++type PlacedTransform = z.infer<typeof PlacedTransform>;
++
+ export const MaskShape = z.enum(["linear", "circle", "rect"]);
+ export type MaskShape = z.infer<typeof MaskShape>;
+ 
+@@ -117,7 +121,7 @@ export type SubjectMask = z.infer<typeof SubjectMask>;
+ export const TransformKeyframe = z.object({
+   /** A preceding keyframe can land before zero after a trim; keep its easing curve intact. */
+   time: z.number().finite(),
+-  transform: Transform.omit({ cornerRadius: true, flipX: true, flipY: true, borderWidth: true, borderColor: true, shadow: true }).partial().default({}),
++  transform: PlacedTransform.partial().default({}),
+   /** Optional mask parameters animated at this keyframe (shape and invert come from `clip.mask`). */
+   mask: MaskKeyframePatch.optional(),
+   /** linear by default; supports presets (linear, easeIn/Out/InOut, hold, expoIn/Out/InOut, cubicIn/Out/InOut) or cubic-bezier [x1, y1, x2, y2]. */
+@@ -386,11 +390,25 @@ export const ADJUSTMENT_EFFECTS = [
+   "blur", "spotBlur", "pixelate", "sharpen", "videoDenoise", "vignette", "grain", "flip",
+ ] as const;
+ 
++/**
++ * Types an adjustment clip shares with a recording, as interfaces: a declaration names those and writes any other type
++ * out. Written out again in every schema that holds a clip, they made the types of a change longer than the compiler
++ * can write (TS7056 in `@scarlet/shared`).
++ */
++export interface PlacedUnder extends PlacedTransform {}
++export interface MaskUnder extends ClipMask {}
++export interface KeyUnder extends TransformKeyframe {}
++type Named<T> = z.ZodType<T, z.ZodTypeDef, unknown>;
++
+ /**
+  * Effects with no picture of their own: for its length they are drawn on everything under the clip, taken together as one
+  * picture: the tracks below, and what lies under it on its own track. Clips on the tracks above it and captions are left as they are. Its
+  * `opacity` is how much of the changed picture shows over the unchanged one. A track's effects are for the pictures on
+  * the track, so they don't reach it.
++ *
++ * In the order they are done, as on a recording: the effects; `transform`, which places that one picture anew, with the
++ * video's background where it no longer reaches; `mask`, outside which the pictures stay unchanged; `opacity`; and
++ * `blendMode`, which mixes the changed picture with the unchanged one. `keyframes` move the transform and the mask.
+  */
+ export const AdjustmentClip = ClipBase.extend({
+   kind: z.literal("adjustment"),
+@@ -406,9 +424,13 @@ export const AdjustmentClip = ClipBase.extend({
+         message: "a grade's mask can't move on an adjustment clip: give it one keyframe" });
+     }
+   })),
++  transform: (PlacedTransform.strict() as Named<PlacedUnder>).optional(),
++  mask: (ClipMask as Named<MaskUnder>).optional(),
++  keyframes: (z.array(TransformKeyframe) as Named<KeyUnder[]>).optional(),
+   opacity: z.number().min(0).max(1).default(1),
+   /** The opacity moving over the clip, as on a media clip. */
+   opacityKeyframes: z.array(OpacityKeyframe).optional(),
++  blendMode: BlendMode.optional(),
+ });
+ export type AdjustmentClip = z.infer<typeof AdjustmentClip>;
+ 

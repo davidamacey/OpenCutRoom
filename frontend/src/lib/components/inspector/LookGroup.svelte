@@ -13,7 +13,6 @@
   import { fromPercent, RANGES, toPercent } from '#lib/inspector/numbers.js';
   import {
     clearOpacityKeyOps,
-    clipOps,
     effectOps,
     fadeOps,
     lookOps,
@@ -52,8 +51,8 @@
   );
   const chosen = $derived(others.find((c) => c.id === reference));
 
-  const set = (change: Parameters<typeof clipOps>[2], description: string) =>
-    void inspector.apply((t) => clipOps(t, clip.id, change), description);
+  const set = (change: Parameters<typeof lookOps>[2], description: string) =>
+    void inspector.apply((t) => lookOps(t, clip.id, change), description);
   const setEffect = (type: string, change: Record<string, unknown> | null) =>
     void inspector.apply(
       (t) => effectOps(t, clip.id, type, change),
@@ -70,7 +69,7 @@
   }
 </script>
 
-<Group title={adjusts ? 'Strength' : 'Opacity, blend and fades'}>
+<Group title={adjusts ? 'Strength and blend' : 'Opacity, blend and fades'}>
   <NumberField
     label={adjusts ? 'Strength (%)' : 'Opacity (%)'}
     range={RANGES.percent}
@@ -133,22 +132,22 @@
       Remove all {amount} keys
     </button>
   {/if}
+  <label>
+    <span class="label">Blend</span>
+    <select
+      class="select"
+      value={clip.blendMode ?? 'normal'}
+      onchange={(e) => {
+        const mode = BlendMode.parse(e.currentTarget.value);
+        set(() => ({ blendMode: mode === 'normal' ? undefined : mode }), 'Set the blend');
+      }}
+    >
+      {#each BlendMode.options as mode (mode)}
+        <option value={mode}>{readableName(mode)}</option>
+      {/each}
+    </select>
+  </label>
   {#if clip.kind === 'media'}
-    <label>
-      <span class="label">Blend</span>
-      <select
-        class="select"
-        value={clip.blendMode ?? 'normal'}
-        onchange={(e) => {
-          const mode = BlendMode.parse(e.currentTarget.value);
-          set(() => ({ blendMode: mode === 'normal' ? undefined : mode }), 'Set the blend');
-        }}
-      >
-        {#each BlendMode.options as mode (mode)}
-          <option value={mode}>{readableName(mode)}</option>
-        {/each}
-      </select>
-    </label>
     <div class="grid grid-cols-2 gap-2">
       <NumberField
         label="Picture fade in (s)"
