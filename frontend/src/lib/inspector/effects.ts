@@ -1,5 +1,5 @@
 // The clip effects a person can switch on, with the parameters Scarlet's renderer reads for each
-// (packages/render/src/effects.ts at v0.1.1666, and `chromaKey` and `stabilize` from engine/patches, effects lane
+// (packages/render/src/effects.ts at v0.1.1683, and `chromaKey` and `stabilize` from engine/patches, effects lane
 // F7). Bounds and starting values are the renderer's own. The engine serves no list of them; one it does not know is saved and left out of the render.
 // LUTs and loudness have their own controls. An effect not listed here, such as a grade, is kept and can only be
 // removed.

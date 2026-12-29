@@ -1,12 +1,12 @@
-Scarlet fixes from lane ai-media, merged into opencutroom/fixes-v0.1.1666 at a9f7c1841.
+Scarlet fixes from lane ai-media, merged into opencutroom/fixes-v0.1.1683 at d2544299f.
 Commits:
-  2c0662660 perf(server): read a project's edits a page at a time
-  51ee68984 security(agent): let a host close its own files to a request's shell
-  da04ecf60 feat(agent): give each model its own context and compaction size
-  f9b143d57 feat(server): show a request what a library knows of each file
-  8f7a564ee feat(server): take a recording's speaker turns from another program
-  c10ac6df7 feat(server): let a host add its own reading tools to a request's helpers
-  a14373f1f perf(render): lay upright pictures in six narrow columns on a contact sheet
+  333f1694b perf(server): read a project's edits a page at a time
+  5af0bed95 security(agent): let a host close its own files to a request's shell
+  0e61364c3 feat(agent): give each model its own context and compaction size
+  658f75f3d feat(server): show a request what a library knows of each file
+  00d4faeb4 feat(server): take a recording's speaker turns from another program
+  8d556bbe2 feat(server): let a host add its own reading tools to a request's helpers
+  618a41ea7 perf(render): lay upright pictures in six narrow columns on a contact sheet
 ---
 diff --git a/apps/agent/src/config.ts b/apps/agent/src/config.ts
 index 6f88ccaa3..3d3e86146 100644
@@ -35,7 +35,7 @@ index 6f88ccaa3..3d3e86146 100644
   * Where the extra providers are, and whether each is switched off. A local server's address, else OLLAMA_HOST or
   * LMSTUDIO_HOST, else its default; OpenRouter's key, else OPENROUTER_API_KEY; a custom endpoint's address and key,
 diff --git a/apps/agent/src/host.ts b/apps/agent/src/host.ts
-index 2c79cae62..6b894d903 100644
+index 19413f9fd..f8505e3a8 100644
 --- a/apps/agent/src/host.ts
 +++ b/apps/agent/src/host.ts
 @@ -875,6 +875,7 @@ export class AgentHost {
@@ -47,7 +47,7 @@ index 2c79cae62..6b894d903 100644
        onQuota: quota => this.applyLiveQuota(task.agent, quota),
        onCodexFallback: reason => this.log(`[host] codex-fallback ${identity} reason=${reason}`),
 diff --git a/apps/agent/src/providers.test.ts b/apps/agent/src/providers.test.ts
-index 3c98b71d9..9fe50f4c1 100644
+index 8bdb20a1c..925c9aa9a 100644
 --- a/apps/agent/src/providers.test.ts
 +++ b/apps/agent/src/providers.test.ts
 @@ -1,11 +1,11 @@
@@ -65,7 +65,7 @@ index 3c98b71d9..9fe50f4c1 100644
    type FetchFn,
  } from "./providers.js";
  import { buildClaudeCommand, runAgent, RUNNERS, runnerFor } from "./runners/index.js";
-@@ -456,6 +456,74 @@ echo '{"type":"result","subtype":"success","result":"Done."}'
+@@ -482,6 +482,74 @@ echo '{"type":"result","subtype":"success","result":"Done."}'
      expect(await readFile(received, "utf8")).toBe(`${CUSTOM} paired`);
    });
  
@@ -141,7 +141,7 @@ index 3c98b71d9..9fe50f4c1 100644
      const dir = await mkdtemp(join(tmpdir(), "scarlet-provider-"));
      onTestFinished(() => rm(dir, { recursive: true, force: true }));
 diff --git a/apps/agent/src/providers.ts b/apps/agent/src/providers.ts
-index 2022eec73..7a0eb8b04 100644
+index 2e1c5ddab..62ddde58b 100644
 --- a/apps/agent/src/providers.ts
 +++ b/apps/agent/src/providers.ts
 @@ -7,7 +7,7 @@
@@ -302,7 +302,7 @@ index 05a19f445..1f67efb49 100644
     * Variables Claude Code takes from its `--settings` flag, which outranks the user's own settings files: a provider
     * run's address and model, so a user's `env` block can't send it elsewhere. Never a secret: it is on the command line.
 diff --git a/apps/server/src/dbMigrations.ts b/apps/server/src/dbMigrations.ts
-index b338634b8..9114649c5 100644
+index 4106a3a3a..9a6b53a31 100644
 --- a/apps/server/src/dbMigrations.ts
 +++ b/apps/server/src/dbMigrations.ts
 @@ -633,6 +633,9 @@ const LOOKUP_INDEXES: Record<string, string> = {
@@ -316,10 +316,10 @@ index b338634b8..9114649c5 100644
    renders_owed: `ON renders(project_id) WHERE ${OWED_RENDER}`,
    // The files finished renders were saved to. Cleanup matches a whole folder of them, so it needs no record's text.
 diff --git a/apps/server/src/inspection.test.ts b/apps/server/src/inspection.test.ts
-index d201483e5..60ef8726b 100644
+index 4dfce679d..8789d856f 100644
 --- a/apps/server/src/inspection.test.ts
 +++ b/apps/server/src/inspection.test.ts
-@@ -284,6 +284,26 @@ it("returns a cached source sheet with the actual scene change, and rejects inva
+@@ -429,6 +429,26 @@ it("returns a cached source sheet with the actual scene change, and rejects inva
    await expect(client.contactSheet(projectId, { from: 0, to: 121 })).rejects.toMatchObject({ status: 400 });
  });
  
@@ -519,16 +519,17 @@ index 000000000..07d6cbf2b
 +  expect(plan("SELECT json FROM changes WHERE project_id = ? ORDER BY created_at DESC").join()).not.toContain("changes_pages");
 +});
 diff --git a/apps/server/src/routes/changes.ts b/apps/server/src/routes/changes.ts
-index 3b70976cf..2663ae229 100644
+index 141b99f3e..06f365b90 100644
 --- a/apps/server/src/routes/changes.ts
 +++ b/apps/server/src/routes/changes.ts
-@@ -6,14 +6,32 @@ import { namedTimelineEdits, ApproveRequest, FlagEditRequest, KeepEditsRequest,
+@@ -6,15 +6,33 @@ import { namedTimelineEdits, ApproveRequest, FlagEditRequest, KeepEditsRequest,
  import type { AppEnv } from "../auth.js";
  import { PEER_HEADER } from "../devices/origin.js";
  import type { Ctx } from "../context.js";
 +import type { ChangePlace } from "../repo/changes.js";
  import { badRequest } from "../errors.js";
- import { approveChange, refreshEmptyLeftOut, changeDiff, flagEdit, keepEdits, keptEdits, unkeepEdits, saveCutAssessments, saveCutChoices, prepareCutReview, proposeChange, scheduleSpotCheck, submitDialogueCuts, rejectChange, reopenChange, reviseChange, reviseStagedCut, withCallSources, withSpotCapability, writeOutSteps } from "../services/changes.js";
+ import { approveChange, refreshEmptyLeftOut, changeDiff, flagEdit, keepEdits, keptEdits, unkeepEdits, saveCutAssessments, saveCutChoices, prepareCutReview, scheduleSpotCheck, submitDialogueCuts, rejectChange, reopenChange, reviseChange, reviseStagedCut, withCallSources, withSpotCapability, writeOutSteps } from "../services/changes.js";
+ import { proposeChangeWithProjectionRefresh } from "../services/changes/propose.js";
 -import { jsonBody, requireProjectHeader, requireScoped, TIMELINE_JSON_BYTES } from "./util.js";
 +import { jsonBody, optionalNumberParam, requireProjectHeader, requireScoped, TIMELINE_JSON_BYTES } from "./util.js";
  import { requestAttempt, requireProjectEditAttempt } from "../services/taskAttempt.js";
@@ -556,7 +557,7 @@ index 3b70976cf..2663ae229 100644
  export function changeRoutes(ctx: Ctx) {
    const r = new Hono<AppEnv>();
  
-@@ -122,12 +140,15 @@ export function changeRoutes(ctx: Ctx) {
+@@ -123,12 +141,15 @@ export function changeRoutes(ctx: Ctx) {
      const project = requireProjectHeader(ctx, c.req.param("id"));
      const state = c.req.query("state");
      // Peer replies always go through the media path filter in c.json.
@@ -576,29 +577,29 @@ index 3b70976cf..2663ae229 100644
  
    r.on("GET", ["/changes/:changeId", "/projects/:projectId/changes/:changeId"], async (c) => {
 diff --git a/apps/server/src/routes/media.ts b/apps/server/src/routes/media.ts
-index d3eaa1c2c..ed7f243fe 100644
+index 7ce36bd51..ed1e690bf 100644
 --- a/apps/server/src/routes/media.ts
 +++ b/apps/server/src/routes/media.ts
 @@ -8,8 +8,8 @@ import { MultipartParseError, parseMultipartRequest } from "@remix-run/multipart
  import { clipLogConversion, embedMediaMeta, ffprobeAvailable, openSeekableGraphic, packedGraphicPath, fileInDirectoryAsync, graphicFileStamp, indexedFrameInput, heardAudio, heardAudioKey, isLinkedMedia, isStillAsset, LOG_CONVERSION_REVISION, logConversionFromParams, logConversionOf, lookLutText, lutProblem, missingFfprobeMessage, renameWithRetry, resolveLutFile, resolveMediaFileAsync } from "@scarlet/render";
  import { Hono } from "hono";
  import { z } from "zod/v3";
--import { MediaFolderPath, TranscriptionService, AudioTrackSelection, DialogueVoiceRoles, isPlayableMedia, MediaKind, Provenance, WebSource } from "@scarlet/timeline";
+-import { MediaFolderPath, TranscriptionService, AudioTrackSelection, DialogueVoiceRoles, isPlayableMedia, MediaKind, Provenance, SphericalCameraPose, WebSource } from "@scarlet/timeline";
 -import { flattenWords, SEARCH_CONTEXT_WORDS_MOST } from "@scarlet/shared";
-+import { MediaFacts, MediaFolderPath, TranscriptionService, AudioTrackSelection, DialogueVoiceRoles, isPlayableMedia, MediaKind, Provenance, WebSource } from "@scarlet/timeline";
++import { MediaFacts, MediaFolderPath, TranscriptionService, AudioTrackSelection, DialogueVoiceRoles, isPlayableMedia, MediaKind, Provenance, SphericalCameraPose, WebSource } from "@scarlet/timeline";
 +import { flattenWords, SEARCH_CONTEXT_WORDS_MOST, SpeakerTurnsRequest } from "@scarlet/shared";
  import { retakeGroups } from "@scarlet/mcp/media-profile";
  import type { AppEnv } from "../auth.js";
  import type { Ctx } from "../context.js";
-@@ -38,6 +38,7 @@ import { withFolderVideo } from "../services/videoFolders.js";
- import { fromLinkedComputer } from "../devices/origin.js";
+@@ -40,6 +40,7 @@ import { fromLinkedComputer } from "../devices/origin.js";
  import { annotateMissingMedia } from "../services/mediaPath.js";
  import { readStillsWhenSeen } from "../services/mediaStills.js";
+ import { refreshMediaProjection } from "../services/mediaProjection.js";
 +import { sharedDialogueDetector } from "../services/dialogueDetections.js";
  import { latestTranscription, settleAlignment, startTranscription, transcriptionHeld } from "../services/transcription.js";
  import { waveformPauses } from "../services/waveformPauses.js";
  import { getWaveform, readWaveformCache } from "../services/waveforms.js";
-@@ -182,6 +183,33 @@ export function mediaRoutes(ctx: Ctx) {
+@@ -184,6 +185,33 @@ export function mediaRoutes(ctx: Ctx) {
      return c.json({ media: ctx.repos.projects.getMedia(media.saved.id) ?? media.saved });
    });
  
@@ -675,7 +676,7 @@ index 68c9ec94d..6bb2480db 100644
    const { ctx, project, media, speaker, request } = await cloudScanFixture();
    const file = fileInDirectory(ctx.paths.media(project.id), media.path)!;
 diff --git a/apps/server/src/services/dialogueDetections.ts b/apps/server/src/services/dialogueDetections.ts
-index 392e1b32b..58e49eac3 100644
+index 86c9f0175..7280f15ba 100644
 --- a/apps/server/src/services/dialogueDetections.ts
 +++ b/apps/server/src/services/dialogueDetections.ts
 @@ -1,5 +1,5 @@
@@ -685,7 +686,7 @@ index 392e1b32b..58e49eac3 100644
  import { createHash, randomUUID } from "node:crypto";
  import { stat } from "node:fs/promises";
  import { join } from "node:path";
-@@ -112,6 +112,15 @@ export function wordsFromPages(pages: ReadonlyArray<TimeRange & { words: readonl
+@@ -120,6 +120,15 @@ export function wordsFromPages(pages: ReadonlyArray<TimeRange & { words: readonl
    return { words, covered };
  }
  
@@ -701,7 +702,7 @@ index 392e1b32b..58e49eac3 100644
  const detectors = new WeakMap<Ctx, ReturnType<typeof dialogueDetector>>();
  
  /** The engine's one detector, so a scan started ahead of a pass and the pass's own calls share pages under way. */
-@@ -435,10 +444,7 @@ export function dialogueDetector(ctx: Ctx) {
+@@ -469,10 +478,7 @@ export function dialogueDetector(ctx: Ctx) {
      const ready = ctx.track(analyzed.then(async result => {
        try {
          const turns = await speakers;
@@ -713,7 +714,7 @@ index 392e1b32b..58e49eac3 100644
        } catch (err) {
          signal.throwIfAborted();
          result.speakerIssue = (err as Error).message;
-@@ -606,6 +612,22 @@ export function dialogueDetector(ctx: Ctx) {
+@@ -640,6 +646,22 @@ export function dialogueDetector(ctx: Ctx) {
        if (dropped()) return;
      }
    }
@@ -736,7 +737,7 @@ index 392e1b32b..58e49eac3 100644
    /**
     * What the pages saved for a recording under the current settings read between `from` and `to`, without reading
     * any more: the verbatim words a pass saw, where the transcript tidies a restart away.
-@@ -685,5 +707,5 @@ export function dialogueDetector(ctx: Ctx) {
+@@ -718,5 +740,5 @@ export function dialogueDetector(ctx: Ctx) {
        if (read) ctx.log(`[dialogue-scan] ${media.id}: read ${read} page${read === 1 ? "" : "s"} ahead of any pass`);
      }
    }
@@ -899,7 +900,7 @@ index 913a5504d..0a0b1ce6f 100644
 +  await asked;
 +});
 diff --git a/apps/server/src/services/recordingSpeakers.ts b/apps/server/src/services/recordingSpeakers.ts
-index f94fe5bc8..6b2a51c4f 100644
+index 9c52e6a6a..763d23ae7 100644
 --- a/apps/server/src/services/recordingSpeakers.ts
 +++ b/apps/server/src/services/recordingSpeakers.ts
 @@ -1,14 +1,16 @@
@@ -921,7 +922,7 @@ index f94fe5bc8..6b2a51c4f 100644
  import { extractWav, run } from "../render/ffmpeg.js";
  import { LocalWhisperModel } from "../transcribe/localModel.js";
  import { labelTranscript, numberSpeakers, speakerAnalysisVersion, speakerTurnCacheVersion, type SpeakerTurn } from "../transcribe/speakerLabels.js";
-@@ -115,6 +117,23 @@ export function matchesSpeakerStream(media: MediaAsset, decoded?: HeardAudio) {
+@@ -124,6 +126,23 @@ export function matchesSpeakerStream(media: MediaAsset, decoded?: HeardAudio) {
    return heardAudioKey(decoded) === heardAudioKey(speakerAudio(media));
  }
  
@@ -945,7 +946,7 @@ index f94fe5bc8..6b2a51c4f 100644
  /** How often a shared analysis is told how much of the computer it may use. */
  const SHARE_CHECK_MS = 500;
  
-@@ -141,7 +160,11 @@ export class RecordingSpeakers {
+@@ -150,7 +169,11 @@ export class RecordingSpeakers {
    private readonly retryFailures = new Map<string, number>();
    private readonly active = new Map<string, { projectId: string; progress: SpeakerProgress }>();
    /** Analyses asked for and not yet ended, each settled when it ends either way. `priority`: a dialogue pass is waiting for it. */
@@ -958,7 +959,7 @@ index f94fe5bc8..6b2a51c4f 100644
    /** Resolves when the last request has entered the work queue, even if its file was missing. */
    private placed: Promise<void> = Promise.resolve();
    /** The GPU runtime failed an analysis the CPU then finished, so analysis stays on the CPU until the engine restarts. */
-@@ -210,10 +233,11 @@ export class RecordingSpeakers {
+@@ -219,10 +242,11 @@ export class RecordingSpeakers {
      const previous = this.placed;
      let placed!: () => void;
      this.placed = new Promise<void>(resolve => { placed = resolve; });
@@ -972,7 +973,7 @@ index f94fe5bc8..6b2a51c4f 100644
      try { return await analysis; }
      finally {
        this.analyses.delete(ended);
-@@ -225,8 +249,109 @@ export class RecordingSpeakers {
+@@ -234,8 +258,109 @@ export class RecordingSpeakers {
      }
    }
  
@@ -1083,23 +1084,24 @@ index f94fe5bc8..6b2a51c4f 100644
      // Queue in request order, even when one lookup fails. Only placement is serialized; workers still run concurrently.
      // Whatever happens before the lookup is placed, the next request is let go: it waits on this one.
      let file: string, info: Stats, pause: AbortSignal, always: AbortSignal;
-@@ -357,9 +482,12 @@ export class RecordingSpeakers {
-         if (Date.now() - started >= 30_000) ctx.log(`[speakers] ${media.id}: analysed in ${humanDuration(Date.now() - started)}`);
-         await mkdir(dir, { recursive: true });
-         await writeFile(tmp, JSON.stringify(turns));
--        signal.throwIfAborted();
--        await renameWithRetry(tmp, saved, signal);
+@@ -267,10 +392,13 @@ export class RecordingSpeakers {
+         try {
+           await mkdir(dir, { recursive: true });
+           await writeFile(tmp, JSON.stringify(turns));
+-          signal.throwIfAborted();
+-          await renameWithRetry(tmp, saved, signal);
++          return await this.inTurn(async () => {
++            signal.throwIfAborted();
++            if (this.outside.get(key)?.given) return JSON.parse(await readFile(saved, "utf8")) as SpeakerTurn[];
++            await renameWithRetry(tmp, saved, signal);
++            return turns;
++          });
+         } finally { await removeTemporary(tmp); }
 -        return turns;
-+        return await this.inTurn(async () => {
-+          signal.throwIfAborted();
-+          if (this.outside.get(key)?.given) return JSON.parse(await readFile(saved, "utf8")) as SpeakerTurn[];
-+          await renameWithRetry(tmp, saved, signal);
-+          return turns;
-+        });
-       } finally {
-         report(null);
-         await Promise.all([!reuse && removeTemporary(wav), removeTemporary(tmp), ...scratchModels(wav).map(file => removeTemporary(file))]);
-@@ -372,10 +500,14 @@ export class RecordingSpeakers {
+       };
+       // Who speaks when, by number: no names. Which microphone is whose is the editor's word, and stays in its project.
+       const elsewhere = media.voiceRoles ? undefined : await fromSameRecording(ctx, { ...media, projectId }, "speakers", async other => {
+@@ -391,10 +519,14 @@ export class RecordingSpeakers {
        if (pause.aborted) stop();
      }
      const cacheSignal = priority ? always : AbortSignal.any([always, pauseAbort.signal]);
@@ -1116,7 +1118,7 @@ index f94fe5bc8..6b2a51c4f 100644
    }
  
    /**
-@@ -388,10 +520,11 @@ export class RecordingSpeakers {
+@@ -407,10 +539,11 @@ export class RecordingSpeakers {
     * That covers the analyses already running for the pass's project too. A pass asks for one recording's pages, then
     * the next one's minutes later, and until it asked, the second recording's analysis ran beside the first one's
     * whole scan: 3 min 24 s for the 58-minute camera recording, whose first page the pass then waited a minute for.
@@ -1130,7 +1132,7 @@ index f94fe5bc8..6b2a51c4f 100644
      await Promise.all([...asked(), ...[...this.analyses].filter(([, a]) => a.projectId === projectId && this.active.has(a.mediaId)).map(([ended]) => ended)]);
      while (asked().length) await Promise.all(asked());
    }
-@@ -399,9 +532,10 @@ export class RecordingSpeakers {
+@@ -418,9 +551,10 @@ export class RecordingSpeakers {
    /**
     * Start finding a recording's speakers as its transcription starts, when that can run beside it. The analysis
     * needs only the audio, and a pass that begins before the transcript is done finds its first page's speakers ready.
@@ -1142,7 +1144,7 @@ index f94fe5bc8..6b2a51c4f 100644
      const pause = ctx.mediaSignal(projectId);
      void ctx.track(this.turns(ctx, projectId, media).catch(err => {
        if (!pause.aborted && !ctx.mediaSignal(projectId).aborted) ctx.log(`[speakers] ${media.id}: ${err instanceof Error ? err.message : err}`);
-@@ -429,18 +563,7 @@ export class RecordingSpeakers {
+@@ -448,18 +582,7 @@ export class RecordingSpeakers {
      const stop = awaited ? ctx.projectSignal(projectId) : ctx.mediaSignal(projectId);
      const job = ctx.track((async () => {
        const turns = await this.turns(ctx, projectId, media, decoded, awaited);
@@ -1162,6 +1164,48 @@ index f94fe5bc8..6b2a51c4f 100644
        this.retryAfter.delete(key);
        this.retryFailures.delete(key);
      })().catch(err => {
+diff --git a/apps/server/src/services/sameRecording.test.ts b/apps/server/src/services/sameRecording.test.ts
+index 9d19d6a06..d7061c3fe 100644
+--- a/apps/server/src/services/sameRecording.test.ts
++++ b/apps/server/src/services/sameRecording.test.ts
+@@ -1,11 +1,12 @@
+ import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+ import { tmpdir } from "node:os";
+ import { join } from "node:path";
+-import { afterEach, beforeEach, expect, it } from "vitest";
++import { afterEach, beforeEach, expect, it, vi } from "vitest";
+ import { createProject, sha256 } from "@scarlet/timeline";
+ import { createApp, type ScarletApp } from "../app.js";
+ import { lipSync, lipSyncIdentity, type LipSyncStretch } from "./lipSync.js";
+ import { pictureReader, type VideoMedia } from "./pictureReading.js";
++import * as previewPictures from "./previewPictures.js";
+ import { savedSpeakerTurns } from "./recordingSpeakers.js";
+ 
+ let dir: string, app: ScarletApp, reads: number[], logs: string[];
+@@ -124,6 +125,23 @@ it("takes the speaker turns of the same recording, by number, unless the editor
+   await expect(ctx.speakers.turns(ctx, fifth.projectId, fifth)).rejects.toThrow();
+ });
+ 
++it("keeps the turns another program gave while it looked for the recording's in another project", async () => {
++  const { ctx } = app, first = recording({ hasAudio: true }), second = recording({ hasAudio: true });
++  mkdirSync(ctx.paths.waveforms(first.projectId), { recursive: true });
++  writeFileSync((await savedSpeakerTurns(ctx, first.projectId, first))!, JSON.stringify([{ start: 0, end: 9, speaker: 0 }]));
++  const { size, mtimeMs } = statSync(join(ctx.paths.media(second.projectId), second.path));
++  const given = [{ start: 0, end: 4, speaker: 1 }, { start: 4, end: 9, speaker: 2 }], identify = previewPictures.previewIdentity;
++  const looking = vi.spyOn(previewPictures, "previewIdentity").mockImplementationOnce(async (...args) => {
++    await ctx.speakers.give(ctx, second.projectId, second, { turns: given, heard: { size, mtimeMs } });
++    return identify(...args);
++  });
++  try {
++    expect(await ctx.speakers.turns(ctx, second.projectId, second)).toEqual(given);
++  } finally { looking.mockRestore(); }
++  expect(logs).toContainEqual(expect.stringContaining("reading_reused what=speakers"));
++  expect(JSON.parse(readFileSync((await savedSpeakerTurns(ctx, second.projectId, second))!, "utf8"))).toEqual(given);
++});
++
+ it("takes the lip-sync stretches it would measure itself, and leaves the ones the other project asked for", async () => {
+   const { ctx } = app, first = recording({ hasAudio: true }), second = recording({ hasAudio: true });
+   const measured = (from: number, to: number): LipSyncStretch => ({ from, to, unmeasured: "No face is in frame." });
 diff --git a/apps/server/src/services/taskLifecycle.test.ts b/apps/server/src/services/taskLifecycle.test.ts
 index ac4b47a9a..1c141ea65 100644
 --- a/apps/server/src/services/taskLifecycle.test.ts
@@ -1186,7 +1230,7 @@ index ac4b47a9a..1c141ea65 100644
    // 1. Switch model when answering a question: clears old CLI session and gives the new model the structured work recap + Q&A.
    const asking = await request("Tighten the opening and clean up repeats");
 diff --git a/apps/server/src/services/taskPrompts.ts b/apps/server/src/services/taskPrompts.ts
-index bccd57604..d7df22257 100644
+index bb713eb55..4d7ca2d95 100644
 --- a/apps/server/src/services/taskPrompts.ts
 +++ b/apps/server/src/services/taskPrompts.ts
 @@ -2,7 +2,7 @@ import { join } from "node:path";
@@ -1308,10 +1352,10 @@ index 9bc73a799..dfe2e3263 100644
    it("says which files came in after the request, and nothing for any other file", () => {
      const project = {
 diff --git a/packages/mcp/src/analysis.ts b/packages/mcp/src/analysis.ts
-index 6dbff61da..f2475c091 100644
+index c08355a14..240c25bb5 100644
 --- a/packages/mcp/src/analysis.ts
 +++ b/packages/mcp/src/analysis.ts
-@@ -431,6 +431,8 @@ export function summarizeProject(project: Project, timeline: Timeline | null, br
+@@ -434,6 +434,8 @@ export function summarizeProject(project: Project, timeline: Timeline | null, br
        .filter(Boolean)
        .join(", ");
      lines.push(`  ${m.id} ${m.kind} "${m.name}" ${dur}${extra ? ` (${extra})` : ""}${mediaWords(m, brief?.requestedAt, brief?.taskId)}`);
@@ -1520,10 +1564,10 @@ index db84a8be7..021fe6965 100644
    } finally { await Promise.all([removeTemporary(picture), audio && removeTemporary(audio)]); }
  }
 diff --git a/packages/render/src/probe.ts b/packages/render/src/probe.ts
-index 2cf0b19a4..6f0895e0a 100644
+index e28f7160a..9a5a84346 100644
 --- a/packages/render/src/probe.ts
 +++ b/packages/render/src/probe.ts
-@@ -228,16 +228,31 @@ export function unnamedMatrix(probe: Pick<ProbeResult, "raw" | "repairYuvTags">
+@@ -253,16 +253,31 @@ export function unnamedMatrix(probe: Pick<ProbeResult, "raw" | "repairYuvTags">
  }
  
  /**
@@ -1561,7 +1605,7 @@ index 2cf0b19a4..6f0895e0a 100644
  
  /** The unaltered source must carry the same picture and display properties as the compositor's square-pixel canvas. */
 diff --git a/packages/shared/src/capabilities.test.ts b/packages/shared/src/capabilities.test.ts
-index 34b45f4cc..852ce344a 100644
+index 143c7baeb..ccb4a502e 100644
 --- a/packages/shared/src/capabilities.test.ts
 +++ b/packages/shared/src/capabilities.test.ts
 @@ -1,6 +1,6 @@
@@ -1594,10 +1638,10 @@ index 34b45f4cc..852ce344a 100644
 +});
 +
  describe("image generation helper selection", () => {
-   it("enables image generation only on the Gemini harness", () => {
+   it("knows which providers have built-in generators", () => {
      expect(harnessGeneratesImages("gemini")).toBe(true);
 diff --git a/packages/shared/src/capabilities.ts b/packages/shared/src/capabilities.ts
-index 2339b835a..2167b0435 100644
+index f30eace1c..aa7d87a1d 100644
 --- a/packages/shared/src/capabilities.ts
 +++ b/packages/shared/src/capabilities.ts
 @@ -1,4 +1,5 @@
@@ -1632,7 +1676,7 @@ index 2339b835a..2167b0435 100644
  
  // `plan` is on for Claude Code and Codex: the model keeps its own steps on a long edit with its harness's to-do tool. On
 diff --git a/packages/shared/src/client.ts b/packages/shared/src/client.ts
-index 005a46faa..7417e0ae8 100644
+index 7561c1367..265e747ed 100644
 --- a/packages/shared/src/client.ts
 +++ b/packages/shared/src/client.ts
 @@ -3,7 +3,7 @@
@@ -1708,10 +1752,10 @@ index 757ca572f..f268d8855 100644
    segments: TranscriptSegment[];
    acoustic: AcousticFiller[];
 diff --git a/packages/shared/src/telemetry.ts b/packages/shared/src/telemetry.ts
-index bcea92876..8594bc246 100644
+index e83c5799f..024cf9258 100644
 --- a/packages/shared/src/telemetry.ts
 +++ b/packages/shared/src/telemetry.ts
-@@ -147,6 +147,8 @@ const FEATURES = [
+@@ -148,6 +148,8 @@ const FEATURES = [
  
    ["PUT", "/media/:mediaId/voice-roles", "media.voice_roles"],
    ["PUT", "/media/:mediaId/audio-track", "media.audio_track"],
@@ -1721,7 +1765,7 @@ index bcea92876..8594bc246 100644
    ["POST", "/projects/:id/media/import", "media.import"],
    ["POST", "/projects/:id/media/:mediaId/organize", "media.organize"],
 diff --git a/packages/timeline/src/mediaSchema.ts b/packages/timeline/src/mediaSchema.ts
-index 281229f1c..e8d42e490 100644
+index fc274da76..1130594e0 100644
 --- a/packages/timeline/src/mediaSchema.ts
 +++ b/packages/timeline/src/mediaSchema.ts
 @@ -126,6 +126,9 @@ export const TranscriptWordFix = z.object({

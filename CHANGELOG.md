@@ -5,6 +5,26 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- 360° footage: ask the assistant to look around a stitched 360° video and it turns the recording into an ordinary
+  picture, aimed, widened and moved over time as you ask. An AI mask turns with the view, and slipping the clip or
+  speeding up a compound clip around it keeps the view on what it was aimed at. A trip to Final Cut and back keeps it.
+
+### Changed
+
+- The editing engine is Scarlet v0.1.1683 (was v0.1.1666), with OpenCutRoom's 26 patches moved onto it and a 27th for
+  360° views. **It updates the library's database when it first starts: run `./opencutroom.sh backup` before updating.**
+- From the new engine: a file that is in another of your projects gets its preview copy, faces, text, cuts and speakers
+  from there instead of being read again; a style study compares finished videos and transcribes one without captions; a
+  colour correction limited to a range draws faster; and a preview is ready sooner after a small change to its sound.
+
+### Fixed
+
+- Files in a hand-off or export whose names are long or nearly the same no longer collide, and a Premiere file keeps
+  drop-frame timecode for a recording that starts at zero.
+- A dictation of noise with no words no longer puts a stray word or a full stop in the message box.
+
 ## [0.4.1] - 2026-12-29
 
 ### Fixed

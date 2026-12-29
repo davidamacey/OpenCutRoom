@@ -1,6 +1,6 @@
-Scarlet fixes from lane render-mix, merged into opencutroom/fixes-v0.1.1666 at f5a0ad9e5.
+Scarlet fixes from lane render-mix, merged into opencutroom/fixes-v0.1.1683 at 9c15b9aab.
 Commits:
-  e8ed4e95d fix(server): draw the mix a render names with ?branch=
+  79bd0eb96 fix(server): draw the mix a render names with ?branch=
 ---
 diff --git a/apps/server/src/branchAspectRender.test.ts b/apps/server/src/branchAspectRender.test.ts
 index c1c3da24e..a7052351b 100644
@@ -50,7 +50,7 @@ index c1c3da24e..a7052351b 100644
 +  expect(workspace.ctx.repos.projects.header(project.id)!.branch).toBe("main");
 +});
 diff --git a/apps/server/src/routes/renders.ts b/apps/server/src/routes/renders.ts
-index df7fa8697..338da94f7 100644
+index d50c988a9..7ecad7983 100644
 --- a/apps/server/src/routes/renders.ts
 +++ b/apps/server/src/routes/renders.ts
 @@ -447,7 +447,8 @@ export function renderRoutes(ctx: Ctx) {

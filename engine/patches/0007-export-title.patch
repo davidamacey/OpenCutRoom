@@ -1,6 +1,6 @@
-Scarlet fixes from lane export-title, merged into opencutroom/fixes-v0.1.1666 at ae3e3c693.
+Scarlet fixes from lane export-title, merged into opencutroom/fixes-v0.1.1683 at b2d4fd058.
 Commits:
-  caa1c6481 fix(export): title timeline files after the mix they are exported for
+  8cb6620d3 fix(export): title timeline files after the mix they are exported for
 ---
 diff --git a/apps/server/src/routes/timeline.routes.test.ts b/apps/server/src/routes/timeline.routes.test.ts
 index 1c0cf973e..9b6f1f556 100644
@@ -138,7 +138,7 @@ index 100205484..895b22e86 100644
      logActivity(ctx, {
        projectId: project.id,
 diff --git a/apps/server/src/services/handoff.ts b/apps/server/src/services/handoff.ts
-index 763ed0509..c73502777 100644
+index 93731d08a..3ef1fb709 100644
 --- a/apps/server/src/services/handoff.ts
 +++ b/apps/server/src/services/handoff.ts
 @@ -111,7 +111,7 @@ async function solidPng(color: string, width: number, height: number, signal?: A
@@ -150,9 +150,9 @@ index 763ed0509..c73502777 100644
    // The folder is on the computer that asked. A linked one can run another system, so its path goes by its own rules.
    const paths = posix.isAbsolute(folder) ? posix : win32;
    if (!paths.isAbsolute(folder)) throw badRequest("handoff_folder", "Choose where to save the folder.");
-@@ -226,10 +226,10 @@ export async function buildHandoff(ctx: Ctx, project: Project, timeline: Timelin
+@@ -222,10 +222,10 @@ export async function buildHandoff(ctx: Ctx, project: Project, timeline: Timelin
  
-   const fcpxml = `${base}.fcpxml`, otio = `${base}.otio`, premiere = `${base} Premiere.xml`, edl = `${base}.edl`;
+   const fcpxml = fitExportName(base, ".fcpxml"), otio = fitExportName(base, ".otio"), premiere = fitExportName(base, " Premiere.xml"), edl = fitExportName(base, ".edl");
    files.unshift(
 -    { path: fcpxml, text: toFcpxml(project, timeline, sources, { colorStills }) },
 -    { path: premiere, text: toPremiereXml(project, timeline, sources, colorStills, freezes) },
@@ -165,7 +165,7 @@ index 763ed0509..c73502777 100644
    );
    const captions = captionTracks(timeline);
    const captionFiles = handoffFileNames(captions.map(({ track }) =>
-@@ -255,7 +255,7 @@ export async function buildHandoff(ctx: Ctx, project: Project, timeline: Timelin
+@@ -248,7 +248,7 @@ export async function buildHandoff(ctx: Ctx, project: Project, timeline: Timelin
      files.push({ path: processedPremiere, text: toPremiereXml(project, timeline, sources, colorStills, freezes, {
        url: fileUrl(mix.path), fileName: basename(mix.path), hasVideo: false, hasAudio: true,
        audioRate: project.settings.sampleRate, audioChannels: project.settings.audioChannels, duration: timelineDuration(timeline),
@@ -221,7 +221,7 @@ index b3810c678..0d808f2b0 100644
      expect(await paths(c => c.timeline("p1"))).toEqual(["/projects/p1/timeline?version=head"]);
      expect(await paths(c => c.timeline("p1", "v&x=1"))).toEqual(["/projects/p1/timeline?version=v%26x%3D1"]);
 diff --git a/packages/shared/src/client.ts b/packages/shared/src/client.ts
-index 4a5e83449..005a46faa 100644
+index 376c0cd47..7561c1367 100644
 --- a/packages/shared/src/client.ts
 +++ b/packages/shared/src/client.ts
 @@ -515,8 +515,9 @@ export class ScarletClient extends ClientTransport {
@@ -236,7 +236,7 @@ index 4a5e83449..005a46faa 100644
    }
    srtUrl(projectId: string, version: string, opts?: { trackId?: string; start?: number; end?: number }) {
      return this.captionUrl(projectId, version, "srt", opts);
-@@ -1268,8 +1269,9 @@ export class ScarletClient extends ClientTransport {
+@@ -1273,8 +1274,9 @@ export class ScarletClient extends ClientTransport {
      return this.post<{ project: Project }>(`/projects/${projectId}/restore`);
    }
    /** What the folder for finishing the edit in another app holds, linked as it will sit at `folder`. */
@@ -312,10 +312,10 @@ index bd3e2a445..2ac323add 100644
    return `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE fcpxml>\n\n${doc.render()}\n`;
  }
 diff --git a/packages/timeline/src/handoff.test.ts b/packages/timeline/src/handoff.test.ts
-index d6e75cc75..83f61e8cc 100644
+index 001e03896..10f9c724f 100644
 --- a/packages/timeline/src/handoff.test.ts
 +++ b/packages/timeline/src/handoff.test.ts
-@@ -756,6 +756,17 @@ describe("overlapping clips on one track", () => {
+@@ -761,6 +761,17 @@ describe("overlapping clips on one track", () => {
      expect([...lanes].sort()).toEqual(["-1", "-2"]);
    });
  

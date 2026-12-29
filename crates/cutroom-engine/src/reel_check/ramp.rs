@@ -1,5 +1,5 @@
 //! How long a speed-ramped clip plays. The same arithmetic as the engine's, since it has no route that says it:
-//! adapted from Scarlet v0.1.1666, `packages/timeline/src/speedRamp.ts` (MIT, Copyright (c) 2026 Matthew Berman and
+//! adapted from Scarlet v0.1.1683, `packages/timeline/src/speedRamp.ts` (MIT, Copyright (c) 2026 Matthew Berman and
 //! Scarlet contributors).
 
 use serde::Deserialize;

@@ -1,5 +1,5 @@
 //! The few engine routes generation needs, over the engine's loopback address. The server supplies the address and
-//! token (they change when the engine restarts). Routes follow `packages/shared/src/client.ts` at v0.1.1666.
+//! token (they change when the engine restarts). Routes follow `packages/shared/src/client.ts` at v0.1.1683.
 
 use std::{sync::Arc, time::Duration};
 

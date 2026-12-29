@@ -2,10 +2,10 @@
 
 | Field | Value |
 | --- | --- |
-| Tag | `v0.1.1666` |
-| Commit | `92cff909dcfc6c85edd948cefabf5c97b2e9b54e` |
-| Released | 2026-12-26 |
-| Pinned | 2026-12-26 |
+| Tag | `v0.1.1683` |
+| Commit | `ed2f59bc5babc97b46fd71f44a5fc9bf9225596c` |
+| Released | 2026-12-28 |
+| Pinned | 2026-12-29 |
 | Licence | MIT (Forward Future) |
 
 `scarlet.pin` is the machine-readable copy that `prepare.sh` and the Dockerfile read.
@@ -24,7 +24,7 @@
 
 ## Patches
 
-Twenty-six, in `patches/0001`–`0026`, one per merged fix lane of the Scarlet branch `opencutroom/fixes-<tag>`, written by
+Twenty-seven, in `patches/0001`–`0027`, one per merged fix lane of the Scarlet branch `opencutroom/fixes-<tag>`, written by
 `engine/export_patches.sh` (which also checks that the tag plus the patches equals the branch). The owner cleared
 fixing Scarlet's bugs and adding standard editor features (build plan §7). The first round's branch
 (`opencutroom/fixes`) and its lane branches (`ocr/<lane>`) stay on `v0.1.1538`; an upstream PR, which needs the owner's

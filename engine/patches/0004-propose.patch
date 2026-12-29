@@ -1,10 +1,10 @@
-Scarlet fixes from lane propose, merged into opencutroom/fixes-v0.1.1666 at 8df2926df.
+Scarlet fixes from lane propose, merged into opencutroom/fixes-v0.1.1683 at 6687f0931.
 Commits:
-  39572b953 fix(changes): refuse effects Scarlet doesn't have (B6)
-  ad2b68a80 fix(changes): refuse gain past +24 dB and fades that outlast the clip (B7)
-  3f0c459de fix(changes): refuse empty and past-the-end source ranges (B3)
-  8f6e62f0b fix(server): seed a compiled engine's skills from its bundled set (B4)
-  682845ab1 fix(changes): take proposal-only ops and atWord over HTTP (B1, B2)
+  0e3f35efc fix(changes): refuse effects Scarlet doesn't have (B6)
+  949ba607f fix(changes): refuse gain past +24 dB and fades that outlast the clip (B7)
+  87513566d fix(changes): refuse empty and past-the-end source ranges (B3)
+  69f8a5b63 fix(server): seed a compiled engine's skills from its bundled set (B4)
+  c036e8f9f fix(changes): take proposal-only ops and atWord over HTTP (B1, B2)
 ---
 diff --git a/apps/server/src/cli.test.ts b/apps/server/src/cli.test.ts
 index 9e6c3c747..0a919b305 100644
@@ -30,7 +30,7 @@ index 9e6c3c747..0a919b305 100644
    // Damage an existing private library. Windows refuses to take ownership of a shared
    // folder containing an unrecognizable database before SQLite can check it.
 diff --git a/apps/server/src/cli.ts b/apps/server/src/cli.ts
-index e39587880..886008b13 100644
+index c5429ac87..5a42f4a17 100644
 --- a/apps/server/src/cli.ts
 +++ b/apps/server/src/cli.ts
 @@ -141,10 +141,11 @@ async function runServe(argv: string[]) {
@@ -171,7 +171,7 @@ index 3eff8adde..de987c85e 100644
 +  expect(await refusal([{ op: "updateClip", clipId: right, patch: { effects: [{ type: "blur", params: { sigma: 4 } }] } }])).toBe(201);
 +});
 diff --git a/apps/server/src/routes/changes.ts b/apps/server/src/routes/changes.ts
-index 166b231f8..3b70976cf 100644
+index 9f8afe341..141b99f3e 100644
 --- a/apps/server/src/routes/changes.ts
 +++ b/apps/server/src/routes/changes.ts
 @@ -1,12 +1,13 @@
@@ -185,12 +185,12 @@ index 166b231f8..3b70976cf 100644
  import { PEER_HEADER } from "../devices/origin.js";
  import type { Ctx } from "../context.js";
  import { badRequest } from "../errors.js";
--import { approveChange, refreshEmptyLeftOut, changeDiff, flagEdit, keepEdits, keptEdits, unkeepEdits, saveCutAssessments, saveCutChoices, prepareCutReview, proposeChange, scheduleSpotCheck, submitDialogueCuts, rejectChange, reopenChange, reviseChange, reviseStagedCut, withCallSources, withSpotCapability } from "../services/changes.js";
-+import { approveChange, refreshEmptyLeftOut, changeDiff, flagEdit, keepEdits, keptEdits, unkeepEdits, saveCutAssessments, saveCutChoices, prepareCutReview, proposeChange, scheduleSpotCheck, submitDialogueCuts, rejectChange, reopenChange, reviseChange, reviseStagedCut, withCallSources, withSpotCapability, writeOutSteps } from "../services/changes.js";
+-import { approveChange, refreshEmptyLeftOut, changeDiff, flagEdit, keepEdits, keptEdits, unkeepEdits, saveCutAssessments, saveCutChoices, prepareCutReview, scheduleSpotCheck, submitDialogueCuts, rejectChange, reopenChange, reviseChange, reviseStagedCut, withCallSources, withSpotCapability } from "../services/changes.js";
++import { approveChange, refreshEmptyLeftOut, changeDiff, flagEdit, keepEdits, keptEdits, unkeepEdits, saveCutAssessments, saveCutChoices, prepareCutReview, scheduleSpotCheck, submitDialogueCuts, rejectChange, reopenChange, reviseChange, reviseStagedCut, withCallSources, withSpotCapability, writeOutSteps } from "../services/changes.js";
+ import { proposeChangeWithProjectionRefresh } from "../services/changes/propose.js";
  import { jsonBody, requireProjectHeader, requireScoped, TIMELINE_JSON_BYTES } from "./util.js";
  import { requestAttempt, requireProjectEditAttempt } from "../services/taskAttempt.js";
- import { startDecisionCheck } from "../services/learnings.js";
-@@ -33,20 +34,22 @@ export function changeRoutes(ctx: Ctx) {
+@@ -34,20 +35,22 @@ export function changeRoutes(ctx: Ctx) {
    });
  
    r.post("/projects/:id/changes", async (c) => {
@@ -201,8 +201,8 @@ index 166b231f8..3b70976cf 100644
 +    const saver = input.taskId ?? attempt?.taskId;
 +    const { body, steps } = await writeOutSteps(ctx, projectId, input, saver);
      // A hand-off's save is its request's (Task models): the request owns the change, and the change says who made it.
-     const result = saveAsRequest(ctx, saver, owner => proposeChange(ctx, c.var.user, projectId, { ...body, taskId: owner },
-       () => requireProjectEditAttempt(ctx, attempt, projectId, saver)));
+     const result = await saveAsRequest(ctx, saver, owner => proposeChangeWithProjectionRefresh(ctx, c.var.user, projectId, { ...body, taskId: owner },
+       AbortSignal.any([c.req.raw.signal, ctx.projectSignal(projectId)]), () => requireProjectEditAttempt(ctx, attempt, projectId, saver)));
 +    const placed = steps && { steps: stepsReport(steps, result.timeline) };
      if (c.req.query("summary") === "true") {
        const viewed = appliedReviewChange(result.change);
@@ -320,10 +320,10 @@ index 000000000..5407e2b1e
 +  }
 +}
 diff --git a/apps/server/src/services/changes/propose.ts b/apps/server/src/services/changes/propose.ts
-index dbbcc3206..fa7d838e9 100644
+index 7da156b24..377ae740a 100644
 --- a/apps/server/src/services/changes/propose.ts
 +++ b/apps/server/src/services/changes/propose.ts
-@@ -51,6 +51,7 @@ import { fillTodo } from "./todoFill.js";
+@@ -52,6 +52,7 @@ import { fillTodo } from "./todoFill.js";
  import { scheduleSpotCheck, spotWindows } from "./spotChecks.js";
  import { assertStagedCallsStand, requireUnscopedEdit } from "./stagedCutLineage.js";
  import { checkFramingReads } from "./framingReads.js";
@@ -331,7 +331,7 @@ index dbbcc3206..fa7d838e9 100644
  
  export interface ProposeResult {
    duration: number;
-@@ -362,6 +363,7 @@ export function persistProposal(ctx: Ctx, user: User, projectId: string, body: P
+@@ -392,6 +393,7 @@ export function persistProposal(ctx: Ctx, user: User, projectId: string, body: P
    // The guard is for what the repairing model changes. A To do Scarlet leaves the editor (`fold`) changes nothing that plays.
    if (sourceTask?.context.reviewRepair && !(fold && body.ops?.every(op => op.op === "addMarker"))) guardReviewRepair(ctx, sourceTask, base, next, body.ops);
    assertMediaExists(ctx, next, base);

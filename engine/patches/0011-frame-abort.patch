@@ -1,9 +1,9 @@
-Scarlet fixes from lane frame-abort, merged into opencutroom/fixes-v0.1.1666 at 3c9648716.
+Scarlet fixes from lane frame-abort, merged into opencutroom/fixes-v0.1.1683 at 3db9521d8.
 Commits:
-  f0e4f1543 fix(server): answer 404 for work stopped when its project is deleted (frame-abort)
+  c52d86cad fix(server): answer 404 for work stopped when its project is deleted (frame-abort)
 ---
 diff --git a/apps/server/src/app.ts b/apps/server/src/app.ts
-index bd30ad196..ffb7d922b 100644
+index 99e7cbc70..292b67b75 100644
 --- a/apps/server/src/app.ts
 +++ b/apps/server/src/app.ts
 @@ -17,6 +17,7 @@ import { logStateChanges } from "./eventLog.js";
@@ -119,7 +119,7 @@ index 0d76a9771..bed9cb039 100644
    const { ctx } = workspace;
    const low = { concurrency: 2, burst: 0, lowMemory: true };
 diff --git a/apps/server/src/routes/renders.ts b/apps/server/src/routes/renders.ts
-index 9bcb291e1..df7fa8697 100644
+index b927d4aa6..d50c988a9 100644
 --- a/apps/server/src/routes/renders.ts
 +++ b/apps/server/src/routes/renders.ts
 @@ -404,6 +404,8 @@ export function renderRoutes(ctx: Ctx) {

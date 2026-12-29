@@ -1,10 +1,10 @@
-Scarlet fixes from lane interchange, merged into opencutroom/fixes-v0.1.1666 at 740b8422f.
+Scarlet fixes from lane interchange, merged into opencutroom/fixes-v0.1.1683 at 504657079.
 Commits:
-  95c1eed8f feat(import): bring an OTIO timeline back as a change to review (F10)
-  c07745c14 test(export): expect no reverse-playback loss now the timeline files carry it (F9)
-  5d32aa428 feat(export): export a CMX 3600 EDL, in the hand-off folder and on its own (F10)
-  0cb2f6cbc feat(export): write reverse and speed ramps into FCPXML, Premiere XML and OTIO (F9)
-  40e8d612b fix(export): describe a variable-rate recording at its stream's own rate (B8)
+  05af3e6ec feat(import): bring an OTIO timeline back as a change to review (F10)
+  ac4225603 test(export): expect no reverse-playback loss now the timeline files carry it (F9)
+  b3700aea4 feat(export): export a CMX 3600 EDL, in the hand-off folder and on its own (F10)
+  4e9290d5e feat(export): write reverse and speed ramps into FCPXML, Premiere XML and OTIO (F9)
+  1da67ee64 fix(export): describe a variable-rate recording at its stream's own rate (B8)
 ---
 diff --git a/apps/server/src/routes/timeline.routes.test.ts b/apps/server/src/routes/timeline.routes.test.ts
 index 08784096e..1c0cf973e 100644
@@ -167,10 +167,10 @@ index be4cc0429..100205484 100644
      r.get(`/projects/:id/versions/:v/export.${format}`, (c) => {
        requireProjectEditAttempt(ctx, requestAttempt(c.req.raw), c.req.param("id"));
 diff --git a/apps/server/src/services/handoff.test.ts b/apps/server/src/services/handoff.test.ts
-index a7787776e..1e0ea155d 100644
+index 5ca2d1d4c..33250fcdb 100644
 --- a/apps/server/src/services/handoff.test.ts
 +++ b/apps/server/src/services/handoff.test.ts
-@@ -414,3 +414,27 @@ it("hands off sample-aligned, processed tracks and a mastered mix only on reques
+@@ -446,3 +446,27 @@ it("hands off sample-aligned, processed tracks and a mastered mix only on reques
      await rm(root, { recursive: true, force: true });
    }
  });
@@ -199,7 +199,7 @@ index a7787776e..1e0ea155d 100644
 +  }
 +}, 60_000);
 diff --git a/apps/server/src/services/handoff.ts b/apps/server/src/services/handoff.ts
-index 645cc73a8..763ed0509 100644
+index 5fb39819f..93731d08a 100644
 --- a/apps/server/src/services/handoff.ts
 +++ b/apps/server/src/services/handoff.ts
 @@ -7,10 +7,10 @@ import type { BigIntStats } from "node:fs";
@@ -209,9 +209,9 @@ index 645cc73a8..763ed0509 100644
 -import { cachedMediaHeaders, extractFrame, isLinkedMedia, isStillAsset, LOCAL_MEDIA_INPUT, removeTemporary, renameWithRetry, resolveMediaFileAsync, restoredTransitionFile, toneMapRevision, type FfprobeOutput } from "@scarlet/render";
 +import { cachedMediaHeaders, extractFrame, isLinkedMedia, isStillAsset, LOCAL_MEDIA_INPUT, parseRate, removeTemporary, renameWithRetry, resolveMediaFileAsync, restoredTransitionFile, toneMapRevision, type FfprobeOutput } from "@scarlet/render";
  import {
--  captionTracks, exactRate, handoffFileNames, handoffLosses, handoffRateWarnings, handoffReadMe, isDropFrameRate,
+-  captionTracks, exactRate, fitExportName, handoffFileNames, handoffLosses, handoffRateWarnings, handoffReadMe, isDropFrameRate,
 -  styledCaptionFile, parseColor, timecodeFrames, timelineDuration, timelineToSrt, timeReferenceStart, toFcpxml, toOtio, toPremiereXml, usedMedia, type HandoffSource, type Project, type Timeline,
-+  captionTracks, exactRate, handoffFileNames, handoffLosses, handoffRateWarnings, handoffReadMe, isDropFrameRate, recordingRate,
++  captionTracks, exactRate, fitExportName, handoffFileNames, handoffLosses, handoffRateWarnings, handoffReadMe, isDropFrameRate, recordingRate,
 +  styledCaptionFile, parseColor, timecodeFrames, timelineDuration, timelineToSrt, timeReferenceStart, toEdl, toFcpxml, toOtio, toPremiereXml, usedMedia, type HandoffSource, type MediaAsset, type Project, type Timeline,
  } from "@scarlet/timeline";
  import type { HandoffFile, HandoffResponse } from "@scarlet/shared";
@@ -252,7 +252,7 @@ index 645cc73a8..763ed0509 100644
 +  const frames = probed.timecode ? timecodeFrames(probed.timecode, tcRate) : undefined;
 +  return {
 +    url, fileName,
-+    timecode: frames ? { frames, rate: tcRate, dropFrame: /[;,]/.test(probed.timecode!) && isDropFrameRate(tcRate) }
++    timecode: frames !== undefined ? { frames, rate: tcRate, dropFrame: /[;,]/.test(probed.timecode!) && isDropFrameRate(tcRate) }
 +      : probed.timeReference && probed.sampleRate ? timeReferenceStart(probed.timeReference, probed.sampleRate, tcRate) : undefined,
 +    rate, width: asset.width, height: asset.height,
 +    hasVideo: asset.kind !== "audio",
@@ -295,7 +295,7 @@ index 645cc73a8..763ed0509 100644
      ...colors.map(color => `Solid ${color.replace(/^#/, "")}.png`),
      ...packs.map(({ pack }) => extname(pack.fileName) ? pack.fileName : `${pack.name}${extname(pack.path)}`),
      ...holds.map((_, i) => `Freeze ${i + 1}.png`),
-@@ -111,21 +156,7 @@ export async function buildHandoff(ctx: Ctx, project: Project, timeline: Timelin
+@@ -109,21 +154,7 @@ export async function buildHandoff(ctx: Ctx, project: Project, timeline: Timelin
        unreadable++;
        ctx.log(`[export] hand-off of ${logId(project.id)}: ffprobe couldn’t read ${logId(asset.id)}, so it starts at zero: ${clip(reason)}`);
      });
@@ -304,7 +304,7 @@ index 645cc73a8..763ed0509 100644
 -    const frames = probed.timecode ? timecodeFrames(probed.timecode, tcRate) : undefined;
 -    sources.set(asset.id, {
 -      url: mediaUrl(names[i]!), fileName: names[i]!,
--      timecode: frames ? { frames, rate: tcRate, dropFrame: /[;,]/.test(probed.timecode!) && isDropFrameRate(tcRate) }
+-      timecode: frames !== undefined ? { frames, rate: tcRate, dropFrame: /[;,]/.test(probed.timecode!) && isDropFrameRate(tcRate) }
 -        : probed.timeReference && probed.sampleRate ? timeReferenceStart(probed.timeReference, probed.sampleRate, tcRate) : undefined,
 -      rate, width: asset.width, height: asset.height,
 -      hasVideo: asset.kind !== "audio",
@@ -318,12 +318,12 @@ index 645cc73a8..763ed0509 100644
      files.push({ path: `Media/${names[i]}`, source: file, size });
    }
  
-@@ -193,11 +224,12 @@ export async function buildHandoff(ctx: Ctx, project: Project, timeline: Timelin
-     mediaBytes += size;
+@@ -189,11 +220,12 @@ export async function buildHandoff(ctx: Ctx, project: Project, timeline: Timelin
+     files.push({ path: `Media/${name}`, source: still, size });
    }
  
--  const fcpxml = `${base}.fcpxml`, otio = `${base}.otio`, premiere = `${base} Premiere.xml`;
-+  const fcpxml = `${base}.fcpxml`, otio = `${base}.otio`, premiere = `${base} Premiere.xml`, edl = `${base}.edl`;
+-  const fcpxml = fitExportName(base, ".fcpxml"), otio = fitExportName(base, ".otio"), premiere = fitExportName(base, " Premiere.xml");
++  const fcpxml = fitExportName(base, ".fcpxml"), otio = fitExportName(base, ".otio"), premiere = fitExportName(base, " Premiere.xml"), edl = fitExportName(base, ".edl");
    files.unshift(
      { path: fcpxml, text: toFcpxml(project, timeline, sources, { colorStills }) },
      { path: premiere, text: toPremiereXml(project, timeline, sources, colorStills, freezes) },
@@ -332,7 +332,7 @@ index 645cc73a8..763ed0509 100644
    );
    const captions = captionTracks(timeline);
    const captionFiles = handoffFileNames(captions.map(({ track }) =>
-@@ -228,7 +260,7 @@ export async function buildHandoff(ctx: Ctx, project: Project, timeline: Timelin
+@@ -221,7 +253,7 @@ export async function buildHandoff(ctx: Ctx, project: Project, timeline: Timelin
    files.push({ path: "Read me.txt", text: handoffReadMe({
      processedPremiere,
      processedAudio: audio?.files.map(file => file.path),
@@ -340,9 +340,9 @@ index 645cc73a8..763ed0509 100644
 +    projectName: project.name, timelineFiles: { fcpxml, otio, premiere, edl }, captionFiles, styledFiles,
      losses: handoffLosses(project, timeline, sources), warnings: handoffRateWarnings(project, timeline, sources),
    }) });
-   ctx.log(`[export] hand-off of ${logId(project.id)} ready in ${humanDuration(Date.now() - started)}: ${assets.length} footage ${assets.length === 1 ? "file" : "files"}`
+   const mediaBytes = files.reduce((sum, file) => sum + ("size" in file ? file.size : 0), 0);
 diff --git a/apps/server/src/telemetry/featureUsage.test.ts b/apps/server/src/telemetry/featureUsage.test.ts
-index d980f9af2..31db242c5 100644
+index dc5f8abea..cb89d3f8e 100644
 --- a/apps/server/src/telemetry/featureUsage.test.ts
 +++ b/apps/server/src/telemetry/featureUsage.test.ts
 @@ -14,6 +14,7 @@ it.each([
@@ -381,7 +381,7 @@ index 000000000..e65cb51ae
 +
 +- Reversed clips and speed ramps now play that way in the files for Final Cut, Resolve and Premiere, instead of running forward at one speed.
 diff --git a/packages/shared/src/telemetry.ts b/packages/shared/src/telemetry.ts
-index ff6d43db2..bcea92876 100644
+index 5d456eeed..e83c5799f 100644
 --- a/packages/shared/src/telemetry.ts
 +++ b/packages/shared/src/telemetry.ts
 @@ -114,6 +114,7 @@ const FEATURES = [
@@ -735,7 +735,7 @@ index 2b9091136..bd3e2a445 100644
        // is on the sequence's frames like every other time, and the map uses the same speed the duration was counted at.
        // A speed that corrects two clocks' drift is millionths from 1, and Final Cut's denominators hold 32 bits.
 diff --git a/packages/timeline/src/handoff.test.ts b/packages/timeline/src/handoff.test.ts
-index ae4a08563..d6e75cc75 100644
+index e0a2efd5c..001e03896 100644
 --- a/packages/timeline/src/handoff.test.ts
 +++ b/packages/timeline/src/handoff.test.ts
 @@ -1,7 +1,7 @@
@@ -772,7 +772,7 @@ index ae4a08563..d6e75cc75 100644
    it("counts timecode in frames, dropping frame numbers for drop-frame", () => {
      expect(timecodeFrames("01:00:00:00", { num: 25, den: 1 })).toBe(90000);
      expect(timecodeFrames("00:01:00;02", { num: 30000, den: 1001 })).toBe(1800);
-@@ -557,8 +575,9 @@ describe("a hold near the end of its recording", () => {
+@@ -562,8 +580,9 @@ describe("a hold near the end of its recording", () => {
      const longer = { ...project, media: [{ ...project.media[0]!, duration: 20.01 }] };
      expect(placed(only(makeMediaClip("cam", 0, 20.01, 0.01)), longer, new Map([["cam", source({ rate: { num: 30, den: 1 }, duration: 20.01 })]])))
        .toMatchObject({ finalCut: [[0, 0, 601]], otio: [[0, 0, 601]] });
@@ -783,7 +783,7 @@ index ae4a08563..d6e75cc75 100644
      const unknown = { ...project, media: [{ ...project.media[0]!, duration: undefined }] };
      expect(placed(last, unknown, new Map([["cam", source({ rate: { num: 30, den: 1 }, duration: 0 })]])))
        .toMatchObject({ finalCut: [[0, 331, 270]], otio: [[0, 331, 270]] });
-@@ -746,3 +765,99 @@ describe("overlapping clips on one track", () => {
+@@ -751,3 +770,99 @@ describe("overlapping clips on one track", () => {
      expect(clip.media_references?.DEFAULT_MEDIA?.target_url).toBe("file:///Volumes/Drive/Shoot/interview.mov");
    });
  });
@@ -884,7 +884,7 @@ index ae4a08563..d6e75cc75 100644
 +  });
 +});
 diff --git a/packages/timeline/src/handoff.ts b/packages/timeline/src/handoff.ts
-index 47c748903..ba7dc910e 100644
+index a5c4a1859..ed5f72d71 100644
 --- a/packages/timeline/src/handoff.ts
 +++ b/packages/timeline/src/handoff.ts
 @@ -9,6 +9,7 @@ import type { CaptionClip, Clip, MediaClip, Timeline, Track, Transition } from "
@@ -982,7 +982,7 @@ index 47c748903..ba7dc910e 100644
  /**
   * The timeline as its files can carry it. They play a hold as the footage from the held frame on, and near the end of a
   * recording there is less of that than the hold lasts: it stops there, on a whole frame, and leaves a gap. One written
-@@ -308,12 +375,13 @@ export function handoffLosses(project: Project, timeline: Timeline, sources?: Ma
+@@ -309,12 +376,13 @@ export function handoffLosses(project: Project, timeline: Timeline, sources?: Ma
      if (clip.transform?.borderWidth) losses.push({ at: clip.timelineIn, what: `Layer border on “${name}”` });
      if (clip.transform?.shadow) losses.push({ at: clip.timelineIn, what: `Drop shadow on “${name}”` });
      if (clip.blendMode && clip.blendMode !== "normal") losses.push({ at: clip.timelineIn, what: `${clip.blendMode} blend mode on “${name}”` });
@@ -998,7 +998,7 @@ index 47c748903..ba7dc910e 100644
      if (clip.keyframes?.some(k => k.ease !== "linear")) {
        losses.push({ at: clip.timelineIn, what: `The easing of the move on “${name}” (it moves at an even pace)` });
      }
-@@ -377,7 +445,7 @@ export function handoffRateWarnings(project: Project, timeline: Timeline, source
+@@ -378,7 +446,7 @@ export function handoffRateWarnings(project: Project, timeline: Timeline, source
  
  export interface ReadMeInput {
    projectName: string;
@@ -1007,7 +1007,7 @@ index 47c748903..ba7dc910e 100644
    captionFiles: string[];
    styledFiles?: string[];
    /** The final mix first and then the audible tracks. Empty when requested for a silent edit. */
-@@ -408,6 +476,12 @@ export function handoffReadMe(input: ReadMeInput): string {
+@@ -409,6 +477,12 @@ export function handoffReadMe(input: ReadMeInput): string {
      `  Premiere Pro 26.5 or later can also import ${input.timelineFiles.otio}. That version keeps tracks and speed changes but drops clip links, zooms and volume.`,
      ...(input.captionFiles.length ? ["  Captions: File > Import… the .srt file, then drag it onto the timeline."] : []),
      "",
@@ -1021,10 +1021,10 @@ index 47c748903..ba7dc910e 100644
    ];
    if (input.captionFiles.length) lines.push("", `Captions: ${input.captionFiles.join(", ")}`);
 diff --git a/packages/timeline/src/index.ts b/packages/timeline/src/index.ts
-index 46095647a..d29710b1b 100644
+index a5fe2a308..bf7a26712 100644
 --- a/packages/timeline/src/index.ts
 +++ b/packages/timeline/src/index.ts
-@@ -19,6 +19,7 @@ export * from "./diff.js";
+@@ -20,6 +20,7 @@ export * from "./diff.js";
  export * from "./rebase.js";
  export * from "./leftOut.js";
  export * from "./otio.js";
@@ -1032,7 +1032,7 @@ index 46095647a..d29710b1b 100644
  export * from "./captions.js";
  export * from "./builders.js";
  export * from "./cutReview.js";
-@@ -41,6 +42,7 @@ export * from "./handoff.js";
+@@ -42,6 +43,7 @@ export * from "./handoff.js";
  export * from "./exportFormat.js";
  export * from "./fcpxml.js";
  export * from "./premiere.js";

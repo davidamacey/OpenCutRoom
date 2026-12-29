@@ -5,7 +5,7 @@ category: Getting started
 on-request: add-captions, fit-length
 ---
 
-<!-- Adapted from Scarlet v0.1.1666, skills/highlight-reel/SKILL.md (MIT, Copyright (c) 2026 Matthew Berman and Scarlet contributors). -->
+<!-- Adapted from Scarlet v0.1.1683, skills/highlight-reel/SKILL.md (MIT, Copyright (c) 2026 Matthew Berman and Scarlet contributors). -->
 
 # Highlight reel and event recap edit
 

@@ -1,4 +1,4 @@
-//! Laying sound on a timeline, as Scarlet ops (`packages/timeline/src/ops.ts` at v0.1.1666). Pure functions over the
+//! Laying sound on a timeline, as Scarlet ops (`packages/timeline/src/ops.ts` at v0.1.1683). Pure functions over the
 //! timeline JSON, shared by narration, sound clean-up and generated sound.
 
 use serde::Deserialize;

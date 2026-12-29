@@ -1,4 +1,4 @@
-//! The timeline changes of the voice jobs, as Scarlet ops (`packages/timeline/src/ops.ts` at v0.1.1666): swap a
+//! The timeline changes of the voice jobs, as Scarlet ops (`packages/timeline/src/ops.ts` at v0.1.1683): swap a
 //! clip's sound for a new file. Pure functions over the timeline JSON.
 
 use cutroom_core::place::{add_audio, clips, tracks};

@@ -1,7 +1,7 @@
-Scarlet fixes from lane effects, merged into opencutroom/fixes-v0.1.1666 at b39c794ef.
+Scarlet fixes from lane effects, merged into opencutroom/fixes-v0.1.1683 at 220b6ef5b.
 Commits:
-  0e78951bb feat(render): stabilisation effect (F7)
-  4d66a3746 feat(render): chroma key effect with despill (F7)
+  3333bacef feat(render): stabilisation effect (F7)
+  879849e84 feat(render): chroma key effect with despill (F7)
 ---
 diff --git a/changelog/2026-12-22-chroma-key.md b/changelog/2026-12-22-chroma-key.md
 new file mode 100644
@@ -22,10 +22,10 @@ index 000000000..4e16ed1d0
 +
 +- You can steady shaky footage with a new stabilization effect.
 diff --git a/packages/mcp/src/timeline-validation.ts b/packages/mcp/src/timeline-validation.ts
-index 3761fb9fc..0fdc17736 100644
+index 7cfade799..04f85c3a3 100644
 --- a/packages/mcp/src/timeline-validation.ts
 +++ b/packages/mcp/src/timeline-validation.ts
-@@ -192,7 +192,7 @@ Clip fields:
+@@ -193,7 +193,7 @@ Clip fields:
  - blendMode (media/color): normal | screen | multiply | overlay | add.
  - transform: replaces whole transform. x/y canvas fractions from center, scale 1 fits cropped source, rotation deg CW, cropLeft/Right/Top/Bottom source fractions, cornerRadius 0–0.5, flipX/flipY mirror, borderWidth (0–40) + borderColor, shadow (true or {blur, offsetX, offsetY, opacity, color}). keyframes: [{time, transform?, mask?, ease}] animate x/y/scale/rotation/crops & mask (ease: linear | easeIn/Out/InOut | hold | cubicIn/Out/InOut | expoIn/Out/InOut | [x1,y1,x2,y2]). Animated crop trims edges in place; for full-frame zooms/pans use timeline_framing.
  - mask: alpha mask across stacked video tracks (mask:null removes), keyed by \`shape\` (not \`type\`): {"shape":"linear", progress 0..1, angle deg}, {"shape":"circle", centerX, centerY, radius 0..2}, {"shape":"rect", x, y, width, height, cornerRadius 0..0.5}; plus feather 0..0.5, invert bool.
@@ -327,7 +327,7 @@ index 63138ea3c..534bbb6bf 100644
  
  /** Minimum wall-clock seconds before reporting an estimate. */
 diff --git a/packages/timeline/src/handoff.ts b/packages/timeline/src/handoff.ts
-index ba7dc910e..c13dbbfdc 100644
+index ed5f72d71..d43852638 100644
 --- a/packages/timeline/src/handoff.ts
 +++ b/packages/timeline/src/handoff.ts
 @@ -289,7 +289,7 @@ export const EFFECT_NAMES: Record<string, string> = {

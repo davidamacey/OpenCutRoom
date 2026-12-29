@@ -1,11 +1,12 @@
-Scarlet fixes from lane compound-clips, merged into opencutroom/fixes-v0.1.1666 at 29996c008.
+Scarlet fixes from lane compound-clips, merged into opencutroom/fixes-v0.1.1683 at 7a116b9f2.
 Commits:
-  9d4023658 Name the settings a compound clip loses when it is taken apart
-  9d48b2ea2 Read, draw, back up and hand off compound clips and what is inside them
-  84c96f1ee Tell the assistant how to make, open and take apart compound clips
-  03652e7ed Name what a compound clip holds for those that read a timeline
-  7b1bf4d58 Draw compound clips: laid in where nothing is set on them, else drawn first
-  052a1e7e3 Add compound clips: clips that play a small timeline of their own
+  8f532173e fix(timeline): time a 360° camera again when its compound clip is retimed
+  f42428275 Name the settings a compound clip loses when it is taken apart
+  53ff77310 Read, draw, back up and hand off compound clips and what is inside them
+  475943179 Tell the assistant how to make, open and take apart compound clips
+  37abb6791 Name what a compound clip holds for those that read a timeline
+  45cbf29db Draw compound clips: laid in where nothing is set on them, else drawn first
+  d5d740f05 Add compound clips: clips that play a small timeline of their own
 ---
 diff --git a/apps/server/src/compound.test.ts b/apps/server/src/compound.test.ts
 new file mode 100644
@@ -160,7 +161,7 @@ index 000000000..046b475dc
 +  expect(what(changed)).not.toEqual(what(nested({ opacity: 0.5 })));
 +});
 diff --git a/apps/server/src/render/scarletRender.ts b/apps/server/src/render/scarletRender.ts
-index 78fe9e909..b815b42fc 100644
+index b5e7d3030..0a3b5d1ee 100644
 --- a/apps/server/src/render/scarletRender.ts
 +++ b/apps/server/src/render/scarletRender.ts
 @@ -8,7 +8,7 @@ import { previewPictures, previewSound } from "../services/previewPictures.js";
@@ -182,10 +183,10 @@ index 78fe9e909..b815b42fc 100644
    return used;
  }
 diff --git a/apps/server/src/routes/inspection.ts b/apps/server/src/routes/inspection.ts
-index 043bfaec6..813519af4 100644
+index 38ca5e221..45238578f 100644
 --- a/apps/server/src/routes/inspection.ts
 +++ b/apps/server/src/routes/inspection.ts
-@@ -5,7 +5,7 @@ import { setTimeout as delay } from "node:timers/promises";
+@@ -6,7 +6,7 @@ import { setTimeout as delay } from "node:timers/promises";
  import { Hono } from "hono";
  import { audition, auditionEdit, auditionRange, soundPicture, consecutiveFrameRuns, contactSheet, cropPicture, renderConsecutiveFramesFFmpeg, renderTimelineFrame, renderTimelineFrameFFmpeg, renderTimelineFramesFFmpeg, timelineEdgeStrips, fileInDirectoryAsync, hasLoudnessEffects, heardAudio, heardAudioKey, LOG_CONVERSION_REVISION, logConversionOf, mediaFilePath, pictureActivity, PREVIEW_COPY_ACTIVITY_THRESHOLD, removeTemporary, resolveLoudness, resolveMediaFileAsync, reviewWindow, screenFrameSize, segmentKey, snapRange, watchClip, WatchClipTooLargeError, type WatchClipOptions, type HeardAudio, type PictureActivity, type EdgeSide } from "@scarlet/render";
  import { AcousticWordsRequest, EditAudioRequest, InspectionReviewRequest, PictureActivityRequest, SheetRequest, PictureInspectionRequest, TimelineEdgesRequest, TimelineTextRequest, SourceAudioRequest, WatchClipRequest, SoundPictureRequest, DialogueRangeRequest, DialogueScanRequest, DialogueWindowRequest, SCENE_SHEET_SECONDS, type CutEvent, type EditAudioResult, type WatchClipResult, type InspectionResult, type InspectionWindow, type PictureActivityWindow, type TimelineEdgesResult, type TimelineTextLine, type TimelineTextResult } from "@scarlet/shared";
@@ -194,7 +195,7 @@ index 043bfaec6..813519af4 100644
  import { pictureAlone } from "@scarlet/mcp";
  import type { AppEnv } from "../auth.js";
  import { ffmpeg } from "../render/ffmpeg.js";
-@@ -631,7 +631,7 @@ export function inspectionRoutes(ctx: Ctx) {
+@@ -638,7 +638,7 @@ export function inspectionRoutes(ctx: Ctx) {
      const reach = Math.max(1, ...timeline.tracks.flatMap(track => track.clips.flatMap(c => c.kind === "media" && c.transitionIn ? [c.transitionIn.duration / 2] : [])));
      const windowOf = (from: Timeline, piece: TimeRange): Timeline => ({ ...from, tracks: from.tracks.map(track =>
        ({ ...track, clips: track.clips.filter(c => c.timelineIn < piece.end + reach && clipEnd(c) > piece.start - reach) })) });
@@ -204,7 +205,7 @@ index 043bfaec6..813519af4 100644
      // A recording's preview copy found by its times, as a source clip's is: a recording whose frame rate wanders, as a
      // phone's or a screen recorder's does, has a copy the playback render won't read frame for frame, and a model watching
 diff --git a/apps/server/src/routes/renders.ts b/apps/server/src/routes/renders.ts
-index 1da7f2647..11ddd2161 100644
+index 2e7b8ec77..0cbda46bc 100644
 --- a/apps/server/src/routes/renders.ts
 +++ b/apps/server/src/routes/renders.ts
 @@ -1,8 +1,8 @@
@@ -373,7 +374,7 @@ index 566a35d1a..ee6502686 100644
      else if (op.op === "updateClip" && op.patch) {
        const keys = setBy.get(op.clipId) ?? new Set<string>();
 diff --git a/apps/server/src/services/changes/propose.ts b/apps/server/src/services/changes/propose.ts
-index 69a517a21..cb87d7b66 100644
+index 8428364d5..e667e7214 100644
 --- a/apps/server/src/services/changes/propose.ts
 +++ b/apps/server/src/services/changes/propose.ts
 @@ -30,6 +30,7 @@ import {
@@ -384,7 +385,7 @@ index 69a517a21..cb87d7b66 100644
  } from "@scarlet/timeline";
  import type { Ctx } from "../../context.js";
  import { now } from "../../db.js";
-@@ -82,7 +83,7 @@ function enabledLutEffects(timeline: Timeline): Array<{ file?: string; interp?:
+@@ -83,7 +84,7 @@ function enabledLutEffects(timeline: Timeline): Array<{ file?: string; interp?:
        out.push({ file, interp: p.interp });
      }
    };
@@ -393,18 +394,20 @@ index 69a517a21..cb87d7b66 100644
      collect(track.effects);
      for (const clip of track.clips) if ("effects" in clip) collect(clip.effects);
    }
-@@ -123,15 +124,16 @@ function assertLutsExist(ctx: Ctx, projectId: string, next: Timeline, base: Time
- 
+@@ -132,9 +133,10 @@ class MissingSphericalProjection extends HttpError {
  function assertMediaExists(ctx: Ctx, timeline: Timeline, base: Timeline) {
    const clips = new Map<string, string>();
+   const sphericalClips = new Map<string, string>();
 -  for (const track of timeline.tracks) for (const clip of track.clips) {
--    if (clip.kind === "media") for (const id of pictureMedia(clip)) if (!clips.has(id)) clips.set(id, clip.id);
 +  // What a compound clip holds is checked as the timeline is saved (`compoundIssue`).
 +  for (const track of tracksHeld(timeline)) for (const clip of track.clips) {
-+    if (clip.kind === "media") for (const id of pictureMedia(clip)) if (!clips.has(id) && !isCompoundId(id)) clips.set(id, clip.id);
+     if (clip.kind !== "media") continue;
+-    for (const id of pictureMedia(clip)) if (!clips.has(id)) clips.set(id, clip.id);
++    for (const id of pictureMedia(clip)) if (!clips.has(id) && !isCompoundId(id)) clips.set(id, clip.id);
+     if (clip.sphericalCamera) sphericalClips.set(clip.mediaId, clip.id);
    }
    if (!clips.size) return;
-   const gone = ctx.db.prepare(`SELECT src.value AS id, m.removed_at AS removed FROM json_each(?) src
+@@ -142,7 +144,7 @@ function assertMediaExists(ctx: Ctx, timeline: Timeline, base: Timeline) {
      LEFT JOIN media m ON m.id = src.value AND m.project_id = ? WHERE m.id IS NULL OR m.removed_at IS NOT NULL ORDER BY src.key`)
      .all(JSON.stringify([...clips.keys()]), timeline.projectId) as { id: string; removed: string | null }[];
    // A video that already plays a removed file can still be edited.
@@ -413,7 +416,7 @@ index 69a517a21..cb87d7b66 100644
    if (missing) {
      const clipId = clips.get(missing.id)!;
      if (missing.removed) throw badRequest("media_removed", "This file was removed. Restore it in Media to use it again.", { clipId, mediaId: missing.id });
-@@ -342,6 +344,8 @@ export function persistProposal(ctx: Ctx, user: User, projectId: string, body: P
+@@ -372,6 +374,8 @@ export function persistProposal(ctx: Ctx, user: User, projectId: string, body: P
    if (body.branch && body.fromVersion && body.fromVersion !== project.head)
      throw conflict("mix_changed", "This mix changed. Read its current version and try again.");
    const fromVersion = body.fromVersion ?? project.head;
@@ -423,7 +426,7 @@ index 69a517a21..cb87d7b66 100644
    if (body.framingReads?.length) checkFramingReads(ctx, project, base, body.framingReads);
    // The model is given a style's files by their full path, which nothing but this library can follow.
 diff --git a/apps/server/src/services/handoff.test.ts b/apps/server/src/services/handoff.test.ts
-index 1e0ea155d..4ed450040 100644
+index 33250fcdb..97343809a 100644
 --- a/apps/server/src/services/handoff.test.ts
 +++ b/apps/server/src/services/handoff.test.ts
 @@ -5,7 +5,7 @@ import { join } from "node:path";
@@ -435,7 +438,7 @@ index 1e0ea155d..4ed450040 100644
  import { expect, it, vi } from "vitest";
  import * as mediaTools from "../render/ffmpeg.js";
  import type { Ctx } from "../context.js";
-@@ -438,3 +438,24 @@ it("describes a variable-rate recording to the other app at the rate it was reco
+@@ -470,3 +470,24 @@ it("describes a variable-rate recording to the other app at the rate it was reco
      await rm(root, { recursive: true, force: true });
    }
  }, 60_000);
@@ -461,13 +464,13 @@ index 1e0ea155d..4ed450040 100644
 +  } finally { await rm(root, { recursive: true, force: true }); }
 +});
 diff --git a/apps/server/src/services/handoff.ts b/apps/server/src/services/handoff.ts
-index c73502777..c21341bb2 100644
+index 3ef1fb709..aeb24f62c 100644
 --- a/apps/server/src/services/handoff.ts
 +++ b/apps/server/src/services/handoff.ts
 @@ -10,7 +10,7 @@ import { pathToFileURL } from "node:url";
  import { cachedMediaHeaders, extractFrame, isLinkedMedia, isStillAsset, LOCAL_MEDIA_INPUT, parseRate, removeTemporary, renameWithRetry, resolveMediaFileAsync, restoredTransitionFile, toneMapRevision, type FfprobeOutput } from "@scarlet/render";
  import {
-   captionTracks, exactRate, handoffFileNames, handoffLosses, handoffRateWarnings, handoffReadMe, isDropFrameRate, recordingRate,
+   captionTracks, exactRate, fitExportName, handoffFileNames, handoffLosses, handoffRateWarnings, handoffReadMe, isDropFrameRate, recordingRate,
 -  styledCaptionFile, parseColor, timecodeFrames, timelineDuration, timelineToSrt, timeReferenceStart, toEdl, toFcpxml, toOtio, toPremiereXml, usedMedia, type HandoffSource, type MediaAsset, type Project, type Timeline,
 +  styledCaptionFile, parseColor, timecodeFrames, timelineDuration, timelineToSrt, timeReferenceStart, toEdl, toFcpxml, toOtio, toPremiereXml, usedMedia, withoutCompounds, type HandoffSource, type MediaAsset, type Project, type Timeline,
  } from "@scarlet/timeline";
@@ -475,7 +478,7 @@ index c73502777..c21341bb2 100644
  import { z } from "zod/v3";
 @@ -119,8 +119,10 @@ export async function buildHandoff(ctx: Ctx, project: Project, timeline: Timelin
    let unreadable = 0, stillsMade = 0;
-   const base = safeFileName(folder.split(/[\\/]/).filter(Boolean).pop() || project.name).trim() || "Scarlet";
+   const base = handoffFileNames([paths.basename(folder) || project.name || "Scarlet"])[0]!;
    const assets = usedMedia(project, timeline);
 -  const colors = [...new Set(timeline.tracks.flatMap(track => track.clips.flatMap(clip => clip.kind === "color" && parseColor(clip.color) ? [clip.color] : [])))];
 -  const packIds = [...new Set(timeline.tracks.flatMap(track => track.clips.flatMap(clip =>
@@ -593,10 +596,18 @@ index f71100d93..6662ab4f3 100644
    const tracks = timeline.tracks.map(track => ({ track, near: intervalCandidates(pictureOrder(track.clips), c => c.timelineIn, clipEnd) }));
    const edges = [0, duration];
 diff --git a/apps/server/src/services/renderKeys.ts b/apps/server/src/services/renderKeys.ts
-index d30f5949c..452c52cb7 100644
+index 9405a301b..ada308507 100644
 --- a/apps/server/src/services/renderKeys.ts
 +++ b/apps/server/src/services/renderKeys.ts
-@@ -58,6 +58,7 @@ import {
+@@ -45,7 +45,6 @@ import {
+   intervalCandidates,
+   mediaSourceWindow,
+   planPlaybackSegments,
+-  pictureMedia,
+   planSegments,
+   previewPixelHeight,
+   planTransitions,
+@@ -58,6 +57,7 @@ import {
    type Timeline,
    type TimeRange,
    type TransitionJoin,
@@ -604,7 +615,7 @@ index d30f5949c..452c52cb7 100644
  } from "@scarlet/timeline";
  import { engineIsAlive, type Ctx } from "../context.js";
  import { HttpError } from "../errors.js";
-@@ -184,6 +185,7 @@ export async function assertFootageLasts(ctx: Ctx, project: Project, timeline: T
+@@ -184,6 +184,7 @@ export async function assertFootageLasts(ctx: Ctx, project: Project, timeline: T
    files: SourceStats, signal: AbortSignal): Promise<void> {
    const media = new Map(project.media.map(asset => [asset.id, asset]));
    const used = new Map<string, number>();
@@ -612,7 +623,7 @@ index d30f5949c..452c52cb7 100644
    for (const track of timeline.tracks) for (const clip of track.clips) {
      if (clip.kind !== "media") continue;
      const seen = track.kind === "video" && !track.hidden && clip.enabled !== false;
-@@ -285,15 +287,15 @@ export function resolveRenderVersion(
+@@ -285,15 +286,15 @@ export function resolveRenderVersion(
      versions.set(key, previous);
      return previous;
    }
@@ -632,7 +643,7 @@ index d30f5949c..452c52cb7 100644
      if (track.kind === "video" && !track.hidden && clip.transitionIn) hasTransitions = true;
    }
    const entry: RenderVersion = { timeline, duration: timelineDuration(timeline), sourceIds, hasLut, hasTransitions, fullKeys: new Map(), windows: new Map() };
-@@ -390,12 +392,12 @@ export function windowRenderVersion(entry: RenderVersion, range: TimeRange, sett
+@@ -390,12 +391,12 @@ export function windowRenderVersion(entry: RenderVersion, range: TimeRange, sett
        if (clip.enabled === false) return false;
        const visible = transitionClips.has(clip.id) || (clip.timelineIn < range.end && clipEnd(clip) > range.start);
        if (!visible && !(audible(clip) && (wholeTrack || (clip.timelineIn < end && clipEnd(clip) > start)))) return false;
@@ -745,7 +756,7 @@ index 000000000..7475ca29e
 +
 +- Several clips can be put into one compound clip, which plays as they did and can be trimmed, moved, sped up, framed and graded as a single clip, opened to change what is inside, and taken apart again.
 diff --git a/packages/mcp/src/analysis.ts b/packages/mcp/src/analysis.ts
-index 52c10c19d..621cb305a 100644
+index ace5b136d..b4ce9e0b5 100644
 --- a/packages/mcp/src/analysis.ts
 +++ b/packages/mcp/src/analysis.ts
 @@ -4,7 +4,7 @@
@@ -766,17 +777,17 @@ index 52c10c19d..621cb305a 100644
    const range = summaryTime(clip.timelineIn, fps, clipEnd(clip));
    const label = clip.label ? ` "${clip.label}"` : "";
    const off = clip.enabled === false ? " (disabled)" : "";
-@@ -308,7 +308,8 @@ function describeClip(clip: Clip, fps = 30): string {
+@@ -311,7 +311,8 @@ function describeClip(clip: Clip, fps = 30): string {
      const others = (clip.effects ?? []).filter(e => e.type !== "voiceCleanup" && e.enabled !== false).map(e => e.type);
      const effects = others.length ? ` effects ${others.join(",")}` : "";
      const transition = clip.transitionIn ? ` ${clip.transitionIn.type} in ${round3(clip.transitionIn.duration)} s` : "";
--    return `${clip.id}${label} ${range} <- ${clip.mediaId} ${clip.sourceIn.toFixed(2)}–${clip.sourceOut.toFixed(2)}${speed}${vol}${fades}${level}${voice}${framed}${masked}${subject}${keys}${effects}${transition}${off}`;
+-    return `${clip.id}${label} ${range} <- ${clip.mediaId} ${clip.sourceIn.toFixed(2)}–${clip.sourceOut.toFixed(2)}${speed}${vol}${fades}${level}${voice}${framed}${masked}${subject}${keys}${view}${effects}${transition}${off}`;
 +    const holds = compounds?.find(c => c.id === clip.mediaId);
-+    return `${clip.id}${label} ${range} <- ${clip.mediaId}${holds ? ` compound clip "${holds.name}"` : ""} ${clip.sourceIn.toFixed(2)}–${clip.sourceOut.toFixed(2)}${speed}${vol}${fades}${level}${voice}${framed}${masked}${subject}${keys}${effects}${transition}${off}`;
++    return `${clip.id}${label} ${range} <- ${clip.mediaId}${holds ? ` compound clip "${holds.name}"` : ""} ${clip.sourceIn.toFixed(2)}–${clip.sourceOut.toFixed(2)}${speed}${vol}${fades}${level}${voice}${framed}${masked}${subject}${keys}${view}${effects}${transition}${off}`;
    }
    if (clip.kind === "caption") {
      return `${clip.id} ${range} caption "${truncate(clip.text, 60)}"${off}`;
-@@ -339,7 +340,14 @@ export function summarizeTimeline(timeline: Timeline, fps = 30, brief?: { most:
+@@ -342,7 +343,14 @@ export function summarizeTimeline(timeline: Timeline, fps = 30, brief?: { most:
      const flags = [t.muted ? "muted" : "", t.hidden ? "hidden" : ""].filter(Boolean).join(", ");
      const span = short && t.clips.length ? `, ${summaryTime(Math.min(...t.clips.map(c => c.timelineIn)), fps, Math.max(...t.clips.map(clipEnd)))}` : "";
      lines.push(`Track ${t.id} (${t.kind}) "${t.name}" — ${t.clips.length} clips${span}${flags ? ` [${flags}]` : ""}`);
@@ -820,11 +831,11 @@ index 000000000..6953f1322
 +  for (const op of ["makeCompound", "breakCompound", "editCompound"]) expect(OPS_DOC).toContain(`- ${op}: {"op":"${op}"`);
 +});
 diff --git a/packages/mcp/src/timeline-validation.ts b/packages/mcp/src/timeline-validation.ts
-index 59a1bee3e..217a6e895 100644
+index adc1e8920..f334139c8 100644
 --- a/packages/mcp/src/timeline-validation.ts
 +++ b/packages/mcp/src/timeline-validation.ts
-@@ -173,6 +173,9 @@ export const OPS_DOC = `Op types (times in seconds; timeline times are positions
- - updateClip: {"op":"updateClip","clipId":"clip_x","patch":{"audioFadeIn":0.066,"audioFadeOut":0.066}} — patch any clip fields (sourceIn/sourceOut, volume, speed, opacity, transform, mask, keyframes, label, enabled, effects, text/style; null clears transitionIn/splitEdit/mask/subjectMask/keyframes/opacityKeyframes).
+@@ -174,6 +174,9 @@ export const OPS_DOC = `Op types (times in seconds; timeline times are positions
+ - sphericalCamera clip field (set in updateClip.patch or addClip.clip): {yaw, pitch, roll?, fov, keyframes?} on media with projection "equirectangular". Projects a flat view before any 2D transform. Angles match media_frame's sphericalCamera. For a move, give keyframes [{time, yaw, pitch, roll?, fov, ease?}] in increasing clip-local timeline seconds measured from the clip's start. Before the first and after the last key the view holds; ease applies leaving each key. Use null in updateClip to clear it.
  - moveClip: {"op":"moveClip","clipId":"clip_x","timelineIn":42.0,"trackId":"v2"} — move to a timeline position (and optionally another track).
  - atWord is a field of addClip and moveClip, not an op: {"op":"addClip","trackId":"v2","clip":{…},"atWord":{"mediaId":"m1","word":412,"offset":0}} — start the clip when that word of the recording that says it (#index in timeline_transcript) is heard, on the edit the ops before it leave, offset seconds later or, negative, earlier (0 if omitted; your skill says which). Still give timelineIn, where you expect it: a word heard more than once is taken nearest there. atWords returns each clip's time once saved. Only the clip moves: name it in timelineEdits with clipIds, and time any framing from atWords.
 +- makeCompound: {"op":"makeCompound","clipIds":["clip_a","clip_b"],"name":"Opening"} — put clips into one compound clip that plays just as they did. Linked sound comes along. No caption can go in, and no picture left out may lie between the chosen ones.
@@ -833,7 +844,7 @@ index 59a1bee3e..217a6e895 100644
  - splitClip: {"op":"splitClip","clipId":"clip_x","at":30.0,"newClipId":"clip_y"} — split at a timeline time into two clips.
  - rippleDelete: {"op":"rippleDelete","start":30.0,"end":31.2} — remove a timeline range from every track (or "trackIds") and close the gap, trimming or splitting clips across it in sync. Several run in order, each in the times earlier ones leave, snapped inward onto frames (onWholeFrames reports moved ranges). For dialogue, dialogue_apply_cuts places edges in measured quiet.
  - restoreCut: {"op":"restoreCut","at":30.0} — restore the cut at \`at\` (fromVersion) across synced tracks.
-@@ -205,6 +208,7 @@ Clip fields:
+@@ -206,6 +209,7 @@ Clip fields:
  - subjectMask: a moving mask of the recording's subject, a mask video of the project's media (null removes): {"mediaId", sourceStart: the recording's second it begins at, use "cutout" or "effects" (limits the clip's effects to it), invert, feather 0..0.1, grow -0.05..0.05}. Keep it as it is unless asked.
  - effects: [{type, params, enabled}] (replaces array). Video: spotBlur {left, top, right, bottom (0–1, or x/y/width/height), sigma, mode?, blockSize?, cornerRadius?}, pixelate {blockSize, box?, cornerRadius?}, flip {horizontal?, vertical?}, vignette {amount}, grain {amount}, videoDenoise {amount}, stabilize {radius 16, 32, 48 or 64 source pixels (default 16)} (steadies a shaky take), color {exposure (-3..3), brightness (-1..1), contrast/saturation (0..3), gamma (0.1..10), warmth/tint/shadows/highlights/blacks/whites (-1..1), kelvin (1000..40000)}, whiteBalance {warmth, tint, kelvin}, shadowsHighlights {shadows, highlights, blacks, whites}, exposure {exposure, black}, colorBalance {rs/gs/bs/rm/gm/bm/rh/gh/bh or shadows/midtones/highlights [r,g,b], preserveLightness}, grade {see color_analyze}, lut {file (.cube/.3dl), interp, look:true for creative LUTs after Log conversion; see lut_create}, fromLog {curve (S-Log3, S-Log2, S-Log, Apple Log, V-Log, C-Log3, C-Log2, C-Log, N-Log, F-Log2, F-Log, LogC, LogC4, D-Log), gamut (S-Gamut3.Cine, S-Gamut3, V-Gamut, Cinema Gamut, Rec.2020, Rec.709, ARRI Wide Gamut 3/4, D-Gamut; default the curve's usual one)} (converts Log before other effects, automatic for named curves; add for untagged Log, or {enabled:false} to keep flat), blur {sigma}, sharpen {amount}, chromaKey {color (#RRGGBB of the screen, default #00B140), similarity (0.01–1, default 0.12), blend (edge softness 0–1, default 0.06), spill (0–1, default 1)} (makes a green or blue screen see-through, so put the background on an earlier video track). Audio: denoise {amount dB (default 12), noiseFloor dBFS (~6–10 dB above roomToneDbfs)}, deesser {intensity, max, frequency: each 0–1, never Hz}, declick {window, overlap, threshold}, pan {value -1..1}, reverb {mix, decay, delay ms}, expander {thresholdDb, rangeDb (default -12), ratio, attack ms, release ms}, eq {highpass, lowpass, bands [{frequency, gain, width}]}, compressor {thresholdDb, ratio, attack ms (default 20), release ms (default 250), makeupDb}, limiter {limitDb, attack ms, release ms}, loudnorm {i LUFS (default -14), tp dBTP (default -1), lra}, voiceCleanup {mix 0–1 (default 0.67)} (speech-model noise/room separation; put voiceCleanup on only when the editor asked for it, in their words or in a skill of theirs; never on your own initiative). Left out, a value takes its default; your skill says which.
  - adjustment clip: {"id":"look","kind":"adjustment","timelineIn":0,"timelineOut":60,"opacity":1,"effects":[{"type":"grade","params":{…}}]} on a video track above the pictures. It shows nothing itself: its effects are drawn on everything on the tracks below it, taken together, for its length, so one look covers many clips and tracks. Tracks above it and captions keep their own. opacity (and opacityKeyframes) is how much of the look shows. It takes only ${ADJUSTMENT_EFFECTS.join(", ")}, and no transform, mask, blendMode or sound; a grade's mask on it can't move. Prefer it to the same grade on every clip when the look is the same throughout; a cut that closes up shortens it with the edit. Final Cut, Premiere and OTIO exports leave it out and say so.
@@ -1196,7 +1207,7 @@ index e36fd30a1..e1c768bf4 100644
    let first = 0, clip: string | undefined;
    ranges.forEach((range, i) => {
 diff --git a/packages/render/src/graph.ts b/packages/render/src/graph.ts
-index 71cf1265f..03e1885d1 100644
+index eb5ea7307..afd972e94 100644
 --- a/packages/render/src/graph.ts
 +++ b/packages/render/src/graph.ts
 @@ -53,6 +53,8 @@ import { NO_INDEX, OWN_CLOCK, PICTURE_EDGE, ROUNDED, beatOf, breaksRate, counted
@@ -1208,7 +1219,7 @@ index 71cf1265f..03e1885d1 100644
  import { audioEffectDelay, effectFilters, effectKind, hasAlphaVaryingEffect, hasPixelSizedEffect, hasSdrGrade, logConversionFilters, onlyColors, playedEffects, staticOnStill } from "./effects.js";
  import { convertTransfer, transferTag } from "./hdrConversion.js";
  import { canZscale, stillLookFilters, toneMapChain, type HdrTransfer, type SdrLook } from "./hdr.js";
-@@ -169,6 +171,10 @@ export interface GraphOptions extends FontOptions {
+@@ -170,6 +172,10 @@ export interface GraphOptions extends FontOptions {
    pictureOnly?: boolean;
    /** Draw this clip alone, as it is drawn among the others. */
    only?: string;
@@ -1219,7 +1230,7 @@ index 71cf1265f..03e1885d1 100644
    /** Internal analysis filters applied to the completed picture, before the output map. */
    pictureFilter?: string;
    /** Absolute directory that relative `MediaAsset.path`s resolve against. */
-@@ -314,7 +320,8 @@ export async function buildFilterGraph(
+@@ -315,7 +321,8 @@ export async function buildFilterGraph(
    const tmp = await fs.mkdtemp(path.join(opts.tempDir ?? os.tmpdir(), "scarlet-graph-"));
    const cleanup = () => removeTemporary(tmp);
    try {
@@ -1229,7 +1240,7 @@ index 71cf1265f..03e1885d1 100644
    } catch (e) {
      await cleanup();
      throw e;
-@@ -352,6 +359,7 @@ async function writeFilterGraph(
+@@ -353,6 +360,7 @@ async function writeFilterGraph(
    const untimed = !opts.audioOnly && await forgetsRate(opts.ffmpegPath);
    // From 7 on, asking for the format in these colours makes every step before it agree on them.
    const inVideoColors = (format: string) => `format=${format}${old ? "" : ":color_spaces=bt709:color_ranges=tv"},${VIDEO_COLORS}`;
@@ -1237,7 +1248,7 @@ index 71cf1265f..03e1885d1 100644
    /** Black, white and grey are the same in every standard. */
    const neutral = (color: string) => /^(?:black|white|0x(..)\1\1)(?:@|$)/i.test(color);
    /** Hold one picture of a colour as long as its source would: a tick rounded to microseconds must precede the end, even at a fractional cut. */
-@@ -502,16 +510,16 @@ async function writeFilterGraph(
+@@ -503,16 +511,16 @@ async function writeFilterGraph(
      // FFmpeg reads and draws a layer in the range and matrix of the picture under it. Without a label on the canvas
      // they were the first layer's, and a section of full-range footage or of a photo came out unlike the ones beside it.
      // A colour is made in RGB and converted, once.
@@ -1257,7 +1268,7 @@ index 71cf1265f..03e1885d1 100644
    let opaqueStack = stack;
    const audioLabels: string[] = [];
    const includeAudio = !opts.singleFrame && !opts.pictureOnly;
-@@ -531,6 +539,18 @@ async function writeFilterGraph(
+@@ -532,6 +540,18 @@ async function writeFilterGraph(
      add: "addition",
    };
  
@@ -1276,7 +1287,7 @@ index 71cf1265f..03e1885d1 100644
    /** Lay `layer` over the stack where its transform, at `localT`, and its transition `moves` put it. */
    const overlay = (layer: string, pos: { x: string; y: string }, moves: TransitionMotion[], p: Placement, blendMode?: BlendMode) => {
      directPicture = undefined;
-@@ -573,9 +593,16 @@ async function writeFilterGraph(
+@@ -574,9 +594,16 @@ async function writeFilterGraph(
        }
        lines.push(`${topRgb}${rgb}${topC}`);
        lines.push(`${topA}${hdrOutput ? "extractplanes=a" : "alphaextract"}${alphaM}`);
@@ -1295,7 +1306,7 @@ index 71cf1265f..03e1885d1 100644
        if (hdrOutput) {
          // alphamerge would take the picture down to eight bits, so its planes are joined instead (`repeatCoverageAlpha`).
          const yuv = [label("bmy"), label("bmu"), label("bmv")].join("");
-@@ -1208,7 +1235,7 @@ async function writeFilterGraph(
+@@ -1270,7 +1297,7 @@ async function writeFilterGraph(
    const sharedReads = opts.indexedInputs && opts.pictureOnly && !opts.singleFrame &&
      (!opts.decoder || opts.decoder.endsWith("-hevc")) && W * H <= 1920 * 1080
      ? await adjacentPictureReads(timeline, range, media, fps, covered, verifiedProbe, async (clip, asset, p, effects) => {
@@ -1304,7 +1315,7 @@ index 71cf1265f..03e1885d1 100644
        if (hdrOutput || !opts.pictureSource) return true;
        // The analyzer only passes normal-speed, matching-rate shots. A delayed
        // video track needs its actual visible window calculated below instead.
-@@ -1238,17 +1265,17 @@ async function writeFilterGraph(
+@@ -1300,17 +1327,17 @@ async function writeFilterGraph(
          continue;
        }
        if (clip.kind === "adjustment") {
@@ -1325,7 +1336,7 @@ index 71cf1265f..03e1885d1 100644
        const still = isStillAsset(asset, file);
        const freeze = Boolean(clip.freezeFrame);
        const reversed = Boolean(clip.reverse) && !freeze;
-@@ -1262,6 +1289,15 @@ async function writeFilterGraph(
+@@ -1327,6 +1354,15 @@ async function writeFilterGraph(
        const audioSrcDur = !heard || still || freeze ? 0 : audioWindow.duration;
        const wantAudio = includeAudio && !freeze && !track.muted && clip.volume > 0 && !transitions.layers.has(clip.id) && holdsSample(audioSrcDur, SR) && (await hasAudio(asset, file));
        if (!wantVideo && !wantAudio) continue;
@@ -1341,16 +1352,16 @@ index 71cf1265f..03e1885d1 100644
  
        const srcStart = freeze ? clip.sourceIn : win.start;
        const moving = wantVideo && asset.kind === "video" && !still, steady = hasSteadyRate(asset);
-@@ -1362,7 +1398,7 @@ async function writeFilterGraph(
+@@ -1430,7 +1466,7 @@ async function writeFilterGraph(
            pictureDuration = next - first;
          }
          let proxy: { file: string; start: number } | undefined;
--        if (!hdrOutput && opts.pictureSource && !still && !(freeze && opts.singleFrame) && !reversed && !ramped) {
-+        if (!hdrOutput && opts.pictureSource && !drawn && !still && !(freeze && opts.singleFrame) && !reversed && !ramped) {
+-        if (!clip.sphericalCamera && !hdrOutput && opts.pictureSource && !still && !(freeze && opts.singleFrame) && !reversed && !ramped) {
++        if (!clip.sphericalCamera && !hdrOutput && opts.pictureSource && !drawn && !still && !(freeze && opts.singleFrame) && !reversed && !ramped) {
            // Only a preview reads a copy, and draws a blur on it at the copy's size (`pixelScale`).
            const needed = proxyHeightForClip(clip, asset, W, H, track.effects, true);
            // A moving preview may stretch a copy a little; a still is read at the size it's shown.
-@@ -1383,7 +1419,7 @@ async function writeFilterGraph(
+@@ -1451,7 +1487,7 @@ async function writeFilterGraph(
            else proxy = undefined;
          }
          // A file that promises a steady rate can stand still all the same. Its copy tells without opening the original.
@@ -1359,7 +1370,7 @@ index 71cf1265f..03e1885d1 100644
            let probe = proxy && await probeMedia(proxy.file, { ffprobePath: opts.ffprobePath, signal: opts.signal }).catch(() => undefined);
            // One made before still parts were kept in it can stop at the first long one.
            if (proxy && (pictureEnd(probe) ?? Infinity) + proxy.start < Math.min(win.end, (asset.duration ?? Infinity) - PICTURE_EDGE) - 1.5 / asset.fps!) proxy = undefined;
-@@ -1498,7 +1534,7 @@ async function writeFilterGraph(
+@@ -1566,7 +1602,7 @@ async function writeFilterGraph(
          const photo = inTiles ? await probeAsset(asset) : undefined;
          const tiles = photo?.tiles;
          // FFmpeg joins a photo's tiles for one clip of an input and gives the next a single tile, so each clip opens its own.
@@ -1368,7 +1379,7 @@ index 71cf1265f..03e1885d1 100644
          const sharedFrom = !shared ? 0 : onBeat ? pictureAt(shared.start, rate, own, firstPicture) : shared.start / fps;
          const early = !still && (loose || (asset.kind === "video" && NO_INDEX.test(input))) ? await onScreenSeek(input, inputSeek, opts) : undefined;
          const from = shared ? sharedFrom : early?.from ?? inputSeek + lag;
-@@ -1552,7 +1588,7 @@ async function writeFilterGraph(
+@@ -1620,7 +1656,7 @@ async function writeFilterGraph(
            const stored = still ? undefined : read ?? await probeRead();
            const size = proxy ? stored : photo ?? (asset.width && asset.height ? asset : stored);
            const { width = W, height = H } = size ?? {};
@@ -1377,7 +1388,7 @@ index 71cf1265f..03e1885d1 100644
            // Each clip reads its own, as a stream can be read once.
            const maskIdx = addInput(opened.args, maskFile, opened.start > 0 ? await seekInput(maskFile, opened.start, opts) : undefined, false);
            matte = { worn: subject, width, height, pixFmt: stored?.pixFmt, unpaired, ...matteStream({
-@@ -1634,8 +1670,11 @@ async function writeFilterGraph(
+@@ -1702,8 +1738,11 @@ async function writeFilterGraph(
            : ramped
              ? sound.duration + lateSrc
              : (audio.vis + late) * speed;
@@ -1391,7 +1402,7 @@ index 71cf1265f..03e1885d1 100644
            const input = await planAudioSeek(file, audioTrack, start, firstPicture,
              { sampleRate: SR, ffprobePath: opts.ffprobePath, signal: opts.signal });
            // The graph trims the exact source span after restoring the clock and resampling.
-@@ -1684,7 +1723,7 @@ async function writeFilterGraph(
+@@ -1752,7 +1791,7 @@ async function writeFilterGraph(
              if (streamLbl) packStreams.set(m, { label: streamLbl, mode: m.packMode });
            }
          }
@@ -1400,7 +1411,7 @@ index 71cf1265f..03e1885d1 100644
        }
      }
    }
-@@ -1800,7 +1839,7 @@ async function writeFilterGraph(
+@@ -1868,7 +1907,7 @@ async function writeFilterGraph(
      // takes a picture of fewer than 720 lines for BT.601, whatever matrix it names.
      const stripAmbient = hdrOutput && await canDeleteAmbientViewing(opts.ffmpegPath)
        ? ",sidedata=mode=delete:type=AMBIENT_VIEWING_ENVIRONMENT" : "";
@@ -1452,7 +1463,7 @@ index d071e8512..22b3d35f7 100644
  }
  
 diff --git a/packages/render/src/nativePlan.ts b/packages/render/src/nativePlan.ts
-index 5cb63a67e..bb62dfb2d 100644
+index efdeca5a1..a8188cbcd 100644
 --- a/packages/render/src/nativePlan.ts
 +++ b/packages/render/src/nativePlan.ts
 @@ -2,6 +2,7 @@
@@ -1588,7 +1599,7 @@ index 000000000..8b2dd506a
 +  return { file, start };
 +}
 diff --git a/packages/render/src/programAudio.ts b/packages/render/src/programAudio.ts
-index f7542c50e..263eabcdb 100644
+index fa1bed1a9..3f529971f 100644
 --- a/packages/render/src/programAudio.ts
 +++ b/packages/render/src/programAudio.ts
 @@ -7,12 +7,13 @@ import fs from "node:fs/promises";
@@ -1601,7 +1612,7 @@ index f7542c50e..263eabcdb 100644
  import { openedOnGap } from "./audioSeek.js";
  import { audioEffectDelay, effectFilters, hasRevisedSound } from "./effects.js";
  import { BEST_AUDIO_BITRATE, COMPRESSED_AUDIO_BITRATE, PROGRAM_AUDIO_BITRATE } from "./encoder.js";
- import { fnum, logElapsed, logReason, logRender, machineBusy, resolveFfprobe, runCapture, runFfmpeg, sampleCount, withStreamInfoFallback } from "./exec.js";
+ import { fnum, logElapsed, logReason, logRender, machineBusy, resolveFfmpeg, resolveFfprobe, runCapture, runFfmpeg, sampleCount, withStreamInfoFallback } from "./exec.js";
 +import { played } from "./compound.js";
  import { buildFilterGraph } from "./graph.js";
  import { clipPlacement } from "./graphTransform.js";
@@ -1633,7 +1644,7 @@ index f7542c50e..263eabcdb 100644
    return countClips(audible) > 16 && (masterSoundEffects(timeline).length > 0 || audible.tracks.some(track =>
      track.clips.some(clip => clip.kind === "media" && (isStretched(clip) || openedOnGap(media.get(clip.mediaId))))));
  }
-@@ -364,6 +365,7 @@ async function withPreviewSound(project: Project, timeline: Timeline, range: Tim
+@@ -396,6 +397,7 @@ async function withPreviewSound(project: Project, timeline: Timeline, range: Tim
  
  /** Each original sample is mixed once. One continuous AAC encode keeps priming out of the joins. */
  export async function renderProgramAudio(project: Project, timeline: Timeline, cacheDir: string, opts: ProgramAudioOptions): Promise<string> {
@@ -1641,7 +1652,7 @@ index f7542c50e..263eabcdb 100644
    const { sampleRate } = project.settings;
    // A partial export needs both the release before it and any lookahead after it, just like playback.
    const whole = wholeVideo(project, timeline);
-@@ -440,6 +442,7 @@ async function mixProgram(project: Project, timeline: Timeline, cacheDir: string
+@@ -472,6 +474,7 @@ async function mixProgram(project: Project, timeline: Timeline, cacheDir: string
  /** The independent lossless soundtrack for a playback section. Give the whole mix its surrounding
   * samples here. Individual clip and track effects get their own history in the graph, also on export. */
  export async function renderSectionSound(project: Project, timeline: Timeline, range: TimeRange, cacheDir: string, opts: ProgramAudioOptions): Promise<string> {
@@ -1649,7 +1660,7 @@ index f7542c50e..263eabcdb 100644
    const { sampleRate } = project.settings;
    const start = Math.round(range.start * sampleRate), end = Math.round(range.end * sampleRate);
    const masterEffects = masterSoundEffects(timeline);
-@@ -476,6 +479,7 @@ export function resolveLoudness(
+@@ -508,6 +511,7 @@ export function resolveLoudness(
    opts: RenderOptions,
    activeRange?: TimeRange,
  ): Promise<Timeline> {
@@ -1657,7 +1668,7 @@ index f7542c50e..263eabcdb 100644
    return applyLevels(project, timeline, cacheDir, activeRange, opts);
  }
  
-@@ -509,6 +513,7 @@ const missingLevel = Symbol("loudness not measured yet");
+@@ -541,6 +545,7 @@ const missingLevel = Symbol("loudness not measured yet");
  
  /** Follow the same dependencies as an export, stopping at the first missing measurement without starting an encoder. */
  export async function loudnessReady(project: Project, timeline: Timeline, cacheDir: string): Promise<boolean> {
@@ -1665,7 +1676,7 @@ index f7542c50e..263eabcdb 100644
    try {
      await applyLevels(project, timeline, cacheDir, undefined, "check");
      return true;
-@@ -694,7 +699,7 @@ async function measure(project: Project, audible: Timeline, range: TimeRange, du
+@@ -726,7 +731,7 @@ async function measure(project: Project, audible: Timeline, range: TimeRange, du
    const ebur128 = "ebur128=framelog=quiet";
    let stderr: string;
    if (countClips(audible) <= 16) {
@@ -1740,7 +1751,7 @@ index f06f7f4b1..3bd3d1a8d 100644
    let chromeCaptionExcess = 0;
    if (hasVisibleCaptions(part, range, opts.fps, opts.sampleRate ?? 48_000)) {
 diff --git a/packages/render/src/segmentKey.ts b/packages/render/src/segmentKey.ts
-index fc6077137..62e189deb 100644
+index 71835e457..0caaf28f7 100644
 --- a/packages/render/src/segmentKey.ts
 +++ b/packages/render/src/segmentKey.ts
 @@ -4,7 +4,8 @@
@@ -1761,7 +1772,7 @@ index fc6077137..62e189deb 100644
    const size = outputSize(project.settings, "preview", height);
    return timeline.tracks.some(track => track.kind === "video" && !track.hidden && track.clips.some(clip => {
      if (clip.kind !== "media" || clip.enabled === false) return false;
-@@ -421,8 +423,11 @@ export function segmentKey(
+@@ -422,8 +424,11 @@ export function segmentKey(
    media = new Map(project.media.map(asset => [asset.id, asset])),
    legacyTransitions = false,
  ): string {
@@ -1774,7 +1785,7 @@ index fc6077137..62e189deb 100644
    // As the graph draws it: transitions add layers around their joins and move the clips either side.
    const transitions = planTransitions(timeline, media, project.settings.fps);
    const format = typeof quality === "string" ? { quality } : quality;
-@@ -513,8 +518,11 @@ export function pictureTimeline(project: Project, timeline: Timeline): Timeline
+@@ -514,8 +519,11 @@ export function pictureTimeline(project: Project, timeline: Timeline): Timeline
  
  export type LutStampCache = Map<string, ReturnType<typeof lutStamp> | null>;
  
@@ -1788,7 +1799,7 @@ index fc6077137..62e189deb 100644
    const names = new Set<string>();
    const collect = (effects: readonly { type: string; enabled?: boolean; params: Record<string, unknown> }[] | undefined) => {
      for (const effect of effects ?? []) {
-@@ -523,7 +531,7 @@ export function lutFileStamps(timeline: Timeline, mediaRoot: string, lutRoots?:
+@@ -524,7 +532,7 @@ export function lutFileStamps(timeline: Timeline, mediaRoot: string, lutRoots?:
        if (typeof name === "string") names.add(name);
      }
    };
@@ -1797,7 +1808,7 @@ index fc6077137..62e189deb 100644
      collect(track.effects);
      for (const clip of track.clips) {
        if ((clip.kind !== "media" && clip.kind !== "adjustment") || clip.enabled === false) continue;
-@@ -598,7 +606,8 @@ const helperLayers = ({ tracks, background }: Timeline, range: TimeRange, media:
+@@ -599,7 +607,8 @@ const helperLayers = ({ tracks, background }: Timeline, range: TimeRange, media:
  export function segmentInfo(project: Project, timeline: Timeline, range: TimeRange, cacheDir: string, format: SegmentKeyOptions,
    mediaRoot: string, media: Map<string, MediaAsset>, transitions: TransitionPlan, lutRoots?: readonly string[], fonts = captionFonts(),
    lutStamps?: LutStampCache): SegmentInfo {
@@ -1836,7 +1847,7 @@ index f7e789beb..2d5c735dc 100644
    const exporting = quality === "delivery" || opts.exportHeight !== undefined;
    let last = opts;
 diff --git a/packages/shared/src/editKind.test.ts b/packages/shared/src/editKind.test.ts
-index 2b0e2982f..0478173c3 100644
+index 3d7d6d044..e2fa9e19f 100644
 --- a/packages/shared/src/editKind.test.ts
 +++ b/packages/shared/src/editKind.test.ts
 @@ -50,6 +50,16 @@ describe("telling what an applied edit did", () => {
@@ -1857,7 +1868,7 @@ index 2b0e2982f..0478173c3 100644
      expect(editKinds(change([{ op: "rippleDelete", start: 10, end: 12 }]), [one])).toEqual(["cut"]);
      expect(editKinds(change([{ op: "rippleInsertGap", at: 10, duration: 1.2 },
 diff --git a/packages/shared/src/editKind.ts b/packages/shared/src/editKind.ts
-index 1cd7e0643..87b3b0146 100644
+index 53f7d13b0..107bb72fe 100644
 --- a/packages/shared/src/editKind.ts
 +++ b/packages/shared/src/editKind.ts
 @@ -673,8 +673,13 @@ function opFacets(change: Change, { before, after, media }: Clocks, fallbackPlac
@@ -1876,7 +1887,7 @@ index 1cd7e0643..87b3b0146 100644
          // A marker added or changed is left on the timeline, at its point or across its span. One marked resolved asks nothing more.
          const patch = op.op === "addMarker" ? op.marker as MarkerFields | undefined
 diff --git a/packages/timeline/src/changedSpots.ts b/packages/timeline/src/changedSpots.ts
-index bdffa5ffb..80601ee7f 100644
+index 0edfdabd0..87da34590 100644
 --- a/packages/timeline/src/changedSpots.ts
 +++ b/packages/timeline/src/changedSpots.ts
 @@ -3,7 +3,9 @@ import type { TimeRange } from "./schemaBase.js";
@@ -1890,7 +1901,7 @@ index bdffa5ffb..80601ee7f 100644
  import { keysAt } from "./adjustmentClips.js";
  import { REBASE_EPS, roundedTime, sameFrame, samePlacement, sameTracks, sourceTimeMap, type TimeMap } from "./timeMap.js";
  import { asHeard } from "./trackMix.js";
-@@ -105,11 +107,11 @@ function indexedLayers(timeline: Timeline) {
+@@ -108,11 +110,11 @@ function indexedLayers(timeline: Timeline) {
          key = `${track.id}|c|${c.text}|${captionStyle}|${stableStringify({ style: c.style ?? {}, words })}`;
        } else if (c.kind === "adjustment") {
          // Its keyframes count from its start, so a cut before it leaves it as it was.
@@ -1904,7 +1915,7 @@ index bdffa5ffb..80601ee7f 100644
        }
        keys.set(c, key);
        return key;
-@@ -141,7 +143,7 @@ function signature(tracks: ReturnType<typeof indexedLayers>, t: number) {
+@@ -144,7 +146,7 @@ function signature(tracks: ReturnType<typeof indexedLayers>, t: number) {
        const end = clipEnd(c);
        if (!(c.timelineIn <= t + REBASE_EPS && t < end - REBASE_EPS)) continue;
        if (c.kind === "media") {
@@ -1913,7 +1924,7 @@ index bdffa5ffb..80601ee7f 100644
          if (visible) video.push({ ...part, transition: transitionAt(candidates, c, t, end) });
          if (audible && c.volume > 0) audio.push(part);
        } else if (c.kind === "caption") {
-@@ -182,6 +184,18 @@ function uniqueSorted(values: number[], tolerance: number): number[] {
+@@ -185,6 +187,18 @@ function uniqueSorted(values: number[], tolerance: number): number[] {
    return out;
  }
  
@@ -1932,7 +1943,7 @@ index bdffa5ffb..80601ee7f 100644
  export interface ChangedSpot {
    /** Where the change is, on the new timeline (zero length for a pure removal). */
    after: TimeRange;
-@@ -197,6 +211,8 @@ export interface ChangedSpot {
+@@ -200,6 +214,8 @@ export interface ChangedSpot {
   */
  export function changedSpots(before: Timeline, after: Timeline, opts: { gap?: number; fps?: number; fixedClock?: boolean } = {}): ChangedSpot[] {
    const { gap = 0.5, fps = 30 } = opts;
@@ -1943,10 +1954,10 @@ index bdffa5ffb..80601ee7f 100644
      && stableStringify(before.captionStyle ?? {}) === stableStringify(after.captionStyle ?? {})
 diff --git a/packages/timeline/src/compound.test.ts b/packages/timeline/src/compound.test.ts
 new file mode 100644
-index 000000000..567424b61
+index 000000000..834836686
 --- /dev/null
 +++ b/packages/timeline/src/compound.test.ts
-@@ -0,0 +1,303 @@
+@@ -0,0 +1,310 @@
 +import { describe, expect, it } from "vitest";
 +import {
 +  applyOps, changedSpots, clipEnd, createProject, compoundTimeline, contentHash, diffTimelines, emptyTimeline, findClip, flattened, handoffLosses, makeMediaClip, mergeSave, planTransitions,
@@ -2076,6 +2087,13 @@ index 000000000..567424b61
 +    tl = applyOps(tl, [{ op: "breakCompound", clipId: "rest" }]);
 +    expect(tl.compounds).toBeUndefined();
 +    expect(tl.tracks.flatMap(t => t.clips).filter(c => c.kind === "media" && c.mediaId === "logo").map(c => [c.timelineIn, clipEnd(c)])).toEqual([[3, 4], [4, 5]]);
++  });
++
++  it("times a 360° camera inside again when it is retimed", () => {
++    const pose = { yaw: 0, pitch: 0, roll: 0, fov: 90 }, tl = scene();
++    tl.tracks[0]!.clips[0] = makeMediaClip("cam", 0, 4, 0, { id: "a", sphericalCamera: { ...pose, keyframes: [{ ...pose, time: 0, ease: "linear" }, { ...pose, yaw: 40, time: 4, ease: "linear" }] } });
++    const fast = back(applyOps(made(["a", "b", "logo"], tl), [{ op: "updateClip", clipId: "group", patch: { speed: 2 } }]));
++    expect(clipOf(fast, "a").sphericalCamera?.keyframes).toMatchObject([{ time: 0, yaw: 0 }, { time: 2, yaw: 40 }]);
 +  });
 +
 +  it("keeps a steady speed and refuses one its parts can't have", () => {
@@ -2621,10 +2639,10 @@ index 000000000..9f5eed660
 +}
 diff --git a/packages/timeline/src/compoundPlay.ts b/packages/timeline/src/compoundPlay.ts
 new file mode 100644
-index 000000000..5a56aad97
+index 000000000..3d79b4f1f
 --- /dev/null
 +++ b/packages/timeline/src/compoundPlay.ts
-@@ -0,0 +1,182 @@
+@@ -0,0 +1,183 @@
 +/**
 + * What a timeline with compound clips plays. A compound clip with nothing set on it is the clips inside it, laid in where
 + * it is: the renderer then sees the timeline that was there before the clip was made. One that is moved, faded, graded or
@@ -2696,6 +2714,7 @@ index 000000000..5a56aad97
 +    ...clip, ...opacityKeyframes, timelineIn, speed: clip.speed * speed, effects: keyed(clip.effects, to),
 +    audioFadeIn: to(clip.audioFadeIn), audioFadeOut: to(clip.audioFadeOut), videoFadeIn: to(clip.videoFadeIn), videoFadeOut: to(clip.videoFadeOut),
 +    ...(clip.keyframes && { keyframes: movedKeys(clip.keyframes, to) }),
++    ...(clip.sphericalCamera?.keyframes && { sphericalCamera: { ...clip.sphericalCamera, keyframes: movedKeys(clip.sphericalCamera.keyframes, to) } }),
 +    ...(clip.volumeKeyframes && { volumeKeyframes: movedKeys(clip.volumeKeyframes, to) }),
 +    ...(clip.speedKeyframes && { speedKeyframes: movedKeys(clip.speedKeyframes, to).map(key => ({ ...key, speed: key.speed * speed })) }),
 +    ...(clip.transitionIn && { transitionIn: { ...clip.transitionIn, duration: to(clip.transitionIn.duration) } }),
@@ -2909,7 +2928,7 @@ index f7ca5574e..b1d62fb57 100644
    const rate = exactRate(fps).rate;
    const frameOf = (seconds: number) => wholeFrame(seconds * rate.num / rate.den);
 diff --git a/packages/timeline/src/handoff.ts b/packages/timeline/src/handoff.ts
-index 4107baaf9..724b247e9 100644
+index 171ee7f72..94ce54897 100644
 --- a/packages/timeline/src/handoff.ts
 +++ b/packages/timeline/src/handoff.ts
 @@ -3,6 +3,8 @@
@@ -2974,10 +2993,10 @@ index 1c1d38e5f..8bacce567 100644
    merged.tracks = mergeItems(base.tracks, piecesOnto(base, next, onto, change).tracks, onto.tracks, (a, b, c) => ({
      ...mergeFields(a, b, c, a.id, ["clips"]),
 diff --git a/packages/timeline/src/index.ts b/packages/timeline/src/index.ts
-index 4b33c0ef2..43e673579 100644
+index cf6123e4f..147f726be 100644
 --- a/packages/timeline/src/index.ts
 +++ b/packages/timeline/src/index.ts
-@@ -18,6 +18,10 @@ export * from "./ops.js";
+@@ -19,6 +19,10 @@ export * from "./ops.js";
  export { playsInto, slideNeighbours, withHeadAt, withTailAt } from "./trimOps.js";
  export { asHeard, trackHeard } from "./trackMix.js";
  export { linkedPartners } from "./links.js";
@@ -3045,10 +3064,10 @@ index 89fd4869d..01c590b72 100644
    merged.tracks = mergeItems(base.tracks, named, ontoTracks, (a, b, c) => ({
      ...mergeFields(a, b, c, a.id, ["clips"]),
 diff --git a/packages/timeline/src/ops.ts b/packages/timeline/src/ops.ts
-index b7923f6a3..8ea6692fc 100644
+index 9d04ae104..d003e56c4 100644
 --- a/packages/timeline/src/ops.ts
 +++ b/packages/timeline/src/ops.ts
-@@ -15,6 +15,7 @@ import { clipEnd, descendingCuts, findClipLocation, pictureOrder, sourceAt } fro
+@@ -17,6 +17,7 @@ import { clipEnd, descendingCuts, findClipLocation, pictureOrder, sourceAt } fro
  import { applyEditOp } from "./trimOps.js";
  import { brokenLock, lockedTracks } from "./trackMix.js";
  import { applyLinked } from "./links.js";
@@ -3056,7 +3075,7 @@ index b7923f6a3..8ea6692fc 100644
  
  /** Two times this close are the same instant: far under a sample, far over floating-point error. */
  export const MEET = 1e-9;
-@@ -184,13 +185,47 @@ export const OverwriteClipOp = z.object({
+@@ -186,13 +187,47 @@ export const OverwriteClipOp = z.object({
    clip: Clip,
  });
  
@@ -3106,7 +3125,7 @@ index b7923f6a3..8ea6692fc 100644
  
  /**
   * A J or L cut at the join from `leftClipId` to `rightClipId` on a video track: the incoming sound `leads` its
-@@ -266,7 +301,7 @@ const onWord = { atWord: AtWord.optional() };
+@@ -268,7 +303,7 @@ const onWord = { atWord: AtWord.optional() };
  
  /** What an edit may be proposed as: the stored ops, and the steps Scarlet expands into them. */
  export const ProposedOp = z.discriminatedUnion("op", [AddClipOp.extend(onWord), MoveClipOp.extend(onWord), ...otherOps,
@@ -3115,7 +3134,7 @@ index b7923f6a3..8ea6692fc 100644
  export type ProposedOp = z.infer<typeof ProposedOp>;
  export const ProposeOp = ProposedOp;
  export type ProposeOp = ProposedOp;
-@@ -650,6 +685,9 @@ function applyStep(tl: Timeline, op: TimelineOp, splitId = freshClipId, batch?:
+@@ -672,6 +707,9 @@ function applyStep(tl: Timeline, op: TimelineOp, splitId = freshClipId, batch?:
      case "insertClip":
      case "overwriteClip":
        return applyEditOp(tl, op, splitId, step => applyStep(tl, step, splitId));
@@ -3280,7 +3299,7 @@ index 080c18a33..0d91614f4 100644
    const from = playedFrom(a);
    const { sync: syncB, clips: toClips } = playedAt(b, fps);
 diff --git a/packages/timeline/src/timelineSchema.ts b/packages/timeline/src/timelineSchema.ts
-index 589f2041f..1e06ab6bd 100644
+index c283c69d1..017e676af 100644
 --- a/packages/timeline/src/timelineSchema.ts
 +++ b/packages/timeline/src/timelineSchema.ts
 @@ -1,5 +1,6 @@
@@ -3290,7 +3309,7 @@ index 589f2041f..1e06ab6bd 100644
  import { timelinePlanningIssue } from "./time.js";
  import { Id, RenderColor, Seconds } from "./schemaBase.js";
  import { AudioTrackSelection } from "./mediaSchema.js";
-@@ -461,6 +462,15 @@ export const Marker = z.object({
+@@ -463,6 +464,15 @@ export const Marker = z.object({
  });
  export type Marker = z.infer<typeof Marker>;
  
@@ -3306,7 +3325,7 @@ index 589f2041f..1e06ab6bd 100644
  export const Timeline = z.object({
    /** Content-addressed version id (assigned by the store; "draft" while unsaved). */
    version: Id,
-@@ -475,6 +485,8 @@ export const Timeline = z.object({
+@@ -477,6 +487,8 @@ export const Timeline = z.object({
    background: RenderColor.default("#000000"),
    /** Master audio bus effects applied once to the final mixed soundtrack (e.g. limiter, loudnorm, compressor, eq). */
    audioEffects: z.array(SharedEffect).optional(),
@@ -3315,7 +3334,7 @@ index 589f2041f..1e06ab6bd 100644
    createdAt: z.string().datetime().optional(),
  });
  export type Timeline = z.infer<typeof Timeline>;
-@@ -491,9 +503,12 @@ export function duplicateClipId(tracks: Track[]): string | undefined {
+@@ -493,9 +505,12 @@ export function duplicateClipId(tracks: Track[]): string | undefined {
  
  /** Validate new writes while keeping historical versions readable. */
  export const WritableTimeline = Timeline.superRefine((timeline, ctx) => {
@@ -3331,21 +3350,22 @@ index 589f2041f..1e06ab6bd 100644
      ctx.addIssue({ code: "custom", path: ["tracks"], message: `duplicate clip id: ${duplicate}` });
    }
 diff --git a/packages/timeline/src/transitions.ts b/packages/timeline/src/transitions.ts
-index 5241a004a..62fdc515e 100644
+index c21469f44..2bc6f3def 100644
 --- a/packages/timeline/src/transitions.ts
 +++ b/packages/timeline/src/transitions.ts
-@@ -12,8 +12,9 @@
+@@ -12,9 +12,10 @@
   * A transition can only use footage the sources have, so with less than half its length either side it runs shorter
   * there, and with almost none it stays a straight cut. `joins` says what each join got, for the tool to report.
   */
 +import { findCompound } from "./compoundClips.js";
  import { firstIndexBy } from "./intervals.js";
+ import { shiftSphericalCamera } from "./sphericalCamera.js";
 -import { clipEnd, pictureOrder, JOIN_SLACK, meets, sourceAt, sourceToTimeline } from "./time.js";
 +import { clipEnd, pictureOrder, JOIN_SLACK, meets, sourceAt, sourceToTimeline, trackDuration } from "./time.js";
  import type {
    Clip, ColorClip, MediaClip, Timeline, Transition, TransitionDirection, TransitionPackMode, TransitionType,
  } from "./timelineSchema.js";
-@@ -291,6 +292,11 @@ function worksWithoutHandles(t: Transition): boolean {
+@@ -293,6 +294,11 @@ function worksWithoutHandles(t: Transition): boolean {
  }
  
  export function planTransitions(timeline: Timeline, media: ReadonlyMap<string, TransitionSource>, fps: number): TransitionPlan {
@@ -3357,7 +3377,7 @@ index 5241a004a..62fdc515e 100644
    const motions = new Map<string, TransitionMotion[]>();
    const layers = new Set<string>();
    const joins: TransitionJoin[] = [];
-@@ -338,8 +344,8 @@ export function planTransitions(timeline: Timeline, media: ReadonlyMap<string, T
+@@ -340,8 +346,8 @@ export function planTransitions(timeline: Timeline, media: ReadonlyMap<string, T
          joins.push({ ...join, start: at, end: at, note: "Nothing comes before it on its track to move from, so it stays a straight cut." });
          continue;
        }

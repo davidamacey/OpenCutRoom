@@ -1,9 +1,9 @@
-Scarlet fixes from lane render-out, merged into opencutroom/fixes-v0.1.1666 at 8d7baa7ab.
+Scarlet fixes from lane render-out, merged into opencutroom/fixes-v0.1.1683 at 0956a77ea.
 Commits:
-  f57a10d12 feat(api): full-size PNG still of any frame (F5)
-  bc2799866 feat(export): MP4 chapters from chapter markers (F6)
-  f652c3b5f feat(export): H.265, AV1, ProRes, DNxHR, sound only, PNG sequence and GIF (F4)
-  a8fbc0f1f fix(export): write NTSC frame rates as exact fractions (B5)
+  e3eb696d1 feat(api): full-size PNG still of any frame (F5)
+  1630412f1 feat(export): MP4 chapters from chapter markers (F6)
+  494fe72a2 feat(export): H.265, AV1, ProRes, DNxHR, sound only, PNG sequence and GIF (F4)
+  40d70254b fix(export): write NTSC frame rates as exact fractions (B5)
 ---
 diff --git a/apps/server/src/devices/export.ts b/apps/server/src/devices/export.ts
 index 617e42676..391145bbf 100644
@@ -99,7 +99,7 @@ index 37f8c7228..86e5f525d 100644
      void file.close().catch(() => {});
      return selection;
 diff --git a/apps/server/src/render/adapter.ts b/apps/server/src/render/adapter.ts
-index 087027766..49bd2b2df 100644
+index 5c6de206c..0263fad67 100644
 --- a/apps/server/src/render/adapter.ts
 +++ b/apps/server/src/render/adapter.ts
 @@ -18,7 +18,7 @@
@@ -111,7 +111,7 @@ index 087027766..49bd2b2df 100644
  import type { RenderEngine } from "@scarlet/shared";
  import type { MediaAsset, MediaClip, MediaKind, Project, Timeline, TimeRange } from "@scarlet/timeline";
  import { clipEnd, pictureOrder, timelineDuration, timelineToSource } from "@scarlet/timeline";
-@@ -75,6 +75,10 @@ export interface RenderOptions {
+@@ -76,6 +76,10 @@ export interface RenderOptions {
    /** Original quality preserves HDR and uses 320 kb/s sound. */
    best?: boolean;
    accelerateHdrExports?: boolean;
@@ -123,7 +123,7 @@ index 087027766..49bd2b2df 100644
    height?: number;
    /** Extra font directories searched before OS defaults (e.g. style guide and attachment fonts). */
 diff --git a/apps/server/src/render/scarletRender.ts b/apps/server/src/render/scarletRender.ts
-index d456b6bed..52be33cab 100644
+index e6ee93335..62f73433f 100644
 --- a/apps/server/src/render/scarletRender.ts
 +++ b/apps/server/src/render/scarletRender.ts
 @@ -8,7 +8,7 @@ import { previewPictures, previewSound } from "../services/previewPictures.js";
@@ -135,7 +135,7 @@ index d456b6bed..52be33cab 100644
  import type { ProbeResult, RenderAdapter, RenderOptions, WaveformCache, WaveformData } from "./adapter.js";
  
  /** Where the renderer's own diagnostic lines go: the engine sets it to its log at startup. */
-@@ -189,7 +189,10 @@ export const scarletRenderAdapter: RenderAdapter = {
+@@ -190,7 +190,10 @@ export const scarletRenderAdapter: RenderAdapter = {
          opts.onWarning?.("Could not copy the mixed sound. Trying the video preview.");
        }
      }
@@ -147,7 +147,7 @@ index d456b6bed..52be33cab 100644
        temporaryLevels: opts.temporaryLevels,
        exportHeight: opts.exportHeight,
        exportRange: opts.exportRange,
-@@ -223,6 +226,9 @@ export const scarletRenderAdapter: RenderAdapter = {
+@@ -224,6 +227,9 @@ export const scarletRenderAdapter: RenderAdapter = {
      });
      if (captionFallback) opts.onCaptionFallback?.();
      for (const warning of warnings) opts.onWarning?.(warning);
@@ -211,7 +211,7 @@ index 06300dfb3..0d76a9771 100644
 +  expect([png.subarray(1, 4).toString(), png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual(["PNG", 320, 180]);
 +});
 diff --git a/apps/server/src/routes/renders.ts b/apps/server/src/routes/renders.ts
-index 04e21d79e..9bcb291e1 100644
+index c4e0c457d..b927d4aa6 100644
 --- a/apps/server/src/routes/renders.ts
 +++ b/apps/server/src/routes/renders.ts
 @@ -1,7 +1,7 @@
@@ -305,20 +305,20 @@ index 04e21d79e..9bcb291e1 100644
      if (!file) throw notFound("render file");
      const { duration, width, height, fps, bitrate, videoCodec, audioCodec, hasAudio, sampleRate, channels } = await probeMedia(file);
 diff --git a/apps/server/src/services/projectBackup.ts b/apps/server/src/services/projectBackup.ts
-index 76dbfd5e2..672503a5d 100644
+index 0e10eaa87..8dc63529d 100644
 --- a/apps/server/src/services/projectBackup.ts
 +++ b/apps/server/src/services/projectBackup.ts
-@@ -57,7 +57,7 @@ async function finalVideo(ctx: Ctx, projectId: string, name: string, head: strin
-   const row = ctx.db.prepare(`SELECT json_extract(json, '$.path') AS path FROM renders
+@@ -59,7 +59,7 @@ async function finalVideo(ctx: Ctx, projectId: string, name: string, head: strin
+   const rows = ctx.db.prepare(`SELECT json_extract(json, '$.path') AS path, json_extract(json, '$.projectSettings') AS settings FROM renders
      WHERE project_id=? AND version=? AND state='done' AND kind IN ('full','export')
        AND json_extract(json, '$.quality')='delivery' AND json_extract(json, '$.range') IS NULL
 -      AND json_extract(json, '$.audioOnly') IS NOT 1 AND json_extract(json, '$.path') IS NOT NULL
 +      AND json_extract(json, '$.audioOnly') IS NOT 1 AND json_extract(json, '$.path') LIKE '%.mp4'
-     ORDER BY COALESCE(json_extract(json, '$.finishedAt'), created_at) DESC LIMIT 1`).get(projectId, head) as {path: string} | undefined;
+     ORDER BY COALESCE(json_extract(json, '$.finishedAt'), created_at) DESC`).all(projectId, head) as { path: string; settings: string | null }[];
+   const row = rows.find(r => !r.settings || sameJson(JSON.parse(r.settings), settings));
    if (!row || !/^[a-zA-Z0-9_-]+\.mp4$/i.test(row.path)) return;
-   const file = inside(checkedProjectDir(ctx, projectId), "renders/" + row.path);
 diff --git a/apps/server/src/services/renderKeys.ts b/apps/server/src/services/renderKeys.ts
-index 17a70cff9..a75ca9630 100644
+index cbf37372c..c3464eb4d 100644
 --- a/apps/server/src/services/renderKeys.ts
 +++ b/apps/server/src/services/renderKeys.ts
 @@ -584,6 +584,10 @@ export function computeRenderContentKey(
@@ -333,10 +333,10 @@ index 17a70cff9..a75ca9630 100644
      // changing over the video, isn't reused (`resolveLoudness`).
      if (masterSoundEffects(timeline).some(effect => effect.type === "loudnorm")) material.push({ programAudio: 2 });
 diff --git a/apps/server/src/services/renderQueue.ts b/apps/server/src/services/renderQueue.ts
-index fd83315e2..f0241ef47 100644
+index 93c2f3785..a6543bbb0 100644
 --- a/apps/server/src/services/renderQueue.ts
 +++ b/apps/server/src/services/renderQueue.ts
-@@ -3,7 +3,7 @@ import { join } from "node:path";
+@@ -4,7 +4,7 @@ import { join } from "node:path";
  import { setTimeout as delay } from "node:timers/promises";
  import { isLinkedMedia, mediaFilePath, type CaptionFonts } from "@scarlet/render";
  import type { Render, ResourcePressure, StorageDisk } from "@scarlet/shared";
@@ -345,7 +345,7 @@ index fd83315e2..f0241ef47 100644
  import type { Ctx } from "../context.js";
  import { now } from "../db.js";
  import { conflict } from "../errors.js";
-@@ -154,6 +154,11 @@ function beforeRead(project: Project, unread: readonly MediaAsset[]): Project {
+@@ -157,6 +157,11 @@ function beforeRead(project: Project, unread: readonly MediaAsset[]): Project {
    return { ...project, media: project.media.map(asset => colors.has(asset.id) ? { ...asset, color: colors.get(asset.id) } : asset) };
  }
  
@@ -357,7 +357,7 @@ index fd83315e2..f0241ef47 100644
  function isFullPreview(render: Pick<Render, "kind" | "quality">): boolean {
    return render.kind === "full" && render.quality === "preview";
  }
-@@ -318,7 +323,7 @@ export class RenderQueue {
+@@ -321,7 +326,7 @@ export class RenderQueue {
            if (render.demandPid) {
              // Windows refuses while another program holds the file. The render is given up either way.
              try {
@@ -366,7 +366,7 @@ index fd83315e2..f0241ef47 100644
              } catch (error) {
                this.ctx.log(`[render] ${render.id} couldn’t remove the file its engine left unfinished: ${errorMessage(error)}`);
              }
-@@ -843,13 +848,14 @@ export class RenderQueue {
+@@ -846,13 +851,14 @@ export class RenderQueue {
    /** A cached export needs the same host save as a freshly encoded one, even if the requesting computer drops out. */
    private completeVideoExport(render: Render) {
      if (render.export?.onHost) this.ctx.db.afterCommit(() => autoSaveHostRender(this.ctx, render));
@@ -383,7 +383,7 @@ index fd83315e2..f0241ef47 100644
          renderId: render.id,
          version: render.version,
          kind: render.kind,
-@@ -1495,7 +1501,7 @@ export class RenderQueue {
+@@ -1523,7 +1529,7 @@ export class RenderQueue {
        const dir = this.ctx.paths.renders(project.id);
        mkdirSync(dir, { recursive: true });
        const uniqueOutput = render.demandPid || render.kind === "full" || render.kind === "export" || ((render.kind === "segment" || render.kind === "playback") && render.quality === "preview");
@@ -392,7 +392,7 @@ index fd83315e2..f0241ef47 100644
        const output = join(dir, file);
        if (uniqueOutput) unpublished = output;
        let last = 0, lastBus = 0, progress = 0;
-@@ -1544,6 +1550,7 @@ export class RenderQueue {
+@@ -1572,6 +1578,7 @@ export class RenderQueue {
            exportHeight: render.height, exportRange: render.range ?? undefined, omitCaptions: render.exportOptions?.omitCaptions,
            best: render.exportOptions?.bestQuality,
            accelerateHdrExports: render.accelerateHdrExports,
@@ -400,7 +400,7 @@ index fd83315e2..f0241ef47 100644
          } : {};
          const worker = this.running.get(id);
          const fullPreview = isFullPreview(render);
-@@ -1557,6 +1564,7 @@ export class RenderQueue {
+@@ -1585,6 +1592,7 @@ export class RenderQueue {
          const fullConcurrency = fullPreview && !render.export ? (render.hdrPreview ? 1 : Math.min(most, BACKGROUND_SLOTS)) : most;
          encoding = await this.ctx.render.renderFullCached(project, timeline, this.ctx.paths.segments(project.id), output, {
            ...opts, ...custom, concurrency: fullConcurrency,
@@ -408,7 +408,7 @@ index fd83315e2..f0241ef47 100644
            automaticConcurrency: !this.ctx.settings().render.concurrencyChosen,
            shortPreviewRuns: this.priority(job) === Priority.FullCache && !!job.restartDelay,
            beforePictureBatch: worker ? signal => this.acquirePictureBatch(worker, fullPreview, signal) : undefined,
-@@ -1628,7 +1636,7 @@ export class RenderQueue {
+@@ -1656,7 +1664,7 @@ export class RenderQueue {
          let mode: string;
          if (encoding.encoder === "copy") mode = "copied original video";
          else if (encoding.rendered === 0) mode = "assembled cached video";
@@ -418,7 +418,7 @@ index fd83315e2..f0241ef47 100644
        }
      } catch (e) {
 diff --git a/apps/server/src/services/storage.ts b/apps/server/src/services/storage.ts
-index 97de2b5bf..64bb9d23b 100644
+index a1129a3a7..3ca49bcc5 100644
 --- a/apps/server/src/services/storage.ts
 +++ b/apps/server/src/services/storage.ts
 @@ -4,7 +4,7 @@ import { basename, join } from "node:path";
@@ -431,8 +431,8 @@ index 97de2b5bf..64bb9d23b 100644
  import { OWED_RENDER } from "../dbMigrations.js";
  import { conflict } from "../errors.js";
 @@ -169,8 +169,12 @@ export async function missingSource(ctx: Ctx, id: string): Promise<boolean> {
- // a mixed sound, and the loudness measured for the whole video (`resolveLoudness`).
- const segmentName = /^(?:[a-f0-9]{64}\.mp4(?:\.flac-[0-9]+(?:-[0-9]+)?(?:\.section-[a-f0-9]{64})?\.mp4)?|(?:mix|program|section)-[a-f0-9]{64}\.m4a|loudness-[a-f0-9]{64}\.json)$/;
+ // a mixed sound or an encoded part of one (`keptParts`), and the loudness measured for the whole video (`resolveLoudness`).
+ const segmentName = /^(?:[a-f0-9]{64}\.mp4(?:\.flac-[0-9]+(?:-[0-9]+)?(?:\.section-[a-f0-9]{64})?\.mp4)?|(?:mix|program|part|section)-[a-f0-9]{64}\.m4a|loudness-[a-f0-9]{64}\.json)$/;
  
 -// Engine-written completed render outputs inside `renders/`: unique render IDs (`rnd_*.mp4`) or content-keyed `.mp4`s.
 -const renderFileName = /^(?:rnd_[A-Za-z0-9]+|[a-f0-9]{64}(?:-(?:mix\d+|pts\d+))*)\.mp4$/;
@@ -1143,7 +1143,7 @@ index 275e1ce3f..1e5ba2b23 100644
      ...(quality === "preview" && !opts.pictureOnly && !opts.splits?.length ? previewClock(settings) : []),
      ...(opts.cacheIntermediate ? [] : ["-movflags", "+faststart"]),
 diff --git a/packages/render/src/segmentKey.ts b/packages/render/src/segmentKey.ts
-index 30d4ca1d9..485b12344 100644
+index ee6ce4b58..886962c3d 100644
 --- a/packages/render/src/segmentKey.ts
 +++ b/packages/render/src/segmentKey.ts
 @@ -15,7 +15,7 @@ import { usesRampAudio } from "./stretchedSound.js";
@@ -1163,7 +1163,7 @@ index 30d4ca1d9..485b12344 100644
  
  export interface SegmentKeyOptions {
    quality: RenderQuality;
-@@ -602,6 +603,8 @@ export function segmentInfo(project: Project, timeline: Timeline, range: TimeRan
+@@ -603,6 +604,8 @@ export function segmentInfo(project: Project, timeline: Timeline, range: TimeRan
      if (format.encoder?.includes("-native-sdr-") && ((captionRenderer === "chrome" && faces.length > 0) || helperLayers(timeline, range, media, transitions))) {
        key = sha256(stableStringify([key, NATIVE_LAYERS_REVISION]));
      }
@@ -1224,10 +1224,10 @@ index 000000000..db1bcb98a
 +  wav: "wav", aac: "m4a", png: "tar", gif: "gif",
 +};
 diff --git a/packages/timeline/src/index.ts b/packages/timeline/src/index.ts
-index cbe7d8629..46095647a 100644
+index b049678d7..a5fe2a308 100644
 --- a/packages/timeline/src/index.ts
 +++ b/packages/timeline/src/index.ts
-@@ -38,6 +38,7 @@ export * from "./volume.js";
+@@ -39,6 +39,7 @@ export * from "./volume.js";
  export * from "./history.js";
  export * from "./mergeSave.js";
  export * from "./handoff.js";

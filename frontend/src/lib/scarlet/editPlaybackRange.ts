@@ -1,4 +1,4 @@
-// Copied from Scarlet (MIT, Copyright (c) 2026 Matthew Berman and Scarlet contributors), apps/web/src/lib/editPlaybackRange.ts at v0.1.1666.
+// Copied from Scarlet (MIT, Copyright (c) 2026 Matthew Berman and Scarlet contributors), apps/web/src/lib/editPlaybackRange.ts at v0.1.1683.
 import { CUT_LEAD_SECONDS, CUT_TAIL_SECONDS, type TimeRange } from "@scarlet/timeline";
 
 /**

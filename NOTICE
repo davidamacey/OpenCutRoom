@@ -25,7 +25,7 @@ Code included in OpenCutRoom
 
 Scarlet (Forward Future): Copyright (c) 2026 Matthew Berman and Scarlet contributors. MIT licence, in full below.
   https://github.com/Forward-Future/scarlet
-  The engine, the assistant host and the MCP server are built from Scarlet's tag v0.1.1666 (engine/scarlet_pin.md,
+  The engine, the assistant host and the MCP server are built from Scarlet's tag v0.1.1683 (engine/scarlet_pin.md,
   engine/scarlet.pin) with the changes in engine/patches/ applied: bug fixes and editor features, each patch saying
   what it changes. The MIT licence allows modified copies; the patched files keep their notices.
   Files copied from apps/web/src/lib carry a header naming their source path, the tag and the MIT notice.

@@ -1,7 +1,7 @@
 <!--
   Speak into a text box: click to start and stop, or hold and let go. The words go in at the cursor, to be read over
   and sent by hand. Behaviour after Scarlet's MicButton (MIT, Copyright (c) 2026 Matthew Berman and Scarlet
-  contributors), apps/web/src/components/agent/MicButton.tsx at v0.1.1666.
+  contributors), apps/web/src/components/agent/MicButton.tsx at v0.1.1683.
 -->
 <script lang="ts">
   import { onDestroy } from 'svelte';

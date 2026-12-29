@@ -1,5 +1,5 @@
 // The microphone, one recording at a time. The behaviour follows Scarlet's `useRecorder` (MIT, Copyright (c) 2026
-// Matthew Berman and Scarlet contributors), apps/web/src/lib/recorder.ts at v0.1.1666.
+// Matthew Berman and Scarlet contributors), apps/web/src/lib/recorder.ts at v0.1.1683.
 import { voiceLevel } from './voiceLevel';
 
 /** The longest recording; it then ends as if Stop was pressed. */
