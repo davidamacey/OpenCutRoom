@@ -1,6 +1,6 @@
 # AI providers
 
-The assistant needs a model. Set one up in **Settings**. Keys are stored in the data folder, readable only by OpenCutRoom, and are never shown again.
+The assistant needs a model. Set one up in **Settings**. Keys are kept in the app's own store ([the database](../operations/database.md): PostgreSQL in a new Docker install, else files in the data folder) and are never shown again.
 
 | Provider | What you give it | Where the model runs |
 | --- | --- | --- |

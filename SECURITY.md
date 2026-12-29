@@ -41,7 +41,7 @@ as a patch in `engine/patches/` is in scope.
 
 | Version | Supported |
 | --- | --- |
-| `0.1.x` | yes |
+| the latest release | yes |
 | earlier | no |
 
 Fixes go to the default branch.

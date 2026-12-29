@@ -18,11 +18,16 @@ Footage: *Tears of Steel*, (C) Blender Foundation | mango.blender.org, [CC BY 3.
 
 - **Ask:** describe an edit in chat, run a skill, or press a one-click edit such as remove silences or make a vertical short.
 - **Review:** every change the assistant makes plays before and after. Keep it, send it back with a note, or reject it.
-- **Edit by hand:** a multi-track timeline with ripple, roll, slip and slide trims, cutting by transcript, a clip inspector for sound, picture, transitions and captions, and versions in other shapes.
-- **Generate:** pictures and video from a model on your own hardware, including filling a gap between two clips.
+- **Edit by hand:** a multi-track timeline with ripple, roll, slip and slide trims, cutting by transcript, and a clip inspector for sound, colour, picture, transitions and captions.
+- **Work on a whole scene:** [compound clips](docs-site/docs/user-guide/timeline-and-transcript.md#compound-clips) make several clips one, and [adjustment clips](docs-site/docs/user-guide/timeline-and-transcript.md#adjustment-clips) grade, move, crop, mask and blend everything under them.
+- **Transcribe:** built into the web and desktop app; an [OpenTranscribe engine](docs-site/docs/integrations/suite.md#opentranscribe-engine) adds sound clean-up, separation and sound facts.
+- **Generate:** pictures, video, music and sound effects from models on your own hardware, including filling a gap between two clips.
 - **Use your library:** start from an OpenProcessor album or moment, and send finished films back.
-- **Export:** MP4, SRT and VTT captions, or a Final Cut handoff folder.
+- **Export:** MP4, SRT and VTT captions, EDL and OTIO, or a Final Cut handoff folder.
 - **Choose the model:** a Claude subscription, an API key, or a model on your own hardware.
+- **AI masks:** pick a person or a thing and have a [mask follow it](docs-site/docs/user-guide/masks.md). The editor side is built, but it needs a mask service that OpenCutRoom does not ship and none exists yet, so the feature is off.
+
+A new Docker install keeps the app's own data in [PostgreSQL](docs-site/docs/operations/database.md); an updated install stays on SQLite until you run `./opencutroom.sh database move`. Without a GPU, large footage gets [preview copies](docs-site/docs/user-guide/timeline-and-transcript.md#preview-copies) in the background so that it plays better.
 
 It is not a replacement for Final Cut Pro or DaVinci Resolve. There is no node compositing and there are no plugins.
 
@@ -31,7 +36,7 @@ The editing engine is [Scarlet](https://github.com/Forward-Future/scarlet)'s (MI
 ## Requirements
 
 - Linux x86_64 with Docker Engine and the Compose plugin.
-- `git` and `bash`.
+- `bash`, and `curl` for the one-line installer or `git` for a clone.
 - A data folder that user 1000 can write to, and a footage folder (mounted read-only).
 - For the assistant: [Claude Code](https://code.claude.com/docs/en/setup) installed on this computer (setup finds it), whichever model you choose. Editing by hand, transcripts and exports work without it.
 - Optional: an NVIDIA GPU with the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html) for hardware encoding.
@@ -123,9 +128,9 @@ Keep backups private: they hold the password and your keys. See [backup and rest
 
 ## Uninstall
 
-`./opencutroom.sh purge` removes the containers; the data folder is kept. Then remove the image
-(`docker image rm davidamacey/opencutroom:<version>`) and delete the data folder if you no longer want the projects
-and films in it. See [uninstall](docs-site/docs/operations/uninstall.md).
+`./opencutroom.sh purge` removes the containers; the data folder and the database volume are kept. Then remove the image
+(`docker image rm davidamacey/opencutroom:<version>`), and delete the data folder and the volume (`docker volume rm
+opencutroom_pgdata`) if you no longer want the projects, films and keys in them. See [uninstall](docs-site/docs/operations/uninstall.md).
 
 ## A second instance
 

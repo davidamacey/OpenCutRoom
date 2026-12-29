@@ -2,7 +2,7 @@
 
 Pick a person or a thing in a clip, and a mask follows it from picture to picture. Then cut it out, or blur or grade only it, or everything else.
 
-A separate mask service does the finding and following. OpenCutRoom ships none and no model. **Settings**, **AI masks**, **Mask service address** says where yours runs ([app settings](../configuration/app-settings.md#ai-masks)). Without one, the clip's controls say that masks are off and why. The service is sent the picture you pick on and, to follow the subject, the clip's whole file, so use one on your own computers.
+A separate mask service does the finding and following. OpenCutRoom ships none and no model, and no service that answers it exists yet: the one planned is OpenProcessor's, with Meta's SAM 3. So today the controls are there and masks are off. To write a service of your own, follow [the mask contract](https://github.com/davidamacey/OpenCutRoom/blob/main/docs/design/13_mask_contract.md). **Settings**, **AI masks**, **Mask service address** says where yours runs ([app settings](../configuration/app-settings.md#ai-masks)). Without one, the clip's controls say that masks are off and why. The service is sent the picture you pick on and, to follow the subject, the clip's whole file, so use one on your own computers.
 
 Select a video clip and open the **Clip** tab, then **Picture**, then **Subject mask**. The shape under **Mask** is something else: a line, circle or rectangle you place yourself.
 

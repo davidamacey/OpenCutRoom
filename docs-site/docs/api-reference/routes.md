@@ -125,12 +125,20 @@ Times are whole microseconds from the start of the video file, and a time means 
 | `GET /api/op/projects/{id}/memories` | A library's memories. |
 | `GET /api/op/projects/{id}/thumbnails/{image_id}` | The thumbnail needs the key, so the browser gets it through cutroom. |
 | `GET /api/op/understand` | Reads a sentence as the words and filters the library search takes. |
+| `POST /api/op/memories/from_prompt` | Asks the library for a memory of the editor's sentence, with the write key; starts a job that answers with the memory's id. |
+| `POST /api/projects/{pid}/library/send` | Sends footage of a project to the library, with the write key; starts a job that says what is analysed and what is waiting. |
 | `GET /api/projects/{pid}/media-facts` | What is known about the project's media: caption, confirmed people, place, date, best span, objects, sharpness, rating. The first read starts a job that fills in what is missing. |
 | `PUT /api/projects/{pid}/media/{mid}/marks` | Sets the rating (0 to 5) and keywords of a media item. |
 | `POST /api/projects/{pid}/music` | Copies one track of the library's music into the project, with its licence; starts a job. |
 | `POST /api/projects/{pid}/pull` | Copies the picked library items into the project; starts a job. |
 | `GET /api/projects/{pid}/overview` | Contact sheets of the project's media, two or three frames a video, as base64 JPEG with each cell's label; `media=`, `sheets=` (1 to 10) and `cursor=`. 429 while other sheets are being made. |
 | `GET /api/projects/{pid}/shots` | The spans worth using, best first, with the score, the reasons, people, objects and words; near copies give one. Names the videos without an analysis. |
+
+## Scopes
+
+| Route | What |
+| --- | --- |
+| `GET /api/projects/{pid}/scopes` | One [scope](../user-guide/colour.md#scopes) (`kind`: `waveform`, `parade`, `vectorscope` or `histogram`) of the finished picture at `t` seconds of the timeline `version`, as a PNG. Changes nothing. |
 
 ## Exports
 
