@@ -8,6 +8,13 @@ A release is one commit that passed the release round, then these steps in this 
 
 ## 1. The release round
 
+Run the real-model checks first, on the commit you mean to release: the round leaves them out, and a fix they turn up
+means a second round.
+
+```bash
+E2E_ASSISTANT=1 E2E_TRANSCRIPT=1 scripts/e2e.sh live-assistant
+```
+
 `scripts/test/round.sh` runs the test tiers, the image gate and a fresh install on one pinned commit, and writes
 `status.tsv` and `verdict.txt` (which names the commit) to `.claude/tmp/round-<time>/`.
 
