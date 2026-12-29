@@ -16,7 +16,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
-    "lint": "eslint . && prettier --check src e2e scripts \"*.{js,ts,json}\" --no-error-on-unmatched-pattern --ignore-path .prettierignore",
+    "lint": "eslint . && prettier --check src e2e scripts \"*.{js,ts,json}\" --no-error-on-unmatched-pattern --ignore-path .prettierignore && knip",
     "format": "prettier --write src e2e scripts \"*.{js,ts,json}\" --no-error-on-unmatched-pattern --ignore-path .prettierignore",
     "test": "vitest run",
     "gen:api": "node scripts/gen-api.mjs",
@@ -35,6 +35,7 @@
     "eslint-plugin-svelte": "^3.24.1",
     "globals": "^17.15.0",
     "jsdom": "^31.3.0",
+    "knip": "^6.59.0",
     "prettier": "^3.10.3",
     "prettier-plugin-svelte": "^4.2.0",
     "svelte": "^5.63.0",
@@ -43,8 +44,7 @@
     "typescript": "~6.0",
     "typescript-eslint": "^8.76.0",
     "vite": "^8.4.6",
-    "vitest": "^5.1.2",
-    "@tauri-apps/api": "^2.9.0"
+    "vitest": "^5.1.2"
   },
   "dependencies": {
     "@fontsource-variable/inter": "5.3.2",

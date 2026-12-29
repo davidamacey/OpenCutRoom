@@ -6,6 +6,14 @@ Documentation: <https://davidamacey.github.io/OpenCutRoom/> (source in [`docs-si
 
 **Status:** in development, with [releases](https://github.com/davidamacey/OpenCutRoom/releases): a Docker image; Linux desktop packages come with some releases. The design is in [`docs/design/00_plan.md`](docs/design/00_plan.md).
 
+![The editor: media, player, transcript and timeline](docs-site/static/img/screenshots/editor.jpg)
+
+| Review a change before keeping it | Cut between two camera angles |
+| --- | --- |
+| ![A proposed change with Before and After](docs-site/static/img/screenshots/review.jpg) | ![The Cameras tab with two angles](docs-site/static/img/screenshots/cameras.jpg) |
+
+Footage: *Tears of Steel*, (C) Blender Foundation | mango.blender.org, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).
+
 ## What it does
 
 - **Ask:** describe an edit in chat, run a skill, or press a one-click edit such as remove silences or make a vertical short.

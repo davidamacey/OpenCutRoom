@@ -17,8 +17,6 @@ export type {
   AssistantPatch,
   AssistantView,
   ClaudeAuth,
-  CliId,
-  DefaultReason,
   LoginAction,
   LoginView,
   ModelChoice,
@@ -26,7 +24,6 @@ export type {
   ModelInput,
   ProviderCheck,
   ProviderId,
-  SignInKind,
 } from '#lib/api/generated/index.js';
 
 export const aiApi = {

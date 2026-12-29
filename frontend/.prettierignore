@@ -7,3 +7,4 @@ e2e/.artifacts
 # Verbatim copies from Scarlet (engine/check_copies.sh diffs them)
 src/lib/scarlet/
 src/lib/transcript/transcriptMap.ts
+openapi.json

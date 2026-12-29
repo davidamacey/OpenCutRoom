@@ -111,3 +111,28 @@ test('adds, renames and removes a marker', async ({ page, cut }) => {
   await expect.poll(markers).toEqual([]);
   await expect(dialog.getByText('No markers yet.')).toBeVisible();
 });
+
+test('the track headers stay beside their lanes when the timeline scrolls', async ({
+  page,
+  cut: _cut,
+}) => {
+  // So short a window that the lanes do not all fit.
+  await page.setViewportSize({ width: 1440, height: 560 });
+  const timeline = panel(page, 'Timeline');
+  const lane = timeline.getByRole('group', { name: 'A1', exact: true });
+  const header = timeline.getByRole('button', { name: 'Lock A1' });
+  const offset = async () => (await header.boundingBox())!.y - (await lane.boundingBox())!.y;
+  const before = await offset();
+  const top = async () => (await lane.boundingBox())!.y;
+
+  // The wheel over the lanes, then over the headers.
+  const start = await top();
+  await lane.hover({ position: { x: 300, y: 2 } });
+  await page.mouse.wheel(0, 400);
+  await expect.poll(top).toBeLessThan(start);
+  await expect.poll(offset).toBeCloseTo(before, 0);
+  await header.hover();
+  await page.mouse.wheel(0, -400);
+  await expect.poll(top).toBeCloseTo(start, 0);
+  await expect.poll(offset).toBeCloseTo(before, 0);
+});

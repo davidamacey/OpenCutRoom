@@ -1,8 +1,7 @@
 // cutroom's job routes (`/api/jobs`), shared by every feature that starts long work.
 import { apiGet, apiPost } from '#lib/api/http.js';
-import type { Job as ApiJob, JobState } from '#lib/api/generated/types.gen.js';
+import type { Job as ApiJob } from '#lib/api/generated/types.gen.js';
 
-export type { JobState };
 /** A job as `GET /api/jobs/{id}` answers it; `progress` is 0 to 1, and every text in it is shown as text. */
 export type Job = ApiJob;
 

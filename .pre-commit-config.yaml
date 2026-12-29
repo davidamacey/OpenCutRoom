@@ -125,6 +125,12 @@ repos:
         entry: bash -c 'cd frontend && exec node_modules/.bin/eslint --no-warn-ignored "${@#frontend/}"' --
         language: system
         files: ^frontend/.*\.(js|mjs|ts|svelte)$
+      - id: frontend-knip
+        name: knip (frontend, unused files, exports and dependencies)
+        entry: bash -c 'cd frontend && node_modules/.bin/svelte-kit sync && exec node_modules/.bin/knip --no-progress'
+        language: system
+        pass_filenames: false
+        files: ^frontend/
       - id: frontend-svelte-check
         name: svelte-check (frontend, 0 errors)
         entry: bash -c 'cd frontend && node_modules/.bin/svelte-kit sync && exec node_modules/.bin/svelte-check --threshold error'

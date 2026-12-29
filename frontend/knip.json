@@ -1,0 +1,11 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "entry": ["e2e/auth.setup.ts", "e2e/perf/*.perf.ts", "e2e/perf/playwright.perf.config.ts"],
+  "project": ["src/**", "e2e/**", "scripts/**"],
+  "ignore": ["src/lib/api/generated/**", "src/routes/**"],
+  "ignoreBinaries": ["ffmpeg", "ffprobe"],
+  "ignoreExportsUsedInFile": true,
+  "ignoreIssues": {
+    "src/lib/transcript/transcriptMap.ts": ["exports"]
+  }
+}

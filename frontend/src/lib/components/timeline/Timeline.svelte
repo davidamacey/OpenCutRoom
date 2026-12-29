@@ -224,8 +224,23 @@
     if (controller.dragging) dragTo(e);
   }
 
+  /** The headers and the lanes are two scrollers, so headers stay put sideways. Up and down they move as one. */
+  let headers = $state<HTMLElement>();
+  /** Where the headers were last put, to tell their own scroll from the echo of the lanes'. */
+  let followed = 0;
+
+  function onheaderscroll() {
+    if (!headers || !scroller || headers.scrollTop === followed) return;
+    scroller.scrollTop = headers.scrollTop;
+    headers.scrollTop = followed = scroller.scrollTop;
+  }
+
   function onscroll(e: UIEvent & { currentTarget: HTMLElement }) {
     controller.scrollLeft = e.currentTarget.scrollLeft;
+    if (headers) {
+      headers.scrollTop = e.currentTarget.scrollTop;
+      followed = headers.scrollTop;
+    }
     if (controller.dragging && dragAt) dragTo(dragAt);
   }
 </script>
@@ -274,12 +289,18 @@
       action={retry}
     />
   {:else}
-    <div class="flex min-h-0 flex-1 overflow-y-auto">
-      <div class="w-60 shrink-0 border-r max-md:w-32 md:pointer-coarse:w-72">
+    <div class="flex min-h-0 flex-1">
+      <div
+        class="w-60 shrink-0 overflow-y-auto border-r [scrollbar-width:none] max-md:w-32 md:pointer-coarse:w-72"
+        bind:this={headers}
+        onscroll={onheaderscroll}
+      >
         <div class="h-6 border-b bg-surface-2"></div>
         {#each controller.lanes as lane (lane.id)}
           <TrackHeader {lane} {controller} />
         {/each}
+        <!-- Room to follow the lanes past their sideways scrollbar. -->
+        <div class="h-4"></div>
       </div>
       <div
         class="min-w-0 flex-1 overflow-x-auto"

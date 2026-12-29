@@ -48,6 +48,8 @@ All notable changes to this project are documented here. The format follows
 - After a newer engine, `engine-models` with no name now also prepares what was installed before, such as a separation
   model, instead of leaving it off.
 - Installing a model for our own engine could warn that the engine would not serve it, although it does.
+- With more tracks than fit, scrolling the timeline moved the lanes without their headers, so that a header sat beside
+  another track. The two now scroll together.
 - The clip menu could run off the bottom of the window. It now stays inside it.
 - A colour clip whose opacity moves over it could show the wrong strength in part of the video, because the engine reused
   one rendered stretch for another.
