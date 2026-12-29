@@ -1,26 +1,40 @@
-# Handoff: what is left after 0.2.1
+# Handoff: where things stand, and what is left
 
-State on 2026-12-27, written so a fresh session can pick up any item alone. Read the root `CLAUDE.md`, then this page.
+State on 2026-12-28, written so a fresh session can pick up any item alone. Read the root `CLAUDE.md`, then this page.
 Lane cards are in [`07_upstream_and_ai_media_plan.md`](07_upstream_and_ai_media_plan.md) and
 [`09_medium_items_plan.md`](09_medium_items_plan.md); older open items are still in
 [`06_next_steps.md`](06_next_steps.md).
 
-## Done
+## Where things stand
 
-- **New in 0.2.1:** every model's licence shown in the app and docs (owner,
-  2026-12-27: all models stay available, each licence documented), and OpenSpeakers joined by setup. Narration is on
-  in the owner's running app.
-- Waves 0 to 4 of plan 07 and every small and medium item of plan 09: music and sound effects (generate, and search
-  free libraries), fit music to the cut, level meters and loudness, two-up trim view, keyframe curves, changeable
-  shortcuts, FCPXML import, smooth slow motion, the Styles page, a longer limit for a long film's last join.
-- Engine: Scarlet v0.1.1666 with patches `0001` to `0024` (`opencutroom/fixes-v0.1.1666` in the Scarlet checkout).
-- A new engine migrates the library's database. Back up before updating an install: `./opencutroom.sh backup`.
+- **Released:** 0.3.0 (the Docker image alone). Its built-in transcriber is in the image, and the client of the
+  OpenTranscribe audio engine is in it.
+- **In preparation: 0.4.0.** `VERSION` and `CHANGELOG.md` already say 0.4.0; it is not tagged or published yet. The
+  changelog section is the list of what is in it.
+- **Built for 0.4.0:** compound clips ([16](16_compound_clips_plan.md)); adjustment clips, with position and crop, mask
+  and blend ([17](17_adjustment_extras_plan.md)); PostgreSQL for a new server install, with `database move`
+  ([15](15_postgresql_plan.md)); preview copies on servers without a GPU ([14](14_direct_play_plan.md)); AI masks on
+  our side ([12](12_ai_masks_plan.md)), which stay off until a mask service exists.
+- **Engine:** Scarlet v0.1.1666 with the patches of `engine/patches/` (`0001` to `0024`;
+  `opencutroom/fixes-v0.1.1666` in the Scarlet checkout).
+- **Updates:** a new engine migrates the library's database. Back up before updating an install:
+  `./opencutroom.sh backup`. An update leaves an install on SQLite; only `./opencutroom.sh database move` moves it.
 
-**Audio engine:** in release 0.3.0; its plan is [`10_audio_engine_plan.md`](10_audio_engine_plan.md).
+**Audio engine:** its plan is [`10_audio_engine_plan.md`](10_audio_engine_plan.md). On 2026-12-28 it was proven against
+the release candidate (build 0.8.0, contract 1.25), and the fixes to the emotion reading, the summary line and
+`engine-models` that came out of it are in 0.4.0. Not seen from a real engine: a refusal. Waiting on OpenTranscribe:
+the released image and the shared-engine client.
 
-State on 2026-12-28: proven against the release candidate (build 0.8.0, contract 1.25), with fixes to the emotion
-reading, the summary line and `engine-models` not yet in a release. Not seen from a real engine: a refusal. Waiting on
-OpenTranscribe: the released image and the shared-engine client.
+## Waiting on others
+
+| What | Waits on |
+| --- | --- |
+| AI masks that work | OpenProcessor's SAM 3 mask service: points and a box as prompts, and a mask on every frame followed (plan 12 §3). Then an adapter to what it speaks, or it answers [13](13_mask_contract.md) |
+| A published audio engine image, so that setup can pull one | OpenTranscribe's release (plan 10 §3.6) |
+| Joining a shared audio engine | its operator: the network, our client's secret and the shared folder |
+| Desktop packages | a person on each system. The newest Linux packages are those of 0.2.1; none is published for Windows or macOS. They have not been installed and driven (`docs/release/desktop_checklist.md`) |
+| Gap fills into the next shot | Hearth offering the `last-frame` capability |
+| Library ingest beyond a personal key | the owner and OpenProcessor (D8) |
 
 ## 1. Known limits
 
@@ -53,6 +67,9 @@ Nothing below blocks normal use. Anything taken up starts with a test seen to fa
 | Styles | picking one writes a pointer the assistant must open with `style_guide_get` (untried with a real model); no draft editing, skill management or style delete |
 | Meters | off at first on touch screens; the desktop app routes sound through Web Audio (try Safari) |
 | Trim view | only while dragging with Ripple, Roll, Slip or Slide |
+| AI masks | no service to make one. At most 60 s of a file at once and four subjects; marks are lost on a reload; not on compound clips or adjustment clips; Final Cut, Premiere, OTIO and EDL files carry no mask |
+| PostgreSQL | a backup restores only onto the same kind of database; the desktop app stays on SQLite |
+| Preview copies | without a GPU, only videos taller than the preview, one at a time; a long 4K recording can take hours. `SCARLET_SOFTWARE_PROXIES=0` turns them off |
 | Adjustment clips | engine patches 0020 and 0023 (transform, mask and blend: [plan](17_adjustment_extras_plan.md)). No chroma key, steadying, tracked window or AI mask, on purpose; a track's own effects do not reach it. A transform enlarges the finished picture, so footage larger than the video is softer than with the clip's own size. The GPU preview helper draws a plain punch-in (size and place, unturned, that keep the frame covered) and refuses a stretch with anything else, so FFmpeg draws that. Sharpen, grain and noise reduction look stronger in the small preview |
 | Compound clips | engine patches 0021 and 0022. Driven in a browser by `frontend/e2e/compound.spec.ts` (exports, preview playback, open, undo, take apart) on 8 s of 360p footage, and by hand on 90 s of 800p film. Three deep; no captions inside. Changed as a whole (graded, masked, retimed, faded), its part is drawn again for every section that shows it, so long ones preview slower; in HDR it is drawn in standard range. AI masks, takes, smooth slow motion, sound clean-up and replace are not offered on one, nor on clips inside while it is open. Other editors get the clips inside |
 | Keyframe curves | no curve choice for speed or sound keys; the Resolve preset keeps Q, W and Y |
@@ -99,10 +116,14 @@ behind; scrolling a tall timeline moved the lanes without their headers.
 Not tried, for want of them: camera sync by sound (it is the assistant's work), two cameras of a real event (the second
 angle was made from the first), the editors the handoff files are for, and a phone or tablet itself.
 
-Still to try. Each needs a running service and, where it sends footage to a model, the owner's test key.
+Still to try. Most need a running service and, where footage goes to a model, the owner's test key.
 
 | Check | How | Pass |
 | --- | --- | --- |
+| AI masks with a real service | gate M of plan 07, on OpenProcessor's service | the mask follows through trims, speed and export |
+| Compound and adjustment clips by the assistant | ask a real model for each | the change arrives in Review and plays as asked |
+| `database move` on an install that holds real work | `./opencutroom.sh database move`, after a backup | settings, keys, jobs and takes are there; `undo-move` goes back |
+| The suite's database server | `docker-compose.suite-db.yml` against OpenSuite's server | a new install, a backup and a restore |
 | Draft from a sentence, send footage | with the write key and `CUTROOM_OP_FILMS_DIR` | one memory; the sent files are analysed |
 | A local model | choose one in Settings | the context limit is passed; answers are capped |
 | Last-frame gap fill | needs Hearth to offer capability `last-frame` | off until then |
@@ -111,21 +132,18 @@ Still to try. Each needs a running service and, where it sends footage to a mode
 | Camera sync | two cameras of one real event, with an assistant key | angles line up by sound |
 | Desktop packages | `scripts/build_desktop.sh`, `scripts/build_desktop.ps1` | each installer driven on its own OS |
 
-## 3. Large items (not started, on purpose)
+## 3. Large items left
 
-Each needs its own plan file in `docs/design/` before code.
+Each needs its own plan file in `docs/design/` before code, where it has none.
 
 | Item | What | Where and how |
 | --- | --- | --- |
-| Direct play | **closed 2026-12-28, not built** | why, and the preview copies built instead (engine patch 0018): `14_direct_play_plan.md` §1 |
-| Compound clips | **built 2026-12-28** (engine patch 0021) | model, limits and what is left out: `16_compound_clips_plan.md` |
 | Smaller desktop package | the Linux package ships tools it could fetch or share | plan 07 card `desktop-slim`; `scripts/build_desktop.sh`, `apps/desktop/` |
-| PostgreSQL server build | the server build on PostgreSQL, desktop keeps SQLite | suite shared platform plan §7.1: plan and docs first, then one contract test suite run on both stores (`crates/cutroom-core/src/store/`, `crates/cutroom-tools/src/store.rs`), compose overlay, setup, data move, backup |
-| AI masks | masks of people and objects through OpenProcessor segmentation | plan 07 wave 8 (decision D6); blocked until the owner accepts the mask model's licence and OpenProcessor offers video masks |
 | macOS and Windows packages | built and driven by a person | `docs/release/desktop_checklist.md`, skill `tauri-desktop` |
+| AI masks, phases B to E | keep in frame, the real service, brush, edges, cut-outs with alpha, and the assistant's `mask_subject` | [12](12_ai_masks_plan.md) §6 |
+| Upstream pull requests and `pin-2` | our fixes offered to Scarlet (the owner's OK for each); theirs taken once merged | `06_next_steps.md` §8, plan 07 §2 |
 
-Waiting on the owner: OpenProcessor write access for library ingest beyond a personal
-key (D8).
+Closed: direct play is not built, and preview copies were built instead ([14](14_direct_play_plan.md) §1).
 
 ## 4. Next, in order
 
@@ -147,7 +165,7 @@ These live in their own repos, with their own plans (media generation and shared
 | Playback of speech, music and sounds in Hearth's chat | fixed and deployed 2026-12-27; speech checked in a browser, the sound tool by unit tests only | ask for a sound in a chat and play it |
 | Cloned voices read aloud | likely broken (from the code, untried) | lane H8 |
 | OpenSpeakers job links and drafts | built on the same `lane/speech` as the sign-in | see section 4 |
-| Shared PostgreSQL server, backups | built in OpenSuite; no app joined | choose a backup disk, then the OpenSoundRoom pilot |
+| Shared PostgreSQL server, backups | built in OpenSuite; OpenCutRoom can join it from 0.4.0 (`docker-compose.suite-db.yml`), not recorded as tried | choose a backup disk, then the OpenSoundRoom pilot |
 | Music and sound settings page, create page, sharing | planned | media generation plan |
 
 ## How to work a wave

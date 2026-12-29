@@ -1,5 +1,7 @@
 # Plan: the medium items, then a release
 
+**Status (2026-12-28):** done: released as 0.2.0. A record.
+
 Owner, 2026-12-27: finish every small and medium item and release it; the large ones wait. Lane cards are the ones in
 [`07_upstream_and_ai_media_plan.md`](07_upstream_and_ai_media_plan.md) (§5 rules, §6 cards) and, for sound, the suite's
 sound generation plan §10. This page only says which agent does what, in what order.

@@ -1,5 +1,7 @@
 # The mask contract
 
+**Status (2026-12-28):** our side is built (`crates/cutroom-suite/src/masks/`, 0.4.0). Only the browser tests' stand-in answers it; no real service does yet.
+
 2026-12-28. What OpenCutRoom asks of a service that finds and follows a subject, and what the parts of
 [plan 12](12_ai_masks_plan.md) hand each other. Theirs decides: when OpenProcessor's engine takes another shape, only our
 adapter to it changes. The stand-in of the browser tests speaks this one.

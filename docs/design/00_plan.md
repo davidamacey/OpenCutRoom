@@ -1,5 +1,7 @@
 # OpenCutRoom: plan
 
+**Status (2026-12-28):** binding. Phases 1 to 5 are built, with releases since 0.1.0; packages for Windows and macOS are built by the reader, none is published. The server build now keeps its own data in PostgreSQL ([plan 15](15_postgresql_plan.md)). What is left is in [the handoff](08_handoff.md).
+
 Version 3, 2026-12-22. History:
 
 - **Version 1** (commit `99249e4`) used a Python service beside Scarlet's engine.

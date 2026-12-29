@@ -83,6 +83,8 @@ plays backwards, holds a frame or has a speed ramp is left out whole. This page 
 the EDL's notes and the handoff's read-me. Video, audio and stills show it as you see it. In an HDR export, a compound
 clip whose picture you changed is drawn in standard range.
 
+These files do not carry an [AI mask](masks.md) either: a clip cut out by one shows its whole picture and covers what is under it, and one whose effects it limited has them on the whole picture. The Final Cut handoff names each such clip in the folder's read-me. A film has the mask drawn in.
+
 ### Import Final Cut XML
 
 **Import Final Cut XML** (in the same two places) reads a cut back from Final Cut Pro, or from another app that writes FCPXML. In Final Cut, select the project and choose **File**, **Export XML**. Newer versions save a package ending in `.fcpxmld`: on the Mac, right-click it, choose **Show Package Contents** and pick `Info.fcpxml` inside.

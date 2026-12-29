@@ -1,5 +1,7 @@
 # The OpenTranscribe audio engine as OpenCutRoom's audio backend
 
+**Status (2026-12-28):** the client is built and released (0.3.0). Still open: what §3 lists, above all the published engine image and a shared engine.
+
 State on 2026-12-28, for a fresh agent. The owner wants this engine, once it is released, to do all of OpenCutRoom's
 sound work: words, speakers, clean-up, separation and sound facts. The client is in release 0.3.0; section 2 says what
 is proven against which engine.

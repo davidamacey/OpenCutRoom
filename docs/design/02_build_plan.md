@@ -1,5 +1,7 @@
 # OpenCutRoom: build plan, phases 2–5 as lanes
 
+**Status (2026-12-28):** built (released from 0.1.0). The HTTP surface below is the first plan; the routes there are now are in [the API reference](../../docs-site/docs/api-reference/routes.md).
+
 Version 1, 2026-12-22. Executes [`00_plan.md`](00_plan.md) §7 phases 2–5 with the `lane-waves` process (standard 06).
 Each lane card below is complete enough for a fresh agent: it names the files the lane owns, the contracts it reads,
 the steps and the check that ends it.
