@@ -2,10 +2,7 @@
  * Single site-identity module.
  *
  * Every project-specific value (name, repo, URLs, nav/footer links, sibling
- * cross-links, landing-page quick start) lives here so this whole docs-site/
- * directory stays a clone of the shared docs framework: a sibling project
- * edits ONLY this file, the data JSONs under `src/data/`, `docs/**`, and
- * `static/img/**`.
+ * cross-links) lives here. The home page's words are in `src/home/content.tsx`.
  *
  * Nothing here is client-only code (no browser APIs, no JSX) so it can be
  * imported by both `docusaurus.config.ts` (Node.js, build time) and React
@@ -34,12 +31,6 @@ export const siteConfig = {
 
   license: 'AGPL-3.0-or-later',
   copyrightHolder: 'OpenCutRoom Contributors',
-
-  // Hero badges.
-  badges: ['Self-hosted', 'Web and desktop', 'In development'],
-
-  // Hero walkthrough GIF. Set to null to hide it.
-  heroDemo: null as {src: string; alt: string} | null,
 
   // Cross-links to sibling projects sharing this docs framework / product family.
   siblingProjects: [
@@ -75,29 +66,8 @@ export const siteConfig = {
       'OpenCutRoom is <b>in development</b> and has one shared password over plain HTTP: keep it on a ' +
       'trusted network and never expose it to the public internet. ' +
       '<a href="/OpenCutRoom/docs/installation/security">Read the security notes</a>.',
-    backgroundColor: '#2a1a1a',
-    textColor: '#f5b5b5',
-  },
-
-  // Landing-page quick start (rendered by src/components/QuickStart).
-  quickStart: {
-    intro:
-      'Clone, run the setup script, start the stack, then open http://127.0.0.1:5673. ' +
-      'Until the v0.1.0 image is published, a clone builds its own with --build.',
-    command:
-      'git clone https://github.com/davidamacey/OpenCutRoom.git\n' +
-      'cd OpenCutRoom\n' +
-      './setup-opencutroom.sh --build\n' +
-      './opencutroom.sh start',
-    guideLabel: 'Full quick-start guide',
-    guidePath: '/docs/getting-started/quick-start',
-  },
-
-  // The "How it works" section's closing link.
-  howItWorksMore: {
-    prefix: 'Make your first cut with',
-    label: 'your first project',
-    to: '/docs/getting-started/first-project',
+    backgroundColor: '#3a2420',
+    textColor: '#f6d9cc',
   },
 
   navbar: {
@@ -105,6 +75,7 @@ export const siteConfig = {
     items: [
       {to: '/docs/getting-started/introduction', position: 'left' as const, label: 'Docs'},
       {to: '/docs/user-guide/editing-with-the-assistant', position: 'left' as const, label: 'User guide'},
+      {to: '/docs/getting-started/comparison', position: 'left' as const, label: 'Compare'},
       {to: '/docs/api-reference/overview', position: 'left' as const, label: 'API'},
       {to: '/docs/architecture/overview', position: 'left' as const, label: 'Architecture'},
       {href: githubRepo, position: 'right' as const, label: 'GitHub'},
@@ -117,6 +88,7 @@ export const siteConfig = {
       items: [
         {label: 'Getting started', to: '/docs/getting-started/introduction'},
         {label: 'User guide', to: '/docs/user-guide/editing-with-the-assistant'},
+        {label: 'Compared with other editors', to: '/docs/getting-started/comparison'},
         {label: 'Configuration', to: '/docs/configuration/environment-variables'},
         {label: 'Operations', to: '/docs/operations/commands'},
         {label: 'API Reference', to: '/docs/api-reference/overview'},
