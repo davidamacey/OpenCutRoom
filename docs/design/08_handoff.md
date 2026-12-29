@@ -123,7 +123,6 @@ Each needs its own plan file in `docs/design/` before code.
 | PostgreSQL server build | the server build on PostgreSQL, desktop keeps SQLite | suite shared platform plan §7.1: plan and docs first, then one contract test suite run on both stores (`crates/cutroom-core/src/store/`, `crates/cutroom-tools/src/store.rs`), compose overlay, setup, data move, backup |
 | AI masks | masks of people and objects through OpenProcessor segmentation | plan 07 wave 8 (decision D6); blocked until the owner accepts the mask model's licence and OpenProcessor offers video masks |
 | macOS and Windows packages | built and driven by a person | `docs/release/desktop_checklist.md`, skill `tauri-desktop` |
-| Small follow-ups | the Final Cut folder's `Read me.txt` says it was exported from Scarlet (engine text) | a patch in `engine/patches/` |
 
 Waiting on the owner: OpenProcessor write access for library ingest beyond a personal
 key (D8).
