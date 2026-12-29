@@ -47,6 +47,8 @@ What to expect:
   lines, or tell it to choose them.
 - It doesn't render the file. It can open **Export**, and you press it.
 - It can't listen. Play the joins and the music level yourself.
+- The sound can come out quieter than online video usually is. Ask for the loudness you want, or use **Automatic mix**
+  in [Quick edits](#quick-edits).
 - Play the video and check captions next to title cards: a caption can stay on screen into the card that follows.
 - Captions wait for the transcript of every file with sound, a music track too. Without a GPU that takes a while, and
   [Double-check](#double-check) is not run for a request that had to finish without a transcript it was waiting for.
@@ -57,7 +59,8 @@ the other track", "that caption is still on screen over the title".
 ### Home movies
 
 For a film from home videos and photos, pick `/family-film` and write a short paragraph: the occasion, who it is for, how
-long, the title, and which music. You don't need a script.
+long, the title, and which music. You don't need a script. It may also tidy the talking, or mute a clip whose speech
+starts in the middle of a word; it says which, and you can ask for it back.
 
 ## Skills
 
