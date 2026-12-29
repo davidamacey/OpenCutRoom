@@ -17,8 +17,16 @@
   } from '#lib/chat/agentChoices.js';
   import { defaultModel } from '#lib/chat/defaultModel.svelte.js';
   import { engine, engineError } from '#lib/engine/client.js';
-  import { framesNotice, isWorking, readyVideos, studyState } from '#lib/styles/styles.js';
+  import {
+    framesNotice,
+    hasDraft,
+    isWorking,
+    readyVideos,
+    studyState,
+    videosChanged,
+  } from '#lib/styles/styles.js';
   import { Study } from '#lib/styles/study.svelte.js';
+  import StudyReview from './StudyReview.svelte';
   import type { AgentHost } from '@scarlet/shared';
 
   let { id, onchange, onsaved }: { id: string; onchange: () => void; onsaved: () => void } =
@@ -49,9 +57,7 @@
   const name = $derived(typedName ?? session?.name ?? '');
   const draft = $derived(session?.styleDraft);
   const skill = $derived(session?.skillDraft);
-  const hasDraft = $derived(
-    !!(draft?.description || draft?.instructions || draft?.preview || skill?.instructions)
-  );
+  const drafted = $derived(!!session && hasDraft(session));
 
   // Ask again while the engine is preparing videos or studying them.
   $effect(() => {
@@ -203,6 +209,11 @@
           effort = next;
         }}
       />
+      {#if videosChanged(session)}
+        <p class="text-body">
+          The videos changed since this draft was made. Study again before you save.
+        </p>
+      {/if}
       <p class="text-meta text-warn-text">
         {framesNotice(selected?.label, !!selected && isLocalAgent(selected.agent))}
       </p>
@@ -213,7 +224,7 @@
           disabled={!selected || !ready.length || preparing || !!study.busy}
           onclick={start}
         >
-          {hasDraft ? 'Study again' : 'Study these videos'}
+          {drafted ? 'Study again' : 'Study these videos'}
         </button>
       </div>
     {/if}
@@ -247,7 +258,9 @@
       <p class="text-body text-fg-2">{task.summary}</p>
     {/if}
 
-    {#if hasDraft}
+    <StudyReview {session} />
+
+    {#if drafted}
       <section class="flex flex-col gap-2" aria-label="Draft">
         <h3 class="text-control font-semibold">Draft</h3>
         {#if draft?.preview}
@@ -279,7 +292,7 @@
           <button
             type="button"
             class="btn btn-primary"
-            disabled={working || !name.trim() || !!study.busy}
+            disabled={working || videosChanged(session) || !name.trim() || !!study.busy}
             onclick={save}
           >
             {session.savedAt ? 'Update the style' : 'Save as a style'}

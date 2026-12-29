@@ -41,6 +41,36 @@ export function studyState(session: LearnSession, task?: Task): StudyState {
 export const readyVideos = (session: LearnSession) =>
   session.videos.filter((v) => v.status === 'ready');
 
+/** Whether there is a draft to read on the page. */
+export function hasDraft(session: LearnSession): boolean {
+  const { styleDraft: style, skillDraft: skill } = session;
+  return !!(style?.description || style?.instructions || style?.preview || skill?.instructions);
+}
+
+/** A run leaves this false; adding or removing a video sets it again. */
+export const videosChanged = (session: LearnSession) => !!session.needsStudy && hasDraft(session);
+
+export interface LearnedRule {
+  rule: string;
+  /** What shows the rule, in words; empty when there is nothing to add. */
+  support: string;
+}
+
+/** The rules of the last study. With one video there is nothing to count. */
+export function learnedRules({ review }: LearnSession): LearnedRule[] {
+  if (!review) return [];
+  const { choices, finishedCount } = review;
+  return choices.map(({ rule, videoIds, fromOriginal }) => ({
+    rule,
+    support: [
+      finishedCount > 1 && `in ${videoIds.length} of ${finishedCount} videos`,
+      fromOriginal && 'from the original',
+    ]
+      .filter(Boolean)
+      .join(' · '),
+  }));
+}
+
 /** What leaves this machine when a study runs, said beside the button. */
 export function framesNotice(model: string | undefined, local: boolean): string {
   const who = model ? `the chosen model (${model})` : 'the chosen model';

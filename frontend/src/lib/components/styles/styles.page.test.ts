@@ -72,6 +72,44 @@ describe('studies', () => {
   });
 });
 
+describe('what a study learned', () => {
+  const open = async (extra: object) => {
+    const studied = {
+      ...study,
+      skillDraft: { description: '', instructions: 'cut fast' },
+      ...extra,
+    };
+    engine.learnSession.mockResolvedValue({ learnSession: studied, edits: [] });
+    await press('daylight');
+  };
+  const learned = () => page.querySelector('section[aria-label="What was learned"]');
+
+  it('lists the rules and the note, as plain text', async () => {
+    await open({
+      review: {
+        finishedCount: 3,
+        choices: [{ rule: '<img src=x> Open directly.', videoIds: ['a', 'b'] }],
+        note: '<b>Music</b> differed.',
+      },
+    });
+    expect([...learned()!.querySelectorAll('li')].map((li) => li.textContent?.trim())).toEqual([
+      '<img src=x> Open directly. in 2 of 3 videos',
+    ]);
+    expect(learned()!.textContent).toContain('<b>Music</b> differed.');
+    expect(learned()!.querySelector('img, b')).toBeNull();
+    expect(page.textContent).not.toContain('videos changed');
+  });
+
+  it('says when the videos changed since the draft, and offers to study again', async () => {
+    await open({ needsStudy: true });
+    expect(learned()).toBeNull();
+    expect(page.textContent).toContain('The videos changed since this draft was made.');
+    expect(button('Study again')).toBeDefined();
+    // The draft was learnt from other videos than the study now holds.
+    expect((button('Save as a style') as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
 describe('a project style', () => {
   const choose = async (select: HTMLSelectElement, value: string) => {
     select.value = value;
