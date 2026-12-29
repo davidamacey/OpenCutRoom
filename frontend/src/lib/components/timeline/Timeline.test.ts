@@ -254,6 +254,26 @@ describe('clicking in the timeline, as in Final Cut', () => {
     expect(controller.scrollLeft).toBe(20 * controller.pps);
   });
 
+  it('scrolls the track headers with the lanes, whichever of the two is scrolled', () => {
+    const el = mountUi(Timeline as never);
+    const lanes = el.querySelector<HTMLElement>('.select-none')!.parentElement!;
+    const headers = lanes.previousElementSibling as HTMLElement;
+    // jsdom lays nothing out: a scroll position that stops at 40, as a short view's would.
+    for (const view of [lanes, headers]) {
+      let top = 0;
+      Object.defineProperty(view, 'scrollTop', {
+        get: () => top,
+        set: (y: number) => (top = Math.min(y, 40)),
+      });
+    }
+    lanes.scrollTop = 39;
+    lanes.dispatchEvent(new Event('scroll'));
+    expect(headers.scrollTop).toBe(39);
+    headers.scrollTop = 10;
+    headers.dispatchEvent(new Event('scroll'));
+    expect(lanes.scrollTop).toBe(10);
+  });
+
   it('cuts a clip clicked with the blade tool, and neither drags nor seeks', async () => {
     const el = mountUi(Timeline as never);
     key('b');
