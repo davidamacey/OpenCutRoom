@@ -10,6 +10,12 @@ All notable changes to this project are documented here. The format follows
 - 360° footage: ask the assistant to look around a stitched 360° video and it turns the recording into an ordinary
   picture, aimed, widened and moved over time as you ask. An AI mask turns with the view, and slipping the clip or
   speeding up a compound clip around it keeps the view on what it was aimed at. A trip to Final Cut and back keeps it.
+- Set a 360° video's view by hand in the inspector: turn, tilt and field of view, with keyframes. 360° files are marked
+  in the media list.
+- Send (or Enter) while you dictate ends the recording and sends your words with what you had typed. The message stays
+  in the box if the words cannot be read or something changed meanwhile.
+- The Styles page lists what a study learned, with how many videos show each rule, and says when the videos changed
+  since the draft; save it once it has been studied again.
 
 ### Changed
 
@@ -18,6 +24,11 @@ All notable changes to this project are documented here. The format follows
 - From the new engine: a file that is in another of your projects gets its preview copy, faces, text, cuts and speakers
   from there instead of being read again; a style study compares finished videos and transcribes one without captions; a
   colour correction limited to a range draws faster; and a preview is ready sooner after a small change to its sound.
+
+### Security
+
+- The new engine can make pictures with other providers' tools (a signed-in Codex, Gemini and others), which would send
+  prompts and reference pictures to them. OpenCutRoom switches that off; pictures come from Hearth only.
 
 ### Fixed
 
