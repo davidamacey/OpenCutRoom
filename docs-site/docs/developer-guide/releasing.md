@@ -12,8 +12,11 @@ Run the real-model checks first, on the commit you mean to release: the round le
 means a second round.
 
 ```bash
-E2E_ASSISTANT=1 E2E_TRANSCRIPT=1 scripts/e2e.sh live-assistant
+CLAUDE_CODE_VERSION=latest E2E_ASSISTANT=1 E2E_TRANSCRIPT=1 scripts/e2e.sh live-assistant
 ```
+
+`CLAUDE_CODE_VERSION` puts Claude Code into this test image, which holds none otherwise: never push that image. A
+model's choice can fail one of these now and then; read the failure and record it, and do not rerun until it passes.
 
 `scripts/test/round.sh` runs the test tiers, the image gate and a fresh install on one pinned commit, and writes
 `status.tsv` and `verdict.txt` (which names the commit) to `.claude/tmp/round-<time>/`.

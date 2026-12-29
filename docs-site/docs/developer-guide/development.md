@@ -52,7 +52,7 @@ The Playwright specs in `frontend/e2e/` drive every user journey against a real 
 ```bash
 scripts/e2e.sh                       # everything that needs no model and no Hearth
 scripts/e2e.sh trim.spec.ts          # one file; arguments go to `playwright test`
-E2E_ASSISTANT=1 scripts/e2e.sh       # also the assistant, with the model key from .env
+CLAUDE_CODE_VERSION=latest E2E_ASSISTANT=1 scripts/e2e.sh   # also the assistant: Claude Code in the test image, the model key from .env
 E2E_HEARTH=1 scripts/e2e.sh          # also generation, with the Hearth settings from .env
 ```
 
