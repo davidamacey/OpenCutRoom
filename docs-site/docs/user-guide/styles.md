@@ -25,6 +25,16 @@ your own server, or use only videos you are happy to send. See [AI providers](..
 
 :::
 
+## What the study learned
+
+A finished study lists its rules under **What was learned**. When it studied more than one video, each rule says how
+many of them show it, such as **in 3 of 4 videos**. A rule found by comparing a video with its original recording also
+says **from the original**. A note below may say why something was left out. A model writes all of this, so check it
+against your videos before you save.
+
+If you add or remove a video afterwards, the list goes and the page says that the videos changed since the draft was
+made. Press **Study again** to take the change in.
+
 ## Choose a style for a project
 
 Under **A project's style**, pick the project and then the style. The assistant follows it in every request on that

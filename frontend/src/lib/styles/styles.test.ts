@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { LearnSession, StyleGuideRecord, Task } from '@scarlet/shared';
-import { framesNotice, projectStyle, projectStyleText, savedShots, studyState } from './styles';
+import {
+  framesNotice,
+  learnedRules,
+  projectStyle,
+  projectStyleText,
+  savedShots,
+  studyState,
+  videosChanged,
+} from './styles';
 
 const video = (status: 'ready' | 'preparing' | 'failed') => ({ id: status, status });
 const session = (extra: object = {}) =>
@@ -35,6 +43,49 @@ describe('studyState', () => {
       label: 'Videos failed',
       tone: 'chip-danger',
     });
+  });
+});
+
+describe('learnedRules', () => {
+  const review = (finishedCount: number, choices: object[]) =>
+    session({ review: { finishedCount, choices } });
+
+  it('counts the videos that show each rule', () => {
+    const rows = learnedRules(
+      review(4, [
+        { rule: 'Open directly.', videoIds: ['a', 'b', 'c'] },
+        { rule: 'Cut the setup.', videoIds: ['b'], fromOriginal: true },
+      ])
+    );
+    expect(rows).toEqual([
+      { rule: 'Open directly.', support: 'in 3 of 4 videos' },
+      { rule: 'Cut the setup.', support: 'in 1 of 4 videos · from the original' },
+    ]);
+  });
+
+  it('leaves the count out when only one video was studied', () => {
+    const rows = learnedRules(
+      review(1, [
+        { rule: 'Open directly.', videoIds: ['a'] },
+        { rule: 'Cut the setup.', videoIds: ['a'], fromOriginal: true },
+      ])
+    );
+    expect(rows.map((r) => r.support)).toEqual(['', 'from the original']);
+  });
+
+  it('has nothing for a study without a review', () => {
+    expect(learnedRules(session())).toEqual([]);
+  });
+});
+
+describe('videosChanged', () => {
+  const skillDraft = { description: '', instructions: 'cut fast' };
+
+  it('is said only of a draft made before the videos changed', () => {
+    expect(videosChanged(session({ needsStudy: true, skillDraft }))).toBe(true);
+    expect(videosChanged(session({ needsStudy: false, skillDraft }))).toBe(false);
+    expect(videosChanged(session({ skillDraft }))).toBe(false);
+    expect(videosChanged(session({ needsStudy: true }))).toBe(false);
   });
 });
 

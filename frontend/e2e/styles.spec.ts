@@ -67,3 +67,54 @@ test('a study takes a video, gives it back and is deleted', async ({ page }) => 
   await dialog.getByRole('button', { name: 'Delete', exact: true }).click();
   await expect(studies.getByText('No studies yet.')).toBeVisible();
 });
+
+// A study needs a model, so the engine's answers are stood in for.
+test('a study shows what it learned, and says when its videos changed', async ({ page }) => {
+  const at = '2026-01-01T00:00:00.000Z';
+  const video = (id: string) => ({ id, name: `${id}.mp4`, status: 'ready', keyFrames: [] });
+  let learnSession: object = {
+    id: 'ln_stub',
+    name: 'daylight',
+    videos: [video('one'), video('two'), video('three')],
+    styleDraft: { description: 'Bright and quick', instructions: '' },
+    skillDraft: { description: '', instructions: 'Cut on the beat.' },
+    review: {
+      finishedCount: 3,
+      choices: [
+        { rule: 'Open <b>directly</b>.', videoIds: ['one', 'two'] },
+        { rule: 'Cut the setup.', videoIds: ['three'], fromOriginal: true },
+      ],
+      note: 'The music differed, so it is left out.',
+    },
+    createdAt: at,
+    updatedAt: at,
+  };
+  await page.route('**/engine/api/learn', (route) =>
+    route.fulfill({ json: { learnSessions: [learnSession] } })
+  );
+  await page.route('**/engine/api/learn/ln_stub', (route) =>
+    route.fulfill({ json: { learnSession, edits: [] } })
+  );
+
+  await page.goto('/styles');
+  const studies = page.getByRole('region', { name: 'Studies' });
+  const open = studies.getByRole('button', { name: /^daylight/ });
+  await open.click();
+  const learned = studies.getByRole('region', { name: 'What was learned' });
+  await expect(learned.getByRole('listitem')).toHaveText([
+    'Open <b>directly</b>. in 2 of 3 videos',
+    'Cut the setup. in 1 of 3 videos · from the original',
+  ]);
+  await expect(learned).toContainText('The music differed, so it is left out.');
+  const changed = studies.getByText('The videos changed since this draft was made.');
+  await expect(changed).toBeHidden();
+
+  // What the engine answers once a video is added or removed: no review, and a study wanted.
+  learnSession = { ...learnSession, review: undefined, needsStudy: true };
+  // Closing the study and opening it reads it again.
+  await open.click();
+  await open.click();
+  await expect(changed).toBeVisible();
+  await expect(studies.getByRole('button', { name: 'Study again' })).toBeVisible();
+  await expect(learned).toBeHidden();
+});
