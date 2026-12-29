@@ -5,7 +5,7 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-## [0.4.0] - 2026-12-28
+## [0.4.0] - 2026-12-29
 
 ### Added
 
@@ -38,6 +38,9 @@ All notable changes to this project are documented here. The format follows
   one picture, with keyframes for a push in over several shots; **Mask** limits the clip to a line, circle or rectangle
   that can move; **Blend** mixes the changed picture with the unchanged one. The assistant can set them too. Chroma key,
   steadying and AI masks stay with the recording they read.
+- `/spoken-cues`: edits a recording by what was said on it for the editor ("action", "cut", "scratch that", "that was
+  the good one", notes to the editor). Words on a recording only decide the cut; anything else becomes a to-do marker.
+  `/script-cut` and the dialogue pass use it when asked.
 
 ### Fixed
 
@@ -66,6 +69,12 @@ All notable changes to this project are documented here. The format follows
 - At phone width the timeline toolbar is one row that scrolls sideways, with 44 px targets. It wrapped to six rows and
   pushed the tracks below the first screen.
 - The Final Cut handoff folder's `Read me.txt` names OpenCutRoom as what exported it, not the engine it is built on.
+- The assistant didn't hear what was said inside a compound clip: its captions, its transcript of the edit and music
+  dipped under speech left those lines out, while it reported that everything was covered.
+
+- The assistant was not told how to make most edits when it ran on an API key or a cloud provider: Claude Code cut the
+  description of the editing tool at 4,096 characters, which dropped the list of edit operations, so models guessed their
+  names and fields and retried. The whole description is now sent.
 
 ## [0.3.0] - 2026-12-28
 

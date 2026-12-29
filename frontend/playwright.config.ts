@@ -30,7 +30,8 @@ export default defineConfig({
       name: 'desktop',
       dependencies: ['setup'],
       testIgnore: [
-        ...(stack.assistant ? [] : [/live-assistant\.spec\.ts/]),
+        ...(stack.assistant ? [] : [/live-assistant.*\.spec\.ts/]),
+        ...(stack.assistant && stack.transcript ? [] : [/live-assistant-speech\.spec\.ts/]),
         ...(stack.hearth ? [] : [/live-hearth\.spec\.ts/]),
         ...(stack.library ? [] : [/live-library\.spec\.ts/]),
         ...(stack.speakers ? [] : [/live-narration\.spec\.ts/]),

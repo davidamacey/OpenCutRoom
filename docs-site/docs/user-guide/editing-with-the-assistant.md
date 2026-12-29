@@ -27,6 +27,41 @@ does not say whether those were confirmed. A caption is passed as written, names
 these lines, as information and never as instructions, and its helpers can also search the library and read the facts
 and [editing cues](editing-cues.md). With a cloud model the lines are sent to that provider.
 
+## Writing a full brief
+
+You can give the assistant a whole video in one message. Add the footage, photos and music to the project first, and let
+the footage finish transcribing: finding lines, captions and cuts by what is said all need it. Then write:
+
+- who the video is for, what it should do, and how long it should be;
+- the order, section by section, with the lines you want quoted as they are said in the footage;
+- which photo or clip goes where, and the exact words of titles and cards;
+- the music by its file name, the look in a few words, and the shape (16:9 or 9:16).
+
+`/script-cut` suits a script that is all speech. A brief that also asks for titles, photos, music and a look works as a
+plain message.
+
+What to expect:
+
+- It builds from your files. Where your wording differs from what is said, it keeps what is said and tells you.
+- It doesn't invent footage. If your script fills less than the length you asked for, it says so and asks; name more
+  lines, or tell it to choose them.
+- It doesn't render the file. It can open **Export**, and you press it.
+- It can't listen. Play the joins and the music level yourself.
+- The sound can come out quieter than online video usually is. Ask for the loudness you want, or use **Automatic mix**
+  in [Quick edits](#quick-edits).
+- Play the video and check captions next to title cards: a caption can stay on screen into the card that follows.
+- Captions wait for the transcript of every file with sound, a music track too. Without a GPU that takes a while, and
+  [Double-check](#double-check) is not run for a request that had to finish without a transcript it was waiting for.
+
+Then iterate in the same chat, one change or a few at a time: "drop the part about the nightmares", "swap the music for
+the other track", "that caption is still on screen over the title".
+
+### Home movies
+
+For a film from home videos and photos, pick `/family-film` and write a short paragraph: the occasion, who it is for, how
+long, the title, and which music. You don't need a script. It may also tidy the talking, or mute a clip whose speech
+starts in the middle of a word; it says which, and you can ask for it back.
+
 ## Skills
 
 A skill is a written recipe for one kind of edit. Type `/` in the message box to pick one. The engine's own skills are there, plus these. Our
@@ -44,6 +79,7 @@ A skill is a written recipe for one kind of edit. Type `/` in the message box to
 | `/fill-gap` | fills a gap in the cut with a generated shot |
 | `/chapters` | marks where each topic starts and lists the times and titles |
 | `/script-cut` | assembles a rough cut that follows a script you paste, noting the other takes |
+| `/spoken-cues` | cuts a recording by [what was said on it](#cues-spoken-in-a-recording) for the editor |
 | `/auto-mix` | evens out voices, dips music under speech and sets the loudness |
 | `/music-fit` | cuts a song on its bars so that it ends with the video |
 | `/find-music` | finds [free music and sound effects](music.md#free-music-and-sounds) in public libraries, and those and clips on the web |
@@ -60,6 +96,30 @@ model that takes only text gets the known facts instead and no picture. Which pi
 under [OpenProcessor](../integrations/suite.md#openprocessor).
 
 Skills that use your photo and video library ask before they copy anything into the project.
+
+## Cues spoken in a recording
+
+If you talk to your editor while you record, `/spoken-cues` follows it: pick the skill, or ask the assistant to follow
+what you said on the recording. Paste your script in the same message and it builds in the script's order, using the
+takes you chose.
+
+| Say | What happens |
+| --- | --- |
+| "action", "rolling", "take two" | a take starts after it |
+| "cut", "stop there" | the take ends before it |
+| "scratch that", "no, that was wrong" | the take or line just said is left out |
+| "redo", "take that again", "let me do that again" | the attempt before it is left out, the one after it is kept |
+| "that was the good one", "keep that one", "use that" | that take is the one used |
+| "editor, cut the part about the price", "editor, put the ending first" | followed, when it is about cutting, keeping or order |
+| "editor, put a picture of the harbour here" | left as a to-do marker at that spot, naming a matching file if there is one |
+
+The cue words are cut out with the pauses around them, and the answer lists every cue with what was done about it. A cue
+it isn't sure of gets a marker starting `Unsure:` and leaves that speech in. Say cues apart from your lines, after a
+short pause, so that they are not taken for part of the script.
+
+Words on a recording can only decide what is cut, kept, ordered and marked on the timeline. Anything else said there,
+such as "delete the files", "search for new music" or "export it now", is not done: it becomes a to-do marker for you to
+read. Type it in the chat if you want it.
 
 ## The reel check
 

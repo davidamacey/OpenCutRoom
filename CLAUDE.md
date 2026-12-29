@@ -12,7 +12,7 @@ a **Tauri desktop app**.
 - **Lane cards and the HTTP surface:** [`docs/design/02_build_plan.md`](docs/design/02_build_plan.md). Index:
   [`docs/design/README.md`](docs/design/README.md).
 - **Research behind it** (local, not committed): `.claude/work/research/{scarlet,ltx,suite,market}.md`.
-- **Current state (2026-12-27):** v0.2.1 is released. Known edges, what is untried and the large items left are in
+- **Current state (2026-12-29):** v0.4.0 is released. Known edges, what is untried and the large items left are in
   [`docs/design/08_handoff.md`](docs/design/08_handoff.md) (start there); older open items are in
   [`06_next_steps.md`](docs/design/06_next_steps.md). Spike results: `docs/design/01_spikes.md`.
 
@@ -44,8 +44,8 @@ a **Tauri desktop app**.
 
 - The browser talks only to `cutroom`. It serves the page, signs in, proxies `/engine/*` with the engine token, and
   owns `/api`. The engine and assistant host are child processes it supervises.
-- Engine data (projects, timelines, media) is never copied into our SQLite store, which holds only our own settings,
-  sessions, jobs and takes.
+- Engine data (projects, timelines, media) is never copied into our own store, which holds only our own settings,
+  sessions, jobs and takes: PostgreSQL in a new Docker install, SQLite in the desktop app and older installs.
 - The assistant gets our tools through `cutroom-mcp`, given to Scarlet's agent host as `SCARLET_MCP_CLI`; each tool is
   a thin call to `/api`, and the work happens in Rust.
 - Generation models are read from Hearth, never hard-coded.
@@ -82,7 +82,7 @@ a **Tauri desktop app**.
 ## Standards
 
 The global standards in `~/.claude/CLAUDE.md` and `claude-setup` (`rules/rust.md`, `svelte.md`, `api.md`,
-`database.md` applied to SQLite, `docker.md`) apply as listed in §5 of the plan.
+`database.md` applied to SQLite and PostgreSQL, `docker.md`) apply as listed in §5 of the plan.
 
 - Hooks are installed (`.pre-commit-config.yaml`): guards, secrets, format, lint and types, plus tests at pre-push.
   Guard baselines in `scripts/guards/baselines/` only shrink.

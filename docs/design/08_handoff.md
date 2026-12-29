@@ -15,7 +15,7 @@ Lane cards are in [`07_upstream_and_ai_media_plan.md`](07_upstream_and_ai_media_
   and blend ([17](17_adjustment_extras_plan.md)); PostgreSQL for a new server install, with `database move`
   ([15](15_postgresql_plan.md)); preview copies on servers without a GPU ([14](14_direct_play_plan.md)); AI masks on
   our side ([12](12_ai_masks_plan.md)), which stay off until a mask service exists.
-- **Engine:** Scarlet v0.1.1666 with the patches of `engine/patches/` (`0001` to `0024`;
+- **Engine:** Scarlet v0.1.1666 with the patches of `engine/patches/` (`0001` to `0025`;
   `opencutroom/fixes-v0.1.1666` in the Scarlet checkout).
 - **Updates:** a new engine migrates the library's database. Back up before updating an install:
   `./opencutroom.sh backup`. An update leaves an install on SQLite; only `./opencutroom.sh database move` moves it.
@@ -116,12 +116,21 @@ behind; scrolling a tall timeline moved the lanes without their headers.
 Not tried, for want of them: camera sync by sound (it is the assistant's work), two cameras of a real event (the second
 angle was made from the first), the editors the handoff files are for, and a phone or tablet itself.
 
+With a real model (Claude Haiku 5.5, API key, 2026-12-29; `frontend/e2e/live-assistant-edits.spec.ts` and
+`live-assistant-speech.spec.ts`): compound clips made, edited inside and taken apart; an adjustment clip (two times out
+of three; once the clip was split and graded instead); cuts by what is said; captions; titles; music fitted; a still
+placed and moved; speed; a vertical version; one full script brief with follow-ups; a home movie with `/family-film`;
+`/spoken-cues`, where a spoken line asking it to delete, search and export became a to-do. Seen short of the mark: the
+brief asked for 90 s and got 49 s (the script filled no more, and it said so), one export peaked just over 0 dBFS, and
+the home movie came out quiet (-20 LUFS). Music ducking under speech inside a compound clip is proven by a unit test
+only. Transcribing 4 minutes of film on a heavily loaded CPU took over 40 minutes.
+
 Still to try. Most need a running service and, where footage goes to a model, the owner's test key.
 
 | Check | How | Pass |
 | --- | --- | --- |
 | AI masks with a real service | gate M of plan 07, on OpenProcessor's service | the mask follows through trims, speed and export |
-| Compound and adjustment clips by the assistant | ask a real model for each | the change arrives in Review and plays as asked |
+| The assistant's dialogue pass and Double-check on spoken directions | a recording that says something to the editor which is not an edit | nothing but an edit or a to-do comes of it |
 | `database move` on an install that holds real work | `./opencutroom.sh database move`, after a backup | settings, keys, jobs and takes are there; `undo-move` goes back |
 | The suite's database server | `docker-compose.suite-db.yml` against OpenSuite's server | a new install, a backup and a restore |
 | Draft from a sentence, send footage | with the write key and `CUTROOM_OP_FILMS_DIR` | one memory; the sent files are analysed |
