@@ -6,10 +6,10 @@ import { createMix, MAIN_MIX, openMix } from '#lib/mixes/mixes.js';
 import { saveOps } from '#lib/timeline/save.js';
 
 /**
- * The loudness every preset sets, in LUFS: the usual figure for online video (the quick actions' "Online video").
+ * The loudness every preset and the export page set, in LUFS: the usual figure for online video (the quick actions' "Online video").
  * None of the pages below publishes a loudness target.
  */
-const ONLINE_LUFS = -14;
+export const ONLINE_LUFS = -14;
 
 export interface Platform {
   id: string;

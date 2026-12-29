@@ -12,7 +12,7 @@ A bare `/family-film` turns the project's home videos and photos into one film a
 1. Start from what is known: `media_facts` gives each file's people, place, date, best span and rating, and `shot_candidates` ranks the shots with reasons. Then look: `media_overview` shows every file on a few sheets, each cell labelled by media id and time; look closer with `frame_contact_sheet_batch` or `media_frame` at the shots you mean to use, and at every video listed without an analysis, which nobody has read yet (`project_get` lists the files). A file the overview leaves out because it must be blurred is not to be opened with the frame tools either. Read speech as sentences (`timeline_transcript` with `detail` `lines`) and ask for `words` only from a second or two around a cut.
 2. Choose moments and order them into a story.
 3. Assemble on the timeline (`timeline_first_cut` or `timeline_propose`).
-4. Sound (/clean-up-audio and /even-levels on speech, /music-under-speech when there is a music track).
+4. Sound (/clean-up-audio and /even-levels on speech, /music-under-speech when there is a music track). Then give the whole video its loudness in a change for review (`timeline_propose` with `setTimeline` `audioEffects`, `loudnorm` with `i` -14 and `tp` -1.5), unless the editor asks for another figure or for the sound as recorded: home footage is often far quieter than online video.
 5. Titles and a few gentle transitions (/motion-graphics, /transitions), then /color-match across cameras and phones.
 
 If the editor names a single pass, source or selection, work only on that. Keep an existing edit's composition and sync.

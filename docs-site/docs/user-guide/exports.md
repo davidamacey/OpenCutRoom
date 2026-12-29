@@ -15,6 +15,14 @@ Choose **YouTube**, **Shorts**, **Reels** or **TikTok**, then **Set up the mix**
 
 The platforms' pages give the shape, and some only a smallest size; 1080p is used for all four. None of them publishes a loudness target: -14 LUFS is the figure usual for online video. Platforms change these, so check the page when it matters.
 
+## Loudness
+
+An export carries the sound as the mix has it. Nothing levels it by itself: a mix can come out quieter than online video usually is, or with peaks over full scale that clip.
+
+Tick **Level the whole video for online video (-14 LUFS)** to change that for the open mix. The engine then measures the whole video, applies one gain to reach -14 LUFS and limits true peaks to -1.5 dBTP; where a video has tall peaks, the limiter can leave it about 1 LU short of the target. Films and downloaded videos and sound of that mix all carry it. Untick to export the sound untouched.
+
+The tick is the video's loudness target under Sound in the Clip panel, saved as an edit of yours, so **Undo** takes it back; another figure can be set there. With [several mixes](#several-mixes), each has its own: open a mix to set it. The EDL, OTIO and Final Cut timeline files do not apply it.
+
 ## Film (MP4)
 
 The film is kept on the server.
