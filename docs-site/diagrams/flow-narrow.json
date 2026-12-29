@@ -1,0 +1,175 @@
+{
+ "schema_version": 1,
+ "diagram_type": "architecture",
+ "meta": {
+  "title": "From your footage to a film",
+  "locale": "en",
+  "output": "flow-narrow.html",
+  "quality_profile": "showcase",
+  "legend": {
+   "mode": "hidden"
+  }
+ },
+ "components": [
+  {
+   "id": "foot",
+   "type": "external",
+   "label": "Your footage",
+   "sublabel": "the files stay as is",
+   "pos": [
+    20,
+    20
+   ],
+   "size": [
+    155,
+    60
+   ],
+   "icon": "start"
+  },
+  {
+   "id": "text",
+   "type": "frontend",
+   "label": "Transcript",
+   "sublabel": "a time for every word",
+   "pos": [
+    235,
+    20
+   ],
+   "size": [
+    155,
+    60
+   ],
+   "icon": "none"
+  },
+  {
+   "id": "ask",
+   "type": "database",
+   "label": "Your request",
+   "sublabel": "a sentence or a script",
+   "pos": [
+    235,
+    140
+   ],
+   "size": [
+    155,
+    60
+   ],
+   "icon": "person"
+  },
+  {
+   "id": "prop",
+   "type": "backend",
+   "label": "Listed changes",
+   "sublabel": "made by the assistant",
+   "pos": [
+    235,
+    260
+   ],
+   "size": [
+    155,
+    60
+   ],
+   "icon": "backend"
+  },
+  {
+   "id": "rev",
+   "type": "database",
+   "label": "Your review",
+   "sublabel": "play before and after",
+   "pos": [
+    235,
+    390
+   ],
+   "size": [
+    155,
+    60
+   ],
+   "icon": "person"
+  },
+  {
+   "id": "hand",
+   "type": "database",
+   "label": "Edit by hand",
+   "sublabel": "words or timeline",
+   "pos": [
+    20,
+    260
+   ],
+   "size": [
+    155,
+    60
+   ],
+   "icon": "person"
+  },
+  {
+   "id": "film",
+   "type": "external",
+   "label": "Export",
+   "sublabel": "MP4 or another editor",
+   "pos": [
+    20,
+    390
+   ],
+   "size": [
+    155,
+    60
+   ],
+   "icon": "flag"
+  }
+ ],
+ "boundaries": [],
+ "connections": [
+  {
+   "id": "a",
+   "from": "foot",
+   "to": "text",
+   "label": "speech",
+   "variant": "emphasis"
+  },
+  {
+   "id": "b",
+   "from": "text",
+   "to": "ask",
+   "variant": "emphasis"
+  },
+  {
+   "id": "c",
+   "from": "ask",
+   "to": "prop",
+   "label": "assistant",
+   "variant": "emphasis"
+  },
+  {
+   "id": "d",
+   "from": "prop",
+   "to": "rev",
+   "label": "check",
+   "variant": "emphasis"
+  },
+  {
+   "id": "e",
+   "from": "rev",
+   "to": "film",
+   "label": "keep",
+   "variant": "emphasis"
+  },
+  {
+   "id": "g",
+   "from": "text",
+   "to": "hand",
+   "label": "no AI"
+  },
+  {
+   "id": "h",
+   "from": "hand",
+   "to": "film"
+  },
+  {
+   "id": "f",
+   "from": "rev",
+   "to": "ask",
+   "label": "revise",
+   "variant": "dashed"
+  }
+ ]
+}

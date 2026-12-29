@@ -1,0 +1,20 @@
+.diagram {
+  display: block;
+  margin: 1.5rem 0 2rem;
+}
+
+.diagram img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+/* The drawing of the other theme is hidden from everyone, screen readers too. */
+.dark,
+[data-theme='dark'] .light {
+  display: none;
+}
+
+[data-theme='dark'] .dark {
+  display: block;
+}

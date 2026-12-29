@@ -9,7 +9,7 @@ import {siteConfig} from '@site/site.config';
 import {ShortComparison} from '@site/src/components/Comparison';
 import Bench from '../home/Bench';
 import Demo from '../home/Demo';
-import {compare, credit, demo, hero, install, more, steps, yours} from '../home/content';
+import {compare, credit, demo, hero, install, more, scarlet, steps, yours} from '../home/content';
 import styles from './index.module.css';
 
 function Credit() {
@@ -70,6 +70,21 @@ export default function Home(): ReactNode {
               <Step key={step.title} step={step} />
             ))}
             <Credit />
+          </div>
+        </section>
+
+        <section className={`${styles.section} ${styles.scarlet}`}>
+          <h2>{scarlet.heading}</h2>
+          <div>
+            <p>{scarlet.text}</p>
+            <p>{scarlet.aside}</p>
+            <p className={styles.scarletLinks}>
+              {scarlet.links.map((link) => (
+                <Link key={link.href} to={link.href}>
+                  {link.label}
+                </Link>
+              ))}
+            </p>
           </div>
         </section>
 
