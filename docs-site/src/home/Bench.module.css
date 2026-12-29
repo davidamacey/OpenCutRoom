@@ -1,0 +1,206 @@
+/* A light table: milky glass, black film, words in typewriter face, cuts in red pencil. The same in both themes. */
+.bench {
+  --cells: 9;
+  padding: 1.1rem 1.25rem 1.25rem;
+  border-radius: 10px;
+  background: var(--table);
+  box-shadow: 0 0 0 1px #fff3 inset, 0 0 70px #f3efe02e;
+  color: var(--table-ink);
+}
+
+.label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.15rem 0.8rem;
+  margin: 0 0 0.5rem;
+  font-size: 0.9rem;
+}
+
+.label s {
+  color: var(--table-soft);
+  text-decoration-color: var(--accent);
+}
+
+.label strong {
+  color: var(--accent);
+  font-size: 1.05rem;
+}
+
+.hint {
+  margin-left: auto;
+  color: var(--table-soft);
+}
+
+.strip {
+  display: grid;
+  grid-template-columns: repeat(var(--cells), minmax(0, 1fr));
+  row-gap: 0.75rem;
+  align-items: start;
+}
+
+.take {
+  position: relative;
+  display: block;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+button.take {
+  cursor: pointer;
+}
+
+button.take:focus-visible {
+  z-index: 2;
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Film: black stock with a row of holes above and below the picture. */
+.film {
+  position: relative;
+  display: block;
+  padding: 13px 2px;
+  background:
+    radial-gradient(circle at center, var(--table) 0 2.6px, transparent 3.2px) 0 0 / 12px 13px repeat-x,
+    radial-gradient(circle at center, var(--table) 0 2.6px, transparent 3.2px) 0 100% / 12px 13px repeat-x,
+    #171412;
+}
+
+.film > svg:first-child {
+  display: block;
+  width: 100%;
+  border-radius: 2px;
+}
+
+.words {
+  display: block;
+  padding: 0.4rem 0.45rem 0 0.15rem;
+  font-family: 'Courier Prime', 'Courier New', 'Liberation Mono', monospace;
+  font-size: 0.84rem;
+  line-height: 1.3;
+}
+
+.pencil {
+  position: absolute;
+  inset: 13px 2px;
+  width: calc(100% - 4px);
+  overflow: visible;
+}
+
+.pencil path {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 6;
+  stroke-linecap: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  opacity: 0;
+}
+
+.struck .pencil path {
+  opacity: 1;
+  animation: draw 0.28s ease-out calc(0.35s + var(--i) * 0.11s) both;
+}
+
+.struck .pencil path + path {
+  animation-delay: calc(0.55s + var(--i) * 0.11s);
+}
+
+.struck .film > svg:first-child {
+  opacity: 0.55;
+}
+
+.struck .words {
+  color: var(--table-soft);
+  text-decoration: line-through 2px var(--accent);
+}
+
+button.take:hover .words {
+  text-decoration: line-through 2px var(--accent);
+}
+
+button.struck:hover .words {
+  text-decoration-style: dotted;
+}
+
+.request {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.2rem 0.8rem;
+  margin: 1.1rem 0;
+  padding: 0.7rem 0 0.6rem;
+  border-block: 1px solid var(--table-line);
+  font-size: 1.2rem;
+  font-weight: 650;
+}
+
+.who {
+  color: var(--table-soft);
+  font-size: 0.9rem;
+  font-weight: 400;
+}
+
+/* A splice: tape over the join. */
+.spliced::before {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  top: -4px;
+  left: -9px;
+  width: 18px;
+  aspect-ratio: 18 / 118;
+  max-height: 128px;
+  background: #f2c14ecc;
+  transform: rotate(3deg);
+}
+
+.empty {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+@keyframes draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@media (max-width: 996px) {
+  .bench {
+    --cells: 5;
+  }
+}
+
+@media (max-width: 600px) {
+  .bench {
+    --cells: 3;
+    padding: 0.9rem 0.8rem 1rem;
+  }
+
+  .hint {
+    flex-basis: 100%;
+    margin: 0;
+  }
+
+  .request {
+    font-size: 1.05rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .struck .pencil path,
+  .struck .pencil path + path {
+    animation: none;
+    stroke-dashoffset: 0;
+  }
+}

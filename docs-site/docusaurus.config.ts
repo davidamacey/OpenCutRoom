@@ -65,7 +65,7 @@ const config: Config = {
     image: siteConfig.favicon,
     colorMode: {
       defaultMode: 'dark',
-      respectPrefersColorScheme: false,
+      respectPrefersColorScheme: true,
       disableSwitch: false,
     },
     announcementBar: {

@@ -9,6 +9,8 @@ npm run build    # fails on a broken link or anchor
 npm run typecheck
 ```
 
-`site.config.ts` holds the site identity, `src/data/` the landing page content, `docs/` the pages and `static/img/` the images. The rest is the framework shared with the sibling projects.
+`site.config.ts` holds the site identity, `src/home/` the home page (its words in `content.tsx`), `src/data/comparison.ts` the comparison with other editors, `docs/` the pages and `static/img/` the images.
+
+Check a claim about another editor on its maker's own page before you change it, and change the date in `comparison.ts`.
 
 Screenshots must come from an instance that holds test footage only.

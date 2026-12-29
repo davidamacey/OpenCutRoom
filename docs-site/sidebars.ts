@@ -7,6 +7,7 @@ const sidebars: SidebarsConfig = {
       label: 'Getting Started',
       items: [
         'getting-started/introduction',
+        'getting-started/comparison',
         'getting-started/quick-start',
         'getting-started/first-project',
       ],
