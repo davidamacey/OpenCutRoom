@@ -85,6 +85,10 @@ case "$*" in
                 for set in asr-native align diar terms extra locked prompts splitter; do
                     state=not_installed
                     [[ " ${INSTALLED:-} " != *" $set "* ]] || state=verified
+                    # What an update of the engine leaves of a set that was installed before it.
+                    [[ " ${STALE:-} " != *" $set "* ]] || state=stale
+                    [[ " ${UNVERIFIED:-} " != *" $set "* ]] || state=unverified
+                    [[ " ${FAILED:-} " != *" $set "* ]] || state=failed
                     printf '%s\t%s\t\n' "$set" "$state"
                 done
                 exit 1
@@ -104,7 +108,7 @@ unset COMPOSE_FILE COMPOSE_PROJECT_NAME CUTROOM_PASSWORD CUTROOM_PASSWORD_FILE C
     CUTROOM_SUITE_NETWORK NO_GPU DOCKER_NETWORKS DOCKER_IMAGES VERSION ENGINE_IMAGE CUTROOM_OPENPROCESSOR_URL \
     CUTROOM_OPENPROCESSOR_KEY CUTROOM_TRANSCRIBE_URL SETUP_OPENPROCESSOR_KEY SETUP_OPENPROCESSOR_WRITE_KEY \
     CUTROOM_OPENSPEAKERS_URL CUTROOM_OPENSPEAKERS_KEY SETUP_OPENSPEAKERS_KEY \
-    SETUP_ENGINE_SECRET_FILE SETUP_ENGINE_GPU INSTALLED DOCKER_CONTAINERS CUTROOM_ENGINE_MODELS_DIR CUTROOM_ENGINE_DOWNLOADED_DIR
+    SETUP_ENGINE_SECRET_FILE SETUP_ENGINE_GPU INSTALLED STALE UNVERIFIED FAILED DOCKER_CONTAINERS CUTROOM_ENGINE_MODELS_DIR CUTROOM_ENGINE_DOWNLOADED_DIR
 
 op='op-one|api|op-local/openprocessor:0.8.0|op-one-api-1|other_net,op-one_op_net'
 op_two='op-two|api|davidamacey/openprocessor-server:v0.7.0|op-two-api-1|op-two_default'
@@ -353,6 +357,16 @@ set_env_value COMPOSE_FILE "$own_gpu:docker-compose.engine-gpu.yml" "$env_file"
 manage X=1 -- engine-models --yes diar
 check_contains "on a card it is made for the card" "export-encoder --set diar --device cuda" "$(steps)"
 set_env_value COMPOSE_FILE "$own_gpu" "$env_file"
+# After an update of the engine, what was installed before is prepared again, not only the default sets.
+manage INSTALLED="asr-native align diar" STALE=extra UNVERIFIED="terms splitter" -- engine-models --yes
+check "an update's left-over sets are prepared again" 0 "$status"
+check_contains "one this engine counts as stale" "verify --set extra" "$(steps)"
+check_contains "one it has not verified, restricted or not" "verify --set terms" "$(steps)"
+check "and one whose licence waits is left for its own name" "" "$(steps | grep splitter || true)"
+manage INSTALLED="asr-native align diar" FAILED=extra -- engine-models --yes
+check_contains "and one that was pulled and never converted" "convert --set extra" "$(steps)"
+manage STALE=extra -- engine-models --yes diar
+check "a named run prepares only what is named" "" "$(steps | grep extra || true)"
 manage X=1 -- engine-models --yes noise_removal
 check_contains "a restricted model that is named is installed, and said to be restricted" non-commercial "$output"
 check_contains "by its own steps" "pull --set terms" "$(steps)"
@@ -408,6 +422,10 @@ mkdir "$ENGINE_MODELS"
 manage X=1 -- engine-models --yes diar
 check "a set the folder does not have is installed as ever" 0 "$status"
 (cd "$project" && unset_env_value CUTROOM_ENGINE_DOWNLOADED_DIR)
+
+# The engine says what it will not serve by the stack it is: the model job has to be the engine's own.
+check "the engine and its model job name one stack" 2 \
+    "$(grep -c '^      OT_ENGINE__STACK__NAME: openaudio$' "$ROOT/docker-compose.engine.yml")"
 
 manage DOCKER_PS="app running healthy" -- health
 check "health succeeds" 0 "$status"

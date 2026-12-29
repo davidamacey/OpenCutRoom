@@ -52,6 +52,16 @@ default_sets() {
     done <<< "$(models_command list --stack openaudio "${args[@]}" --describe)"
 }
 
+# The sets that were installed and that this engine will not load as they are: after an update of the engine it calls
+# them stale, unverified or, with files missing that it now wants, failed. One whose licence is not accepted waits for
+# its own name.
+left_over_sets() {
+    local name state
+    while IFS=$'\t' read -r name state _; do
+        [[ "$state" != @(stale|unverified|failed) || "$(field "$name" 6)" == pending ]] || printf '%s\n' "$name"
+    done <<< "$STATES"
+}
+
 # The sets without a licence that do SEPARATION's work beside a licensed one: the encoder of its prompts.
 separation_helpers() { models_command list --stack openaudio --capability separation --describe | cut -f1; }
 
@@ -186,7 +196,10 @@ engine_models() {
         return 0
     fi
     if ((${#names[@]} == 0)); then
-        found="$(default_sets "${DEFAULT_CAPABILITIES[@]}")"
+        found="$({
+            default_sets "${DEFAULT_CAPABILITIES[@]}"
+            left_over_sets
+        } | awk '!seen[$0]++')"
     else
         found="$(for name in "${names[@]}"; do named_sets "$name" || exit 1; done)" || exit 1
     fi

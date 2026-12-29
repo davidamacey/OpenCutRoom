@@ -122,14 +122,14 @@ It needs the image, about 10 GB of disk for its models, and a graphics card with
 | Command | Does |
 | --- | --- |
 | `engine-models --list` | every model set with its size, what it does, its licence and whether it is installed |
-| `engine-models` | installs what transcripts with word times, speakers, sound events and noise removal need, after asking |
+| `engine-models` | installs what transcripts with word times, speakers, sound events and noise removal need, and prepares again what a newer engine no longer takes as installed, after asking |
 | `engine-models <set or capability>...` | installs what is named, for example `noise_removal` |
 | `--yes` | downloads without asking; it accepts no licence |
 | `--accept-licence <token>` | accepts exactly that licence, as `--list` prints it; the engine records who accepted it |
 
-A set with a licence to accept, or whose use is restricted (non-commercial, research only, custom terms), is installed only when you name it. The command also makes the models ready for the card, or for the CPU: run it again after moving the engine from one to the other. Run `./opencutroom.sh restart` afterwards.
+A set with a licence to accept, or whose use is restricted (non-commercial, research only, custom terms), is installed only when you name it. After you put a newer engine in `ENGINE_IMAGE`, run `./opencutroom.sh engine-models` again: the new engine may not load a set as the old one left it, and the command prepares it again, also one you once installed by name. One whose licence has not been accepted still waits for its name. The command also makes the models ready for the card, or for the CPU: run it again after moving the engine from one to the other. Run `./opencutroom.sh restart` afterwards.
 
-Separation takes a SAM Audio model, whose licence you accept, and the encoder of its prompts, which comes with it: name the model, for example `sam-audio-small` (6 GB, and 2.4 GB more for its converted copy). Its converted copy is made by the engine, and engine 0.8.0 cannot make it yet: separation stays off there, and the card in Settings says so.
+Separation takes a SAM Audio model, whose licence you accept, and the encoder of its prompts, which comes with it: name the model, for example `sam-audio-small` (6 GB, and 2.4 GB more for its converted copy). Its converted copy is made by the engine. Engine builds from before 28 December 2026 cannot make it: separation stays off there, and the card in Settings says so.
 
 #### Models you already have
 
@@ -163,9 +163,10 @@ A models folder that another engine of the same version has filled can be used a
 The assistant gets these as text: laughter, loud moments, long pauses, raised or faster voices, and a sound you describe
 in files it names. Scores are hints, and no model is given the sound.
 
-What an engine can name depends on its version. The engine this was tried with (December 2026) names laughter and no
-other sound by name, and does not yet search for a sound you describe, even with that model installed: the answer then
-says the sounds were not looked for.
+What an engine can name depends on its version and its models. The engine this was tried with (contract 1.25, December
+2026) names laughter and applause among other sounds. To look for a sound you describe it needs a model for that
+(`engine-models sound_spans`), and emotion needs one of its own (`engine-models emotion`). Emotions are angry, happy and
+sad.
 
 Which of these work depends on the engine's version and the models installed. One that does not work says why: its model is not installed, its licence is not accepted yet, it could not be loaded, it does not fit on the card, or it is installed but the engine does not use it yet. When the engine is busy, the app waits for up to 30 minutes. When the card runs out of memory or fails during the work, the work is tried five times at most and then fails with that reason. A file the engine cannot use, such as a protected one, fails at once. Voice and music separation needs a model with a licence of its own (SAM Audio), so it is off until you accept it. An engine can also be given by address in Settings, with its internal secret. Until the engine first answers, the editing engine keeps its own transcription, and the app asks again by itself, at least every five minutes. Once it is in use, a transcription started while it does not answer fails and says so: whisper.cpp does not take over, so that a file's words are not silently of lower quality. Clearing the address stops sound being sent there and goes back to whisper.cpp.
 

@@ -35,6 +35,13 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- With **Include emotion** on, the audio engine's scales (`valence`, `arousal`) were listed as emotions, nearly always
+  with the highest score. Only angry, happy and sad are emotions now. Files heard before keep what was stored until the
+  engine or its models change.
+- A recording with more noise than voice read `voice +-10 dB` in the assistant's summary; it reads `voice -10 dB`.
+- After a newer engine, `engine-models` with no name now also prepares what was installed before, such as a separation
+  model, instead of leaving it off.
+- Installing a model for our own engine could warn that the engine would not serve it, although it does.
 - The clip menu could run off the bottom of the window. It now stays inside it.
 - A colour clip whose opacity moves over it could show the wrong strength in part of the video, because the engine reused
   one rendered stretch for another.
