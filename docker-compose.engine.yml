@@ -64,6 +64,8 @@ services:
     entrypoint: ["ot-engine", "models"]
     command: ["list", "--stack", "openaudio"]
     environment:
+      # As the engine above, so that pull does not say it will not serve a set of ours.
+      OT_ENGINE__STACK__NAME: openaudio
       # A Hugging Face token, for a model that needs one; passed only when set.
       HF_TOKEN:
       # Who accepted a licence, for the record the engine keeps; set by opencutroom.sh.

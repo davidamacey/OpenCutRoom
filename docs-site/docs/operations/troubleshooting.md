@@ -54,6 +54,7 @@ Each card in **Settings**, and `./opencutroom.sh health`, says **Ready**, **Part
 - **"Something else answers there":** the address is another service's, or an OpenProcessor older than 0.7.0.
 - **"The engine could not read the shared folder":** `CUTROOM_AUDIO_SHARE_HOST_DIR` must be the folder the engine mounts at `CUTROOM_AUDIO_ENGINE_SHARE_DIR`.
 - **A model is missing** with our own engine: `./opencutroom.sh engine-models --list`, then install it.
+- **Something stopped working after a newer engine:** run `./opencutroom.sh engine-models`, then `./opencutroom.sh restart`. `--list` shows such a model as `stale` or `unverified`.
 - **Our own engine keeps restarting:** read `docker compose logs ot-engine`. One cause is an `OT_ENGINE__GPU__VRAM_BUDGET_MB` too small for its speech models; the app keeps working without sound features.
 - **Separation says the engine "has nothing that may be used for it"** although its model is installed: this engine version cannot prepare the model yet. Use a newer engine, then run `engine-models` for it again.
 
