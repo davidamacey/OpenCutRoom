@@ -7,14 +7,17 @@ Lane cards are in [`07_upstream_and_ai_media_plan.md`](07_upstream_and_ai_media_
 
 ## Where things stand
 
-- **Released:** 0.4.0 on 2026-12-29 (the Docker image alone): compound clips ([16](16_compound_clips_plan.md));
-  adjustment clips, with position and crop, mask and blend ([17](17_adjustment_extras_plan.md)); PostgreSQL for a new
-  server install, with `database move` ([15](15_postgresql_plan.md)); preview copies on servers without a GPU
-  ([14](14_direct_play_plan.md)); dictation and optional HTTPS ([18](18_dictation_plan.md)); AI masks on our side
-  ([12](12_ai_masks_plan.md)), which stay off until a mask service exists.
-- **On `main`, not released:** a PostgreSQL install whose app is also on a network with another `postgres` (the suite, a
-  photo library) could not sign in to its own database. **0.4.0 has this fault**, so the next release should not wait
-  long. Also the faster release round: an `install` step, and end-to-end tests four at a time.
+- **Released:** 0.5.0 on 2026-12-29 (the Docker image alone): Scarlet v0.1.1683, 360° view controls, Send while
+  dictating, study results on the Styles page, and the engine's own image generators switched off
+  ([20](20_scarlet_1683_features_plan.md)). 0.4.1 the same day fixed PostgreSQL beside another stack's database and
+  adjustment clips asked of the assistant. 0.4.0 had compound and adjustment clips, PostgreSQL, preview copies,
+  dictation, HTTPS and our side of AI masks.
+- **Left of plan 20:** originals beside finished videos, words while you speak on the built-in transcriber, and an
+  image-generator picker (lanes 5 to 7). Untried by a person: real 360° footage, a real microphone with Send, one real
+  style study.
+- **Scarlet fork:** github.com/davidamacey/scarlet, public; `opencutroom/v0.1.1683` is one commit per patch with
+  `OPENCUTROOM.md`, and `upstream/*` are small fixes ready as pull requests. Drafts are in
+  `.claude/work/scarlet-upstream/`. **Nothing is opened on the original project until the owner asks.**
 - **Engine:** Scarlet v0.1.1683 with the patches of `engine/patches/` (`0001` to `0027`;
   `opencutroom/fixes-v0.1.1683` in the Scarlet checkout).
 - **Updates:** a new engine migrates the library's database. Back up before updating an install:
@@ -24,7 +27,8 @@ Lane cards are in [`07_upstream_and_ai_media_plan.md`](07_upstream_and_ai_media_
 the release candidate (build 0.8.0, contract 1.25), and the fixes to the emotion reading, the summary line and
 `engine-models` that came out of it are in 0.4.0. On 2026-12-29 dictation was tried through an engine of our own with
 the built-in transcriber switched off (`dictation.spec.ts` passed; Whisper large-v3-turbo). Not seen from a real engine:
-a refusal. Waiting on OpenTranscribe: the released image, and the shared engine's network and our client's secret file.
+a refusal. The released 0.4.1 app was tried on the shared engine the same day: sign-in, words with times, two
+speakers, sound events and dictation passed; it offers no noise removal (the model is not installed there).
 
 ## Waiting on others
 

@@ -20,10 +20,11 @@ Footage: *Tears of Steel*, (C) Blender Foundation | mango.blender.org, [CC BY 3.
 
 ## What it does
 
-- **Ask:** type an edit or [dictate it](docs-site/docs/user-guide/dictation.md), run a skill, or press a one-click edit such as remove silences or make a vertical short.
+- **Ask:** type an edit or [dictate it](docs-site/docs/user-guide/dictation.md) (Send works while you are still talking), run a skill, or press a one-click edit such as remove silences or make a vertical short.
 - **Review:** every change the assistant makes plays before and after. Keep it, send it back with a note, or reject it.
-- **Edit by hand:** a multi-track timeline with ripple, roll, slip and slide trims, cutting by transcript, and a clip inspector for sound, colour, picture, transitions and captions.
+- **Edit by hand:** a multi-track timeline with ripple, roll, slip and slide trims, cutting by transcript, and a clip inspector for sound, colour, picture, transitions, captions and the view into 360° footage.
 - **Work on a whole scene:** [compound clips](docs-site/docs/user-guide/timeline-and-transcript.md#compound-clips) make several clips one, and [adjustment clips](docs-site/docs/user-guide/timeline-and-transcript.md#adjustment-clips) grade, move, crop, mask and blend everything under them.
+- **Teach a style:** [learn one](docs-site/docs/user-guide/styles.md) from videos you have finished, read what it learned and use it on new ones.
 - **Transcribe:** built into the web and desktop app; an [OpenTranscribe engine](docs-site/docs/integrations/suite.md#opentranscribe-engine) adds sound clean-up, separation and sound facts.
 - **Generate:** pictures, video, music and sound effects from models on your own hardware, including filling a gap between two clips.
 - **Use your library:** start from an OpenProcessor album or moment, and send finished films back.
@@ -54,7 +55,7 @@ One line, without a clone (it needs `curl`). It downloads the release's compose 
 Docker, the GPU and the disk, offers the suite services that are running, and pulls the published image:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/davidamacey/OpenCutRoom/v0.4.1/setup-opencutroom.sh | bash
+curl -fsSL https://raw.githubusercontent.com/davidamacey/OpenCutRoom/v0.5.0/setup-opencutroom.sh | bash
 cd opencutroom
 ./opencutroom.sh start
 ```

@@ -12,7 +12,7 @@ a **Tauri desktop app**.
 - **Lane cards and the HTTP surface:** [`docs/design/02_build_plan.md`](docs/design/02_build_plan.md). Index:
   [`docs/design/README.md`](docs/design/README.md).
 - **Research behind it** (local, not committed): `.claude/work/research/{scarlet,ltx,suite,market}.md`.
-- **Current state (2026-12-29):** v0.4.0 is released. Known edges, what is untried and the large items left are in
+- **Current state (2026-12-29):** v0.5.0 is released. Known edges, what is untried and the large items left are in
   [`docs/design/08_handoff.md`](docs/design/08_handoff.md) (start there); older open items are in
   [`06_next_steps.md`](docs/design/06_next_steps.md). Spike results: `docs/design/01_spikes.md`.
 

@@ -7,7 +7,7 @@ Make a [backup](backup-restore.md) first.
 Run the newer release's one-liner from the install folder or the one above it (or with `OPENCUTROOM_DIR` set to the install folder). It replaces the compose files and scripts, keeps `.env`, and reports any setting there that the new `.env.example` no longer names:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/davidamacey/OpenCutRoom/v0.4.1/setup-opencutroom.sh | bash
+curl -fsSL https://raw.githubusercontent.com/davidamacey/OpenCutRoom/v0.5.0/setup-opencutroom.sh | bash
 cd opencutroom
 ./opencutroom.sh update
 ```

@@ -5,6 +5,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-29
+
 ### Added
 
 - 360° footage: ask the assistant to look around a stitched 360° video and it turns the recording into an ordinary
@@ -386,7 +388,8 @@ All notable changes to this project are documented here. The format follows
 - The runtime image carries only production dependencies; base images are pinned by digest; `npm ci` and
   `cargo build --locked`.
 
-[Unreleased]: https://github.com/davidamacey/OpenCutRoom/compare/v0.4.1...HEAD
+[Unreleased]: https://github.com/davidamacey/OpenCutRoom/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/davidamacey/OpenCutRoom/releases/tag/v0.5.0
 [0.4.1]: https://github.com/davidamacey/OpenCutRoom/releases/tag/v0.4.1
 [0.4.0]: https://github.com/davidamacey/OpenCutRoom/releases/tag/v0.4.0
 [0.3.0]: https://github.com/davidamacey/OpenCutRoom/releases/tag/v0.3.0
