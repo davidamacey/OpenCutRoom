@@ -28,10 +28,11 @@
   let narrating = $state(false);
 </script>
 
+<!-- On a phone, one row that scrolls sideways, so that the tracks under it stay on the screen. -->
 <div
   role="toolbar"
   aria-label="Timeline tools"
-  class="flex flex-wrap items-center gap-1 border-b p-1"
+  class="relative flex flex-wrap items-center gap-1 border-b p-1 max-md:shrink-0 max-md:flex-nowrap max-md:overflow-x-auto max-md:*:shrink-0 max-md:[&_.btn-sm]:min-w-11 max-md:[&_[role=radio]]:h-11 max-md:[&_[role=radio]]:min-w-11 max-md:[&_[role=radiogroup]]:shrink-0"
 >
   <Segmented
     options={TOOLS}

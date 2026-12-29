@@ -40,6 +40,35 @@ test('at 1440x900 the picture and the timeline get real room, and the page does 
   await expect.poll(() => height(timeline)).toBeGreaterThan(was);
 });
 
+test('at 390x844 the timeline toolbar keeps to two rows with every control in reach', async ({
+  page,
+  cut,
+}) => {
+  await expect(page).toHaveURL(cut.path);
+  const toolbar = page.getByRole('toolbar', { name: 'Timeline tools' });
+  // At 1440x900 everything shows at once: nothing is scrolled out of the row.
+  expect(await toolbar.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.reload();
+  // Two rows of 44 px controls, with their gap and the padding.
+  await expect.poll(() => height(toolbar)).toBeLessThanOrEqual(2 * 44 + 16);
+  // The first track is on the first screen.
+  expect((await page.locator('[data-lane]').first().boundingBox())!.y).toBeLessThan(844);
+  const controls = await toolbar.locator('button, a, label').all();
+  expect(controls.length).toBeGreaterThan(20);
+  for (const control of controls) {
+    const name = (await control.getAttribute('aria-label')) ?? (await control.innerText());
+    await control.scrollIntoViewIfNeeded();
+    const box = (await control.boundingBox())!;
+    expect(Math.round(box.height), name).toBeGreaterThanOrEqual(44);
+    expect(Math.round(box.width), name).toBeGreaterThanOrEqual(44);
+    expect(box.x, name).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width, name).toBeLessThanOrEqual(390);
+  }
+  await expect.poll(() => overflow(page, 'Width')).toBeLessThanOrEqual(0);
+});
+
 test('no page scrolls sideways at a phone width of 430 px', async ({ page, cut }) => {
   // Narrowed after the clip is placed, so the fixture works in the desktop layout.
   await page.setViewportSize({ width: 430, height: 930 });

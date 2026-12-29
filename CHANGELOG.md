@@ -8,6 +8,8 @@ All notable changes to this project are documented here. The format follows
 ### Fixed
 
 - A compound clip shows the waveform of what is heard inside it. It played its sound but showed none.
+- At phone width the timeline toolbar is one row that scrolls sideways, with 44 px targets. It wrapped to six rows and
+  pushed the tracks below the first screen.
 
 ## [0.4.0] - 2026-12-28
 
