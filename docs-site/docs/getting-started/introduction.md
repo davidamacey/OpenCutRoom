@@ -10,6 +10,12 @@ It is not a replacement for Final Cut Pro or DaVinci Resolve: there is no colour
 
 OpenCutRoom is in development. The [releases](https://github.com/davidamacey/OpenCutRoom/releases) have a Docker image; Linux desktop packages come with some releases.
 
+![The editor: media, player, transcript and timeline](/img/screenshots/editor.jpg)
+
+![A proposed change in Review, playing its After side](/img/screenshots/review.jpg)
+
+Footage: *Tears of Steel*, (C) Blender Foundation | mango.blender.org, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).
+
 ## Where to go next
 
 - [Quick start](quick-start.md)
