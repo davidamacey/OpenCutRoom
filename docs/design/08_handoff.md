@@ -30,7 +30,7 @@ a refusal. Waiting on OpenTranscribe: the released image, and the shared engine'
 
 | What | Waits on |
 | --- | --- |
-| AI masks that work | OpenProcessor's SAM 3 mask service: points and a box as prompts, and a mask on every frame followed (plan 12 §3). Then an adapter to what it speaks, or it answers [13](13_mask_contract.md). On 2026-12-29 it had click masks on single pictures, none followed through a video; the owner put this after the release, with video analysis |
+| AI masks that work | OpenProcessor's SAM 3 mask service: points and a box as prompts, and a mask on every frame followed (plan 12 §3). Then an adapter to what it speaks, or it answers [13](13_mask_contract.md). On 2026-12-29 its unreleased branch made real SAM 3 masks from clicks or words on single pictures; nothing follows one through a video yet ([19](19_desktop_and_ai_masks_plan.md) part B); the owner put this after the release, with video analysis |
 | A published audio engine image, so that setup can pull one | OpenTranscribe's release (plan 10 §3.6) |
 | Joining a shared audio engine | its operator: the network, our client's secret and the shared folder |
 | Desktop packages | a person on each system. The newest Linux packages are those of 0.2.1; none is published for Windows or macOS. They have not been installed and driven (`docs/release/desktop_checklist.md`) |
@@ -150,9 +150,10 @@ Each needs its own plan file in `docs/design/` before code, where it has none.
 
 | Item | What | Where and how |
 | --- | --- | --- |
-| Smaller desktop package | the Linux package ships tools it could fetch or share | plan 07 card `desktop-slim`; `scripts/build_desktop.sh`, `apps/desktop/` |
-| macOS and Windows packages | built and driven by a person | `docs/release/desktop_checklist.md`, skill `tauri-desktop` |
-| AI masks, phases B to E | keep in frame, the real service, brush, edges, cut-outs with alpha, and the assistant's `mask_subject` | [12](12_ai_masks_plan.md) §6 |
+| Smaller desktop package | the Linux package ships tools it could fetch or share | [19](19_desktop_and_ai_masks_plan.md) phase A-2; `scripts/build_desktop.sh`, `apps/desktop/` |
+| macOS and Windows packages | built and driven by a person | [19](19_desktop_and_ai_masks_plan.md) phases A-3 and A-7; `docs/release/desktop_checklist.md`, skill `tauri-desktop` |
+| The Rust audio engine inside the desktop packages | Linux first, after a measured go or no-go; the engine is built for Linux only today | [19](19_desktop_and_ai_masks_plan.md) phases A-4 to A-6 |
+| AI masks, phases B to E | keep in frame, the real service, brush, edges, cut-outs with alpha, and the assistant's `mask_subject` | [19](19_desktop_and_ai_masks_plan.md) part B; background in [12](12_ai_masks_plan.md) |
 | Upstream pull requests and `pin-2` | our fixes offered to Scarlet (the owner's OK for each); theirs taken once merged | `06_next_steps.md` §8, plan 07 §2 |
 
 Closed: direct play is not built, and preview copies were built instead ([14](14_direct_play_plan.md) §1).
