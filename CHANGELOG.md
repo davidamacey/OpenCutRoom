@@ -5,6 +5,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `CUTROOM_DB_DIR` keeps the PostgreSQL data in a folder of your choice, for example on a fast disk. Empty: the
+  Docker volume, as before.
+
 ## [0.5.0] - 2026-12-29
 
 ### Added

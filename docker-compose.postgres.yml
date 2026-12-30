@@ -46,7 +46,7 @@ services:
     secrets: [db_password]
     volumes:
       # Since 18 the image keeps each major version's data in a folder of its own under this mount.
-      - pgdata:/var/lib/postgresql
+      - ${CUTROOM_DB_DIR:-pgdata}:/var/lib/postgresql
     healthcheck:
       # Over TCP: the server that only initialises a new volume listens on the socket alone.
       test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "opencutroom", "-d", "opencutroom"]

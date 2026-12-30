@@ -13,7 +13,7 @@ OpenCutRoom keeps its own data in a database: settings, keys, sign-in sessions, 
 Setup adds `docker-compose.postgres.yml` to `COMPOSE_FILE` in a new `.env`; `--database sqlite` leaves it out.
 
 - The `postgres` service is on an internal network with no published port. Only the app reaches it.
-- Its data is in the Docker volume `<project>_pgdata` (`opencutroom_pgdata` unless `COMPOSE_PROJECT_NAME` says otherwise).
+- Its data is in the Docker volume `<project>_pgdata` (`opencutroom_pgdata` unless `COMPOSE_PROJECT_NAME` says otherwise). To keep it in a folder of your choice, for example on a fast disk, set `CUTROOM_DB_DIR` in `.env` before the first start.
 - Its password is in `secrets/db_password` in the install folder. Setup makes it once and never replaces it, as PostgreSQL stores it when it first starts. Its folder is private to you (mode 700); the file itself is mode 644, so that the containers' users can read it.
 - `./opencutroom.sh logs postgres` shows its log, and `docker compose exec postgres psql` opens a session.
 

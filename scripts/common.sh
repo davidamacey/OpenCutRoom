@@ -311,9 +311,13 @@ make_db_password() {
 platform/suite-db.sh provision opencutroom and copy platform/secrets/opencutroom_db_password here (mode 644)"
     fi
     if [[ "$look" == true ]]; then
-        local volume
+        local volume folder
         volume="$(database_volume)"
-        if grep -qxF "$volume" <<< "$(docker volume ls -q --filter "name=$volume" 2> /dev/null || true)"; then
+        folder="$(get_env_value CUTROOM_DB_DIR)"
+        if [[ -n "$folder" ]]; then
+            [[ ! -d "$folder/18" ]] || die "$folder holds a database, but $DB_PASSWORD_FILE is gone. Put the file back \
+with its password"
+        elif grep -qxF "$volume" <<< "$(docker volume ls -q --filter "name=$volume" 2> /dev/null || true)"; then
             die "the Docker volume $volume holds a database, but $DB_PASSWORD_FILE is gone. Put the file back with its \
 password, or delete that database: docker volume rm $volume"
         fi

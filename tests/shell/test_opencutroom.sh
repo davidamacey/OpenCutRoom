@@ -905,7 +905,7 @@ check "the database image is pinned by digest" \
     "    image: postgres:18.7-trixie@sha256:6ffe8a1f493d046f17c6ba72238347d9b9c63bf90d1dd385ecee394942eaf8bc" \
     "$(grep 'image: postgres' <<< "$pg" || true)"
 for line in "    read_only: true" "    cap_drop: [ALL]" "    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]" \
-    '    security_opt: ["no-new-privileges:true"]' "      - pgdata:/var/lib/postgresql" "    internal: true" \
+    '    security_opt: ["no-new-privileges:true"]' '      - ${CUTROOM_DB_DIR:-pgdata}:/var/lib/postgresql' "    internal: true" \
     "    file: ./secrets/db_password" \
     "      CUTROOM_DB_PASSWORD_FILE: /run/secrets/db_password" \
     "      POSTGRES_PASSWORD_FILE: /run/secrets/db_password" "        condition: service_healthy"; do

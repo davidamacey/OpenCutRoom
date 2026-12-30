@@ -410,6 +410,19 @@ setup NO_GPU=1 DOCKER_VOLUMES=other_pgdata --
 check "another instance's volume does not matter" "0 yes" \
     "$status $([[ -s "$project/secrets/db_password" ]] && echo yes)"
 
+# The same for a database in a folder of the user's own.
+rm "$project/secrets/db_password"
+mkdir -p "$project/own-db/18"
+set_env_value CUTROOM_DB_DIR "$project/own-db" "$env_file"
+setup NO_GPU=1 --
+check "a lost password of a database in a folder is not replaced" 1 "$status"
+check_contains "and the folder is named" "$project/own-db" "$output"
+rmdir "$project/own-db/18"
+setup NO_GPU=1 DOCKER_VOLUMES=opencutroom_pgdata --
+check "with an empty folder a password is made, whatever the unused volume holds" "0 yes" \
+    "$status $([[ -s "$project/secrets/db_password" ]] && echo yes)"
+set_env_value CUTROOM_DB_DIR "" "$env_file"
+
 # The shared server's password is made by the suite's provision: setup never invents one for it.
 rm "$project/secrets/db_password"
 set_env_value COMPOSE_FILE docker-compose.yml:docker-compose.postgres.yml:docker-compose.suite-db.yml "$env_file"
