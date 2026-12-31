@@ -1,0 +1,4 @@
+# key<TAB>value<TAB>reason. May only shrink: fix, then run the guard with --tighten.
+scripts/database.sh::rm-keeps-volumes	1	adopted: existed when the guard landed; fix and run --tighten
+scripts/e2e.sh::rm-keeps-volumes	2	adopted: existed when the guard landed; fix and run --tighten
+tests/shell/test_opencutroom.sh::rm-keeps-volumes	2	adopted: existed when the guard landed; fix and run --tighten
