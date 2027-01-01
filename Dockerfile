@@ -96,11 +96,11 @@ RUN --mount=type=cache,id=ocr-npm,target=/root/.npm \
     /app/scripts/licenses/third_party.sh npm . /licenses/npm-page.txt .svelte-kit/bundled-packages.txt
 
 # cargo-about, built once in its own stage so a source change does not build it again. Only the build uses it.
-FROM rust:1.100.1-slim-trixie@sha256:ad7ede69a91f2774ba938f9beeb7971568f056854f269b7be7b27cfb4d72062e AS cargo-about
+FROM rust:1.101.0-slim-trixie@sha256:80ef3a39857119e38e07dec5b547e64e0834a0454a94786fd3b4addf82d18f97 AS cargo-about
 RUN --mount=type=cache,id=ocr-cargo-reg,target=/usr/local/cargo/registry \
     cargo install cargo-about --version 0.9.3 --locked --features cli --root /opt/cargo-about
 
-FROM rust:1.100.1-slim-trixie@sha256:ad7ede69a91f2774ba938f9beeb7971568f056854f269b7be7b27cfb4d72062e AS rust
+FROM rust:1.101.0-slim-trixie@sha256:80ef3a39857119e38e07dec5b547e64e0834a0454a94786fd3b4addf82d18f97 AS rust
 WORKDIR /src
 COPY Cargo.toml Cargo.lock clippy.toml rustfmt.toml deny.toml ./
 COPY crates crates
